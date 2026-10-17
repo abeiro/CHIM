@@ -1,0 +1,86 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(CHIM VERSION 0.1.0 LANGUAGES CXX)
+
+if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
+	message(FATAL_ERROR "Use a build directory outside the source tree.")
+endif()
+
+option(CHIM_BUILD_PLUGIN "Build the chim.dll SKSE plugin (Windows x64, CommonLibSSE-NG)." ${WIN32})
+option(CHIM_BUILD_CLI "Build the chim_probe standalone transport diagnostic." ON)
+
+include(FetchContent)
+
+# cpp-httplib v0.61.0, pinned to an immutable commit. Optional TLS and
+# compression backends are disabled so only plain ws:// is compiled in.
+set(HTTPLIB_USE_OPENSSL_IF_AVAILABLE OFF)
+set(HTTPLIB_USE_WOLFSSL_IF_AVAILABLE OFF)
+set(HTTPLIB_USE_MBEDTLS_IF_AVAILABLE OFF)
+set(HTTPLIB_USE_ZLIB_IF_AVAILABLE OFF)
+set(HTTPLIB_USE_BROTLI_IF_AVAILABLE OFF)
+set(HTTPLIB_USE_ZSTD_IF_AVAILABLE OFF)
+set(HTTPLIB_INSTALL OFF)
+FetchContent_Declare(
+	httplib
+	GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
+	GIT_TAG e4b38653876821e2c7687decc1f27b1f2a4563e2
+)
+FetchContent_MakeAvailable(httplib)
+
+# Shared notification transport used by both the plugin and the CLI. It has no
+# CommonLibSSE or game dependency.
+add_library(chim_transport STATIC src/transport.cpp src/transport.h)
+target_compile_features(chim_transport PUBLIC cxx_std_17)
+target_include_directories(chim_transport PUBLIC src)
+target_link_libraries(chim_transport PRIVATE httplib::httplib)
+target_compile_definitions(
+	chim_transport
+	PRIVATE
+		CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=65536
+		CPPHTTPLIB_WEBSOCKET_CLOSE_TIMEOUT_SECOND=1
+)
+if(WIN32)
+	target_compile_definitions(chim_transport PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+if(MSVC)
+	target_compile_options(chim_transport PRIVATE /utf-8 /permissive- /W4)
+endif()
+
+if(CHIM_BUILD_CLI)
+	add_executable(chim_probe src/cli.cpp)
+	target_link_libraries(chim_probe PRIVATE chim_transport)
+	if(MSVC)
+		target_compile_options(chim_probe PRIVATE /utf-8 /permissive- /W4)
+	endif()
+endif()
+
+if(CHIM_BUILD_PLUGIN)
+	if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+		message(FATAL_ERROR "chim.dll requires a Windows x64 toolchain.")
+	endif()
+
+	# CommonLibSSE-NG, pinned. Its spdlog and rapidcsv dependencies come from
+	# the vcpkg manifest in this repository.
+	set(BUILD_TESTS OFF)
+	FetchContent_Declare(
+		commonlibsse
+		GIT_REPOSITORY https://github.com/CharmedBaryon/CommonLibSSE-NG.git
+		GIT_TAG b93280e832f263dbef44e44cbe2936622a02f91a
+	)
+	FetchContent_MakeAvailable(commonlibsse)
+	include("${commonlibsse_SOURCE_DIR}/cmake/CommonLibSSE.cmake")
+
+	add_commonlibsse_plugin(
+		chim
+		NAME CHIM
+		VERSION ${PROJECT_VERSION}
+		SOURCES src/plugin.cpp
+	)
+	# CommonLibSSE-NG headers and the generated plugin declaration rely on a
+	# plugin precompiled header being present in every translation unit.
+	target_precompile_headers(chim PRIVATE src/PCH.h)
+	target_compile_features(chim PRIVATE cxx_std_23)
+	target_link_libraries(chim PRIVATE chim_transport)
+	target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
+	set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
+endif()
