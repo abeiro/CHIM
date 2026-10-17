@@ -32,15 +32,17 @@
   rejects larger messages and validates UTF-8 on text frames, closing the
   connection in both cases.
 - **No format execution.** Frame text is appended to log lines as data and
-  control bytes are escaped as `\xNN`. `probe_id`/`client_id` are pulled out by
-  a bounded lexical scan (no JSON parser); the raw frame stays authoritative.
+  control bytes are escaped as `\xNN`. Since S5a, `probe_id`/`client_id` for
+  the log line come from nlohmann/json parsing (no lexical scan); the raw
+  frame is still logged and stays authoritative for diagnostics.
 - **Plugin lifetime.** SKSE has no plugin unload. The log and client are
   deliberately leaked process-lifetime objects, so no worker join runs from
   `DllMain` or DLL static destructors under the loader lock. The OS ends the
   worker at process exit. `chim_probe` exercises `stop()`/join on its main
   thread and logs `stop_ms`.
-- **No engine calls on the worker.** The worker only does socket I/O and file
-  logging.
+- **No engine calls on the worker.** The worker only does socket/HTTP I/O and
+  file logging. Since S5a, game state is read only inside one SKSE task on the
+  game thread (see below).
 
 ## Pins
 
@@ -100,3 +102,85 @@ Open until there is recorded evidence.
 The existing Steam game directory physically contains legacy `AIAgent.dll` and `CHIMCustom.dll`.
 They were not changed. This local run will test coexistence; a minimal MO2 profile alone does not
 exclude those physical DLLs. No game launch or save mutation was performed during this build.
+## Stage S5a: stored requests and one read-only query
+
+Contract: `docs/s5a-protocol.md` (identical in ChimServer). All code is new for
+this stage; nothing was copied from CHIM, HerikaServer or other repositories.
+
+### What
+
+- `src/requests.h/.cpp` (in `chim_transport`, no game dependency):
+  `RequestHandler` (fetch, validate, dedup, diagnostic log, query answer),
+  the `LocationSource` interface, and API-base derivation/validation.
+- `src/transport.cpp`: parses every text frame with nlohmann/json, keeps the
+  welcome `client_id` per connection (cleared on reconnect) and passes
+  `request.ready` to the handler on the same worker.
+- `src/plugin.cpp`: reads `Url`/`ApiUrl`, tracks load generation through SKSE
+  messages, and implements `GameLocationSource` with the SKSE task interface.
+- `src/cli.cpp`: `chim_probe` uses the same handler with a `NOT_IN_GAME`
+  source and an optional API-base argument.
+
+### Why
+
+- **One network owner.** HTTP fetch/post and the capture wait run only on the
+  existing worker; WebSocket receipt, and detection of a closed socket, pause
+  meanwhile (worst case about 14.5 s: 3 s fetch, 2 s capture, up to 3 posts of
+  3 s with 0.25 s backoff). A disconnect does not cancel a request in progress. `ReadResult` handling is unchanged; a
+  timeout still logs and dispatches nothing.
+- **Bounded HTTP.** cpp-httplib client: 2 s connect, 2 s read/write, 3 s total
+  (`set_max_timeout`), 16 KiB response (`set_payload_max_length`), no
+  keep-alive, no redirects. The API base comes only from local config.
+- **Game thread only reads.** One `AddTask` lambda copies cell, worldspace and
+  location form IDs/names and position into plain values after checking load
+  generation, loaded state, Main Menu/Loading Menu, player and cell. No game
+  pointer leaves the task; nothing is changed, saved, executed or sent to the
+  console. The task never waits.
+- **Safe after timeout.** The task and worker share a `shared_ptr` slot. On
+  timeout the worker marks it abandoned and the task, if it still runs, reads
+  nothing. At most one task is queued (`CAPTURE_BUSY` otherwise), so no queue
+  grows while the game thread is blocked by loading.
+- **Load fencing.** `kPreLoadGame` and `kNewGame` increment the generation;
+  `kPostLoadGame` marks the game loaded only on success. A generation change
+  from the notification to the task gives `LOAD_CHANGED`. The generation and
+  loaded flag are copied (atomics only) when `request.ready` is handled, before
+  the fetch, and checked again before scheduling and inside the game-thread
+  task. The local deadline is `expires_in_ms` (at most 300000) counted from
+  the fetch start, so fetch time never extends it.
+- **Bounded JSON.** WebSocket frames, fetched requests and result
+  acknowledgements are parsed by nlohmann with a callback that refuses nesting
+  deeper than 16; nlohmann keeps parse state on the heap, not the stack.
+- **No replay.** Queries are bound to the welcome `client_id`; the handler
+  remembers a query ID before checking it, so this process does not capture an
+  ID again while it is retained in the 64-entry cache (oldest evicted first,
+  per process, lost on restart). A result POST retry re-sends the same
+  serialized body and never re-captures.
+- **Lifetime.** The handler and source are leaked process-lifetime objects like
+  the log and client; there is no static-destructor join.
+
+### Known limits
+
+- Coordinates and IDs are runtime observations, not saved or authoritative
+  world state. IDs of runtime-created forms are meaningful only in the
+  current load.
+- Game names are copied as the engine stores them; bytes that are not valid
+  UTF-8 become U+FFFD when the JSON is serialised.
+- Only load messages and the Main Menu/Loading Menu are checked; other menus
+  (inventory, dialogue) still produce a location.
+- Pending queries are not replayed after a reconnect or restart, by design.
+
+### S5a checklist
+
+- [x] MSVC syntax-only check (`cl /Zs`, no artifacts) of `requests.cpp`,
+      `transport.cpp`, `cli.cpp` (C++17, /W4) and `plugin.cpp` (C++ latest,
+      pinned CommonLibSSE-NG, PCH forced). It used a local nlohmann/json 3.12
+      header from another vcpkg tree; the pinned FetchContent copy was not
+      fetched. Only warning: C4127 inside cpp-httplib.
+- [ ] Configure with the pinned nlohmann/json; build `chim_probe` and `chim.dll` (x64)
+- [ ] `chim.dll` still exports the three SKSE functions
+- [ ] Prior notification probes still pass (regression)
+- [ ] `chim_probe` logs `result_received` for a stored diagnostic, ignores a
+      duplicate `request.ready`, and answers a query with `NOT_IN_GAME`
+- [ ] Skyrim at the main menu answers `GAME_NOT_READY`
+- [ ] Skyrim with a loaded save answers real cell/worldspace/position
+- [ ] Repeated, expired and stale (old `client_id`, load during capture)
+      queries never capture later

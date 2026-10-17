@@ -30,13 +30,21 @@ namespace chim
 		std::ofstream _file;
 	};
 
+	// Keeps one log line per record: control bytes become \xNN, all other
+	// bytes (including UTF-8 sequences) are copied unchanged.
+	std::string escape_controls(std::string_view a_text);
+
+	class RequestHandler;
+
 	// Receives server notifications over a plain ws:// WebSocket on one
 	// background worker that owns the connection exclusively (single reader).
-	// Text frames are logged verbatim; nothing is parsed or dispatched.
+	// Every text frame is logged verbatim, then parsed with a real JSON parser:
+	// the welcome client_id is kept for the current connection only, and
+	// request.ready notifications go to a_requests (if any) on this worker.
 	class NotificationClient
 	{
 	public:
-		NotificationClient(std::string a_url, Log& a_log, std::string a_receivedEvent);
+		NotificationClient(std::string a_url, Log& a_log, std::string a_receivedEvent, RequestHandler* a_requests = nullptr);
 		~NotificationClient();
 
 		NotificationClient(const NotificationClient&) = delete;
@@ -56,6 +64,7 @@ namespace chim
 		std::string             _url;
 		Log&                    _log;
 		std::string             _receivedEvent;
+		RequestHandler*         _requests;
 		std::atomic<bool>       _stopping{ false };
 		std::mutex              _waitMutex;
 		std::condition_variable _wake;

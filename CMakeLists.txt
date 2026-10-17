@@ -27,12 +27,23 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(httplib)
 
-# Shared notification transport used by both the plugin and the CLI. It has no
-# CommonLibSSE or game dependency.
-add_library(chim_transport STATIC src/transport.cpp src/transport.h)
+# nlohmann/json v3.12.0 (MIT), pinned to an immutable commit. Header-only;
+# used for bounded parsing of notification frames and request envelopes.
+set(JSON_BuildTests OFF CACHE INTERNAL "")
+set(JSON_Install OFF CACHE INTERNAL "")
+FetchContent_Declare(
+	nlohmann_json
+	GIT_REPOSITORY https://github.com/nlohmann/json.git
+	GIT_TAG 55f93686c01528224f448c19128836e7df245f72
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
+# Shared notification transport and request handling used by both the plugin
+# and the CLI. It has no CommonLibSSE or game dependency.
+add_library(chim_transport STATIC src/transport.cpp src/transport.h src/requests.cpp src/requests.h)
 target_compile_features(chim_transport PUBLIC cxx_std_17)
 target_include_directories(chim_transport PUBLIC src)
-target_link_libraries(chim_transport PRIVATE httplib::httplib)
+target_link_libraries(chim_transport PRIVATE httplib::httplib nlohmann_json::nlohmann_json)
 target_compile_definitions(
 	chim_transport
 	PRIVATE

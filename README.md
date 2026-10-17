@@ -1,9 +1,11 @@
 # CHIM 4 (SKSE plugin)
 
-`chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. This
-first stage only receives server notifications over a WebSocket and writes
-them to a log. It has no UI, Papyrus, MCM, game hooks, actions, dialogue,
-database or save handling, and it needs no ESP.
+`chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. It
+receives server notifications over a WebSocket and writes them to a log. Stage
+S5a adds fetching stored requests over HTTP and answering one read-only query,
+the player's location (see [Stored requests (S5a)](#stored-requests-s5a)). It
+has no UI, Papyrus, MCM, game hooks, actions, dialogue, database or save
+handling, changes nothing in the game, and needs no ESP.
 
 The repository also builds `chim_probe`, a small standalone program that runs
 the same connection code outside Skyrim.
@@ -17,10 +19,13 @@ immutable commits:
 | --- | --- | --- |
 | cpp-httplib (v0.61.0, MIT) | https://github.com/yhirose/cpp-httplib | `e4b38653876821e2c7687decc1f27b1f2a4563e2` |
 | CommonLibSSE-NG (MIT, plugin only) | https://github.com/CharmedBaryon/CommonLibSSE-NG | `b93280e832f263dbef44e44cbe2936622a02f91a` |
+| nlohmann/json (v3.12.0, MIT, header-only) | https://github.com/nlohmann/json | `55f93686c01528224f448c19128836e7df245f72` |
 
 CommonLibSSE-NG needs `spdlog` and `rapidcsv`, installed through the vcpkg
 manifest (`vcpkg.json`, baseline `fc3f61366102c1f0d4547c06d03c523bb18c13a7`).
-`chim_probe` needs only cpp-httplib and a C++17 compiler.
+`chim_probe` needs only cpp-httplib, nlohmann/json and a C++17 compiler.
+For offline builds point FetchContent at local copies, e.g.
+`-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=<dir>` (likewise `..._HTTPLIB`, `..._COMMONLIBSSE`).
 
 Tools: Visual Studio 2022 with the C++ desktop workload (MSVC x64, its bundled
 CMake 3.24+ and vcpkg), and Git for FetchContent.
@@ -69,12 +74,20 @@ needed or shipped.
 ```ini
 [Connection]
 Url=ws://127.0.0.1/ws
+;ApiUrl=http://127.0.0.1:18079
 ```
 
 The default `ws://127.0.0.1/ws` goes through the local Apache `/ws` proxy to
 the server's WebSocket on loopback port 8080. A missing file or key falls back
 to that default. Only `ws://` is compiled in; `wss://` URLs are rejected and
 logged as `ws_config_invalid`.
+
+`ApiUrl` is the HTTP base for S5a request fetches, `http://host[:port]` with no
+path. When unset it is `http://` plus the host and port of `Url`
+(`ws://127.0.0.1:18079/ws` gives `http://127.0.0.1:18079`). Set it when `Url`
+points straight at the backend WebSocket port. An invalid value disables
+request handling (`requests_disabled`) but not notification receipt. URLs in
+server messages are never used.
 
 ## Logs
 
@@ -89,6 +102,13 @@ flushed immediately. Events:
 - `dll_received` for every text frame: `probe_id=` and `client_id=` when found,
   `bytes=`, then `frame=` with the raw frame (control bytes shown as `\xNN`)
 - `ws_binary_ignored` for binary frames
+- S5a: `requests_enabled api_base=` / `requests_disabled reason=`,
+  `game_load_started`, `game_loaded`, `game_new` (with `load_generation=`),
+  `request_ready`, `request_duplicate_ignored`, `request_fetch_failed`,
+  `request_rejected reason=`, `request_handler_error`, `result_received`,
+  `query_capture_started`, `query_dropped`, `query_result_posted`,
+  `query_result_refused`, `query_result_post_failed`, `query_result_ack_mismatch`,
+  `query_result_unacknowledged` (all with `request_id=`; post events carry `attempt=`)
 
 Frames over 64 KiB, or text that is not valid UTF-8, close the connection
 (logged as `ws_disconnected`) and the client reconnects.
@@ -129,14 +149,86 @@ soon as it arrives.
 
 ```sh
 chim_probe ws://127.0.0.1:8080/ probe.log 60
+chim_probe ws://127.0.0.1:18079/ws probe.log 0                       # S5a: API derived as http://127.0.0.1:18079
+chim_probe ws://127.0.0.1:8080/ probe.log 0 http://127.0.0.1:18081    # direct backend, explicit API base
 ```
 
-It runs for the given seconds (1–86400) or until Ctrl+C, logs receipts as
-`cli_received`, and records `cli_stopped stop_ms=` for the bounded stop. A
+It runs for the given seconds (1–86400; 0 or omitted = until Ctrl+C), logs
+receipts as `cli_received`, and records `cli_stopped stop_ms=` for the bounded
+stop. It uses the same request handling as the DLL, but answers every
+`game.player_location` query with the failure `NOT_IN_GAME` ("chim_probe is
+not Skyrim; no location was captured"); it never reports coordinates. A
 `cli_received` line proves server-to-C++ delivery only. Skyrim delivery is
 proven only by a `dll_received` line in the game's `chim.log`.
+
+## Stored requests (S5a)
+
+Exact contract: [`docs/s5a-protocol.md`](docs/s5a-protocol.md) (identical copy
+in ChimServer). Server setup and the CLI that creates requests are in the
+ChimServer README.
+
+1. A `request.ready` notification carries only `request_id`. The network
+   worker fetches `GET {ApiBase}/api/v1/requests/{request_id}` (2 s connect,
+   2 s per read/write, 3 s total, 16 KiB body, no redirects) and checks
+   `schema`, `request_id`, `kind`, `status` and `client_id` with a real JSON
+   parser before acting.
+2. `diagnostic.result`: logs `result_received request_id=... payload=...`.
+   The payload is inert text, never a command.
+3. `game.player_location`: only if the row's `client_id` is this connection's
+   welcome ID, its status is `pending` and at least 500 ms remain. The worker
+   schedules one read-only task through the SKSE task interface and waits at
+   most 2 s (less if the deadline is nearer). The task checks the load
+   generation, loaded state, Main Menu / Loading Menu, player and cell before
+   reading anything, then copies cell, worldspace and location form IDs and
+   names plus x/y/z into plain values. The worker then posts
+   `POST {ApiBase}/api/v1/game/requests/{request_id}/result`.
+4. Failures are reported, never disguised as coordinates: `GAME_NOT_READY`
+   (main menu, loading, no cell, or no game loaded when the notification
+   arrived), `LOAD_CHANGED` (a load began after the notification arrived,
+   including during the fetch, or before the task ran), `CAPTURE_TIMEOUT` (game thread did not run it within the
+   wait), `CAPTURE_BUSY` (an earlier task is still queued; at most one is
+   queued), `INTERNAL_ERROR`.
+5. A query ID is remembered (last 64 IDs, oldest evicted first, process
+   lifetime) before capture, so a repeated `request.ready` is logged as
+   `request_duplicate_ignored` and does not capture again while the ID is
+   retained. The one captured body is posted at most 3 times (same bytes,
+   never re-captured) when the acknowledgement is lost or the app answers
+   502/503/504, all within the local deadline; `query_result_posted` is
+   logged only for a 200 whose `request` echoes this ID, client, status and
+   result/error. Queries are never replayed after reconnect or
+   restart: the new connection has a new `client_id`, so old rows fail the
+   target check and expire.
+
+All HTTP and the capture wait run on the single network worker, so WebSocket
+receipt pauses while a request is handled: worst case about 3 s (fetch) + 2 s
+(capture) + 3 x 3 s (posts) + 0.5 s (backoff), and never past the query's
+local deadline once captured. A closed socket is only noticed after that
+returns; it does not cancel a request in progress. The game thread only runs the short read-only task and
+never waits for the worker, HTTP, sockets or the database.
+
+### Game test (needs a user to launch Skyrim)
+
+1. Deploy `chim.dll` and a `chim.ini` with `Url=ws://127.0.0.1:18079/ws`; the
+   API base is then `http://127.0.0.1:18079`. Check `requests_enabled` in
+   `chim.log`.
+2. At the main menu, take the welcome `client_id` from `chim.log` and run
+   `php bin/chim-request.php location menu-0001 <client_id>` in ChimServer.
+   Expect `query_result_posted ... status=failed error_code=GAME_NOT_READY`
+   and `show menu-0001` reporting `failed`.
+3. Load a save, wait in the world, then `location world-0001 <client_id>`:
+   expect `status=completed` and real cell/worldspace/position in
+   `show world-0001`. Compare with the in-game location.
+4. Stale protection: `renotify` of a query is refused by the server. Restart
+   the relay so the DLL reconnects with a new `client_id`, then create a query
+   for the previous `client_id`: the relay answers 404 `unknown_target`, the
+   row stays pending, `show` reads `expired` after its TTL, and `chim.log`
+   shows no capture for it. A row fetched by a connection it is not bound to
+   is logged `request_rejected reason=wrong_target`. A load started while a
+   capture is queued reports `LOAD_CHANGED` or `CAPTURE_TIMEOUT`.
+
+`chim_probe` results are not game evidence.
 
 ## Licensing
 
 This repository does not yet declare a license. Fetched dependencies keep
-their own licenses (both MIT at the pinned commits).
+their own licenses (all MIT at the pinned commits).
