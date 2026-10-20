@@ -228,7 +228,71 @@ never waits for the worker, HTTP, sockets or the database.
 
 `chim_probe` results are not game evidence.
 
+## Basic Prisma chat (S6)
+
+With PrismaUI installed, look at a loaded, living NPC nearby and press F8
+(DirectInput 66; `[Chat] ToggleKey` in `chim.ini` changes it). A compact
+panel (`Data/PrismaUI/views/CHIM4/chat.html`, maintained separately) opens
+for exactly that NPC: there is no nearest-NPC fallback and no way to enter a
+reference. Type one line (at most 500 characters, no control characters),
+press Enter to send, Cancel to stop a pending reply, Escape or Close to leave.
+A different NPC needs closing and reopening. Without PrismaUI the key only
+shows a short notice and `chat_disabled reason=prisma_missing` is logged.
+
+- The DLL acquires the PrismaUI V1 API at DataLoaded, creates one hidden view,
+  and shows/focuses it (`Focus(view, false, false)`, mouse usable) only after
+  DOM-ready and only if no other view holds focus. It never opens over the
+  main/loading menu, console, dialogue, inventory, container, barter, magic,
+  map, journal or other blocking menus, and closes when one opens.
+- The page talks to the DLL only through `window.chim4ChatCommand(json)`
+  (`action` send/cancel/close, `session`, `text` for send) and receives
+  complete snapshots through `window.chim4ChatRender(json)` (`session`,
+  monotonic `revision`, `visible`, `target`, `status`, `message`, the last 50
+  `messages`, `canSend`, `canCancel`). The page never supplies targets, rids
+  or fences; stale-session, malformed or oversized commands are dropped.
+- One chat worker posts `POST /api/v1/dialogue/request` with fences from one
+  native context snapshot and a `chat_` + random turn ID, polls
+  `GET /api/v1/dialogue/turns/{id}` at most twice per second while that turn
+  is live, and posts `POST /api/v1/dialogue/cancel` with the original fences
+  after a cancel, close, invalidation, timeout or unknown submission outcome.
+  One 60 s deadline starts before the first POST; returned `expires_in_ms`
+  values only shorten it. Acknowledgements and status bodies count only when
+  their schema, turn ID, fences, target, text and turn revision match the
+  submission. A transport error or 502/503/504 re-sends the same request ID
+  (at most three POSTs), but not after a local cancel. One request at a time;
+  a cancelled request is never resubmitted under a new ID.
+- A reply is shown only by the existing game-thread presentation path, after
+  its fence, target, deadline and claim checks, and only in the panel session
+  that owns that exact turn. `chat_` turns never fall back to the console/HUD
+  presentation used for diagnostic turns.
+- Load, new game, cell change, disconnect/reconnect and blocking menus close
+  the panel at once, suppress its pending turn and release the focus.
+
+Logged as `chat_view_created`, `chat_view_ready`, `chat_opened`,
+`chat_submitted`, `chat_request_accepted`/`_refused`/`_failed`/`_ack_mismatch`,
+`chat_poll_mismatch`, `chat_cancelled`, `chat_cancel_posted` (server confirmed)
+or `chat_cancel_unconfirmed`/`_refused`/`_failed`, `chat_closed reason=...` and
+`chat_settled outcome=...`. In-game focus, hotkey, menu and rendering behavior
+is not yet verified in Skyrim.
+
+## Native voiced replies (S7)
+
+A reply whose turn carries `reply.speech` is shown as text and spoken by the
+target NPC: the DLL downloads the WAV from the exact server route, checks its
+size, SHA-256 and strict PCM16 mono format, plays it through the engine at the
+NPC, and reports `spoken`/`not_spoken` to the server. Details, fences, the
+completion rule and engine unknowns: [docs/s7-voice.md](docs/s7-voice.md).
+
+Status: built and checked offline only (external probes against loopback
+mocks with a mock engine). Engine playback is not yet proven in Skyrim, and NPC
+lip sync is **not** implemented.
+
 ## Licensing
+
+`src/PrismaUI_API.h` is the PrismaUI modder API header, copied unmodified from
+the PrismaUI SDK as distributed with the CHIM plugin source
+(`CHIM/Plugin/PrismaUI_API.h`); its header invites modders to copy it. Only
+that API declaration is reused.
 
 This repository does not yet declare a license. Fetched dependencies keep
 their own licenses (all MIT at the pinned commits).

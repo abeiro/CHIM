@@ -1,0 +1,795 @@
+// The PrismaUI chat panel (see ChatPanel.h): panel state, view and focus, the chat key,
+// page commands, worker results and the presentation of owned chat replies.
+
+#include "features/chat/ChatPanel.h"
+
+#include "core/DisplayText.h"
+#include "skyrim/ActorTargeting.h"
+#include "skyrim/SkseTasks.h"
+
+// PrismaUI_API.h is the unmodified PrismaUI modder SDK header; it resolves
+// PrismaUI.dll with GetModuleHandle(L"..."), so the wide-character variant is
+// selected for that header only (this target is not built with UNICODE).
+#ifndef NOMINMAX
+#    define NOMINMAX
+#endif
+#include <Windows.h>
+#undef GetModuleHandle
+#define GetModuleHandle GetModuleHandleW
+#include "PrismaUI_API.h"
+#undef GetModuleHandle
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <utility>
+
+namespace chim {
+    namespace {
+        constexpr auto        CHAT_VIEW_PATH = "CHIM4/chat.html";
+        constexpr auto        CHAT_RENDER_FUNCTION = "chim4ChatRender";
+        constexpr auto        CHAT_COMMAND_FUNCTION = "chim4ChatCommand";
+        constexpr int         MAX_QUEUED_CHAT_COMMANDS = 4;
+        constexpr std::size_t MAX_CHAT_SPEAKER_BYTES = 128;
+        constexpr std::size_t MAX_CHAT_LINE_BYTES = 2048;
+    }
+
+    ChatPanel* ChatPanel::memberInstance = nullptr;
+
+    // Called once at plugin load, before any Prisma or context callback is registered, so
+    // every static callback finds the instance.
+    ChatPanel::ChatPanel(GameState& argGameState, GameContext& argContext, GameVoice& argVoice, Log& argLog, void (*argRunDeferred)()) :
+        memberGameState(argGameState), memberContext(argContext), memberVoice(argVoice), memberLog(argLog), memberRunDeferred(argRunDeferred) {
+        memberInstance = this;
+    }
+
+    // Prisma thread: forwards to the one instance.
+    void ChatPanel::domReadyCallback(std::uint64_t argView) {
+        if (memberInstance) {
+            memberInstance->onDomReady(argView);
+        }
+    }
+
+    // Prisma listener thread: forwards to the one instance.
+    void ChatPanel::commandCallback(const char* argArgument) {
+        if (memberInstance) {
+            memberInstance->onCommand(argArgument);
+        }
+    }
+
+    // Any thread: forwards to the one instance.
+    void ChatPanel::contextChangedCallback() {
+        if (memberInstance) {
+            memberInstance->onContextChanged();
+        }
+    }
+
+    // Keeps at most MAX_CHAT_LINES; the caller holds memberMutex.
+    void ChatPanel::addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText) {
+        argState.lines.push_back({ argState.nextLine++, argNpc, DisplayText::copy(argSpeaker, MAX_CHAT_SPEAKER_BYTES, true),
+            DisplayText::copy(argText, MAX_CHAT_LINE_BYTES, true) });
+        while (argState.lines.size() > MAX_CHAT_LINES) {
+            argState.lines.pop_front();
+        }
+    }
+
+    // Game thread. Sends one complete snapshot; the revision only increases.
+    // It copies the panel state under memberMutex and calls the page only after the lock is released.
+    void ChatPanel::render() {
+        if (!memberPrisma || !memberView || !memberDomReady) {
+            return;
+        }
+        ChatView view;
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            s.revision = (std::min)(s.revision + 1, MAX_CHAT_TOKEN);
+            view.session = s.session;
+            view.revision = s.revision;
+            view.visible = s.session != 0;
+            if (s.session != 0) {
+                view.hasTarget = true;
+                view.targetRid = s.rid;
+                view.targetName = s.name;
+                view.status = s.status;
+                view.message = s.message;
+                view.lines = s.lines;
+                view.canSend = s.activeTurn.empty() && s.cancellingTurn.empty() && s.workerTurn.empty() && s.voiceTurn.empty();
+                view.canCancel = !s.activeTurn.empty() && s.status == "sending";
+            }
+        }
+        const auto json = renderChatJson(view);
+        memberPrisma->InteropCall(memberView, CHAT_RENDER_FUNCTION, json.c_str());
+    }
+
+    // Any thread. At most one render task is queued at a time.
+    void ChatPanel::requestRender() {
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks || memberRenderQueued.exchange(true)) {
+            return;
+        }
+        try {
+            tasks->AddTask([this]() {
+                memberRenderQueued = false;
+                render();
+            });
+        } catch (...) {
+            // A later request may queue again; until then the snapshot is owed.
+            memberRenderQueued = false;
+            memberRenderOwed = true;
+            SkseTasks::reportEnqueueFailure("chat_render");
+        }
+    }
+
+    // Game thread. Releases only the focus this plugin took.
+    void ChatPanel::releaseFocus() {
+        if (!memberPrisma || !memberView) {
+            return;
+        }
+        if (memberFocused) {
+            memberFocused = false;
+            memberPrisma->Unfocus(memberView);
+        }
+        if (!memberPrisma->IsHidden(memberView)) {
+            memberPrisma->Hide(memberView);
+        }
+    }
+
+    // Game thread. Suppresses the owned turn at once, invalidates the session,
+    // releases focus and schedules the server cancellation. The worker keeps
+    // the cancelled submission until its cancellation was attempted.
+    void ChatPanel::close(const char* argReason) {
+        std::string   turn;
+        std::string   voice;
+        std::uint64_t turnRevision = 0;
+        bool          wasOpen = false;
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            wasOpen = s.session != 0;
+            turn = std::move(s.activeTurn);
+            turnRevision = s.activeRevision;
+            voice = std::move(s.voiceTurn);
+            s.voiceTurn.clear();
+            s.session = 0;
+            s.activeTurn.clear();
+            s.activeText.clear();
+            s.activeRevision = 0;
+            s.cancellingTurn.clear();
+            s.lines.clear();
+            s.status = "idle";
+            s.message.clear();
+            s.rid = 0;
+            s.name.clear();
+        }
+        memberOpen = false;
+        if (!turn.empty()) {
+            if (memberWorker) {
+                memberWorker->cancel(turn);
+            }
+            if (turnRevision != 0) {
+                memberContext.cancelTurn(turnRevision);
+            }
+        }
+        if (!voice.empty()) {
+            memberVoice.stopTurn(voice, "cancelled");
+        }
+        releaseFocus();
+        render();
+        if (wasOpen) {
+            memberLog.write("chat_closed", std::string("reason=") + argReason + (turn.empty() ? "" : " suppressed_turn_id=" + turn));
+        }
+    }
+
+    // Game thread: compares the context the panel was opened in with the current one.
+    void ChatPanel::checkContext() {
+        if (!memberOpen.load()) {
+            return;
+        }
+        std::uint64_t opened = 0;
+        {
+            std::lock_guard lock(memberMutex);
+            opened = memberChat.contextRevision;
+        }
+        if (memberContext.revision() != opened || !memberContext.ready()) {
+            close("context_changed");
+        } else if (GameState::blockingMenuOpen()) {
+            close("menu");
+        }
+    }
+
+    // Any thread (GameContext listener). At most one check task is queued.
+    void ChatPanel::onContextChanged() {
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!memberOpen.load() || !tasks || memberCheckQueued.exchange(true)) {
+            return;
+        }
+        try {
+            tasks->AddTask([this]() {
+                memberCheckQueued = false;
+                checkContext();
+            });
+        } catch (...) {
+            // A later change may queue again; until then the check is owed.
+            memberCheckQueued = false;
+            memberCheckOwed = true;
+            SkseTasks::reportEnqueueFailure("chat_context_check");
+        }
+    }
+
+    // Game thread: only an opening blocking menu closes an open panel.
+    void ChatPanel::onMenu(std::string_view argMenu, bool argOpening) {
+        if (argOpening && memberOpen.load() && GameState::isBlockingMenu(argMenu)) {
+            close("menu");
+        }
+    }
+
+    // Game thread: the exact actor is used; there is no fallback.
+    const char* ChatPanel::targetFailure(RE::Actor* argActor, ReferenceProvenance& argProvenance) {
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!argActor || !player || argActor == player) {
+            return "Look at a nearby person and press the chat key to talk.";
+        }
+        if (argActor->IsDead() || argActor->IsDisabled() || argActor->IsDeleted() || !argActor->Is3DLoaded() || ActorTargeting::targetReach(player, argActor) < 0.0f) {
+            return "That person cannot talk right now.";
+        }
+        if (ActorTargeting::referenceProvenance(argActor, argProvenance) != nullptr) {
+            return "CHIM cannot identify that person reliably.";
+        }
+        return nullptr;
+    }
+
+    // Game thread: opens the panel for the actor under the crosshair. It needs PrismaUI, a
+    // loaded page, a running chat worker, a ready and connected context and a valid target;
+    // otherwise a short notice says why. A context change that races the opening closes the
+    // panel again before it is shown or takes focus.
+    void ChatPanel::openPanel() {
+        if (!memberPrisma || !memberView) {
+            if (!memberMissingLogged) {
+                memberMissingLogged = true;
+                memberLog.write("chat_unavailable", "reason=prisma_missing");
+            }
+            RE::DebugNotification("CHIM chat needs PrismaUI.", nullptr, false);
+            return;
+        }
+        if (!memberDomReady) {
+            RE::DebugNotification("CHIM chat is still loading.", nullptr, false);
+            return;
+        }
+        if (!memberWorker) {
+            RE::DebugNotification("CHIM chat is unavailable: check the server address in chim.ini.", nullptr, false);
+            return;
+        }
+        if (!memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
+            return;
+        }
+        if (memberPrisma->HasAnyActiveFocus()) {
+            memberLog.write("chat_open_refused", "reason=other_view_focused");
+            return;
+        }
+        const auto context = memberContext.snapshot();
+        if (!context.ready || context.clientId.empty()) {
+            RE::DebugNotification("CHIM is not connected to the server.", nullptr, false);
+            return;
+        }
+        auto*               pick = RE::CrosshairPickData::GetSingleton();
+        const auto          ref = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        auto*               actor = ref ? ref->As<RE::Actor>() : nullptr;
+        ReferenceProvenance provenance;
+        if (const char* failure = targetFailure(actor, provenance)) {
+            RE::DebugNotification(failure, nullptr, false);
+            return;
+        }
+        auto*      player = RE::PlayerCharacter::GetSingleton();
+        const auto name = ActorTargeting::textOrNull(actor->GetDisplayFullName());
+        const auto playerName = ActorTargeting::textOrNull(player->GetDisplayFullName());
+        memberSessionCounter = memberSessionCounter >= MAX_CHAT_TOKEN ? 1 : memberSessionCounter + 1;
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            s.session = memberSessionCounter;
+            s.contextRevision = context.revision;
+            s.rid = actor->GetFormID();
+            s.provenance = provenance;
+            s.name = DisplayText::copy(name.value_or("Unknown"), MAX_CHAT_SPEAKER_BYTES, true);
+            s.playerName = playerName.value_or("You");
+            s.lines.clear();
+            s.activeTurn.clear();
+            s.activeText.clear();
+            s.activeRevision = 0;
+            s.cancellingTurn.clear();
+            s.voiceTurn.clear();
+            s.status = "idle";
+            s.message = s.workerTurn.empty() ? std::string() : "Finishing the previous request...";
+        }
+        memberOpen = true;
+        // A context change between the snapshot and memberOpen was skipped by
+        // onContextChanged(); later ones see the panel open and queue a
+        // check. Re-check before the panel is shown or takes focus.
+        if (!memberContext.isCurrent(context.revision)) {
+            close("context_changed");
+            return;
+        }
+        render();
+        memberPrisma->Show(memberView);
+        if (!memberPrisma->Focus(memberView, false, false)) {
+            memberLog.write("chat_open_refused", "reason=focus_failed");
+            close("focus_failed");
+            return;
+        }
+        memberFocused = true;
+        char rid[9]{};
+        std::snprintf(rid, sizeof(rid), "%08X", actor->GetFormID());
+        memberLog.write("chat_opened", std::string("target_rid=") + rid + " context_revision=" + std::to_string(context.revision));
+    }
+
+    // Game thread, from the chat key. Deferred work runs first, so a page
+    // whose DOM-ready task was lost is no longer reported as loading.
+    void ChatPanel::toggle() {
+        // Read first: a deferred context check may close the panel, and the
+        // key press must then not reopen it.
+        const bool open = memberOpen.load();
+        memberRunDeferred();
+        if (open) {
+            close("hotkey");
+        } else {
+            openPanel();
+        }
+    }
+
+    // Game thread: the error is shown until the next command or result.
+    void ChatPanel::refuse(const char* argMessage) {
+        {
+            std::lock_guard lock(memberMutex);
+            memberChat.status = "error";
+            memberChat.message = argMessage;
+        }
+        render();
+    }
+
+    // Game thread: sends the player's text for the panel's target. The context, game state
+    // and target identity are checked again first, and the panel owns the turn before the
+    // worker gets it, so an immediate acceptance finds it. Any refusal keeps the panel open
+    // with an error message, and the page keeps the draft.
+    void ChatPanel::send(const std::string& argText) {
+        std::uint32_t       rid = 0;
+        ReferenceProvenance expected;
+        std::uint64_t       opened = 0;
+        {
+            std::lock_guard lock(memberMutex);
+            if (!memberChat.activeTurn.empty() || !memberChat.cancellingTurn.empty() || !memberChat.workerTurn.empty()) {
+                // Busy: the UI disables Send, so this is a stale or repeated command.
+                return;
+            }
+            rid = memberChat.rid;
+            expected = memberChat.provenance;
+            opened = memberChat.contextRevision;
+        }
+        const auto context = memberContext.snapshot();
+        if (context.revision != opened || !context.ready) {
+            close("context_changed");
+            return;
+        }
+        if (context.clientId.empty()) {
+            refuse("CHIM is not connected to the server.");
+            return;
+        }
+        if (!memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
+            refuse("The game is not ready.");
+            return;
+        }
+        auto*               form = RE::TESForm::LookupByID(rid);
+        auto*               actor = form ? form->As<RE::Actor>() : nullptr;
+        ReferenceProvenance current;
+        if (targetFailure(actor, current) != nullptr || DisplayText::asciiLower(current.plugin) != DisplayText::asciiLower(expected.plugin) || current.localFormId != expected.localFormId) {
+            refuse("This person is no longer available. Close the chat and open it again.");
+            return;
+        }
+        ChatSubmission submission;
+        submission.turnId = std::string(CHAT_TURN_PREFIX) + randomHexId();
+        submission.context = context;
+        submission.targetRid = rid;
+        submission.text = argText;
+        {
+            // Owned before submission, so an immediate acceptance finds it.
+            std::lock_guard lock(memberMutex);
+            memberChat.activeTurn = submission.turnId;
+            memberChat.activeText = argText;
+            memberChat.activeRevision = 0;
+            memberChat.workerTurn = submission.turnId;
+            memberChat.status = "sending";
+            memberChat.message = "Sending...";
+        }
+        const auto turnId = submission.turnId;
+        if (!memberWorker->submit(std::move(submission))) {
+            {
+                std::lock_guard lock(memberMutex);
+                memberChat.activeTurn.clear();
+                memberChat.activeText.clear();
+                memberChat.workerTurn.clear();
+            }
+            refuse("Please wait for the current request to finish.");
+            return;
+        }
+        memberLog.write("chat_submitted", "turn_id=" + turnId + " context_revision=" + std::to_string(context.revision));
+        render();
+    }
+
+    // Game thread: cancels the panel's live turn at once. The worker is told to cancel it on
+    // the server, the turn is cancelled locally and its voice is stopped if it is playing.
+    // The panel shows "Cancelling..." until the worker settles, or "Request cancelled." when
+    // only the playback was left.
+    void ChatPanel::cancel() {
+        std::string   turn;
+        std::uint64_t turnRevision = 0;
+        bool          voiced = false;
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            if (s.activeTurn.empty() || s.status != "sending") {
+                return;
+            }
+            turn = std::move(s.activeTurn);
+            turnRevision = s.activeRevision;
+            voiced = s.voiceTurn == turn;
+            s.activeTurn.clear();
+            s.activeText.clear();
+            s.activeRevision = 0;
+            s.voiceTurn.clear();
+            if (s.workerTurn == turn) {
+                s.cancellingTurn = turn;
+                s.status = "cancelling";
+                s.message = "Cancelling...";
+            } else {
+                // The worker already settled (a voiced reply whose status poll
+                // ended first): only the local playback remained.
+                s.status = "cancelled";
+                s.message = "Request cancelled.";
+            }
+        }
+        memberWorker->cancel(turn);
+        if (turnRevision != 0) {
+            memberContext.cancelTurn(turnRevision);
+        }
+        if (voiced) {
+            memberVoice.stopTurn(turn, "cancelled");
+        }
+        memberLog.write("chat_cancelled", "turn_id=" + turn);
+        render();
+    }
+
+    // Game thread: one copied UI command. Deferred work runs first, so a
+    // voice end that could not be queued settles before Send or Cancel.
+    void ChatPanel::applyCommand(const std::string& argJson) {
+        memberRunDeferred();
+        const auto    command = parseChatCommand(argJson);
+        std::uint64_t session = 0;
+        {
+            std::lock_guard lock(memberMutex);
+            session = memberChat.session;
+        }
+        if (command.action == ChatAction::INVALID) {
+            memberLog.write("chat_command_rejected", "reason=malformed");
+            return;
+        }
+        if (session == 0 || command.session != session) {
+            memberLog.write("chat_command_rejected", "reason=stale_session");
+            return;
+        }
+        switch (command.action) {
+        case ChatAction::SEND:
+            send(command.text);
+            break;
+        case ChatAction::CANCEL:
+            cancel();
+            break;
+        default:
+            close("ui_close");
+            break;
+        }
+    }
+
+    // Prisma listener thread: copies at most MAX_CHAT_COMMAND_BYTES and queues
+    // at most MAX_QUEUED_CHAT_COMMANDS game-thread tasks.
+    void ChatPanel::onCommand(const char* argArgument) {
+        if (!argArgument) {
+            return;
+        }
+        const auto length = strnlen(argArgument, MAX_CHAT_COMMAND_BYTES + 1);
+        if (length > MAX_CHAT_COMMAND_BYTES) {
+            memberLog.write("chat_command_rejected", "reason=oversized");
+            return;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            return;
+        }
+        if (memberCommandsQueued.fetch_add(1) >= MAX_QUEUED_CHAT_COMMANDS) {
+            --memberCommandsQueued;
+            memberLog.write("chat_command_rejected", "reason=queue_full");
+            return;
+        }
+        try {
+            tasks->AddTask([this, command = std::string(argArgument, length)]() {
+                --memberCommandsQueued;
+                applyCommand(command);
+            });
+        } catch (...) {
+            // The command is dropped, not replayed: the page keeps the draft until
+            // its submit guard expires, and the owed render resynchronises it.
+            --memberCommandsQueued;
+            memberRenderOwed = true;
+            SkseTasks::reportEnqueueFailure("chat_command");
+        }
+    }
+
+    // Game thread: the page of this view finished loading. Only the current view
+    // is marked ready, once.
+    void ChatPanel::domReady(std::uint64_t argView) {
+        if (argView != memberView || memberDomReady) {
+            return;
+        }
+        memberDomReady = true;
+        memberLog.write("chat_view_ready");
+        render();
+    }
+
+    // Prisma thread: queues domReady(). If that fails, the view is kept
+    // for the recovery step, so the panel does not stay "still loading".
+    void ChatPanel::onDomReady(std::uint64_t argView) {
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            memberDomReadyDeferred = argView;
+            SkseTasks::reportEnqueueFailure("chat_dom_ready");
+            return;
+        }
+        try {
+            tasks->AddTask([this, argView]() { domReady(argView); });
+        } catch (...) {
+            memberDomReadyDeferred = argView;
+            SkseTasks::reportEnqueueFailure("chat_dom_ready");
+        }
+    }
+
+    // Chat worker thread: an accepted result records the server revision and the player's
+    // line; a settled result releases the worker turn and sets the panel status and message.
+    // A voiced turn that is still being spoken is left to its playback.
+    void ChatPanel::onWorkerResult(const ChatResult& argResult) {
+        std::uint64_t suppressedRevision = 0;
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            const bool      owned = !s.activeTurn.empty() && s.activeTurn == argResult.turnId;
+            if (argResult.stage == ChatResult::Stage::ACCEPTED) {
+                if (!owned) {
+                    // Cancelled or closed before acceptance: also fence it locally.
+                    suppressedRevision = argResult.turnRevision;
+                } else if (s.activeRevision == 0) {
+                    s.activeRevision = argResult.turnRevision;
+                    addLine(s, false, s.playerName, s.activeText);
+                    s.message = "Waiting for a reply...";
+                }
+            } else {
+                if (s.workerTurn == argResult.turnId) {
+                    s.workerTurn.clear();
+                }
+                const auto& outcome = argResult.outcome;
+                const auto  detail = argResult.detail.empty() ? std::string() : " (" + argResult.detail + ")";
+                if (owned && s.voiceTurn == argResult.turnId) {
+                    // The reply is still being spoken here: only the local playback
+                    // ends this turn, so a server status cannot re-enable Send.
+                } else if (owned) {
+                    s.activeTurn.clear();
+                    s.activeText.clear();
+                    s.activeRevision = 0;
+                    s.status = "error";
+                    if (outcome == "presented" || outcome == "spoken") {
+                        s.status = "idle";
+                        s.message.clear();
+                    } else if (outcome == "not_spoken") {
+                        s.message = "The reply could not be spoken" + detail + ".";
+                    } else if (outcome == "cancelled") {
+                        s.status = "cancelled";
+                        s.message = "Request cancelled.";
+                    } else if (outcome == "refused_rate") {
+                        s.message = "Too many messages. Wait a moment and send again.";
+                    } else if (outcome == "refused_stale") {
+                        s.message = "The game changed before the message was accepted. Send again.";
+                    } else if (outcome == "refused") {
+                        s.message = "The server refused the message" + detail + ".";
+                    } else if (outcome == "unreachable") {
+                        s.message = "Could not reach the CHIM server.";
+                    } else if (outcome == "timeout") {
+                        s.message = "No reply arrived in time.";
+                    } else if (outcome == "failed") {
+                        s.message = "No reply was generated" + detail + ".";
+                    } else if (outcome == "not_presented") {
+                        s.message = "The reply could not be shown" + detail + ".";
+                    } else {
+                        s.message = "The request ended" + detail + ".";
+                    }
+                } else if (!s.cancellingTurn.empty() && s.cancellingTurn == argResult.turnId) {
+                    s.cancellingTurn.clear();
+                    s.status = "cancelled";
+                    s.message = "Request cancelled.";
+                } else if (s.session != 0 && s.activeTurn.empty() && s.cancellingTurn.empty() && s.status == "idle") {
+                    // A previous session's request settled: the panel can send now.
+                    s.message.clear();
+                }
+            }
+        }
+        if (suppressedRevision != 0) {
+            memberContext.cancelTurn(suppressedRevision);
+        }
+        if (memberOpen.load()) {
+            requestRender();
+        }
+    }
+
+    // Game thread (GameDialogueSource): read under memberMutex.
+    bool ChatPanel::ownsTurn(const std::string& argTurnId, std::uint32_t argRid) {
+        std::lock_guard lock(memberMutex);
+        return memberChat.session != 0 && memberChat.activeTurn == argTurnId && memberChat.rid == argRid;
+    }
+
+    // Game thread (GameVoice): read under memberMutex.
+    bool ChatPanel::ownsVoice(const std::string& argTurnId, std::uint32_t argRid) {
+        std::lock_guard lock(memberMutex);
+        return memberChat.session != 0 && memberChat.voiceTurn == argTurnId && memberChat.activeTurn == argTurnId && memberChat.rid == argRid;
+    }
+
+    // Game thread: only a sending panel that owns this spoken turn shows "Speaking...".
+    void ChatPanel::voiceStarted(const std::string& argTurnId) {
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            if (s.session == 0 || s.voiceTurn != argTurnId || s.status != "sending") {
+                return;
+            }
+            s.message = "Speaking...";
+        }
+        render();
+    }
+
+    // Game thread: the voice of argTurnId settled. Applies only to the panel
+    // session that still owns it; a closed or reopened panel is never touched.
+    void ChatPanel::voiceEnded(const std::string& argTurnId, bool argSpoken, const std::string& argReason) {
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            if (s.session == 0 || s.voiceTurn.empty() || s.voiceTurn != argTurnId) {
+                return;
+            }
+            s.voiceTurn.clear();
+            if (s.activeTurn == argTurnId) {
+                s.activeTurn.clear();
+                s.activeText.clear();
+                s.activeRevision = 0;
+                if (argSpoken) {
+                    s.status = "idle";
+                    s.message = s.workerTurn.empty() ? std::string() : "Finishing the previous request...";
+                } else {
+                    s.status = "error";
+                    s.message = "The reply could not be spoken (" + DisplayText::copy(argReason, 40) + ").";
+                }
+            }
+        }
+        render();
+    }
+
+    // Game thread, from presentDialogue() after its fence, deadline and
+    // target checks. Shows the reply only in the panel session that owns this
+    // exact turn and target, and only after claimPresentation() succeeds.
+    // Anything else is refused and never falls back to the HUD.
+    PresentOutcome ChatPanel::present(const TurnFences& argFences, std::uint32_t argRid, const std::string& argSpeaker, const std::string& argText,
+        bool argVoiced) {
+        PresentOutcome outcome;
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            if (s.session == 0 || s.activeTurn != argFences.turnId || s.rid != argRid || s.contextRevision != argFences.contextRevision) {
+                outcome.reason = "CANCELLED";
+                return outcome;
+            }
+            const auto claim = argVoiced ? memberContext.claimVoicedPresentation(argFences.contextRevision, argFences.turnRevision)
+                                         : memberContext.claimPresentation(argFences.contextRevision, argFences.turnRevision);
+            switch (claim) {
+            case GameContext::Claim::CLAIMED:
+                break;
+            case GameContext::Claim::CONTEXT_CHANGED:
+                outcome.reason = "CONTEXT_CHANGED";
+                return outcome;
+            case GameContext::Claim::SUPERSEDED:
+                outcome.reason = "TURN_SUPERSEDED";
+                return outcome;
+            default:
+                outcome.reason = "CANCELLED";
+                return outcome;
+            }
+            if (s.activeRevision == 0) {
+                // The reply arrived before the acceptance result.
+                addLine(s, false, s.playerName, s.activeText);
+            }
+            addLine(s, true, argSpeaker, argText);
+            if (argVoiced) {
+                // The panel keeps owning the turn (Cancel stays available, Send
+                // stays off) until the local playback settles.
+                s.activeRevision = argFences.turnRevision;
+                s.voiceTurn = argFences.turnId;
+                s.status = "sending";
+                s.message = "Preparing voice...";
+            } else {
+                s.activeTurn.clear();
+                s.activeText.clear();
+                s.activeRevision = 0;
+                s.status = "idle";
+                s.message.clear();
+            }
+        }
+        outcome.presented = true;
+        render();
+        return outcome;
+    }
+
+    // Game thread: only a keyboard key-down of the configured key toggles the panel.
+    RE::BSEventNotifyControl ChatPanel::KeySink::ProcessEvent(RE::InputEvent* const* argEvent, RE::BSTEventSource<RE::InputEvent*>*) {
+        for (auto* event = argEvent ? *argEvent : nullptr; event; event = event->next) {
+            if (event->GetEventType() != RE::INPUT_EVENT_TYPE::kButton || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+                continue;
+            }
+            const auto* button = event->AsButtonEvent();
+            if (button && button->IsDown() && button->GetIDCode() == memberOwner.memberToggleKey) {
+                memberOwner.toggle();
+                break;
+            }
+        }
+        return RE::BSEventNotifyControl::kContinue;
+    }
+
+    // Game thread, at DataLoaded. The key sink is registered even without PrismaUI, so the
+    // chat key can explain why the panel is unavailable.
+    void ChatPanel::init(std::uint32_t argToggleKey) {
+        memberToggleKey = argToggleKey;
+        if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+            input->AddEventSink<RE::InputEvent*>(&memberKeySink);
+        }
+        memberSessionCounter = std::random_device{}() & 0x3FFFFFFFu;
+        memberPrisma = static_cast<PRISMA_UI_API::IVPrismaUI1*>(PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1));
+        if (!memberPrisma) {
+            memberLog.write("chat_disabled", "reason=prisma_missing");
+            return;
+        }
+        memberView = memberPrisma->CreateView(CHAT_VIEW_PATH, domReadyCallback);
+        if (!memberView || !memberPrisma->IsValid(memberView)) {
+            memberView = 0;
+            memberLog.write("chat_disabled", "reason=view_create_failed");
+            return;
+        }
+        memberPrisma->Hide(memberView);
+        memberPrisma->RegisterJSListener(memberView, CHAT_COMMAND_FUNCTION, commandCallback);
+        memberContext.setChangeListener(contextChangedCallback);
+        memberLog.write("chat_view_created", "toggle_key=" + std::to_string(argToggleKey) + " worker=" + (memberWorker ? "1" : "0"));
+    }
+
+    // Game thread: the DOM-ready keeps its own check and marks only the current view.
+    void ChatPanel::applyDeferredDomReady() {
+        if (const auto view = memberDomReadyDeferred.exchange(0); view != 0) {
+            domReady(view);
+        }
+    }
+
+    // Game thread: the check uses the current context and panel state.
+    void ChatPanel::applyDeferredCheck() {
+        if (memberCheckOwed.exchange(false)) {
+            checkContext();
+        }
+    }
+
+    // Game thread: the render sends the current snapshot.
+    void ChatPanel::applyDeferredRender() {
+        if (memberRenderOwed.exchange(false)) {
+            render();
+        }
+    }
+}

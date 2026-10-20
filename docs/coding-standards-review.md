@@ -1,0 +1,1019 @@
+# Coding standards review — CHIM_4 (C++ SKSE plugin)
+
+> **Guidance clarification:** The user has selected the supplied standards. New first-party code must follow them; no further naming/style decision is required. Recommendations below to seek a standards decision are superseded by root AGENTS.md. Existing-code migrations remain separate from this documentation and review pass. Mechanical counts and complexity thresholds are audit heuristics, not additional coding rules.
+
+- **Date:** 2026-10-19
+- **Reviewer:** Claude (Opus 5.5), static review only
+- **Checkout:** `MonoRepo/CHIM_4`, branch `unstable`, HEAD `f36cdee`, with the working tree as found: 10 modified tracked files and 10 untracked entries, including `src/chat.*`, `src/context.*`, `src/voice.*`, `src/json_http.h`, `src/PrismaUI_API.h` and `Data/PrismaUI/`.
+- **Standard:** [`coding_standards.txt`](../coding_standards.txt): general principles plus "C++ Coding Principles — Skyrim Mod DLL". Local clarifications are in [`AGENTS.md`](../AGENTS.md).
+- **Evidence (outside the repo):** `D:\build\chim4-coding-standards-20261019\`: file list, `cpp_audit.py` heuristic scanner and output, header-aware refinement, and grep results.
+
+> **This is a bounded audit, not a compliance certificate.** The plugin does not fully meet the written C++ standard. No code was changed, nothing was compiled, and the game was not launched. No dynamic, concurrency or in-game testing was done.
+
+## 1. Scope and coverage
+
+| Item | Value |
+|---|---|
+| `src/` files | 15 files, 6,619 lines |
+| First-party (excluding the supplied `src/PrismaUI_API.h`, 138 lines) | 14 files, 6,481 lines |
+| Mechanical checks (indentation, braces, header comment, naming, comments, threads/locks/atomics, raw `new`, `catch (...)`, SKSE task dispatch, macros, jargon, line length) | 14 / 14 first-party files (100 %) |
+| Function definitions found by the heuristic scanner | 216 |
+| Read in full by hand | `plugin.cpp` (1,970), `context.cpp` (315), `transport.h`, `json_http.h`, `PCH.h`: 2,398 lines |
+| Read in part by hand | `transport.cpp` (worker lifecycle and receive loop), `requests.cpp` (constants, worker lifecycle, capture and presentation call sites), `voice.cpp` (helpers, SHA-256, `VoicePlayer` lifecycle, dispatch and `process` loop), `chat.cpp` (worker `run`), `chat.h`, `voice.h` and `cli.cpp` headers: about 930 lines |
+| Mechanical checks only | `requests.h`, `context.h`, the rest of `requests.cpp`, `voice.cpp` and `chat.cpp` |
+| Total hand-read | about 3,330 of 6,481 first-party lines (about 51 %) |
+
+Deep execution paths read:
+
+1. Plugin load (`SKSEPluginLoad`, `plugin.cpp:1905-1970`).
+2. SKSE messages and menu/cell sinks feeding `GameContext`.
+3. The bounded game-thread task runner (`run_game_task`, `plugin.cpp:295-364`) used by location capture, dialogue capture and presentation.
+4. The chat panel lifecycle: Prisma listener thread → queued game-thread tasks → `ChatWorker` results.
+5. Voiced playback: `VoicePlayer` worker → `GameVoiceEngine` tasks → `voice_game_start`/`voice_game_step`.
+6. Start, stop and join of all five worker types.
+7. `GameContext` locking and claims.
+8. The `NotificationClient` receive loop and the `ContextPublisher` loop.
+
+Not audited: `Data/PrismaUI/views/CHIM4/*` (UI, out of scope), `CMakeLists.txt` beyond reading its settings, and the vendor header's internals.
+
+## 2. What already meets the standard (verified)
+
+- **Game-thread affinity is explicit and respected on the paths read.**
+  - Every `RE::` and PrismaUI call sits in an SKSE message handler, an event sink, or a task queued with `SKSE::GetTaskInterface()->AddTask`: `plugin.cpp:322, 919, 1017, 1308, 1324, 1848, 1862, 1878`.
+  - Prisma callbacks (`on_chat_command`, `on_chat_dom_ready`, `plugin.cpp:1288-1334`) only copy bounded data and queue tasks.
+  - Workers never touch engine objects.
+- **Bounded game-thread waits.** `run_game_task` (`plugin.cpp:295-364`) uses a shared `TaskSlot` and a compare-and-swap handshake, so exactly one of "task ran" and "worker abandoned" wins. The worker waits at most `a_wait + kTaskGrace`, and the game thread never waits on a worker.
+- **Lock discipline.**
+  - Mutex scopes are short.
+  - No lock is held across HTTP, Prisma or engine calls: `chat_render` copies under `g_chatMutex`, then calls `InteropCall` at `plugin.cpp:888-908`.
+  - `GameContext` listeners run outside its mutex (`context.cpp:50-57, 76-83`).
+  - The only nested order is `g_chatMutex` → `GameContext::_mutex` (`plugin.cpp:1472-1479`), and no reverse path was found.
+- **Single-flight task queues.** `g_taskQueued`, `g_chatRenderQueued`, `g_chatCheckQueued` and `g_voicePollQueued` are flags, and `g_chatCommandsQueued` is a counter with a limit of 4 (`plugin.cpp:146, 858-860, 1302, 1600`).
+- **Worker lifecycles.**
+  - Each `start()` catches `std::system_error` from `std::thread`: `transport.cpp:170-177`, `requests.cpp:375-381`, `context.cpp:210-216`, `voice.cpp:488-494`, `chat.cpp:393`.
+  - Each `stop()` sets the flag under the wait mutex, notifies and joins.
+  - Destructors call `stop()`.
+  - Copy operations are deleted on every worker class.
+- **RAII.** `std::shared_ptr` is used for cross-thread tickets and slots, and `std::optional` for game-thread voice state. Raw `new` appears only for process-lifetime objects in `SKSEPluginLoad`, and that is documented (section 6).
+- **No silent failures on the main paths.** Capture, presentation and voice failures become allowlisted codes (`plugin.cpp:715-726, 777-794`), and worker exceptions are logged (`requests.cpp:427`, `chat.cpp:487`, `voice.cpp:624`, `transport.cpp:298`, `context.cpp:306`).
+- **Headers and sources.** Declarations are in `.h` files and implementations in `.cpp` files. `json_http.h` is internal to `chim_transport` and documented (`json_http.h:3-4`).
+
+## 3. Confirmed violations
+
+Each entry gives the standard text, the evidence and its extent.
+
+### 3.1 Indentation uses tabs (formatting; all files)
+
+- **Standard:** "Use four spaces per indentation level. Never mix tabs and spaces."
+- **Evidence:** all 14 first-party files indent with tabs only, with 0 space-indented lines. For example, `plugin.cpp` has 1,825 tab-indented lines and `chat.cpp` 699. `CMakeLists.txt` also uses tabs. Tabs and spaces are never mixed, so the "never mix" part is met.
+
+> **Status 2026-10-19 (Batch 2, section 11):** resolved for the 14 first-party `src` files, which now have 0 tab characters. `CMakeLists.txt` was outside the batch and still uses tabs.
+
+### 3.2 Function and class braces are on their own line (formatting)
+
+- **Standard:** "Place opening braces on the same line for classes, methods, and control structures, following the project's PHP-style formatting."
+- **Evidence:** 216 of 216 function definitions found open the brace on the next line, for example `plugin.cpp:62-63` (`trim`) and `transport.cpp:144-145`. Every class and struct does the same, for example `plugin.cpp:191-192` (`MenuSink`) and `chat.h:125-126` (`ChatWorker`). Control statements already comply (`plugin.cpp:65`).
+
+> **Status 2026-10-19 (Batch 2, section 11):** resolved. Function, class, struct, enum and namespace braces and the one `case` label now open on the header line. The 43 remaining lone `{` lines are inner scope blocks, such as lock scopes, not headers.
+
+### 3.3 Naming does not follow the written convention (naming; whole codebase)
+
+- **Standard:** "PascalCase for classes and types, camelCase for methods and variables, and UPPER_SNAKE_CASE for constants and macros."
+- **Evidence:**
+  - Classes and types comply.
+  - The scanner found 154 snake_case functions and methods, and 0 camelCase, for example `read_config` (`plugin.cpp:81`), `run_game_task` (`:310`), `ChatWorker::wait_cancelled` (`chat.h:165`) and `GameContext::claim_presentation` (`context.cpp:153`).
+  - Constants use `kName`, for example `plugin.cpp:40-53` and `requests.cpp:23-47`.
+  - Parameters use `a_` prefixes, members `_name`, and globals `g_name`.
+  - Local variables already use camelCase (`urlSet`, `turnRevision`).
+- **Context:** this is the established CommonLibSSE ecosystem style, so it conflicts with the written standard's naming rule and with "Respect Existing Conventions". **The user needs to decide which convention wins.** Until then, do not rename (see AGENTS.md).
+- Engine-required names such as `ProcessEvent` (`plugin.cpp:194, 218, 1521`) and `SKSEPluginLoad` are exempt.
+
+> **Status 2026-10-19 (Batch 2):** still open. Batch 2 renamed nothing, as instructed. The standard is already chosen (see the guidance clarification at the top); the migration of internal names is a later, separate batch.
+>
+> **Status 2026-10-19 (Batch 3):** partly resolved. Functions and methods are now camelCase, and constants and enumerators are UPPER_SNAKE_CASE (section 12). Parameters (`a_`), members (`_name`) and globals (`g_name`) are still open. The line references above are historical and point at the original names.
+>
+> **Status 2026-10-19 (Batch 4):** resolved for first-party code, pending independent review. All 190 `a_`, `_name` and `g_name` variables are now camelCase with a readable prefix: `argName`, `memberName` and `globalName` (section 13).
+
+### 3.4 Files do not begin with a purpose comment (documentation; 11 of 14 files)
+
+- **Standard:** "Every source file must begin with a comment describing its purpose."
+- **Evidence:** `chat.cpp`, `chat.h`, `context.cpp`, `context.h`, `plugin.cpp`, `requests.cpp`, `requests.h`, `transport.cpp`, `transport.h`, `voice.cpp` and `voice.h` all start with `#include` or with `#pragma once` followed by `#include`. Compliant files: `cli.cpp:1-7`, `PCH.h:3-7` and `json_http.h:3-4`.
+
+> **Status 2026-10-19 (Batch 2, section 11):** resolved. All 14 files now begin with a purpose comment. In `PCH.h` and `json_http.h` the existing comment was moved above `#pragma once`.
+
+### 3.5 Methods without the required comments (documentation; 76 + 16)
+
+- **Standard:** "Every method must include at least one comment line; complex methods must include at least two."
+- **Evidence:** the scanner found 124 definitions with no adjacent comment. 48 of those are documented at their header declaration; the header-aware refinement allows for this. That leaves **76 with no comment at the definition or the declaration**. Another **16 complex functions** (more than 25 lines or 6 or more branches) have only one comment line.
+- **Hand-checked examples:**
+  - `plugin.cpp:230` `register_event_sinks()`;
+  - `plugin.cpp:1131` `chat_toggle()`;
+  - `plugin.cpp:1317` `on_chat_dom_ready()`;
+  - `plugin.cpp:1642` `voice_log()`;
+  - `plugin.cpp:62/72` `trim()`/`lower()`;
+  - `voice.cpp:603` `VoicePlayer::run()` (38 lines);
+  - `voice.cpp:103` `sha256_block()` (39 lines);
+  - `requests.cpp:412` `RequestHandler::run()`.
+- **Complex with one comment line:** `requests.cpp:676` `answer_location_query()` (52 lines), `voice.cpp:712` `fetch()` (68 lines), `voice.cpp:852` `report()` (44 lines) and `chat.cpp:706` `send_cancel()` (43 lines).
+- The full lists are `plugin-cpp-audit.txt` and `plugin-cpp-nocomment-refined.txt`.
+
+> **Status 2026-10-19 (Batch 2, section 11):** resolved by the Batch 2 audit heuristic. All 238 definitions it finds have at least one intent comment line directly above them, and all 51 complex definitions have at least two. Section 11.4 describes the heuristic and its limits.
+
+### 3.6 Banned jargon in comments (readability; 2 lines)
+
+- **Standard:** "Avoid unnecessary technical jargon in comments." The general principles name "contracts".
+- **Evidence:** `chat.h:26` ("Bounds of the chat view contract") and `voice.h:20` ("the server's speech contract").
+- **Advisory:** the stage tags at `requests.cpp:586, 729, 853, 989` ("S5a", "S5b/S5c", "S6", "S7") are cross-references to docs, not violations.
+
+> **Status 2026-10-19 (Batch 2, section 11):** resolved. Both lines were reworded. Three more jargon words in comments were also reworded: "consumes" (twice) and "coalesced" in `context.h`, and "Idempotent" in `requests.cpp`. Stage tags and the domain term "fence" were kept.
+
+### 3.7 Class-based architecture, separation and folder structure (architecture; `plugin.cpp`)
+
+- **Standard:**
+  - "Organize code around classes with clear responsibilities."
+  - "Separate shared infrastructure, Skyrim/game integration, and individual features."
+  - The folder structure guideline (`core/`, `skyrim/`, `features/…`).
+- **Evidence:**
+  - `plugin.cpp` (1,970 lines) holds INI parsing, load and menu tracking, the game-thread task runner, location and dialogue capture, presentation, the whole chat panel, voiced playback and the plugin entry point.
+  - These are mostly free functions in an anonymous namespace, with about 25 namespace-scope globals (`plugin.cpp:140-149, 161, 850-862, 1599-1601`).
+  - The portable library side is already class-based and well separated: `GameContext`, `ContextPublisher`, `RequestHandler`, `ChatWorker`, `VoicePlayer`, `NotificationClient`, `Log`.
+  - `src/` is flat.
+- **Architecture-preserving decision:** moving files or splitting `plugin.cpp` is a structural migration. The parent AGENTS.md forbids relocation in ordinary changes. A design proposal should come first (section 7).
+
+### 3.8 Silently ignored errors (error handling; 3 sites, plus 4 quiet flag resets)
+
+- **Standard:** "Handle failures … deliberately. Do not silently ignore errors."
+- **Empty catch blocks:**
+  - `plugin.cpp:1332-1333`: `on_chat_dom_ready`, `catch (...) {}`;
+  - `plugin.cpp:1889-1890`: `GameVoiceEngine::ended`, `catch (...) {}`;
+  - `voice.cpp:631-632`: `catch (const std::exception&) {}` around the delivery report in the worker's error path.
+- **Flag or counter reset without a log line:** `plugin.cpp:923-925, 1021-1023, 1312-1314, 1866-1868`.
+
+  These keep the single-flight state correct, so they are deliberate but not observable. See hazard HC1.
+
+> **Status 2026-10-19 (Batch 1, section 10):** the two `plugin.cpp` empty catch blocks and the four quiet flag resets are resolved. The `voice.cpp:631-632` empty catch is **not** resolved; it was outside the batch's `plugin.cpp` scope. The line numbers above are historical.
+>
+> **Status 2026-10-19 (Batch 2, section 11.1):** the `voice.cpp` empty catch is resolved. It now logs `voice_delivery_report_failed`, and the log write has its own guard so `_engine.ended` and the active-slot release still run.
+
+## 4. Concrete hazards found
+
+| # | Severity | Hazard | Evidence |
+|---|---|---|---|
+| HC1 | Low (needs an allocation failure in `AddTask`) | If `AddTask` throws in `GameVoiceEngine::ended`, `chat_voice_ended` and `GameContext::end_voice` never run. The chat panel keeps `voiceTurn`/`activeTurn`, so Send stays disabled ("Speaking…") until the panel is closed. The same failure in `on_chat_dom_ready` leaves the panel at "still loading" for the session. Neither failure is logged. | `plugin.cpp:1871-1891`, `1317-1334`, `1442-1465` |
+| HC2 | Uncertain | Worker thread loops catch only `std::exception`. A non-standard exception would escape the thread and call `std::terminate`, crashing the game. The dependencies used (cpp-httplib, nlohmann/json, the standard library) throw `std::exception` types, so this was not observed. | `requests.cpp:427`, `chat.cpp:487`, `voice.cpp:624`, `transport.cpp:298`, `context.cpp:306` |
+| HC3 | Uncertain (complexity) | A hand-written SHA-256 (about 90 lines) verifies downloaded speech audio. It keeps `chim_transport` dependency-free and portable, consistent with TLS being disabled in `CMakeLists.txt`. However, no known-answer test vectors were found in the repository, and a defect would reject every voiced reply as `invalid_audio`. | `voice.cpp:87-141, 291-322` |
+
+No data race, lock inversion or game-thread violation was found on the paths read.
+
+> **Status 2026-10-19 (Batch 1, section 10):** HC1 is resolved in code and built, but not exercised at runtime. HC3 is resolved by verification: the existing implementation matched known-answer vectors, so no code changed. HC2 remains an uncertain risk; no change was made.
+
+> **Status 2026-10-19 (Batch A, section 14):** HC2 is resolved in code, built and exercised by a scratch failure-injection probe. Every worker thread entry and per-item error path now catches all C++ exceptions. The thread-entry guards themselves were not exercised (see 14.3).
+
+## 5. Uncertain risks and advisory notes (not counted as violations)
+
+- **Game-thread-only globals.** `g_lastCell`, `g_chatView`, `g_chatDomReady`, `g_chatFocused`, `g_chatSessionCounter`, `g_chatMissingLogged` and `g_activeVoice` (`plugin.cpp:144, 853-861, 1599`) are plain non-atomic globals annotated "game thread". Every access read stays on the game thread. Keep the annotations; `g_chatMissingLogged` (`:856`) lacks one.
+- **`requests` and chat objects.** These are created and then dropped without being destroyed when their `start()` fails (`plugin.cpp:1942-1960`). That is consistent with the process-lifetime design, but chat-worker start failure is only visible indirectly, through `worker=0` in the `chat_view_created` log line.
+- **Line length.** 183 lines exceed 120 columns when a tab counts as 4 columns. The standard sets no hard limit.
+
+## 6. Architecture-preserving decisions made in this pass
+
+- Nothing in the code was changed. All pre-existing modified and untracked work was left exactly as found.
+- **Vendor header.** `src/PrismaUI_API.h` is the supplied PrismaUI modder SDK header. It is excluded from the style findings and must not be renamed or reformatted. The `GetModuleHandle` macro shim around its include (`plugin.cpp:9-19`) keeps it unmodified.
+- **Process-lifetime singletons.** These are created with `new` in `SKSEPluginLoad` and never destroyed (`plugin.cpp:1900-1904, 1914-1965`), which is recorded as a deliberate exception to "Prefer RAII". SKSE has no unload, and joining threads in DLL static destructors would run under the loader lock.
+- **External names are exempt.** Engine, SKSE, PrismaUI, httplib and JSON API names, wire fields, routes, INI keys and JavaScript interop names are not renamed for style.
+- **Not recommended as drive-by work.** The CommonLibSSE naming style, tab indentation, own-line braces and the flat `src/` layout are not to be changed without a decision and approval from the user (AGENTS.md).
+
+## 7. Prioritised follow-up batches
+
+Keep each batch small and build the correct target. Do not commit DLLs.
+
+1. **Error visibility (3.8, HC1).**
+   - Replace the three empty catch blocks with a log line and an explicit fallback. For example, in `GameVoiceEngine::ended`, record the failure. A game-thread fallback is not possible when `AddTask` itself failed, so the fallback should be designed rather than guessed.
+   - Add log lines to the four quiet flag resets.
+2. **File headers (3.4).** Add a purpose comment at the top of the 11 files.
+3. **Method comments (3.5).** Start with the 16 complex single-comment functions and the 76 uncommented definitions, one file per change: `requests.cpp`, `voice.cpp`, `chat.cpp`, `context.cpp`, `transport.cpp`, `plugin.cpp`.
+4. **Jargon (3.6).** Reword `chat.h:26` and `voice.h:20`.
+5. **Robustness checks (HC2, HC3).** Consider a final `catch (...)` with logging in each worker loop, and add SHA-256 known-answer vectors to `chim_probe` or a small existing check. The parent AGENTS.md test-code policy applies; ask before adding a harness.
+6. **Needs a user decision or approval first:**
+   - which naming convention wins (3.3);
+   - a formatting-only change for tabs to four spaces and same-line braces (3.1, 3.2), ideally with a `.clang-format` agreed beforehand;
+   - a design proposal to split `plugin.cpp` into game-integration and feature classes (for example a load-state tracker, a game task runner, a chat panel and a voice presenter) and any folder restructuring (3.7).
+
+## 8. Checks run
+
+- Mechanical scans of all `src/` files: tab and space indentation, brace placement, `namespace` usage, class and struct declarations, thread, mutex, atomic and condition-variable usage, raw `new`/`delete`, `catch (...)`, SKSE task dispatch, macros, jargon, stage tags and line length.
+- `cpp_audit.py`: a heuristic finder for function definitions, comments and naming, with a header-aware refinement for comments.
+- A manual read of the files and paths listed in section 1.
+- **Not run:** no CMake configure or build. It would fetch pinned dependencies through FetchContent, which this pass was not permitted to do. No compiler warnings, `chim_probe` runs, game launch or in-game checks.
+
+## 9. Limitations
+
+- Static review only. Thread-safety conclusions come from reading code, not from running it under load or with a race detector. No game-thread behaviour was observed in game.
+- The C++ scanner is regex-based. Counts are approximate, and some declarations may be documented in ways it does not detect. Representative entries were checked by hand.
+- About 49 % of first-party lines (mainly `requests.cpp`, `voice.cpp`, `chat.cpp`, `requests.h` and `context.h`) were covered only by mechanical scans. Further gaps may exist there.
+- The working tree is a moving target. Line numbers refer to the state on 2026-10-19 described at the top.
+
+## 10. Batch 1 — C++ error visibility and enqueue recovery (2026-10-19)
+
+Sections 1–9 above are the original audit. They are kept unchanged as historical evidence, apart from the dated status notes in 3.8 and section 4.
+
+- **Implementer:** Claude (Opus 5.5). **Independent review: PASS (2026-10-19)**, recorded in `plugin-b1-review.json`. It found no blocking issue and made two low-severity documentation notes, both fixed in 10.1, 10.3 and 10.4 during Batch 2. Its optional simplification (dropping the `voiceEndsDeferred` flag) was not adopted.
+- **Scope:** only `src/plugin.cpp` changed (175 changed diff lines). Every other file is byte-identical to the pre-batch snapshot; this was checked with SHA-256.
+- **Not touched:** formatting, naming, other files, and pre-existing dirty work.
+- **Evidence:** `D:\build\chim4-standards-fixes-20261019\`:
+  - `plugin-before/` and `b1-pre-edit-sha256.txt`: the baseline;
+  - `b1-plugin.diff`;
+  - `b1-configure.log`, `b1-build.log` and `b1-build-final.log`;
+  - `b1-artifacts-sha256.txt`;
+  - `b1-sha256-probe/`;
+  - `b1-cli-*`.
+
+### 10.1 What changed (line numbers are after the batch)
+
+- **`logEnqueueFailure`** (`plugin.cpp:160`):
+  - A `noexcept` helper called from every `catch` block that follows a failed `AddTask`.
+  - It advances an atomic failure counter and writes `event=game_task_enqueue_failed task=<name> failures=<n>`.
+  - It logs the first 16 failures and then every 1024th, so a lasting failure cannot flood the log.
+  - The log write sits inside its own `catch (...)` with a comment, because writing the log can fail for the same reason (out of memory). This is the only remaining catch-all without a log line, and the exception is deliberate.
+- **Quiet flag and counter resets now logged:**
+  - `run_game_task` (`game_task`);
+  - `chat_request_render` (`chat_render`);
+  - `chat_on_context_changed` (`chat_context_check`);
+  - `on_chat_command` (`chat_command`);
+  - `GameVoiceEngine::poll` (`voice_poll`);
+  - `GameVoiceEngine::start` (`voice_start`). It already reported `false`, so the worker settles the ticket as `playback_failed`; the cause is now logged as well.
+- **Owed render and owed context check:**
+  - A failed render or context-check task sets an atomic "owed" flag, as does a dropped chat command.
+  - A dropped command is not replayed. The page keeps the draft until its 2.5 s submit guard expires, and the owed render then resynchronises the page.
+- **DOM-ready (`on_chat_dom_ready`, `plugin.cpp:1385`):**
+  - The task body moved, unchanged, into `chatDomReady()` (`:1374`).
+  - On enqueue failure, or with no task interface, the Prisma thread only stores the view ID in an atomic and logs the failure. It calls no Prisma or game API.
+  - The game thread applies it later. It still marks only the current view, and only once.
+- **Voice-ended (`GameVoiceEngine::ended`, `plugin.cpp:1987`):**
+  - The task body moved, unchanged, into `voiceGameEnded()` (`:1915`).
+  - On enqueue failure, the worker calls `voiceDeferEnd()` (`:1931`). That function copies the `shared_ptr` into a fixed array of `MAX_DEFERRED_VOICE_ENDS = 8` under `deferredVoiceMutex`, so storing a ticket never allocates.
+  - The worker never calls `end_voice`, `chat_voice_ended` or any handle API, and it never reports the deferred work as done.
+  - When the array is full, the oldest ticket is dropped. The drop is logged as `voice_ended_oldest_dropped`, but only through `logEnqueueFailure`'s shared rate limit: the first 16 enqueue failures of any task, then every 1024th. Under sustained failures, a drop can therefore go unlogged.
+- **`runDeferredGameWork()`** (`plugin.cpp:2011`), game thread only:
+  - It applies the deferred DOM-ready, then the deferred voice endings in order (each logged as `voice_end_recovered`), then the owed context check, then the owed render.
+  - It runs at four points:
+    - the start of every `MenuOpenCloseEvent` (`:228`);
+    - the chat key (`:1181`);
+    - every chat command (`:1309`);
+    - every queued voice-ended task (`:1997`), before that task's own ticket.
+  - `chat_toggle` reads the open state *before* the deferred work runs, so a deferred context check that closes the panel is not followed by the key press reopening it.
+
+### 10.2 Checklist
+
+| # | Check | Result |
+|---|---|---|
+| 1 | The empty `catch` blocks in `on_chat_dom_ready` and `GameVoiceEngine::ended` are replaced with logging and recovery | Done (code review, build) |
+| 2 | The four quiet resets from 3.8, plus `run_game_task` and `voice_start`, log through `logEnqueueFailure` | Done; all six names were found as strings in the built `chim.dll` |
+| 3 | No game or UI API is called from a worker or the Prisma thread on any new path | Done (code review): the failure paths only touch atomics, a mutex-guarded array and the log |
+| 4 | Deferred voice cleanup never clears a newer turn or session | Done (code review): `voiceGameEnded` is the unchanged body. `chat_voice_ended` requires `session != 0 && voiceTurn == turnId`, and `GameContext::end_voice` clears only an exact `turnRevision` match (`context.cpp:186-191`) |
+| 5 | Queued work is never reported as successful when it was not | Done: a deferral is logged as a failure, and recovery is logged separately as `voice_end_recovered` |
+| 6 | Recovery storage is bounded and needs no allocation | Done: a fixed 8-slot array and atomics |
+| 7 | Re-entrancy | Done (code review): `runDeferredGameWork` takes the array under the lock, then works on a local copy. `voice_game_step` does not call it, so the existing reads of `g_activeVoice` there and in `voice_game_start` cannot be invalidated by a nested drain |
+| 8 | UI behaviour and layout are unchanged | Done: no `Data/PrismaUI` file changed, and the render snapshot format is unchanged |
+| 9 | `chim` builds as x64 Release with the existing offline dependencies | Done, exit 0, 0 warnings, 0 errors. `chim.dll` is PE32+ x86-64, SHA-256 `1b25858c…cacd1a`. `plugin.obj` (11:13:17) is newer than the final `plugin.cpp` (11:13:05) |
+| 10 | `chim_probe` builds (`/W4`) | Done, 0 warnings |
+| 11 | Existing CLI checks | Done:<br>- `chim_probe` with no arguments prints usage and exits with 2;<br>- a 3 s run against closed loopback port 9 logs a bounded connect, retry and fail, then all three workers stop, `stop_ms=1994`, exit 0 |
+| 12 | SHA-256 (HC3) known answers | Done with a scratch probe outside the repository, linked against the built `chim_transport.lib`:<br>- 5/5 FIPS 180-2 / NIST vectors pass (0, 3, 56 and 112 bytes, and 1,000,000 × `a`);<br>- digests for all 201 lengths from 0 to 200 bytes, which cover every padding edge (55/56/63/64/119/120/127/128), are identical to Python `hashlib`.<br>No permanent harness was added |
+| 13 | No deploy, no DLL copy, no game launch, no commit | Done. The build output stays only under `D:\build\chim4-standards-fixes-20261019\b1-plugin-build` |
+
+### 10.3 Proof limits
+
+- **The new failure paths were not executed.** They need `AddTask` to throw, which in practice means out of memory. They are verified only by review and compilation.
+- No fault-injection harness was added, following the parent AGENTS.md test-code policy.
+- `chim_probe` does not link `plugin.cpp`, so the CLI checks show only that the shared transport library is unaffected.
+- No in-game, PrismaUI or game-thread behaviour was observed. Skyrim was not launched.
+- **Recovery is event-driven, not timed.** Owed work runs only at the next menu event, chat key press, chat command or successful voice-ended task. There is no time bound: if none of those happens, the recovery waits. In practice the chat key and Cancel both trigger it.
+
+### 10.4 Unresolved after Batch 1
+
+- **`voice.cpp:631-632`:** `catch (const std::exception&) {}` around the error-path delivery report. This is outside this batch's `plugin.cpp` scope. The fix would add a log line; note that `report()` may already log internally, which was not checked. **Resolved in Batch 2 (11.1).** `report()` logs only when it returns, not when it throws.
+- **HC2: worker catch-all, still an uncertain risk, no change made.**
+  - No concrete source of non-`std::exception` throws was found in the dependencies used.
+  - A `catch (...)` would also have to handle a second throw from its own error path. In `VoicePlayer::run`, for example, `_log.write` and `_engine.ended` could throw inside the handler.
+  - That makes it a five-file change that cannot be proved by testing, rather than a bounded improvement. Revisit this if a non-standard throw source is found.
+- **Overflow of deferred voice endings:**
+  - Overflow needs nine `ended` enqueue failures with no menu event, chat key press, chat command or successful voice-ended task in between.
+  - If it happens, the oldest ending is dropped. The drop is logged subject to the shared rate limit (see 10.1).
+  - If that ending was the open chat panel's voice turn, the panel stays at "Speaking…" until it is closed. Closing clears `voiceTurn` and calls `voice_stop_turn`.
+- **Delay before recovery:** recovery waits for the next of the four call points, with no time bound. Until then, a stuck panel stays as it was, but no stale output can be shown, because presentation keeps its own fence checks.
+- **Null task interface:** the `if (!tasks) return;` early exits in `chat_request_render`, `chat_on_context_changed`, `on_chat_command`, `poll` and `run_game_task` remain unlogged. `SKSE::GetTaskInterface()` is non-null after `SKSE::Init`, so these exits are not expected to be reached. `on_chat_dom_ready` and `ended` now defer in this case.
+- **Not in scope for this batch:** sections 3.1–3.7 (formatting, naming, file headers, method comments, jargon and architecture). Following CHIM_4/AGENTS.md, the new identifiers use the standard's naming: camelCase functions and variables (`logEnqueueFailure`, `runDeferredGameWork`, `chatDomReady`, `voiceGameEnded`, `voiceDeferEnd`, `chatRenderOwed`, …) and an UPPER_SNAKE_CASE constant (`MAX_DEFERRED_VOICE_ENDS`). The new functions also open their braces on the same line. Existing identifiers they touch, such as `on_chat_dom_ready`, `a_ticket` and `g_*`, were not renamed.
+- **Justified exception, indentation:** the new lines use tabs. Four-space indentation inside this tab-indented file would break the standard's "never mix tabs and spaces" rule, and the file-wide conversion belongs to the formatting batch listed in 3.1.
+  - **Batch 2 update:** resolved by the file-wide conversion in section 11.
+
+## 11. Batch 2 — `voice.cpp` catch fix, then documentation and formatting (2026-10-19)
+
+- **Implementer:** Claude (Opus 5.5), without subagents. **Independent review: not yet done.**
+- **Scope:** the 14 first-party `src` files.
+  - The supplied `src/PrismaUI_API.h` is excluded and byte-identical (SHA-256 `2b449bc0…09b`).
+  - The only code change is the `voice.cpp` catch fix (11.1). Every other change is whitespace or comments, which the token checks in 11.3 confirm.
+- **Not touched:** names, the architecture, file locations, `CMakeLists.txt`, `Data/`, other docs, and Git state (no commit, stash, branch or reset).
+  - Pre-existing work in progress was preserved; the pre-batch tree is in `plugin-b2-before/`.
+  - `git status --short` is unchanged except that the tracked, previously clean `src/PCH.h` is now listed as modified.
+- **Evidence:** `D:\build\chim4-standards-fixes-20261019\`:
+  - `plugin-b2-before/`, `plugin-b2-pre-edit-sha256.txt`, `plugin-b2-status-before.txt`: the baseline;
+  - `plugin-b2a-catch.diff`, `plugin-b2a-after/`, `plugin-b2a-build.log`, `plugin-b2a-catch-probe/`: sub-batch A;
+  - `plugin-b2-g{1,2,3}-format.txt`, `-spec.txt`, `-tokcmp.txt`, `-audit.txt`, `-build.log`, `.diff` and `-after/`: one set per group;
+  - `plugin-b2-final-tokcmp.txt`, `plugin-b2-tokcmp-negative-control.txt`, `plugin-b2-audit-before.txt`, `plugin-b2-audit-after.txt`;
+  - `plugin-b2-artifacts-sha256.txt`, `plugin-b2-artifacts-pe.txt`, `plugin-b2-cli-*`, `plugin-b2-status-after.txt`;
+  - `plugin-b2-tools/`: the lexer, formatter, token comparer, comment inserter, case-block dedent and audit scripts.
+
+### 11.1 Sub-batch A: the delivery-report catch in `VoicePlayer::run`
+
+- **Before:** in the worker's error path, `catch (const std::exception&) {}` swallowed an exception thrown by `report()`.
+  - `report()` logs each outcome only when it returns, so a throw (for example from building the HTTP client) left no trace.
+- **After:** the handler logs `voice_delivery_report_failed speech_id=… what=…`.
+  - That log write has its own `try`/`catch (const std::exception&)` with a comment, because `Log::write` can only throw standard exceptions (allocation or mutex).
+  - If logging fails too, control still reaches `_engine.ended(ticket)` and the `_active.reset()` cleanup.
+- **Kept narrow, as instructed:**
+  - No worker catch-all was added or changed (HC2).
+  - The catch-clause count went from 29 to 30; the one new clause is this guard.
+- **Proof (portable, no game):** a scratch probe outside the repository, `plugin-b2a-catch-probe/`, linked against the built `chim_transport.lib`.
+  - It dispatches one job to a `VoicePlayer` whose API base is `ftp://127.0.0.1:9`. The httplib client constructor throws `std::invalid_argument` for that scheme, so `fetch()` throws into the error path and `report()` then throws a second time.
+  - **Result: PASS.** The log shows `voice_worker_error` and then `voice_delivery_report_failed`, and the stub engine received exactly one `ended()`. It passed again against the final group 3 build.
+  - **Negative control:** the same probe compiled against the pre-batch `voice.cpp` FAILS. It logs only `voice_worker_error`, which confirms the earlier failure was silent.
+- **Not executed:** the second guard (the log write itself throwing). Forcing it would need allocation-failure injection; it is verified by review and compilation only.
+
+### 11.2 Sub-batches B–D: documentation and format, one group at a time
+
+Each group was processed in four steps:
+
+1. The mechanical formatter: leading tabs become four spaces, and a lone `{` joins its function, class, struct, enum, namespace or `case` header.
+2. A token comparison against the post-fix snapshot.
+3. Hand-written comments, inserted by anchor from a spec file, plus a few hand edits.
+4. A second token comparison, the audit, and a build.
+
+| Group | Files | Braces joined | Comment and blank lines inserted | Tokens | Build |
+|---|---|---|---|---|---|
+| 1 | `transport.h/.cpp`, `context.h/.cpp`, `requests.h/.cpp` | 115 | 151 | 6/6 identical | exit 0, no warning lines |
+| 2 | `chat.h/.cpp`, `voice.h/.cpp` | 100 | 155 | 4/4 identical | exit 0, no warning lines |
+| 3 | `plugin.cpp`, `cli.cpp`, `PCH.h`, `json_http.h` | 86 | 69 | 4/4 identical | exit 0, no warning lines |
+
+- **Comment-only lines:** across the 14 files, these went from 674 to 1,045.
+- **Hand edits as well as the inserted comments:**
+  - jargon rewording (see 3.6);
+  - a whitespace-only dedent of the one joined `case …: {` block in `transport.cpp`;
+  - the purpose comments of `PCH.h` and `json_http.h`, moved above `#pragma once`;
+  - a misplaced comment: the four lines describing `present_chat()` sat above `chat_owns_voice()`. They were moved to `present_chat()`, and `chat_owns_voice()` got its own accurate comment.
+
+### 11.3 Checklist
+
+| # | Check | Result |
+|---|---|---|
+| 1 | A report failure in the error path is observable, and a logging failure cannot skip `_engine.ended` or the cleanup | Done: build, fault-injection probe PASS, negative control FAIL as expected |
+| 2 | No broad worker catch-all change | Done: only the inner handler changed |
+| 3 | Every file begins with a purpose comment | Done: 14/14 (audit) |
+| 4 | Every method has an intent comment at its definition; complex ones (more than 25 lines or 6+ branches) have at least two | Done: 238/238 definitions and 51/51 complex ones (audit). This includes constructors, destructors, private helpers, inline header methods and event-sink overrides. All 14 files were read in full in this batch |
+| 5 | Header declarations are documented | Done: every function declaration in a header has a comment directly above it, or sits in a group headed by one. The audit lists the grouped cases as notes |
+| 6 | Jargon removed without altering literals | Done: no comment contains contract(s), consumer(s), producer(s), idempotent or coalesced. Token checks show every string literal unchanged |
+| 7 | Four-space indentation | Done: 0 tab characters in the 14 files. The 32 lines whose indentation is not a multiple of four are continuation lines aligned to an earlier token, not indentation levels |
+| 8 | Same-line braces | Done: 301 braces joined. The 43 remaining lone `{` lines are inner scope blocks, not headers |
+| 9 | Token equivalence, ignoring whitespace and comments, per group and for the final tree | Done: 14/14 identical to `plugin-b2a-after/`. Against `plugin-b2-before/`, only `voice.cpp` differs (the catch fix) |
+| 10 | The token checker can detect changes | Done: four negative controls (a string literal, a brace moved into a comment, a preprocessor directive, a number) each reported DIFF and exit 1 |
+| 11 | String, raw-string and preprocessor semantics | Done: literals and directives compare exactly. There are no raw strings in these files. The only directive whitespace change is `#<tab>define` to `#    define` |
+| 12 | Line endings and encoding | Done: each file keeps its own endings (9 CRLF, 5 LF); no BOM and no trailing whitespace |
+| 13 | No renames, moves or new product code beyond the catch fix | Done (token checks) |
+| 14 | Builds after each group, offline, with the existing dependencies | Done: four builds of `chim` and `chim_probe` in `b1-plugin-build`, each exit 0 with no warning or error lines. The final `chim.dll` is PE32+ x86-64, SHA-256 `1d65df41…6baa7c`, and newer than every source file |
+| 15 | Existing CLI checks | Done:<br>- `chim_probe` with no arguments exits with 2;<br>- a 3 s run against closed port 9 connects, fails and retries within bounds, then stops all three workers with `stop_ms=1988` and exit 0 |
+| 16 | No deploy, DLL copy, game launch, live service, commit or other Git change | Done |
+
+### 11.4 Coding standards check
+
+- **Rules checked:**
+  - purpose comments for files and methods (one line, or two for complex methods);
+  - comments that explain intent in plain English;
+  - jargon;
+  - four-space indentation with no tabs;
+  - same-line braces;
+  - explicit error handling (11.1);
+  - thread safety: the only code change runs on the voice worker, takes no new lock, and touches only the log and the already-shared ticket;
+  - no renames or moves.
+- **How:**
+  - `plugin-b2-tools/audit.py` is a token-based heuristic. It finds function definitions outside function bodies, counts comment lines directly above each (section dividers do not count), and flags complexity.
+  - Its counts support a hand review but do not judge comment quality. The comments themselves were written by hand after reading each function.
+  - The audit's classifier needed two fixes during the batch, both recorded in the script: brace-initialised members and `= {}` default arguments had been counted as functions.
+- **Remaining violations and justified exceptions:**
+  - **Naming (3.3): open.** Functions remain snake_case, constants `kName`, parameters `a_`, members `_name` and globals `g_name`. `plugin.cpp` now mixes these with Batch 1's camelCase identifiers. No renames were allowed in this batch.
+  - **Architecture and folders (3.7): open**, unchanged.
+  - **Comment-only catch handlers: two remain, both deliberate.** One is the `catch (...)` in `logEnqueueFailure` (Batch 1). The other is the new inner guard in `VoicePlayer::run`. Each one's comment explains why nothing further can be recorded.
+  - **HC2: open.** In the same `VoicePlayer::run` handler, the first `_log.write("voice_worker_error", …)` and the following ticket and `poll()` calls are still unguarded, as before. If one of them throws, the exception leaves the worker thread. Fixing that is the worker catch-all change this batch excluded.
+  - **Continuation alignment:** the 32 aligned continuation lines are kept, as noted in 11.3.
+
+### 11.5 Proof limits
+
+- **Builds:** a successful build only shows the code compiles. Token equivalence shows that formatting and comments did not change the compiled input apart from 11.1.
+- **Runtime:** none of the game-thread paths ran. No in-game, PrismaUI or SKSE behaviour was observed, and Skyrim was not launched.
+- **The probe:** the catch-fix probe used a deliberately invalid scheme to force the throw. A real-world throw from `report()` (for example out of memory) was not reproduced.
+- **The audit:** it is a heuristic. It does not see lambdas (not methods), and it cannot judge whether a comment is accurate. Comment accuracy rests on the hand review in this batch, which an independent reviewer should repeat.
+
+### 11.6 Open issues after Batch 2
+
+- **Recorded gaps, not changed:**
+  - the naming migration (3.3);
+  - the architecture and folder proposal (3.7);
+  - HC2 (see 11.4);
+  - the unlogged `if (!tasks) return;` exits (10.4);
+  - the deferred-voice overflow and event-driven recovery, now documented accurately (10.1, 10.3).
+- **`CMakeLists.txt`:** it still uses tabs. It was outside this batch's `src` scope.
+- **`.clang-format`:** the repository has none, so later edits can drift from the new layout. Adding one needs the user's approval.
+- **`src/PCH.h`:** the tracked file now shows as modified. Git warns that this checkout converts its LF endings to CRLF the next time Git touches the file (`core.autocrlf`); this is pre-existing configuration, not a content change.
+- **Independent review of Batch 2:** still to do. It should cover the catch fix, the comment accuracy and the evidence above.
+
+> **Update (Batch 3):** the independent review of Batch 2 passed (`plugin-b2-review.json`). Batch 3 corrected its three non-blocking comment notes (12.3).
+
+## 12. Batch 3 — internal naming, groups 1 and 3 (2026-10-19)
+
+- **Scope:** the 14 first-party files in `src/`. `PrismaUI_API.h` is byte-identical (SHA-256 `2b449bc0…b37`). Nothing was moved, no behaviour or architecture changed, and nothing was committed, deployed or run in game.
+- **Evidence:** `D:\build\chim4-standards-fixes-20261019\plugin-b3*`. It holds the snapshots, the explicit old→new mappings (`plugin-b3-g1-mapping.tsv`, `plugin-b3-g3-mapping.tsv`), the rename logs, the diffs, the build logs and the scripts in `plugin-b3-tools/`. No helper was added to the repository.
+- **Independent review:** passed on 2026-10-19 (`plugin-b3-review.json`). It raised two minor documentation findings; both were fixed in Batch 4 (13.3).
+- **Sections 1–11 are historical.** Their line numbers and identifiers describe the code before this batch.
+
+### 12.1 What was renamed
+
+- **Group 1, functions and methods (150 names):** snake_case became camelCase, for example `run_game_task` → `runGameTask`, `GameContext::claim_presentation` → `claimPresentation` and `Log::is_open` → `isOpen`. Every caller and comment reference was updated.
+- **Group 3, constants and enumerators (113 names):** `kName` became UPPER_SNAKE_CASE, for example `kMaxChatLines` → `MAX_CHAT_LINES`, `TaskStatus::kDone` → `DONE` and `kSha256K` → `SHA256_K`.
+- **Unchanged on purpose:**
+  - external and SDK names, such as `std::ofstream::is_open` (`_file.is_open()`), `RE::BSEventNotifyControl::kContinue`, the `RE::`/`SKSE::` enumerators, and nlohmann and httplib methods;
+  - required overrides and entry points (`ProcessEvent`, `SKSEPluginLoad`);
+  - every string literal, so JSON keys, log event names, URLs, wire fields and the PrismaUI JavaScript function names are unchanged.
+
+### 12.2 Method
+
+- **Inventory:** a lexer pass listed every identifier token that is snake_case or uses `a_`, `_`, `g_` or `k` naming. External names were excluded by hand after checking their declarations.
+- **Renaming:** a token-aware script renamed identifier tokens only. Strings, characters and directives were never edited. Occurrences behind an external qualifier (`RE::`, `SKSE::`, `std::`, `nlohmann::`, …) were skipped, as was one per-name exception (`_file.is_open`). There was no regex over raw text.
+- **Collision checks:**
+  - No group 1 or group 3 name was renamed to an identifier already in the code, except `instanceId` and `resourcePath`. Those exist only as data members of other structs or as locals in unrelated classes; they are not reachable from the renamed accessors, and the build confirms it.
+  - No new UPPER_SNAKE_CASE name is `#define`d in the Windows SDK, the MSVC headers or the fetched dependencies. A control search found `ERROR` and `DELETE`, which shows the search works.
+- **Order:** group 1, then group 3. Group 2 (variables) was not started (12.5).
+
+### 12.3 Review comment corrections
+
+- **`VoicePlayer::run`:** the comment no longer promises the engine is always told; it names the unguarded calls (HC2).
+- **The report catch:** it now says `report()` may already have logged a failed attempt.
+- **`GameContext::claimVoicedPresentation`:** it now lists `endVoice`, a context change, `cancelTurn` and a newer `beginTurn`.
+
+All three edits are comment-only, so the tokens match the group 3 snapshot.
+
+### 12.4 Checks
+
+- **Tokens:** `verify.py` compares the before and after token streams, ignoring comments and whitespace. Every string, character, number, punctuation mark and whole directive must match, and every differing identifier must be an approved old→new pair.
+  - Group 1, group 3 and the final tree against the pre-batch snapshot: 14 / 14 files pass.
+  - The comment fixes: identical tokens.
+  - **Negative control:** a copy with four seeded changes failed on all four: a string literal, an unapproved rename, an added directive and a wrong new name.
+  - Only six old names remain in code, all of them external: the four `RE::…::kContinue` uses and the two `_file.is_open` calls.
+- **Builds:** the existing offline `b1-plugin-build`, after each group and after the comment fixes. Shadowing warnings C4456–C4459 were forced on in every build; the baseline rebuild before the batch had none.
+  - A scratch file proved the forcing works: it raised C4458 and C4459.
+  - Every build: 0 warnings and 0 errors. `chim.dll` is x64 (machine `0x8664`).
+- **Probes:**
+  - `chim_probe` with no arguments exits with 2, and its usage text is identical.
+  - A 3-second run against a closed port stops cleanly. The log matches Batch 2 except the values expected to differ on each run: the random `game_instance_id`, the timestamps and the timing (`stop_ms=1999` against `1988`). *(Wording corrected in Batch 4; the original said only the timing differed.)*
+  - The scratch SHA-256 probe needed only the `sha256Hex` symbol name changed. Its output is byte-identical to Batch 1, with 0 known-vector failures.
+  - The catch probe passed unchanged: `worker_error=1 report_failed=1 ended_calls=1`.
+- **Git:** `git status --short` is unchanged from before the batch.
+
+### 12.5 Coding standards check and open items
+
+- **Rules checked:** camelCase methods, UPPER_SNAKE_CASE constants, PascalCase types (already met), external names unchanged, and accurate comments next to renamed code.
+- **Still open:**
+  - **Group 2 (variables): not started.** That is 190 names: `a_` parameters, `_name` members and `g_name` globals. Of these, 133 would collide with an existing identifier or with each other if the prefix were simply dropped. Examples: `_log`, `a_log` and `g_log` would all become `log`; `_ended` would clash with the method `ended()`; `g_chatOpen` would clash with `chatOpen()`. These need hand-picked names and a shadowing check per class, so they belong in their own batch. A starting list is in `plugin-b3-g2-pending-proposal.txt`; it is not approved.
+  - **Batch 1's camelCase identifiers** now sit alongside the remaining `a_`, `_` and `g_` names.
+  - HC2, architecture and folders (3.7), and the items in 11.6 are unchanged.
+- **Proof limits:**
+  - A clean build and matching tokens show the renames are consistent. They do not exercise the game-thread paths.
+  - Nothing ran in Skyrim, PrismaUI or SKSE.
+
+## 13. Batch 4 — variable naming (2026-10-19)
+
+- **Scope:** variable names only, in the 14 first-party files in `src/`. Nothing else changed: no behaviour, no refactoring, no moved files, and the Batch 3 function and constant names are untouched. `PrismaUI_API.h` is byte-identical (SHA-256 `2b449bc0…b37`). Nothing was committed, deployed or run in game.
+- **Evidence:** `D:\build\chim4-standards-fixes-20261019\plugin-b4*`. It holds the snapshots before each group, the explicit mappings (`plugin-b4-g1/g2/g3-mapping.tsv`), rename and reverse logs, diffs, build logs, probes and the scripts in `plugin-b4-tools/`. No helper was added to the repository.
+- **Independent review:** pending.
+
+### 13.1 What was renamed
+
+The prefix was not just dropped, because 133 of the 190 names would then collide (12.5). Each legacy prefix became a readable camelCase prefix instead:
+
+| Group | Legacy form | New form | Names | Uses renamed | Example |
+|---|---|---|---|---|---|
+| 1. Globals | `g_name` | `globalName` | 27 | 271 | `g_log` → `globalLog`, `g_chatOpen` → `globalChatOpen` |
+| 2. Members | `_name` | `memberName` | 53 | 582 | `_log` → `memberLog`, `_ended` → `memberEnded` |
+| 3. Parameters | `a_name` | `argName` | 110 | 1,309 | `a_log` → `argLog`, `a_turnId` → `argTurnId` |
+
+- Every `a_` name was a function or lambda parameter; none was a local variable.
+- 61 comment lines that named a renamed variable were updated to match (5, 14 and 42 lines per group), for example "The caller holds memberMutex" and "Waits up to argWait".
+- **Unchanged on purpose:** every string, character, number and directive, so JSON keys, log event names and wire fields are unchanged. External SDK, std, nlohmann and httplib names are also unchanged. None of the 190 names appears in a string, character or directive token.
+
+### 13.2 Method and checks
+
+- **Inventory:** a lexer pass listed every identifier token starting with `a_`, `g_` or `_`: exactly 190 names, all first-party.
+- **Collisions:** none of the 190 new names already exists as a token in the 15 `src/` files or the two scratch probes, or inside any of their strings or comments, and no two old names share a new name. Old names were all distinct, so the relationship between any two names in a scope is unchanged.
+- **Macros:** no new name is `#define`d in the Windows SDK 10.0.26100, MSVC 14.44.35207, CommonLibSSE-NG, cpp-httplib or nlohmann headers. The control names `DELETE` and `CPPHTTPLIB_VERSION` were found.
+- **Per group:** snapshot, then the explicit mapping applied token by token, `verify.py`, the reverse check and a build.
+  - `verify.py`: 14 / 14 files pass for every group and for the final tree against the pre-batch snapshot.
+  - **Reverse check:** applying the inverse mapping to the result gives files byte-identical to the snapshot, comments included: 14 / 14 for each group and for the final tree.
+  - **Negative control:** a copy with five seeded changes. `verify.py` failed on the string literal, the wrong new name and an unapproved code rename. The reverse check failed on all four changed files, including an unapproved rename in a comment and a comment-only edit that `verify.py` ignores by design.
+  - Afterwards, no `a_`, `_` or `g_` identifier remains in first-party code.
+- **Builds:** the existing offline `b1-plugin-build`, with shadowing warnings C4456–C4459 raised to level 1 (baseline 0). There was an incremental build after each group and a full rebuild at the end. Every build had 0 warnings and 0 errors.
+- **Final artifacts:** both are PE32+ x86-64 and newer than every source file.
+  - `chim.dll`: SHA-256 `9a726bf2…81e8e4`.
+  - `chim_probe.exe`: `58f9fc9d…0a46c84`.
+  - `chim_transport.lib`: `9526497b…f7cf40`.
+  - All hashes are in `plugin-b4-artifacts-sha256.txt`.
+- **Probes:** the probe sources needed no symbol changes.
+  - `chim_probe` with no arguments exits with 2, and its usage text is identical.
+  - A 3-second closed-port run exits with 0. Its log matches Batch 3 apart from the random `game_instance_id`, the timestamps and the timing (`stop_ms=2014` against `1999`).
+  - The SHA-256 probe output is byte-identical to Batch 3, with 0 known-vector failures.
+  - The catch probe passes: `worker_error=1 report_failed=1 ended_calls=1`.
+- **Git:** `git status --short` is unchanged from before the batch.
+
+### 13.3 Documentation follow-ups from the Batch 3 review
+
+- `docs/implementation.md` (4 lines) and `docs/s7-voice.md` (11 lines) now use the Batch 3 identifiers. Only code spans were changed, for example `claimPresentation()`, `RequestHandler::handleTurnReply`, `CHAT_BLOCKING_MENUS` and `sha256Hex`. Wire strings and log event examples are unchanged. Neither document named a Batch 4 variable.
+- The closed-port wording in 12.4 now also lists the random instance ID and the timestamps as expected differences.
+
+### 13.4 Checklist
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Batch 3 independent review passed before starting | Done (`plugin-b3-review.json`) |
+| 2 | Inventory and explicit mapping for each group | Done: 27 + 53 + 110 = 190 names |
+| 3 | New names collision-free, and no macro clashes | Done |
+| 4 | Snapshot, verify, reverse check and shadow build after each group | Done for groups 1–3 |
+| 5 | SDK header, strings, directives, numbers and external names unchanged | Done |
+| 6 | Comment references updated | Done (61 lines) |
+| 7 | Final rebuild, probes and hashes | Done |
+| 8 | Docs updated (13.3) | Done |
+| 9 | Independent review of Batch 4 | **PASS** — plugin-final-review.json; independent token/binding checks and artifact hashes verified |
+
+### 13.5 Coding standards check and open items
+
+- **Rules checked:** camelCase variables (`coding_standards.txt:50`), external names unchanged, comments still accurate next to renamed code, and no change in formatting or behaviour. Some comment lines are now a few characters longer; the standard sets no line length.
+- **Still open:** HC2, architecture and folders (3.7), and the items in 11.6. Sections 1–12 describe earlier names and line numbers.
+- **Proof limits:**
+  - Matching tokens, byte-identical reverse output and a warning-free build show that the renames are consistent and change no other token. They do not exercise the game-thread paths.
+  - The shadowing warnings do not reliably catch a local that hides a member function. The new names avoid that case because none of them existed before.
+  - Nothing ran in Skyrim, PrismaUI or SKSE.
+
+### 13.6 Final independent review — 2026-10-19
+
+- [x] Opus 5.5 final review passed with no blockers (`plugin-final-review.json`). Its separate lexer verified all 190 names and 2,162 uses, preserved strings/directives, and unchanged SDK header. It checked name binding independently of compilation and matched final source/artifact hashes.
+- [x] Remaining old names in the original HC1 table are historical. Current equivalents are `chatVoiceEnded`, `onChatDomReady` and `endVoice`; HC1 recovery was addressed in batch 1, with event-driven and overflow limits recorded there.
+- [x] Collision review noted an unrelated `RE::GASEnvironment`/`RE::GFxMovieRoot` member named `globalContext`. No changed class inherits those types and no relevant using-directive makes it visible; it does not collide with this plugin's global.
+- [ ] HC2 exception-boundary robustness and architecture/folder consolidation remain follow-ups. This pass does not establish full compliance with every architectural recommendation.
+- [ ] Game-thread recovery and PrismaUI behavior remain untested in game. No installation, deployment, commit or publication occurred.
+
+Compiler evidence caveat: group builds explicitly record the shadow-warning flags. The final aggregate log does not echo the CL environment itself; independent binding analysis supplements that evidence. No claim of dynamic race or in-game verification is made.
+
+## 14. Batch A — worker exception boundaries, HC2 (2026-10-19)
+
+- **Scope:** HC2 only, in `transport.h`, `transport.cpp`, `requests.cpp`, `context.cpp`, `chat.cpp` and `voice.cpp`. No other file changed, nothing moved, and no worker's control flow, locking, cancellation or game-thread dispatch changed. `plugin.cpp` starts no threads and was not touched. Nothing was committed, deployed or run in game.
+- **Evidence:** `D:\build\chim4-architecture-20261019\plugin-a\`: `hc2.diff` (against the `plugin-before` snapshot, which matched `src/` byte for byte before the edit), `build.log`, `hc2_probe.cpp`, `probe-build.log`, `probe-output.txt`, `artifacts-sha256.txt` and `status-after.txt`.
+
+### 14.1 What changed
+
+- **One no-throw logging helper.** `Log::writeFailure(event, prefix, value, error) noexcept` writes `<prefix><value> what=<message>`, or `what=non_standard_exception` for an exception not derived from `std::exception`. It builds the line itself, so a catch handler never allocates a string before calling it. If the line cannot be built or written, it is dropped on purpose: the log is the only place a worker can record its own failure. This is the same documented exception as `logEnqueueFailure` (Batch 1).
+- **Thread entries.** All five `std::thread` lambdas (`NotificationClient`, `RequestHandler`, `ContextPublisher`, `ChatWorker`, `VoicePlayer`) now wrap `run()` in `try`/`catch (...)` and log `<area>_worker_aborted`. An exception that reaches the thread entry ends only that worker; it no longer calls `std::terminate` and ends the game. `stop()` still joins normally.
+- **Per-item handlers.** `catch (const std::exception&)` became `catch (...)` with `writeFailure` in: the request worker loop, the notification receive loop and its `onNotification` call, the context publish attempt (still throttled; the count is formatted with `std::to_chars`, so the handler cannot allocate), `ChatWorker::notify`, the chat cancel, and the voice cache sweep.
+- **Chat recovery.** The exception is captured with `std::current_exception()` and the recovery runs after the handler. The log line, cancel and `notify` cannot throw. As first written, building the result copied the turn ID before the slot was cleared, so an allocation failure there could leave the slot held and the owner without a result; Batch A2 (14.5) clears the slot first and moves the ID. The order of the other steps is unchanged.
+- **Voice recovery.** The exception is captured the same way. There are three guards, not one per step: `cancel`, `finish` and `poll` share one (`voice_cleanup_error`), then `report` (`voice_delivery_report_failed`) and `ended` (`voice_ended_error`) each have their own. `poll` runs last in the shared guard, and `cancel`/`finish` can only throw if locking fails, so a throw there skips nothing that matters. The later guards and the active-slot release still run. The Batch 2 inner log guard is now inside `writeFailure`. As first written, a throw from `removeCache` or `ended()` at the end of a normal `process()` reached this recovery, which reported and called `ended()` again; Batch A2 (14.5) fixes that.
+- **Log format.** Event names and fields are unchanged except: three new events (`<area>_worker_aborted`, `voice_cleanup_error`, `voice_ended_error`); `chat_notify_error` now carries `turn_id=`; and `context_publish_failed` from an exception now writes `failures=` before `what=`.
+
+### 14.2 Validation
+
+- **Build:** existing `b1-plugin-build`, Release, MSVC `/W4 /EHsc`: `CommonLibSSE.lib`, `chim_transport.lib`, `chim.dll` and `chim_probe.exe` built with exit 0 and no warnings or errors. SHA-256 prefixes: `chim.dll` `b0956950b24d`, `chim_probe.exe` `305371b13281`, `chim_transport.lib` `de5f020f6cba` (full values in `artifacts-sha256.txt`).
+- **Failure-injection probe:** `hc2_probe.exe`, linked against the built `chim_transport.lib`, exit 0, `failures=0 PASS`, 26 checks. An `ftp://` API base makes cpp-httplib throw `std::invalid_argument`; a fake `VoiceEngine` and chat callback throw `std::runtime_error` or `int`.
+  - `writeFailure`: a standard exception is described with control bytes escaped, `int` is written as `non_standard_exception`, a null pointer as `what=unknown`, and a write to a log that could not open returns without throwing.
+  - Voice job 1: a standard exception from `process()`; then a standard exception from `poll()` in cleanup, a failing report and an `int` from `ended()`. All four lines were logged.
+  - Voice job 2: an `int` from `poll()` inside `process()`; then an `int` in cleanup, a failing report and a standard exception from `ended()`. All four lines were logged.
+  - Voice job 3 was still served, but it was not a clean job: its report threw inside `process()` (the `ftp://` base), so it also went through recovery (`voice_worker_error`, then a second report attempt). `ended()` ran exactly once per job (3), but no job reached a throw after a successful report, so this run did not cover that path. `voice_worker_aborted` never appeared and `stop()` joined (`voice_worker_stopped`).
+  - Chat: two submissions failed in `process()`; the callback threw `int`, then `std::runtime_error`. Both were logged with their turn IDs, each submission produced exactly one `unreachable` result, the second submission was accepted after the first settled, and `stop()` joined.
+  - Reaching the summary line shows no injected exception ended the process.
+- **Git:** `git status --short` lists the same files as before the batch; nothing was staged or committed.
+
+### 14.3 Limits
+
+- The thread-entry guards were built but not exercised. Reaching them needs a throw from a lock, condition-variable wait or allocation outside the per-item `try`, which cannot be injected without a test hook in product code.
+- `RequestHandler`, `NotificationClient` and `ContextPublisher` were not driven by the probe; their change is the same `catch (...)` plus `writeFailure` pattern verified above. The context handler was checked by review and build only.
+- A real out-of-memory failure was not reproduced. In the per-item handlers, the logging cannot throw; an allocation failure elsewhere (for example copying a submission or job out of its slot) now reaches the thread-entry guard, which logs and ends that worker instead of the process.
+- As first written, an aborted worker stopped silently: its thread stayed joinable, so `VoicePlayer::dispatch` and `ChatWorker::submit` kept accepting work that was never processed. Batch A2 (14.5) makes the abort handlers refuse new work.
+- Older and unchanged by this batch: an exception inside the receive loop skipped `onConnection("")`, leaving the old client ID set until the next welcome. Batch A2 (14.5) fixes it.
+- With MSVC `/EHsc`, `catch (...)` catches C++ exceptions only. Structured exceptions such as access violations are unchanged and still end the process.
+- The probe was not run against the `plugin-before` sources, so there is no recorded crash for the old code; the old handlers caught `std::exception` only, which made an `int` throw fatal by the language rules.
+- The Batch 2 to 4 catch probe was not rerun.
+- **Remaining matches outside the worker boundaries, left unchanged:** `requests.cpp:694, 820, 1053` and `transport.cpp:192` still catch `std::exception` only. They run inside a worker item or in `start()`, so a non-standard exception there now reaches the per-item `catch (...)` or the caller, not `std::terminate`.
+- Nothing ran in Skyrim, PrismaUI or SKSE.
+
+### 14.4 Coding standards check
+
+- **Rules checked:** explicit error handling with no silent failure (every new handler logs, and the one deliberate drop is documented); thread safety (no new shared state, no lock held across the new calls, and no change to which thread calls the engine); a comment on the new method and on each changed handler; camelCase names; four-space indentation and same-line braces in the changed lines; each file's existing line endings kept (CRLF in `requests.cpp`, `context.cpp`, `chat.cpp` and `voice.cpp`, LF in `transport.h` and `transport.cpp`).
+- **Justified exceptions:** `writeFailure` drops a line it cannot write, as explained above. The thread-entry lambda is repeated in five `start()` methods rather than extracted, because each is six lines and needs its own event name (Avoid Over-Fragmentation).
+- **Independent review:** PASS with five non-blocking findings (`plugin-a-review.json`); they are addressed in 14.5.
+
+### 14.5 Batch A2 — corrections from the HC2 review (2026-10-19)
+
+- **Scope:** the five findings of the independent HC2 review, in `voice.cpp`, `voice.h`, `chat.cpp`, `requests.cpp` and `transport.cpp`, plus 14.1 to 14.3 above. Nothing moved, no new type or helper, and no change to which thread calls the engine. Nothing was committed, deployed or run in game.
+- **Evidence:** `D:\build\chim4-architecture-20261019\plugin-a2\`: `a2.diff` (103 changed lines against the `before` snapshot taken just before the edit), `build.cmd`/`build.log`, `hc2_probe.cpp`, `build-probe.cmd`, `probe-build.log`, `probe-output.txt`, `baseline\` (the same probe built against `before`), `artifacts-sha256.txt`, `status-before.txt` and `status-after.txt`.
+
+**What changed**
+
+1. **Grouped cleanup documented.** The `VoicePlayer::run` comment now says that `cancel`, `finish` and `poll` share one guard, and 14.1 is corrected. The grouping itself is unchanged.
+2. **No second report or `ended()` after a later failure.** `process()` now stops once the voice has settled and is logged. `run()` then does the tail once for every voice: report, cache removal (only when `process()` returned normally, as before), then `ended()`, each with its own guard. A throw from the report, `removeCache` or `ended()` is logged once and no longer goes through recovery, so the report is not repeated and `ended()` is not called twice. Recovery for a throw inside `process()` is unchanged: cleanup, one report, one `ended()`. A throwing `removeCache` now logs `voice_cache_error` with `speech_id=`.
+3. **Chat recovery avoids allocation in Release.** The slot is cleared first, then `result.turnId = std::move(submission.turnId)`. `"unreachable"` fits MSVC's short-string buffer, so in the Release build the result normally needs no allocation and the owner gets its one `unreachable` result. Recovery is best effort: in Debug, MSVC iterator debugging makes `std::string` constructors allocate, and a real out-of-memory failure or a failing mutex (`system_error`) can still stop the owner from being told. Copying the submission out of the slot, before `process()`, can still fail; that reaches the thread-entry guard with the slot held, and the abort change below then refuses further submissions.
+4. **Aborted workers refuse new work.** The thread-entry handlers of `VoicePlayer`, `ChatWorker` and `RequestHandler` set `memberStopping` (an atomic store, which cannot throw) before logging `<area>_worker_aborted`. `dispatch()` then settles each new voice at once as `not_spoken` and reports it on the calling thread, `submit()` returns false, and `RequestHandler::enqueue()` drops the item with the new `work_rejected reason=worker_stopped` line (also logged for an item that arrives during `stop()`, which was already dropped silently). `NotificationClient` and `ContextPublisher` take no work. A voice queued or active when the worker aborts was still not reported; settling those needed the abort handler to drain the queue, which was left out to keep the change small. Batch R (section 16) adds that drain.
+5. **Transport identity cleared on exception.** `connectionClientId` now lives outside the `try` in `NotificationClient::run`. The normal path clears it after `onConnection("")`; if the connection ended with an exception after a welcome, `onConnection("")` runs after the handler, in its own guard, so the request handler normally drops a dead connection's client ID. If both `onConnection("")` calls throw, the stale ID remains, but each failure is logged.
+
+**Validation**
+
+- **Build:** existing `b1-plugin-build`, Release, MSVC `/W4 /EHsc`: `chat.cpp`, `requests.cpp`, `transport.cpp` and `voice.cpp` recompiled; `chim_transport.lib`, `chim.dll` and `chim_probe.exe` linked with exit 0 and no warnings or errors. SHA-256 prefixes: `chim.dll` `7050412eca39`, `chim_probe.exe` `4d223aef80be`, `chim_transport.lib` `e121103f0345`.
+- **Probe:** `hc2_probe.exe` linked against the rebuilt `chim_transport.lib`, exit 0, `failures=0 PASS`, 52 checks. Its only compiler warning is C4127 inside the scratch build's own copy of `httplib.h`.
+  - All HC2 checks still pass. Voice job 3 now settles normally and its throwing report is logged once as `voice_delivery_report_failed`, with no `voice_worker_error`; jobs 1 and 2 each have exactly one report attempt.
+  - New: a local cpp-httplib server on `127.0.0.1` acknowledges the delivery route. Job 4 is reported successfully and `ended()` throws `std::runtime_error`; job 5 the same with `int`; job 6 is later work with no throws. Each job had exactly one delivery POST and one `voice_delivery_posted` line, the acknowledgement matched, there was no recovery, each `ended()` failure was logged once, `ended()` ran three times in total, job 6 ended cleanly and `stop()` joined.
+  - Chat: each submission still produced exactly one `unreachable` result carrying its own turn ID (`turn_chat_1`, `turn_chat_2`) after the move, and both callback failures were logged.
+- **Baseline:** the same probe built from the `before` sources failed 9 checks (exit 1). Jobs 4 and 5 were each posted twice, `ended()` ran 5 times for 3 jobs, and job 3 went through recovery. One failure, `log: closed log setup`, is only because the baseline ran from a folder without `hc2_probe.cpp`, not a code difference.
+- **Git:** `git status --short` is identical before and after; nothing was staged or committed.
+
+**Limits**
+
+- The abort path (finding 4) and the transport exception path (finding 5) were checked by review and build only. Reaching them needs a throw outside the per-item guards or from the WebSocket client, which cannot be injected without a test hook. The probe's "submit refused once stopped" check covers a normal stop, not an abort.
+- After an abort, `dispatch()` settles new voices with reason `shutdown`, because it reads the same stop flag; the server sees `not_spoken` either way.
+- The line numbers in the 14.3 list of remaining `std::exception` catches are from before A2; they are now `requests.cpp:703, 829, 1062` and `transport.cpp:192`.
+- Nothing ran in Skyrim, PrismaUI or SKSE.
+
+**Coding standards check**
+
+- **Rules checked:** a purpose comment on each changed method and handler (the `run()`, `process()`, `enqueue()` and thread-entry comments were updated to match the behaviour); explicit error handling, with each new guard logging once; thread safety (the abort handlers store an existing atomic, and `enqueue()` logs after releasing its mutex); camelCase names; four-space indentation and same-line braces; existing line endings kept (CRLF in `voice.cpp`, `chat.cpp` and `requests.cpp`, LF in `voice.h` and `transport.cpp`); no nested ternaries added.
+- **Remaining deviations:** none introduced. The items under Limits above are open gaps, not exemptions.
+
+## 15. Batch B — plugin infrastructure extraction, part of 3.7 (2026-10-19)
+
+Two pieces of shared infrastructure moved out of `plugin.cpp` into classes. Chat, voice, capture and presentation code was not rearranged, and the portable `chat`, `voice`, `transport`, `requests`, `context` and `json_http` files and `PrismaUI_API.h` are byte-identical to before.
+
+### 15.1 What changed
+
+- **`src/core/PluginConfig.h/.cpp` (new):** `chim::PluginConfig::load(path, log)` replaces `readConfig`. The parser, accepted keys, defaults and log lines are unchanged; it takes the INI path as a parameter (the plugin passes `DEFAULT_INI_PATH`) and has no SKSE dependency.
+- **`src/skyrim/GameTaskDispatcher.h` (new, header-only template):** `chim::GameTaskDispatcher` replaces `runGameTask`, `TaskSlot`, `TaskStatus` (now `chim::GameTaskStatus`) and `globalTaskQueued`. Queueing goes through an injected scheduler; `plugin.cpp` supplies `scheduleSkseTask` (the SKSE task interface adapter) and `logEnqueueFailure`, so the header has no CommonLibSSE dependency. Single-flight compare-and-swap, abandon-before-start, the 1 s grace period for started tasks and "the game thread never waits" are preserved.
+- **Fixes:**
+  - The slot is now allocated before the queued flag is taken. Before, a `make_shared` throw after the compare-and-swap escaped `runGameTask` and left the flag set, so every later capture and presentation returned busy until restart. An allocation failure is now reported (`game_task_enqueue_failed task=game_task`) and returns `SCHEDULE_FAILED`.
+  - The game-thread callback releases the flag through an RAII guard on every path. The result hand-off into the slot is guarded: if it throws, the worker receives `THREW` instead of the exception escaping into the game's task loop. Nothing leaves the callback.
+- **`plugin.cpp`:** the entry point creates the dispatcher (process lifetime, never destroyed, like the other plugin objects) and loads `PluginConfig`; the three callers use `globalGameTasks->run`. `<fstream>` and `<condition_variable>` are no longer included. 2,100 → 1,953 lines. `CMakeLists.txt` adds the three files to the `chim` target.
+
+### 15.2 Validation
+
+- **Build:** existing `b1-plugin-build` (Release) exited 0 with no warnings or errors; `PluginConfig.cpp` and `plugin.cpp` were compiled into `chim.dll`.
+- **Scratch probe** (`D:\build\chim4-architecture-20261019\plugin-b\probe`, `/W4`, no warnings): 26/26 checks pass, five repeated runs identical.
+  - INI parity, 11 cases (missing file, empty, CRLF, shipped `chim.ini`, case and spacing, invalid key codes, good-then-bad key, other sections and empty values, last value wins, `=` inside a value): values and log lines match a copy of the pre-batch `readConfig`.
+  - Dispatcher through a fake game-thread queue: done; not-run keeps the flag until the abandoned task drains, without running its body; busy while queued; started task finishing in grace; started task exceeding grace → `UNKNOWN`, flag released when the body ends; body throw (standard and non-standard) → `THREW`; result hand-off throw → `THREW`; scheduler throw → `SCHEDULE_FAILED` and one report; no queue → `SCHEDULE_FAILED`, no report; recovery afterwards; an abandoned task returns at once on the game thread; 8 concurrent workers → exactly 1 done and 7 busy.
+
+### 15.3 Limits and remaining 3.7 gaps
+
+- The old allocation bug was confirmed by reading the code, not reproduced; the probe cannot make `make_shared` fail. The SKSE adapter itself ran only in the build, not in Skyrim.
+- `plugin.cpp` remains a monolith for feature work: load and menu tracking, location and dialogue capture, reply presentation, the whole PrismaUI chat panel, voiced playback, deferred-work retries and about 25 namespace-scope globals are still free functions and globals in one file. The entry point still wires everything directly.
+- `PluginConfig` keeps a private `lower()`; `plugin.cpp` keeps its own `lower()` for plugin names. This is a two-line duplicate kept to avoid a shared utility file for one function.
+- The other direct `AddTask` sites (chat render, context check, command, DOM ready, voice start/poll/end) do not use the dispatcher, because they are fire-and-forget rather than bounded waits.
+
+### 15.4 Coding standards check
+
+- **Rules checked:** purpose comment on each new file; a comment on every new method, two or more on the complex ones (`load`, `run`, `makeTask`, `waitForResult`); PascalCase types, camelCase methods and variables, UPPER_SNAKE_CASE constants, `member` prefix for private class fields (plain-data `Slot` and the public `PluginConfig` settings keep unprefixed names, as the old `TaskSlot` and `Config` did) and `arg` prefix for parameters; four-space indentation and same-line braces; RAII for the flag release; shared ownership for state a late task can touch; no nested ternaries; `plugin.cpp` CRLF line endings kept.
+- **Remaining deviations:** the gaps in 15.3. Nothing ran in Skyrim, PrismaUI or SKSE.
+
+### 15.5 Independent reviews and comment corrections (2026-10-19)
+
+- **Batch A2 review:** PASS, no blockers (`plugin-a2-review.json`). Non-blocking notes: 14.5 items 3 and 5 and the `ChatWorker::run` comment stated absolute guarantees. Not verified by that reviewer: the abort and transport exception paths (code reading only), no rebuild, nothing in Skyrim.
+- **Batch B review:** PASS, no blockers (`plugin-b-review.json`). It confirmed evidence hashes, protected-file hashes, the build and the 26/26 probe. Non-blocking notes: the dispatcher reporter comment omitted slot allocation failure, the scheduler catch comment said the caller reports, the `taskEnqueueFailures`/`logEnqueueFailure` comments mentioned only `AddTask`, the entry-point lifetime list omitted the dispatcher, and the deleted `QueuedRelease` copy members had no comment. Not verified by that reviewer: `scheduleSkseTask` at runtime, allocation and slot-lock failure paths, nothing in Skyrim.
+- **Corrections:** comments only, in `chat.cpp`, `plugin.cpp` and `GameTaskDispatcher.h`, plus 14.5 items 3 and 5 above. Recovery is now described as best effort under memory or mutex failure. No executable code changed; evidence in `D:\build\chim4-architecture-20261019\plugin-comments\` (`before\` snapshot, `comments.diff`, comment-stripped token comparison). No rebuild was needed for a comments-only change, and none was run.
+
+## 16. Batch R — recovery of queued and active work after a worker abort (2026-10-19)
+
+- **Scope:** abort recovery only, in `voice.h`, `voice.cpp`, `chat.h`, `chat.cpp`, `requests.h` and `requests.cpp`. Feature separation is not part of this batch. No file moved, no new type, and no change to the normal `stop()` path, the protocol or its reason allowlists, or which thread calls the engine. Nothing was committed, deployed or run in game.
+- **Evidence:** `D:\build\chim4-recovery-separation-20261019\recovery\`: `recovery.diff` (150 changed lines against `..\plugin-before`, which matched `src\` byte for byte before the edit), `build.cmd`/`build.log`, `recovery_probe.cpp`, `force_open.h`, `build-probe.cmd`/`probe-build.log`, `probe-output.txt`, `probe-logs\`, `artifacts-sha256.txt` and `status-after.txt`.
+
+### 16.1 What changed
+
+Before this batch, the thread-entry handlers of `VoicePlayer`, `ChatWorker` and `RequestHandler` set `memberStopping` and logged `<area>_worker_aborted`, but work already accepted stayed in the queue or slot and was never settled (14.5, item 4). Each of the three classes now has one private method, `abandonAfterAbort() noexcept`, which its thread-entry handler calls after the existing log line. Each one:
+
+1. **Closes acceptance and takes ownership in one step.** Under the worker's existing mutex it sets the stop flag and swaps the queue (for voice, also moves the active slot; for chat, swaps the held submission) into locals. `dispatch()`, `submit()` and `enqueue()` already check the flag under the same mutex, so a racing call either completed before the swap (and its work is settled here) or sees the flag and handles its own work as before. No item is owned twice. If the mutex itself throws, the flag is still stored, the failure is logged (`voice_recovery_error`, `chat_recovery_error`, `request_recovery_error`) and the work stays stranded; that is reported, not hidden.
+2. **`VoicePlayer`:** each taken voice is cancelled and settled as `not_spoken` with `playback_failed` (already allowlisted), reported once with the existing `SHUTDOWN_BUDGET`, and `ended()` is called once; each step has its own guard, as in `run()`. Only the active voice gets one `poll()`, so the game thread stops a handle that is still playing. Nothing is downloaded or started again. A new worker-only flag, `memberActiveEnded`, is set once `run()` finished the active voice's tail, so an abort at the slot release does not report or end that voice twice. The active voice's cache file is left for the next start's sweep, because the game may still hold it. The line `voice_worker_recovered settled=<n>` closes the recovery.
+3. **`ChatWorker`:** the held submission is settled as `unreachable`, the same outcome as a failed `process()`, through the existing `notify()`, which already logs callback failures. No HTTP runs: the loop can only end this way outside `process()`, either before the submission was posted or in `run()`'s recovery after its bounded cancellation was already attempted, so a turn the server still holds ends with the server's turn TTL. Logged as `chat_worker_recovered turn_id=<id> outcome=unreachable`.
+4. **`RequestHandler`:** each queued item is dropped with `work_rejected id=<id> reason=worker_aborted`; nothing is fetched, captured, presented or posted. **Reason:** a queued item is only a notification ID. Its stored request, reply text, speech metadata and (for requests and captures) fences have not been fetched, and the result, snapshot and presentation reports all need them, so the protocol has no safe report to send without fetching. Fetching or presenting during an abort would act on effects the worker never checked. The server expires the request or turn at its own deadline. The loop can only end this way between items, so no item is half processed.
+
+The thread-entry comments, the new method comments and 14.5 item 4 were updated to match.
+
+### 16.2 Validation
+
+- **Build:** existing `b1-plugin-build`, Release, MSVC `/W4 /EHsc`: `chat.cpp`, `requests.cpp`, `transport.cpp` and `voice.cpp` recompiled; `chim_transport.lib`, `chim.dll` and `chim_probe.exe` linked with exit 0 and no compiler warnings or errors. SHA-256 prefixes: `chim.dll` `a0b47d153bb7`, `chim_probe.exe` `c559225c9424`, `chim_transport.lib` `1a4efdbef9d9`.
+- **Scratch probe:** `recovery_probe.exe`, exit 0, `failures=0 PASS`, 38 checks. It is compiled with the product `voice.cpp`, `chat.cpp` and `requests.cpp` plus a scratch-only force-included header that opens private members after the library headers; no product test hook was added. A local cpp-httplib server on `127.0.0.1` counts delivery POSTs and any other request. The only compiler warnings are C4127 inside the scratch build's copy of `httplib.h`.
+  - **Chat, real abort:** a replaced `operator new` fails the submission copy inside `ChatWorker::run()` on the worker thread, so `std::bad_alloc` reaches the real thread-entry handler. The held submission produced exactly one `unreachable` result; the callback threw `int` on it and `chat_notify_error` was logged once. Four racing threads made 800 `submit()` calls and none was accepted (the slot was held, then closed); a later `submit()` returned false. `stop()` joined promptly.
+  - **Voice, active + queued + racing:** with a joinable stand-in worker, one active and two queued voices, `abandonAfterAbort()` ran while another thread dispatched six more voices. All ten voices (the six racing ones and one dispatched after recovery included) had exactly one delivery POST and exactly one `ended()`. The active and queued voices were settled as `playback_failed`, `start()` was never called, `poll()` ran once, a throwing `ended()` was logged once, a second recovery settled nothing, and there was no other HTTP. Recovery took milliseconds and `stop()` joined promptly.
+  - **Voice, failing reports and an already-ended active voice:** with a closed port, two queued voices were each reported once and logged `voice_delivery_unacknowledged`; recovery took about 4.0 s for both. An active voice marked as already ended was neither reported nor ended again.
+  - **Requests:** three queued items and ten racing `enqueue()` calls; each of the 14 items appeared exactly once, as `worker_aborted` (3) or `worker_stopped` (11). There was no HTTP and no location or dialogue call.
+- **Git:** `git status --short` lists the same 26 entries as before the batch; nothing was staged or committed.
+
+### 16.3 Limits
+
+- Only the chat abort was injected through the real thread entry. `VoicePlayer::run()` and `RequestHandler::run()` have no unguarded allocation or callback outside the per-item guards, so their recovery method was called directly, with the private slots set up as an abort would leave them. The voice and request thread-entry lambdas that call it were checked by review and build only.
+- A failing worker mutex was not reproduced; the `*_recovery_error` paths were checked by review only.
+- **Join bound:** voice recovery makes at most `MAX_QUEUED_VOICES + 1` (3) reports, each bounded by `SHUTDOWN_BUDGET` (1.5 s) plus the final attempt's connect time; the probe measured about 2 s per report against a refused local port. Chat and request recovery make no HTTP.
+- After an abort, the server learns nothing about dropped request items or a chat turn whose cancellation already failed; it relies on its own expiry. A cache file left by an aborted active voice is removed by the next start's sweep, not at once.
+- The probe was not run against the `plugin-before` sources, because the method it calls does not exist there; the earlier gap is the one recorded in 14.5.
+- No automatic worker restart was added. Nothing ran in Skyrim, PrismaUI or SKSE.
+
+### 16.4 Coding standards check
+
+- **Rules checked:** a comment on each new method in the header and the source (the source comments are longer, as the methods are complex) and on the updated thread entries; explicit error handling, with every guard logging and the two lines that may be dropped documented in place; thread safety (the drain uses each class's existing mutex, no lock is held during HTTP or engine calls, the new flag is worker-only, and engine calls stay on the existing scheduling interface); camelCase names and the `member` prefix; four-space indentation and same-line braces; no nested ternaries; existing line endings kept (CRLF in `voice.cpp`, `chat.cpp`, `chat.h`, `requests.cpp` and `requests.h`, LF in `voice.h`).
+- **Justified exceptions:** the three methods are similar but not shared, because each drains a different slot under a different mutex and settles its work differently (Avoid Over-Fragmentation). The probe's private-access header lives in the build folder only and is not product code.
+- **Remaining deviations:** none introduced. The items under 16.3 are open gaps, not exemptions.
+
+## 17. Separation 1 — plugin helpers, game state and SKSE tasks, B1 and B2 of 3.7 (2026-10-19)
+
+- **Scope:** batches B1 and B2 of `separation-plan.json`. Stateless display and targeting helpers, load and menu state with the blocking-menu policy, and SKSE task scheduling with its failure counter moved out of `plugin.cpp` into classes. Capture, presentation, chat, voice, event sinks and deferred recovery stay in `plugin.cpp` and call the new owners. The portable `chat`, `voice`, `requests`, `context`, `transport` and `json_http` files, `PrismaUI_API.h` and `Data/PrismaUI` were not edited. Nothing was committed, deployed or run in game.
+- **Evidence:** `D:\build\chim4-recovery-separation-20261019\separation-1\`: `before\` snapshot and `before-sha256.txt`, `tools\transform.py` (41 counted exact replacements), `plugin-mapping.txt` (every removed and replaced token), `separation-1.diff`, `build.cmd`/`build.log`, `exports-before.txt`/`exports-after.txt`, `strings-check.txt`, `artifacts-sha256.txt`, `probe\`, `status-before.txt`/`status-after.txt` and `concurrent-recovery-files-sha256.txt`.
+
+### 17.1 What changed
+
+- **`src/core/DisplayText.h/.cpp` (new):** `chim::DisplayText::copy` (was `displayText`) and `asciiLower` (was `lower`). The bodies are unchanged.
+- **`src/skyrim/ActorTargeting.h/.cpp` (new):** `formName`, `textOrNull`, `referenceProvenance`, `targetReach` and `MAX_TARGET_DISTANCE`, as static members. The bodies are unchanged.
+- **`src/skyrim/GameState.h/.cpp` (new):** owns the load generation, the loaded, Main Menu and loading-screen atomics and the last cell (game thread only). `beginLoad()` keeps "clear the flag, then increment", `beginNewGame()` keeps "increment, then set the flag" and `loadContext()` keeps "generation before flag". `enterCell()` replaces the compare-and-assign in `PlayerCellSink`. `menusBlock()`, `blockingMenuOpen()` (was `chatBlockingMenuOpen`) and `isBlockingMenu()` (was the two `std::ranges::find` checks in chat and voice) share the unchanged 25-entry `CHAT_BLOCKING_MENUS`.
+- **`src/skyrim/SkseTasks.h/.cpp` (new):** `schedule()` (was `scheduleSkseTask`), `reportEnqueueFailure()` (was `logEnqueueFailure`; same 16-then-every-1024th limit and the same log line) and `TASK_GRACE`. The counter is an instance member. The dispatcher's `FailureReporter` is a plain function pointer with no user data, so the static trampoline reaches the single instance through a private pointer set once at plugin load. There is no exported mutable global and no service bag.
+- **Not combined:** the three provenance re-checks (`presentDialogue`, chat send through `chatTargetFailure`, and the voice fence) differ in their preceding checks and in which provenance they compare against, so each call site keeps its own expression. Only the helper names changed.
+- **`plugin.cpp`:** the entry point creates `SkseTasks` and `GameState` just before the dispatcher; both live for the process, like the other plugin objects, and the lifetime comment lists them. `globalGameState` is a file-local pointer, like `globalGameTasks`. Lines went from 1,955 to 1,779 and `RE::` uses from 62 to 55. CRLF line endings are kept. `CMakeLists.txt` adds the eight files to the `chim` target only.
+
+### 17.2 Validation
+
+- **Build:** the existing `b1-plugin-build` (Release) exited 0 with no compiler or linker warnings. All four new `.cpp` files and `plugin.cpp` were compiled, and `chim.dll` and `chim_probe.exe` were linked.
+- **Exports:** `SKSEPlugin_Load`, `SKSEPlugin_Query` and `SKSEPlugin_Version`, the same names as the baseline.
+- **Strings:** comparing the string literals in the old `plugin.cpp` with the new `plugin.cpp` plus the eight new files, the only differences are the new `#include` paths and the indentation between the menu-list entries. Log event names and reason codes are identical.
+- **Task safety:** `plugin.cpp` went from 8 `AddTask` sites and 8 `catch (...)` blocks to 7 and 7. The moved pair (the scheduler's `AddTask`, which the dispatcher guards, and the reporter's log catch) is now in `SkseTasks.cpp`. No new header contains `extern` or a global.
+- **Probe** (`probe\`, `/W4` with no warnings, three identical runs, 17/17 checks): it builds the live `DisplayText.cpp`, `GameState.cpp` and `SkseTasks.cpp` against a stub RE/SKSE header.
+  - `copy` and `asciiLower` match verbatim copies of the old functions over 23,484 cases (UTF-8, control bytes, brackets, limits 3–40 and 128).
+  - The load, new-game and readiness ordering, `enterCell`, the blocking-menu list, `menusBlock` and the missing-UI cases all match the old behaviour.
+  - `schedule` covers the no-interface case, a queued task and a propagated `AddTask` throw. The report writes exactly 18 lines over 2,048 failures and nothing before the instance exists.
+- **Not verified:** `ActorTargeting` (it needs live game objects) and the SKSE adapters at runtime. Nothing ran in Skyrim, PrismaUI or SKSE.
+
+### 17.3 Concurrent changes and limits
+
+- The independent recovery work changed `chat.cpp`, `requests.cpp` and `voice.cpp` at 14:07, after this batch's snapshot. This batch did not edit them. The rebuilt `chim.dll` (linked 14:09) therefore contains those changes too. Their hashes are recorded.
+- 3.7 remains open: capture, presentation, chat, voice, event sinks and deferred recovery are still in `plugin.cpp` (B3–B6).
+
+### 17.4 Coding standards check
+
+- **Rules checked:** every new file has a purpose comment and every method has a comment; PascalCase types, camelCase methods, UPPER_SNAKE_CASE constants, `member` and `arg` prefixes; four-space indentation and same-line braces; no nested ternaries; the copy constructor and copy assignment are deleted on the counter owner; game-thread affinity is documented on each method.
+- **Remaining deviations:** the private static instance pointer in `SkseTasks`, which the fixed function-pointer signature requires; the file-local `globalGameState` pointer, which remains until B6; and the open 3.7 gaps above.
+
+## 18. Separation 2 — capture and presentation, B3 of 3.7 (2026-10-19)
+
+- **Scope:** batch B3 of `separation-plan.json`. The location and dialogue sources, together with the location read, dialogue capture, presentation and fence helpers, moved out of `plugin.cpp` into `src/skyrim/GameCapture.h/.cpp`. A narrow `ChatTurnPresenter` interface replaces their two direct calls into the chat section. No chat, voice or event behaviour changed. The portable `requests`, `chat`, `voice`, `context`, `transport` and `json_http` files, `PrismaUI_API.h`, `GameTaskDispatcher.h` and `Data/PrismaUI` were not edited. Nothing was committed, deployed or run in game.
+- **Evidence:** `D:\build\chim4-recovery-separation-20261019\separation-2\` contains:
+  - `before\` snapshot and `before-sha256.txt`, `status-before.txt` and `status-after.txt`
+  - `separation-2.diff`, `tools\compare.py` and `strings-check.txt`
+  - `build.cmd` and `build.log`, `exports.cmd` and `exports-after.txt`
+  - `baseline-artifacts-sha256.txt` and `artifacts-sha256.txt`
+  - `probe\`
+
+### 18.1 What changed
+
+- **`src/skyrim/ChatTurnPresenter.h` (new):** an abstract class with `ownsTurn(turnId, rid)` and `present(fences, rid, speaker, text, voiced)`. Both are called on the game thread only.
+- **`src/skyrim/GameCapture.h/.cpp` (new):**
+  - `chim::GameLocationSource(GameState&, GameTaskDispatcher&)` and `chim::GameDialogueSource(GameState&, GameContext&, GameTaskDispatcher&, ChatTurnPresenter&)` implement the unchanged `LocationSource` and `DialogueSource` interfaces.
+  - `readPlayerLocation`, `turnFenceFailure`, `presentFenceFailure`, `captureDialogue`, `presentDialogue` and `present` are private members.
+  - `failure<Outcome>`, `MAX_CONSOLE_BYTES` (900) and `MAX_NOTIFICATION_BYTES` (150) are file-local.
+  - Copying is deleted on both sources. `Log` is not needed: none of the moved code writes to the log.
+- **Task lambdas:** these now capture `this` as well as the same by-value copies. Both sources are process-lifetime objects, so an abandoned task that runs later still finds them.
+- **`plugin.cpp`:**
+  - A temporary file-local `ChatPanelPresenter` adapter forwards `ownsTurn` to `chatOwnsTurn` and `present` to `presentChat`. B5 is planned to remove it.
+  - The `globalGameTasks` pointer became a local `static` in `SKSEPluginLoad`, because nothing else used it.
+  - The sources are now built from `*globalGameState`, `*context`, `*gameTasks` and the adapter, and the lifetime comment lists the presenter.
+  - Lines went from 1,779 to 1,465. `RE::` uses went from 70 to 59; the other 11 moved to `GameCapture.cpp`, so the total is unchanged.
+  - CRLF line endings are kept.
+- **`CMakeLists.txt`:** adds only the three new files to the `chim` target.
+
+### 18.2 Validation
+
+- **Build:** the existing `b1-plugin-build` (Release) exited 0 with no compiler or linker warnings. `plugin.cpp` and `GameCapture.cpp` were compiled and `chim.dll` was relinked.
+  - The new `chim.dll` hash is `86054881…`. The baseline was `10ce507c…`.
+  - `chim_probe.exe` was not relinked, and its hash is unchanged (`e962a025…`).
+- **Exports:** `SKSEPlugin_Load`, `SKSEPlugin_Query` and `SKSEPlugin_Version`, the same as before.
+- **Moved code:** `tools\compare.py` normalizes the renames (`chim::` removed, `global*->` mapped to `member*.`, `chatOwnsTurn` and `presentChat` mapped to the presenter calls, `this` added to captures).
+  - After that, all 11 moved function bodies are token-identical to the originals, 2,107 tokens in total. Every check, its order, every result code and message, the provenance comparison and the claim switch are unchanged.
+  - The string-literal multiset (code only) lost nothing. It gained only `#include` paths.
+- **Task safety:** across `plugin.cpp` plus `GameCapture.cpp`, there are 7 `AddTask` sites and 7 `catch (...)` blocks, the same as before. Dispatcher `run` calls are 3 before and 3 after.
+- **Globals:** the new files have no `extern`, no `global` names and no tabs.
+- **Untouched files:** every file outside `CMakeLists.txt`, `plugin.cpp` and the three new files matches its snapshot hash, including `Data/PrismaUI`. No concurrent edits happened during the batch, and `git status --short` is unchanged.
+- **Seam probe** (`probe\`): `/W4` with no warnings, three identical runs, 37/37 checks.
+  - **Build:** it compiles the live `GameCapture.cpp`, `GameState.cpp` and `DisplayText.cpp` and links the real `GameContext`, `isChatTurn` and `validVoiceType` from `chim_transport.lib`. It uses stand-in RE objects, stand-in `ActorTargeting` and a fake `ChatTurnPresenter`.
+  - **Location:** covers the generation and not-loaded refusals before scheduling, a full capture, the menu and no-player cases, a schedule failure, and `CAPTURE_TIMEOUT`.
+  - **Dialogue capture:** a stale context is refused before scheduling. A non-chat turn never asks the chat panel. An unowned chat turn is refused through the seam with the exact turn ID and rid. The fences are checked before chat ownership. Superseded, dynamic, missing, non-reference, player, dead, out-of-reach and provenance codes, and every snapshot field, are covered.
+  - **Presentation:** covers `EXPIRED` and `TARGET_CHANGED`. Plugin names compare case-insensitively. A chat turn goes only to the seam, with the voiced flag, and never to the console or HUD. A throw becomes `unknown`. An NPC turn is shown once, and a second claim gets `CANCELLED`. A voiced claim keeps the voice turn. Superseded, cancelled, schedule-failure and `PRESENT_TIMEOUT` cases are covered. An abandoned task shows nothing when it runs later and frees the dispatcher.
+- **Not verified:**
+  - The two-line adapter forwards were checked by reading only.
+  - The real `ActorTargeting` and the RE calls were not exercised.
+  - Nothing ran in Skyrim, SKSE or PrismaUI.
+  - The `chim.dll` still contains the earlier recovery-worker changes (see 17.3).
+
+### 18.3 Coding standards check
+
+- **Rules checked:**
+  - Every new file has a purpose comment and every method has a comment.
+  - PascalCase types, camelCase methods, UPPER_SNAKE_CASE constants, and the `member` and `arg` prefixes.
+  - Four-space indentation, same-line braces and CRLF endings, like the other `skyrim/` files.
+  - No nested ternaries. The one moved claim ternary is single-level and unchanged.
+  - Copying is deleted on both sources. Game-thread or worker affinity is documented on each method.
+  - No lock is held across engine or chat calls (unchanged).
+- **Remaining deviations:**
+  - The temporary `ChatPanelPresenter` adapter and the file-local `globalGameState` pointer stay in `plugin.cpp` until B5 and B6.
+  - `<cmath>` is still included in `plugin.cpp` although its last use moved. It was left in to avoid unrelated churn.
+  - The open 3.7 gaps: voice, chat panel, event sinks and deferred recovery (B4–B6).
+
+## 19. Separation 3 — game voice, B4 of 3.7 (2026-10-19)
+
+Started after the B3 review returned PASS. Evidence is in `D:\build\chim4-recovery-separation-20261019\separation-3\` (`before\` snapshot, `separation-3.diff`, `strings-check.txt`, `build.log`, `probe\`). Nothing was committed, deployed or run in Skyrim, SKSE or PrismaUI.
+
+### 19.1 Changes
+
+- **`src/features/voice/VoiceTurnOwner.h` (new):** the narrow chat seam for voice: `ownsVoice(turnId, rid)`, `voiceStarted(turnId)` and `voiceEnded(turnId, spoken, reason)`, all game-thread only.
+- **`src/features/voice/GameVoice.h/.cpp` (new):** `chim::GameVoice(GameState&, GameContext&, Log&, void (*runDeferred)())`, a process-lifetime object with copying deleted.
+  - It owns the active voice, the poll-queued flag, the fixed 8-entry deferred-ending array with its mutex and flag, and a nested `Engine : VoiceEngine` whose task lambdas capture the process-lifetime engine.
+  - Public game-thread calls: `step()`, `onMenu()`, `stopTurn()` and `applyDeferredEnds()`. `engine()` is the seam passed to `VoicePlayer`; `setTurnOwner()` and `setPlayer()` are bound once at load.
+  - The sound flags, priority, startup limit and duration slack are file-local constants. `VOICE_CACHE_DIR` and `VOICE_RESOURCE_PREFIX` are public class constants with the same values.
+  - An ending task still calls the recovery callback (the plugin's `runDeferredGameWork`) before it settles its own ticket.
+- **`plugin.cpp`:**
+  - The voice section and `GameVoiceEngine` moved out. A file-local `globalVoice` pointer replaces the voice globals and hooks.
+  - A temporary `ChatPanelVoiceOwner` adapter forwards to `chatOwnsVoice`, `chatVoiceStarted` and `chatVoiceEnded` until B5.
+  - `GameVoice` is created and bound to the adapter before `RegisterListener`, so before any context or menu event and before `requests->start()`. `setPlayer()` replaces `globalVoicePlayer` at the same place.
+  - `runDeferredGameWork` keeps its order: DOM-ready, then `globalVoice->applyDeferredEnds()`, then the chat check, then the render.
+  - Lines went from 1,465 to 1,100. CRLF line endings are kept.
+- **`CMakeLists.txt`:** adds only the three new files to the `chim` target.
+- **Unchanged:** the portable `voice`, `chat` and `requests` sources, `Data/PrismaUI`, `PrismaUI_API.h`, log event names and reason codes.
+
+### 19.2 Validation
+
+- **Build:** the existing `b1-plugin-build` (Release) exited 0 with no compiler or linker warnings.
+  - `chim.dll` is now `22439f47…` (before: `86054881…`). The same three exports remain: `SKSEPlugin_Load`, `SKSEPlugin_Query` and `SKSEPlugin_Version`.
+  - `chim_probe.exe` was relinked (`93c7c6dc…`), because the portable `chat.cpp`, `requests.cpp` and `voice.cpp` had been changed at 14:29 by the recovery work, before this batch's snapshot. This batch did not touch them; they match the snapshot.
+- **Moved code:** `tools\compare.py` normalizes the renames (`global*`/`deferredVoice*` to `member*`, `voice*` functions to the new methods, the chat calls to the seam, `this` in captures).
+  - 11 of 14 moved bodies (including `ActiveVoice`, the three engine methods and the deferred-drain block) are token-identical.
+  - The other 3 (`fenceFailure`, `step`, `settleEnded`) differ only by a null check of the turn owner: an unbound owner makes a chat voice fail closed as `cancelled` and skips the started/ended notices. Binding happens before any voice task can exist, so this changes no bound behaviour.
+  - The string-literal multiset (code only) lost nothing and gained only `#include` paths.
+- **Task safety:** 7 `AddTask` sites and 7 `catch (...)` blocks before and after (3 of each in `GameVoice.cpp`). The poll-queued flag, enqueue-failure reasons (`voice_start`, `voice_poll`, `voice_ended`, `voice_ended_oldest_dropped`) and the no-task-interface fallbacks are unchanged.
+- **Globals:** the new files have no `extern`, no `global` names and no tabs.
+- **Untouched files:** every file outside `CMakeLists.txt`, `plugin.cpp` and the three new files matches its snapshot hash, including `Data/PrismaUI` and `PrismaUI_API.h`. `git status --short` differs only by `?? src/features/`.
+- **Seam probe** (`probe\`): `/W4` with no warnings, three identical runs, 36/36 checks.
+  - It compiles the live `GameVoice.cpp`, `GameState.cpp` and `DisplayText.cpp` with the real `GameContext`, `VoiceTicket` and `isChatTurn` from `chim_transport.lib`, stand-in RE/SKSE objects, a fake `VoiceTurnOwner` and a recording recovery callback.
+  - Covers: unbound owner fails closed; chat ownership asked through the seam; sound flags `0x1A`, priority 128 and follow node; one outstanding poll, re-queued after it ran and after a failed queue; lost ownership stops the voice; `stopTurn` for its own turn only; menu mapping (non-blocking ignored, blocking `cancelled`, Main Menu `context_changed`); a late older start never stops a newer voice; start failures; 10 failed endings keep the 8 newest, report 2 drops and settle oldest-kept first, once; the recovery callback runs before a queued ending's own settlement; a forced ending stops the active handle.
+  - First run: one probe expectation was wrong (`VoiceTicket::finish(true)` without observed playback settles as `playback_failed` by the portable ticket's rule); the probe now reads the ticket's own result. Not a code defect.
+- **Not verified:**
+  - The adapter forwards were checked by reading only.
+  - Real engine sound calls, `ActorTargeting` and SKSE task timing were not exercised; nothing ran in Skyrim, SKSE or PrismaUI.
+  - The `chim.dll` also contains the earlier recovery changes, so it is not a B4-only artifact.
+
+### 19.3 Coding standards check
+
+- **Rules checked:** purpose comment on every new file and a comment on every method; PascalCase types, camelCase methods, UPPER_SNAKE_CASE constants, `member` and `arg` prefixes (the two moved `ticket` parameters became `argTicket`); four-space indentation, same-line braces and CRLF endings like the other new files; no nested ternaries (the moved menu and fence ternaries are single-level and unchanged); copying deleted; thread affinity documented per method; no lock held across engine, chat or log calls (unchanged).
+- **Remaining deviations:**
+  - The temporary `ChatPanelPresenter` and `ChatPanelVoiceOwner` adapters and the file-local `globalGameState` and `globalVoice` pointers stay in `plugin.cpp` until B5 and B6.
+  - `<array>`, `<cmath>` and `<optional>` are still included in `plugin.cpp` although their last uses may have moved; left to avoid unrelated churn.
+  - The open 3.7 gaps: chat panel, event sinks and deferred recovery (B5–B6).
+
+## 20. Separation 4 — chat panel, B5 of 3.7 (2026-10-19)
+
+### 20.1 Changes
+
+- **New `src/features/chat/ChatPanel.h/.cpp`:** `chim::ChatPanel` owns the chat panel state (`ChatState` and its mutex), the PrismaUI API, view, focus and DOM-ready state, the chat key (a nested `KeySink` holding a reference to its panel), page commands (at most 4 queued), worker results, and the owed render, check and DOM-ready flags.
+  - It implements `ChatTurnPresenter` and `VoiceTurnOwner` directly, which removes the temporary `ChatPanelPresenter` and `ChatPanelVoiceOwner` adapters.
+  - **Dependencies:** `GameState&`, `GameContext&`, `GameVoice&`, `Log&` and the recovery callback come through the constructor. `setWorker(ChatWorker*)` is nullable and set once at plugin load after the worker starts, as `globalChatWorker` was.
+  - **Callbacks:** PrismaUI's DOM-ready and JS-listener callbacks and the `GameContext` change listener are plain function pointers. Three private static callbacks reach the one instance through a private `memberInstance` that the constructor sets at plugin load, before `init()` registers any of them. There are no public mutable globals.
+  - **Recovery:** split into `applyDeferredDomReady()`, `applyDeferredCheck()` and `applyDeferredRender()`. `runDeferredGameWork()` stays in `plugin.cpp` (B6) and keeps the order DOM-ready, voice endings, context check, render.
+  - **Lifetime:** created once with `new` and never destroyed, like the other plugin objects. There is no destructor teardown, and copying is deleted.
+- **`plugin.cpp` (1,100 → 265 lines):**
+  - The chat section and both adapters are removed. The Prisma/Windows include block and the `DisplayText`/`ActorTargeting` includes moved with the code.
+  - Its file-local `globalChatPanel` is created right after `GameVoice` and bound with `setTurnOwner`, before `RegisterListener`. It is passed to `GameDialogueSource` as the presenter and receives `ChatWorker` results through a captureless lambda.
+  - `updateContext`, `MenuSink` and `onSkseMessage` call `checkContext`, `onMenu` and `init`. Event sinks, the SKSE message handler and recovery ordering remain in `plugin.cpp` for B6.
+- **`CMakeLists.txt`:** adds only the two new source lines.
+- **`GameVoice.h`, comment only (separation-3 review minor issues):**
+  - `Engine::start` now says a failed `AddTask` logs, but a missing SKSE task interface returns false without a log line.
+  - The deferred-ends array comment now says that storage is never allocated, but the failure report `deferEnd()` writes afterwards may still allocate.
+  - The code tokens of `GameVoice.h/.cpp`, `VoiceTurnOwner.h` and `ChatTurnPresenter.h` are identical to the snapshot.
+- **Unchanged:** the portable `chat`, `voice` and `requests` sources, `Data/PrismaUI`, `PrismaUI_API.h`, the view path, the JS function names, log event names, reason codes and user-facing text.
+
+### 20.2 Validation
+
+Evidence is in `D:\build\chim4-recovery-separation-20261019\separation-4`. The snapshot taken before the batch is in `before\`.
+
+- **Build:** the existing `b1-plugin-build` Release `chim` and `chim_probe` targets exited 0 with no compiler or linker warnings.
+  - `chim.dll` is now `a26f5903…` (separation 3: `22439f47…`). The same three exports remain: `SKSEPlugin_Load`, `SKSEPlugin_Query` and `SKSEPlugin_Version`.
+  - `chim_probe.exe` was up to date and not relinked (`93c7c6dc…`, unchanged).
+- **Moved code:** `tools\parity.py` maps the renames (`global*`/`chat*Owed`/`chatDomReadyDeferred` to `member*`, `chat*` functions to the methods, `runDeferredGameWork` to `memberRunDeferred`, `this` in lambda captures, and `chim::` qualifiers dropped inside `namespace chim`).
+  - 25 of 26 moved bodies, including the key sink, are token-identical.
+  - `chatInit` → `init` differs only because its function-local `static ChatKeySink` became the member `memberKeySink` (`parity-init-diff.txt`).
+  - The code-only string-literal multiset across the plugin, chat and voice files lost nothing and gained only `#include` paths.
+- **Task safety:** 4 `AddTask` sites and 4 `catch (...)` blocks in `ChatPanel.cpp`, the same as the old chat section. The queued flags, the 4-command bound, the enqueue-failure reasons (`chat_render`, `chat_context_check`, `chat_command`, `chat_dom_ready`) and the no-task-interface fallbacks are unchanged.
+- **Globals and hashes:**
+  - `ChatPanel.h` has no `extern` or `global` names, and neither new file has tabs.
+  - `PrismaUI_API.h`, `Data/PrismaUI`, and the portable `chat`, `voice` and `requests` files match their snapshot hashes.
+  - `git status --short` is unchanged, because `src/features/` was already untracked.
+  - In `plugin.cpp`, the number of lines containing `RE::` dropped from 34 to 15 (individual `RE::` occurrences: 48 to 23).
+- **Not verified:**
+  - No stand-in seam probe was built for `ChatPanel`. That would need stand-ins for PrismaUI, crosshair, input and notification objects, which is beyond this batch. The evidence is token parity and the real build only.
+  - Nothing ran in Skyrim, SKSE or PrismaUI. Focus, key handling, lock order with the context claim, and task timing are unverified in game.
+  - `chim.dll` also contains the earlier recovery and separation changes.
+
+### 20.3 Coding standards check
+
+- **Rules checked:**
+  - A purpose comment on both new files and a comment on every method, including the three recovery methods and the static callbacks.
+  - PascalCase types; camelCase methods; UPPER_SNAKE_CASE constants; `member`/`arg` prefixes (`chatDomReady`'s `view` parameter became `argView`).
+  - Four-space indentation, same-line braces and CRLF line endings, like `plugin.cpp`, `GameVoice.cpp` and `SkseTasks.cpp`.
+  - No new nested ternaries.
+  - Copying deleted; thread affinity documented per method.
+  - `memberMutex` is never held across Prisma, worker, voice or log calls. Lock order inside `present()` (panel mutex, then the `GameContext` claim) is unchanged.
+- **Renames to avoid shadowing:** `open` and `command` became `openPanel` and `applyCommand`, so the moved locals `open` and `command` keep their names.
+- **Remaining deviations:**
+  - The file-local `globalGameState`, `globalVoice`, `globalChatPanel` and `globalChatKey` pointers and values stay in `plugin.cpp` until B6.
+  - Several standard headers in `plugin.cpp` (`<algorithm>`, `<array>`, `<cmath>`, `<cstdio>`, `<cstring>`, `<deque>`, `<optional>`, `<random>`) may no longer be used there; they were left to avoid unrelated churn.
+  - `ChatTurnPresenter.h` stays in `src/skyrim/`, unmoved.
+  - The open 3.7 gap is the event sinks and recovery ordering (B6).
+
+## 21. Separation 5 — game events and recovery, B6 of 3.7 (2026-10-19)
+
+### 21.1 Changes
+
+- **New `src/skyrim/GameEvents.h/.cpp`:** `chim::GameEvents` owns the SKSE message handling, the menu and player-cell sinks, `updateContext` and the recovery step that `plugin.cpp` kept after B5.
+  - **Dependencies:** `GameState&`, `GameContext&`, `ChatPanel&`, `GameVoice&`, `Log&` and the chat key come through the constructor. `setPublisher(ContextPublisher*)` is nullable and set once at plugin load, before the publisher starts, as `globalPublisher` was.
+  - **Sinks:** the nested `MenuSink` and `PlayerCellSink` hold a reference to their owner and are members (they were function-local statics). DataLoaded still registers each at most once.
+  - **Entry points:** `onSkseMessage` (the SKSE listener) and `runDeferredGameWork` (the recovery step `GameVoice` and `ChatPanel` receive) are static. Both reach the one instance through a private `memberInstance` that the constructor sets. Both do nothing before the instance exists, and `onSkseMessage` also ignores a null message. There are no public mutable globals.
+  - **Construction order:** `GameVoice` and `ChatPanel` are created with the static recovery step, the voice is bound to the panel, and then `GameEvents` is created. This binds the step before `RegisterListener` or any worker starts.
+  - **Order kept:**
+    - Recovery runs DOM-ready, then voice endings, then the context check, then the render.
+    - A context change calls the chat check, then the voice step.
+    - A menu event runs recovery, then the menu flags and context, then the chat panel, then the voice.
+    - DataLoaded registers the sinks and then initialises the chat panel.
+    - Every engine call still runs on the game thread.
+  - **Lifetime:** created once with `new` and never destroyed. There is no destructor teardown, and copying is deleted.
+- **`plugin.cpp` (265 → 109 lines):** now only startup wiring. The anonymous namespace, all `global*` pointers, `globalChatKey` and the unused standard headers are removed (only `<string>` remains). Local `static` pointers replace the globals, and the captureless `ChatWorker` lambda uses the `chatPanel` static.
+  - Unchanged: failure policies (`return false` for a missing log directory or log file; `requests_disabled`, `voice_disabled` and `plugin_transport_disabled`), worker start and binding order, and every log string.
+- **`CMakeLists.txt`:** adds only the two new source lines.
+- **Unchanged:** `ChatPanel`, `GameVoice`, the portable `chat`, `voice`, `requests`, `context` and `transport` sources, `Data/PrismaUI` and `PrismaUI_API.h`.
+- **Section 20 corrections (B5 review):** 20.3 now says CRLF line endings. 20.2 now says the 34 → 15 figure counts lines containing `RE::` (occurrences: 48 → 23). The same wording in sections 18 and 19.3 was corrected to CRLF in the final comments-only pass.
+
+### 21.2 Validation
+
+Evidence is in `D:\build\chim4-recovery-separation-20261019\separation-5`. The snapshot taken before the batch is in `before\`.
+
+- **Build:** the existing `b1-plugin-build` Release `chim` and `chim_probe` targets exited 0 with no compiler or linker warnings.
+  - `chim.dll` is now `19e22b41…`. The same three exports remain: `SKSEPlugin_Load`, `SKSEPlugin_Query` and `SKSEPlugin_Version`.
+  - `chim_probe.exe` was not relinked (`93c7c6dc…`, unchanged).
+- **Moved code (`tools\parity5.py`):** this maps `global*` to `member*` (and `memberOwner.` inside the sinks), `argMsg->` to `argMsg.`, and `runDeferredGameWork()` to `applyDeferredWork()`.
+  - Token-identical: the menu sink, the SKSE message switch and the recovery step.
+  - `updateContext` and the cell sink differ only by the removed `globalContext` null checks, because the context is now a reference that always exists.
+  - `registerEventSinks` differs only by the removed function-local `static` sinks, which are now members.
+  - The string-literal multiset lost nothing and gained only the `"skyrim/GameEvents.h"` include path.
+- **Stand-in probe (`probe\`):** compiles the live `GameEvents.cpp` and `GameState.cpp` with `/W4` (no warnings). It uses the real `GameContext` and `Log` from `chim_transport.lib`, stub RE/SKSE types, and recording `ChatPanel`/`GameVoice` stand-ins that shadow the real headers. Three identical runs passed 20/20 checks.
+  - Covers: unbound entry points do nothing; both stored recovery pointers run DOM-ready, voice endings, check, render; null message and null menu event are ignored; DataLoaded registers one sink of each kind and then calls `init` with the configured key; PreLoad, PostLoad and NewGame force a revision with the chat check before the voice step; Main Menu and loading menus run recovery, then the context, then the chat and voice menu handlers; other menus cause no revision; cell entry moves the revision only when ready and for a new cell, and ignores leave events.
+- **Hashes and status:** only `CMakeLists.txt`, `plugin.cpp`, this report and the two new files changed. `git status --short` is unchanged, because `src/skyrim/` was already untracked. `PrismaUI_API.h`, `Data/PrismaUI`, `ChatPanel`, `GameVoice` and the portable sources match their snapshot hashes.
+- **Not verified:**
+  - The probe does not use the real `ChatPanel`, `GameVoice`, `ContextPublisher::wake`, CommonLibSSE event dispatch or SKSE listener registration.
+  - The B5 `parity.py` limitation (it hides the `chatInit` diff) is still disclosed and was not changed.
+  - Nothing ran in Skyrim, SKSE or PrismaUI.
+  - `chim.dll` also contains the earlier recovery and separation changes.
+
+### 21.3 Coding standards check
+
+- **Rules checked:**
+  - Purpose comments on both new files and the rewritten `plugin.cpp`. A comment on every method, including the static entry points and the sink methods.
+  - PascalCase types; camelCase methods; `member`/`arg` prefixes.
+  - Four-space indentation, same-line braces, CRLF line endings and no tabs.
+  - No new nested ternaries (the moved single-level ternaries are unchanged).
+  - Copying deleted; thread affinity documented.
+  - No new locks.
+- **Remaining deviations:**
+  - `memberPublisher` is a plain pointer written at plugin load and read on the game thread, like `globalPublisher` before. The write happens before SKSE sends DataLoaded.
+  - The private static `memberInstance` follows the `SkseTasks` and `ChatPanel` pattern. It is a deliberate exception for the plain-function-pointer callbacks.
+  - `ChatTurnPresenter.h` stays in `src/skyrim/`, unmoved.
+- **3.7 status:** chat panel, voice, event sinks and recovery ordering are now separated from `plugin.cpp`.
+
+## 22. S16 final recovery correction and review reconciliation (2026-10-19)
+
+This section supersedes earlier open recovery/separation status above while preserving the dated evidence. The scoped implementation is complete locally; no game, deployment, commit, push or PR occurred.
+
+### Recovery correction and limits (section 16 follow-up)
+
+Each abandonAfterAbort body now places setup, ownership transfer and settlement inside its outer catch-all. Ordinary throwing setup failures are contained, the stop flag remains set and a recovery error is logged. This is best-effort recovery, not a no-terminate guarantee: MSVC Debug noexcept string moves can allocate and terminate, including the chat optional swap and result move. Broken locks or allocation failures can leave work unsettled. Queued unfetched request IDs are logged/dropped and expire server-side rather than being fetched or replayed without verified fences. No worker restart is added.
+
+Authoritative corrected scratch outputs are recovery-fix/release/run-final3 and recovery-fix/debug/run-final3, failures=0 and exit 0. They cover preservation of an already-spoken active outcome, single report/completion and sequential accepted-before/refused-after cases. Debug voice/request setup coverage is one small-allocation fault. The Release chat sweep fired zero faults and the Debug chat sweep ran zero iterations. The submission/dispatch race window remains untested. A real chat abort was injected; voice/request recovery was called directly.
+
+Historical failed runs remain disclosed in recovery-fix/NOTES.txt: 14:12 and 14:17 Debug setup hangs and 14:21 Debug chat termination. The timeout-guarded command denied by tool review never ran; a different command produced final3. The initial recovery review did not close these evidence gaps. recovery-fix-review.json blocked on the overbroad guarantee and incomplete failure history; recovery-final-review.json passed after correction.
+
+### Feature ownership and final reviews
+
+- Shared infrastructure, capture, game voice, chat panel and event/recovery coordination each received a separate independent Opus 5.5 review: separation-1-review.json through separation-5-review.json, all PASS.
+- GameEvents owns load/menu/cell events and deferred ordering; ChatPanel owns UI state/callbacks; GameVoice owns engine playback; GameCapture owns capture. plugin.cpp is 109 lines of startup wiring. Process-lifetime owners and narrow interfaces replace the former feature globals. DBManager and MessageManager ownership in ChimServer remains unchanged.
+- The final integrated review passed. Minor comment corrections clarify publisher binding before start and the Debug recovery limitation in all three worker-entry comments. final-comments-review.json passed; executable tokens are unchanged. Sections 18/19 line-ending claims are corrected to CRLF.
+- Codex independently reran the Release build and 20-check event probe, previously reran the corrected Release recovery probe, and checked preservation against the turn-start baseline. The initial direct cmake command was unavailable on PATH and ran no build; the existing vcvars build command then passed.
+- Supplied standards, Prisma SDK and UI assets are unchanged. No baseline file was lost. The final DLL/probe hashes and full evidence index are in D:/build/chim4-recovery-separation-20261019/RESULTS.md.
+
+### Evidence boundary
+
+Stand-in checks do not verify real Skyrim audio, focus, input, SKSE task timing or event dispatch. Chat extraction has build/token-comparison evidence but no stand-in interaction test. OOM and broken-lock guarantees and concurrency race-window coverage remain limited as above. Nothing was deployed; source remains CHIM_4 unstable at f36cdee4ce75c3e51c07e0ac7c089db9144fcf6a plus preserved uncommitted work.

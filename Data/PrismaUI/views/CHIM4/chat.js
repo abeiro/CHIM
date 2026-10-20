@@ -1,0 +1,626 @@
+/*
+ * CHIM 4 chat view.
+ *
+ * Native -> web: window.chim4ChatRender(json) with a complete snapshot
+ *   { revision, session, visible, target: null | { rid, name }, status,
+ *     message, messages: [{ id, role, speaker, text }], canSend, canCancel }
+ * Web -> native: window.chim4ChatCommand(json) with
+ *   { action: "send" | "cancel" | "close", session, text (send only) }
+ *
+ * Native state is authoritative. This view never fabricates replies and never
+ * talks to the network.
+ */
+(function () {
+    'use strict';
+
+    var MAX_CHARS = 500;
+    var MAX_LINES = 50;
+    var MAX_INPUT_ENTRIES = 500;
+    var MAX_RENDER_JSON = 262144;
+    var MAX_SESSION_LEN = 128;
+    var MAX_ID_LEN = 128;
+    var MAX_NAME_CHARS = 80;
+    var MAX_STATUS_CHARS = 300;
+    var MAX_TEXT_CHARS = 4000;
+    var SUBMIT_GUARD_MS = 2500;
+    var CONTROL_RE = /[\u0000-\u001F\u007F]/;
+    var STATUSES = ['idle', 'sending', 'cancelling', 'cancelled', 'error'];
+
+    var el = {
+        panel: document.getElementById('chat'),
+        targetName: document.getElementById('chat-target-name'),
+        close: document.getElementById('chat-close'),
+        log: document.getElementById('chat-log'),
+        empty: document.getElementById('chat-empty'),
+        status: document.getElementById('chat-status'),
+        cancel: document.getElementById('chat-cancel'),
+        input: document.getElementById('chat-input'),
+        send: document.getElementById('chat-send'),
+        hint: document.getElementById('chat-hint'),
+        count: document.getElementById('chat-count')
+    };
+
+    var state = {
+        rendered: false,
+        revision: -1,
+        session: '',
+        visible: true,
+        target: null,
+        status: 'idle',
+        message: '',
+        messages: [],
+        canSend: false,
+        canCancel: false
+    };
+
+    var pending = null;          // { session, text } of the last submitted draft
+    var seenPlayerIds = {};      // player message ids already shown this session
+    var nodesById = new Map();   // message id -> transcript element
+    var submitting = false;      // short local guard against double submission
+    var submitTimer = 0;
+    var localNotice = '';        // shown until the next accepted native snapshot
+
+    function hasBridge() {
+        return typeof window.chim4ChatCommand === 'function';
+    }
+
+    function codePointInfo(text) {
+        var count = 0;
+        var loneSurrogate = false;
+        for (var i = 0; i < text.length; i++) {
+            var c = text.charCodeAt(i);
+            if (c >= 0xD800 && c <= 0xDBFF) {
+                var next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+                if (next >= 0xDC00 && next <= 0xDFFF) {
+                    i++;
+                } else {
+                    loneSurrogate = true;
+                }
+            } else if (c >= 0xDC00 && c <= 0xDFFF) {
+                loneSurrogate = true;
+            }
+            count++;
+        }
+        return { count: count, loneSurrogate: loneSurrogate };
+    }
+
+    function truncateChars(text, max) {
+        if (text.length <= max) {
+            return text;
+        }
+        var chars = Array.from(text);
+        if (chars.length <= max) {
+            return text;
+        }
+        return chars.slice(0, max).join('') + '…';
+    }
+
+    // Single-line display string: control characters become spaces.
+    function cleanLine(value, max) {
+        if (typeof value !== 'string') {
+            return '';
+        }
+        return truncateChars(value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim(), max);
+    }
+
+    // Multi-line display string: keeps line feeds, drops other controls.
+    function cleanText(value, max) {
+        if (typeof value !== 'string') {
+            return '';
+        }
+        var text = value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '');
+        return truncateChars(text, max);
+    }
+
+    function normalizeId(value) {
+        if (typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LEN) {
+            return value;
+        }
+        if (typeof value === 'number' && Number.isSafeInteger(value)) {
+            return String(value);
+        }
+        return null;
+    }
+
+    function normalizeMessages(list) {
+        if (!Array.isArray(list)) {
+            return [];
+        }
+        var start = Math.max(0, list.length - MAX_INPUT_ENTRIES);
+        var result = [];
+        var ids = {};
+        for (var i = start; i < list.length; i++) {
+            var m = list[i];
+            if (!m || typeof m !== 'object') {
+                continue;
+            }
+            var id = normalizeId(m.id);
+            if (id === null || ids[id] === true) {
+                continue;
+            }
+            if (m.role !== 'player' && m.role !== 'npc') {
+                continue;
+            }
+            if (typeof m.text !== 'string') {
+                continue;
+            }
+            ids[id] = true;
+            result.push({
+                id: id,
+                role: m.role,
+                speaker: cleanLine(m.speaker, MAX_NAME_CHARS),
+                text: cleanText(m.text, MAX_TEXT_CHARS)
+            });
+        }
+        if (result.length > MAX_LINES) {
+            result = result.slice(result.length - MAX_LINES);
+        }
+        return result;
+    }
+
+    // Session is a positive safe integer from native, or a bounded string
+    // ('' is the inactive sentinel). Native sends session 0 for its closed /
+    // initial snapshot, so 0 is accepted only when visible is strictly false.
+    // The type is kept as-is for commands.
+    function isValidSession(value, visible) {
+        if (typeof value === 'number') {
+            if (value === 0) {
+                return visible === false;
+            }
+            return Number.isSafeInteger(value) && value > 0;
+        }
+        return typeof value === 'string' && value.length <= MAX_SESSION_LEN;
+    }
+
+    function isInactiveSession(value) {
+        return value === '' || value === 0;
+    }
+
+    function normalizeSnapshot(data) {
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+            return null;
+        }
+        if (typeof data.revision !== 'number' || !Number.isSafeInteger(data.revision) || data.revision < 0) {
+            return null;
+        }
+        if (!isValidSession(data.session, data.visible)) {
+            return null;
+        }
+
+        var target = null;
+        var t = data.target;
+        if (t && typeof t === 'object' && !Array.isArray(t) && t.rid !== undefined && t.rid !== null) {
+            target = { name: cleanLine(t.name, MAX_NAME_CHARS) || 'Unknown NPC' };
+        }
+
+        var supported = STATUSES.indexOf(data.status) !== -1;
+        var message = cleanLine(data.message, MAX_STATUS_CHARS);
+        if (!supported) {
+            message = 'Chat state was not recognised. Close the chat and try again.';
+        }
+
+        return {
+            revision: data.revision,
+            session: data.session,
+            visible: data.visible === true,
+            target: target,
+            status: supported ? data.status : 'error',
+            message: message,
+            messages: normalizeMessages(data.messages),
+            canSend: supported && data.canSend === true,
+            canCancel: supported && data.canCancel === true
+        };
+    }
+
+    function validateDraft(text) {
+        var info = codePointInfo(text);
+        var result = { count: info.count, ok: true, empty: text.trim() === '', error: '' };
+        if (CONTROL_RE.test(text)) {
+            result.ok = false;
+            result.error = 'Line breaks and control characters are not allowed.';
+        } else if (info.loneSurrogate) {
+            result.ok = false;
+            result.error = 'Message contains an invalid character.';
+        } else if (info.count > MAX_CHARS) {
+            result.ok = false;
+            result.error = 'Message is too long.';
+        }
+        return result;
+    }
+
+    function clearSubmitting() {
+        submitting = false;
+        if (submitTimer) {
+            clearTimeout(submitTimer);
+            submitTimer = 0;
+        }
+    }
+
+    function isShown() {
+        return !el.panel.hidden;
+    }
+
+    // Commands are only authorised for a visible panel with an active session.
+    function hasSession() {
+        return state.rendered && state.visible && !isInactiveSession(state.session);
+    }
+
+    function canClose() {
+        return hasSession() && hasBridge();
+    }
+
+    function canCancel() {
+        return hasSession() && hasBridge() && state.canCancel;
+    }
+
+    function canType() {
+        return hasSession() && hasBridge() && state.target !== null;
+    }
+
+    function canSubmit(validation) {
+        return canType() && state.canSend && !submitting && validation.ok && !validation.empty;
+    }
+
+    function statusText() {
+        if (localNotice) {
+            return localNotice;
+        }
+        if (!hasBridge()) {
+            return 'Chat is unavailable: the CHIM game bridge is not connected.';
+        }
+        if (!state.rendered) {
+            return 'Waiting for CHIM...';
+        }
+        if (state.message) {
+            return state.message;
+        }
+        if (isInactiveSession(state.session)) {
+            return 'Chat is not active.';
+        }
+        if (state.target === null) {
+            return 'No NPC selected. Close this panel, look at a nearby NPC, and press F8.';
+        }
+        if (state.status === 'sending') {
+            return 'Waiting for reply...';
+        }
+        if (state.status === 'cancelling') {
+            return 'Cancelling reply...';
+        }
+        if (state.status === 'cancelled') {
+            return 'Reply cancelled.';
+        }
+        if (state.status === 'error') {
+            return 'Something went wrong. Your message was kept.';
+        }
+        return '';
+    }
+
+    function panelStatus() {
+        if (!hasBridge() || !state.rendered) {
+            return 'offline';
+        }
+        if (localNotice) {
+            return 'error';
+        }
+        return state.status;
+    }
+
+    function focusDefault() {
+        if (!isShown()) {
+            return;
+        }
+        if (!el.input.disabled) {
+            el.input.focus();
+        } else if (!el.close.disabled) {
+            el.close.focus();
+        }
+    }
+
+    function repairFocus() {
+        if (!isShown()) {
+            return;
+        }
+        var active = document.activeElement;
+        if (!active || active === document.body || active.disabled === true) {
+            focusDefault();
+        }
+    }
+
+    function updateControls() {
+        var validation = validateDraft(el.input.value);
+
+        el.input.disabled = !canType();
+        el.send.disabled = !canSubmit(validation);
+        el.cancel.disabled = !canCancel();
+        el.close.disabled = !canClose();
+
+        el.count.textContent = validation.count + '/' + MAX_CHARS;
+        el.count.className = validation.count > MAX_CHARS ? 'chat-count over' : 'chat-count';
+        el.hint.textContent = validation.error;
+        el.input.setAttribute('aria-invalid', validation.ok ? 'false' : 'true');
+
+        var text = statusText();
+        if (el.status.textContent !== text) {
+            el.status.textContent = text;
+        }
+        el.panel.setAttribute('data-status', panelStatus());
+
+        repairFocus();
+    }
+
+    function createMessageNode(id) {
+        var node = document.createElement('div');
+        var speaker = document.createElement('span');
+        var text = document.createElement('span');
+        speaker.className = 'msg-speaker';
+        text.className = 'msg-text';
+        node.appendChild(speaker);
+        node.appendChild(text);
+        node.setAttribute('data-id', id);
+        return node;
+    }
+
+    function renderMessages() {
+        var log = el.log;
+        var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+        var keep = new Map();
+        var appended = false;
+
+        // Drop evicted lines first so retained nodes stay in place instead of
+        // being moved (and re-announced by the log region) on every new line.
+        var wanted = {};
+        for (var w = 0; w < state.messages.length; w++) {
+            wanted[state.messages[w].id] = true;
+        }
+        nodesById.forEach(function (oldNode, oldId) {
+            if (wanted[oldId] !== true && oldNode.parentNode === log) {
+                log.removeChild(oldNode);
+            }
+        });
+
+        for (var i = 0; i < state.messages.length; i++) {
+            var m = state.messages[i];
+            var node = nodesById.get(m.id);
+            if (!node) {
+                node = createMessageNode(m.id);
+                appended = true;
+            }
+            var speaker = m.speaker;
+            if (!speaker) {
+                if (m.role === 'player') {
+                    speaker = 'You';
+                } else if (state.target) {
+                    speaker = state.target.name;
+                } else {
+                    speaker = 'NPC';
+                }
+            }
+            node.className = 'msg msg-' + m.role;
+            if (node.firstChild.textContent !== speaker) {
+                node.firstChild.textContent = speaker;
+            }
+            if (node.lastChild.textContent !== m.text) {
+                node.lastChild.textContent = m.text;
+            }
+            var current = log.children[i] || null;
+            if (current !== node) {
+                log.insertBefore(node, current);
+            }
+            keep.set(m.id, node);
+        }
+        while (log.children.length > state.messages.length) {
+            log.removeChild(log.lastChild);
+        }
+        nodesById = keep;
+        el.empty.hidden = state.messages.length > 0;
+
+        if (nearBottom || appended) {
+            log.scrollTop = log.scrollHeight;
+        }
+    }
+
+    function resetSession() {
+        el.input.value = '';
+        pending = null;
+        seenPlayerIds = {};
+        nodesById = new Map();
+        while (el.log.firstChild) {
+            el.log.removeChild(el.log.firstChild);
+        }
+        clearSubmitting();
+    }
+
+    // Clears the draft only when native reports a newly accepted player
+    // message that matches what this view submitted. Returns true when the
+    // matching line was accepted.
+    function reconcileDraft(snap) {
+        var nextSeen = {};
+        var accepted = false;
+        for (var i = 0; i < snap.messages.length; i++) {
+            var m = snap.messages[i];
+            if (m.role !== 'player') {
+                continue;
+            }
+            if (pending && !seenPlayerIds[m.id] && m.text === pending.text) {
+                accepted = true;
+            }
+            nextSeen[m.id] = true;
+        }
+        seenPlayerIds = nextSeen;
+
+        if (accepted) {
+            if (el.input.value.trim() === pending.text) {
+                el.input.value = '';
+            }
+            pending = null;
+        } else if (pending && snap.status === 'error') {
+            pending = null;
+        }
+        return accepted;
+    }
+
+    // The double-submit guard is released only once native visibly reacts to
+    // the send (acceptance, refusal, busy or closed). An unrelated idle
+    // snapshot leaves it in place; the guard timeout still bounds it.
+    function settlesSubmit(snap, accepted) {
+        return accepted || !snap.visible || !snap.canSend ||
+            snap.status === 'sending' || snap.status === 'cancelling' || snap.status === 'error';
+    }
+
+    function applySnapshot(snap) {
+        if (snap.revision <= state.revision) {
+            return false;
+        }
+        var wasShown = isShown();
+        if (state.rendered && snap.session !== state.session) {
+            resetSession();
+        }
+
+        if (settlesSubmit(snap, reconcileDraft(snap))) {
+            clearSubmitting();
+        }
+        localNotice = '';
+
+        state.rendered = true;
+        state.revision = snap.revision;
+        state.session = snap.session;
+        state.visible = snap.visible;
+        state.target = snap.target;
+        state.status = snap.status;
+        state.message = snap.message;
+        state.messages = snap.messages;
+        state.canSend = snap.canSend;
+        state.canCancel = snap.canCancel;
+
+        if (!state.visible && el.panel.contains(document.activeElement)) {
+            document.activeElement.blur();
+        }
+        el.panel.hidden = !state.visible;
+
+        el.panel.setAttribute('data-target', state.target ? 'set' : 'none');
+        el.targetName.textContent = state.target ? state.target.name : 'No NPC selected';
+
+        renderMessages();
+        updateControls();
+
+        if (!wasShown && isShown()) {
+            focusDefault();
+        }
+        return true;
+    }
+
+    function sendCommand(payload) {
+        if (!hasBridge()) {
+            updateControls();
+            return false;
+        }
+        try {
+            window.chim4ChatCommand(JSON.stringify(payload));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function submitDraft() {
+        var validation = validateDraft(el.input.value);
+        if (!canSubmit(validation)) {
+            updateControls();
+            return;
+        }
+        var text = el.input.value.trim();
+        // Arm pending and the guard before calling native, so a render made
+        // from inside the command call is reconciled against this send and
+        // nothing below overwrites what that render decided.
+        var sent = { session: state.session, text: text };
+        pending = sent;
+        localNotice = '';
+        submitting = true;
+        submitTimer = setTimeout(function () {
+            submitTimer = 0;
+            submitting = false;
+            updateControls();
+        }, SUBMIT_GUARD_MS);
+        if (!sendCommand({ action: 'send', session: state.session, text: text })) {
+            if (pending === sent) {
+                pending = null;
+            }
+            clearSubmitting();
+            localNotice = 'Could not reach CHIM. Your message was kept.';
+        }
+        updateControls();
+    }
+
+    function cancelReply() {
+        if (!canCancel()) {
+            return;
+        }
+        if (!sendCommand({ action: 'cancel', session: state.session })) {
+            localNotice = 'Could not reach CHIM to cancel the reply.';
+        }
+        updateControls();
+    }
+
+    function closeChat() {
+        if (!canClose()) {
+            return;
+        }
+        if (!sendCommand({ action: 'close', session: state.session })) {
+            localNotice = 'Could not reach CHIM to close the chat.';
+            updateControls();
+        }
+    }
+
+    function isComposing(event) {
+        return event.isComposing === true || event.keyCode === 229;
+    }
+
+    el.input.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' || isComposing(event)) {
+            return;
+        }
+        event.preventDefault();
+        submitDraft();
+    });
+
+    el.input.addEventListener('input', updateControls);
+    el.send.addEventListener('click', submitDraft);
+    el.cancel.addEventListener('click', cancelReply);
+    el.close.addEventListener('click', closeChat);
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || !isShown() || !state.rendered || isComposing(event)) {
+            return;
+        }
+        event.preventDefault();
+        closeChat();
+    });
+
+    // The native bridge may be injected after load; re-check when the view
+    // regains attention instead of polling.
+    window.addEventListener('focus', updateControls);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) {
+            updateControls();
+        }
+    });
+
+    window.chim4ChatRender = function (json) {
+        if (typeof json !== 'string' || json.length > MAX_RENDER_JSON) {
+            return false;
+        }
+        var data;
+        try {
+            data = JSON.parse(json);
+        } catch (e) {
+            return false;
+        }
+        var snap = normalizeSnapshot(data);
+        if (!snap) {
+            return false;
+        }
+        return applySnapshot(snap);
+    };
+
+    updateControls();
+}());

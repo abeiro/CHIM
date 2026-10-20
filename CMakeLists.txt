@@ -38,9 +38,18 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
-# Shared notification transport and request handling used by both the plugin
-# and the CLI. It has no CommonLibSSE or game dependency.
-add_library(chim_transport STATIC src/transport.cpp src/transport.h src/requests.cpp src/requests.h)
+# Shared notification transport, request/turn handling and the local game
+# context fences used by both the plugin and the CLI. It has no CommonLibSSE or
+# game dependency.
+add_library(
+	chim_transport STATIC
+	src/transport.cpp src/transport.h
+	src/requests.cpp src/requests.h
+	src/context.cpp src/context.h
+	src/chat.cpp src/chat.h
+	src/voice.cpp src/voice.h
+	src/json_http.h
+)
 target_compile_features(chim_transport PUBLIC cxx_std_17)
 target_include_directories(chim_transport PUBLIC src)
 target_link_libraries(chim_transport PRIVATE httplib::httplib nlohmann_json::nlohmann_json)
@@ -85,7 +94,30 @@ if(CHIM_BUILD_PLUGIN)
 		chim
 		NAME CHIM
 		VERSION ${PROJECT_VERSION}
-		SOURCES src/plugin.cpp
+		SOURCES
+			src/plugin.cpp
+			src/PrismaUI_API.h
+			src/core/DisplayText.cpp
+			src/core/DisplayText.h
+			src/core/PluginConfig.cpp
+			src/core/PluginConfig.h
+			src/features/chat/ChatPanel.cpp
+			src/features/chat/ChatPanel.h
+			src/features/voice/GameVoice.cpp
+			src/features/voice/GameVoice.h
+			src/features/voice/VoiceTurnOwner.h
+			src/skyrim/ActorTargeting.cpp
+			src/skyrim/ActorTargeting.h
+			src/skyrim/ChatTurnPresenter.h
+			src/skyrim/GameEvents.cpp
+			src/skyrim/GameEvents.h
+			src/skyrim/GameCapture.cpp
+			src/skyrim/GameCapture.h
+			src/skyrim/GameState.cpp
+			src/skyrim/GameState.h
+			src/skyrim/GameTaskDispatcher.h
+			src/skyrim/SkseTasks.cpp
+			src/skyrim/SkseTasks.h
 	)
 	# CommonLibSSE-NG headers and the generated plugin declaration rely on a
 	# plugin precompiled header being present in every translation unit.

@@ -1,0 +1,333 @@
+// Implements GameContext, the locally fenced game context, and ContextPublisher,
+// which posts each new context revision to the server.
+
+#include "context.h"
+
+#include "json_http.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cstdio>
+#include <exception>
+#include <random>
+#include <system_error>
+
+namespace chim {
+    namespace {
+        constexpr auto PUBLISH_POLL = std::chrono::milliseconds(100);
+        constexpr auto PUBLISH_RETRY_INITIAL = std::chrono::milliseconds(250);
+        constexpr auto PUBLISH_RETRY_MAX = std::chrono::milliseconds(4000);
+        constexpr auto PUBLISH_MAX_TIMEOUT = std::chrono::milliseconds(3000);
+
+        // Gateway statuses (502/503/504) mean the app was briefly unavailable, so the post is retried.
+        bool transientStatus(int argStatus) {
+            return argStatus == 502 || argStatus == 503 || argStatus == 504;
+        }
+    }
+
+    // Builds 32 lowercase hex characters from four std::random_device draws.
+    std::string randomHexId() {
+        std::random_device rd;
+        std::string        id;
+        id.reserve(32);
+        for (int i = 0; i < 4; ++i) {
+            char part[9]{};
+            std::snprintf(part, sizeof(part), "%08x", static_cast<unsigned>(rd()));
+            id += part;
+        }
+        return id;
+    }
+
+    // Picks the random game instance ID once for this process.
+    GameContext::GameContext() :
+        memberInstanceId(randomHexId()) {}
+
+    // Tells the listener that the revision changed. Called only after the mutex is
+    // released, so the listener may read the context.
+    void GameContext::notifyChange() const {
+        if (const auto listener = memberListener.load()) {
+            listener();
+        }
+    }
+
+    // Applies the new load state under the mutex, then notifies outside it.
+    void GameContext::change(bool argReady, std::uint32_t argLoadGeneration, const char* argReason) {
+        {
+            std::lock_guard lock(memberMutex);
+            changeLocked(argReady, argLoadGeneration, argReason);
+        }
+        notifyChange();
+    }
+
+    // Records the load state, drops the voice turn and moves the revision. The caller holds memberMutex.
+    void GameContext::changeLocked(bool argReady, std::uint32_t argLoadGeneration, const char* argReason) {
+        memberLoadGeneration = argLoadGeneration;
+        memberReason = argReason;
+        memberVoiceTurn = 0;
+        // Invalidate first: becoming not ready clears the flag before the
+        // revision moves, and becoming ready moves the revision before the flag
+        // is set, so a concurrent isCurrent() can only err towards "changed".
+        if (argReady) {
+            memberRevision.fetch_add(1);
+            memberReady.store(true);
+        } else {
+            memberReady.store(false);
+            memberRevision.fetch_add(1);
+        }
+    }
+
+    // Applies the connection change under the mutex, then notifies outside it.
+    void GameContext::setConnection(const std::string& argClientId) {
+        {
+            std::lock_guard lock(memberMutex);
+            setConnectionLocked(argClientId);
+        }
+        notifyChange();
+    }
+
+    // Records the connection, drops the voice turn and moves the revision; a lost
+    // connection also drops the active turn. The caller holds memberMutex.
+    void GameContext::setConnectionLocked(const std::string& argClientId) {
+        memberClientId = argClientId;
+        memberVoiceTurn = 0;
+        if (argClientId.empty()) {
+            // Invalidate first: no fenced work may pass isCurrent() or claim a
+            // presentation once the connection is gone. memberHighestTurn is kept, so
+            // late controls for older turns still cannot start them.
+            memberConnected.store(false);
+            memberActiveTurn.store(0);
+            memberRevision.fetch_add(1);
+            memberReason = "disconnected";
+            return;
+        }
+        memberReason = memberConnectedBefore ? "reconnect" : "start";
+        memberConnectedBefore = true;
+        memberRevision.fetch_add(1);
+        memberConnected.store(true);
+    }
+
+    // Copies every field under the mutex so the parts agree with each other.
+    ContextSnapshot GameContext::snapshot() const {
+        std::lock_guard lock(memberMutex);
+        ContextSnapshot snap;
+        snap.instanceId = memberInstanceId;
+        snap.clientId = memberClientId;
+        snap.revision = memberRevision.load();
+        snap.loadGeneration = memberLoadGeneration;
+        snap.ready = memberReady.load();
+        snap.reason = memberReason;
+        return snap;
+    }
+
+    // Makes this turn the single active turn if it is newer than any turn seen; older or repeated revisions are refused.
+    bool GameContext::beginTurn(std::uint64_t argTurnRevision) {
+        std::lock_guard lock(memberMutex);
+        if (argTurnRevision == 0 || argTurnRevision <= memberHighestTurn) {
+            return false;
+        }
+        memberHighestTurn = argTurnRevision;
+        memberActiveTurn.store(argTurnRevision);
+        // A newer turn replaces any reply still being spoken.
+        memberVoiceTurn = 0;
+        return true;
+    }
+
+    // Cancels this turn and anything older: raises the highest seen revision and
+    // clears an active or voice turn at or below it.
+    void GameContext::cancelTurn(std::uint64_t argTurnRevision) {
+        std::lock_guard lock(memberMutex);
+        memberHighestTurn = (std::max)(memberHighestTurn, argTurnRevision);
+        const auto active = memberActiveTurn.load();
+        if (active != 0 && active <= argTurnRevision) {
+            memberActiveTurn.store(0);
+        }
+        if (memberVoiceTurn != 0 && memberVoiceTurn <= argTurnRevision) {
+            memberVoiceTurn = 0;
+        }
+    }
+
+    // Classifies a turn as active, superseded by a newer turn, or cancelled.
+    TurnState GameContext::turnState(std::uint64_t argTurnRevision) const {
+        std::lock_guard lock(memberMutex);
+        if (argTurnRevision != 0 && memberActiveTurn.load() == argTurnRevision) {
+            return TurnState::ACTIVE;
+        }
+        return memberHighestTurn > argTurnRevision ? TurnState::SUPERSEDED : TurnState::CANCELLED;
+    }
+
+    // One-time claim of the right to show a reply. It succeeds only for the active turn in an
+    // unchanged, connected and ready context, and clears the active turn so no second claim succeeds.
+    GameContext::Claim GameContext::claimPresentation(std::uint64_t argContextRevision, std::uint64_t argTurnRevision) {
+        std::lock_guard lock(memberMutex);
+        if (!memberConnected.load() || !memberReady.load() || memberRevision.load() != argContextRevision) {
+            return Claim::CONTEXT_CHANGED;
+        }
+        if (argTurnRevision == 0 || memberActiveTurn.load() != argTurnRevision) {
+            return memberHighestTurn > argTurnRevision ? Claim::SUPERSEDED : Claim::CANCELLED;
+        }
+        memberActiveTurn.store(0);
+        return Claim::CLAIMED;
+    }
+
+    // The same one-time claim, which also makes the turn the voice turn until its
+    // playback ends (endVoice), the context changes, or cancelTurn or a newer
+    // beginTurn invalidates it.
+    GameContext::Claim GameContext::claimVoicedPresentation(std::uint64_t argContextRevision, std::uint64_t argTurnRevision) {
+        std::lock_guard lock(memberMutex);
+        if (!memberConnected.load() || !memberReady.load() || memberRevision.load() != argContextRevision) {
+            return Claim::CONTEXT_CHANGED;
+        }
+        if (argTurnRevision == 0 || memberActiveTurn.load() != argTurnRevision) {
+            return memberHighestTurn > argTurnRevision ? Claim::SUPERSEDED : Claim::CANCELLED;
+        }
+        memberActiveTurn.store(0);
+        memberVoiceTurn = argTurnRevision;
+        return Claim::CLAIMED;
+    }
+
+    // True while a voiced reply may keep playing: same revision, connected, ready and still the voice turn.
+    bool GameContext::voiceCurrent(std::uint64_t argContextRevision, std::uint64_t argTurnRevision) const {
+        std::lock_guard lock(memberMutex);
+        return memberConnected.load() && memberReady.load() && memberRevision.load() == argContextRevision && argTurnRevision != 0 && memberVoiceTurn == argTurnRevision;
+    }
+
+    // Clears the voice turn only if it is still this turn, so a late end never clears a newer voice.
+    void GameContext::endVoice(std::uint64_t argTurnRevision) {
+        std::lock_guard lock(memberMutex);
+        if (memberVoiceTurn == argTurnRevision) {
+            memberVoiceTurn = 0;
+        }
+    }
+
+    // Stores the settings; start() launches the worker.
+    ContextPublisher::ContextPublisher(std::string argApiBase, Log& argLog, GameContext& argContext) :
+        memberApiBase(std::move(argApiBase)),
+        memberLog(argLog),
+        memberContext(argContext) {}
+
+    // Stops and joins the worker so it never outlives the context it reads.
+    ContextPublisher::~ContextPublisher() {
+        stop();
+    }
+
+    // Starts the worker once. A thread creation failure is logged and returns false, leaving publishing off.
+    bool ContextPublisher::start() {
+        if (memberWorker.joinable()) {
+            return true;
+        }
+        memberStopping = false;
+        try {
+            // The thread entry stops any exception, so it cannot end the process.
+            memberWorker = std::thread([this]() {
+                try {
+                    run();
+                } catch (...) {
+                    memberLog.writeFailure("context_worker_aborted", {}, {}, std::current_exception());
+                }
+            });
+        } catch (const std::system_error& e) {
+            memberLog.write("context_publisher_start_failed", "code=" + std::to_string(e.code().value()));
+            return false;
+        }
+        memberLog.write("context_publisher_started", "game_instance_id=" + memberContext.instanceId());
+        return true;
+    }
+
+    // Sets the stop flag under the wait mutex, wakes the worker and joins it.
+    void ContextPublisher::stop() {
+        if (!memberWorker.joinable()) {
+            return;
+        }
+        {
+            std::lock_guard lock(memberWaitMutex);
+            memberStopping = true;
+        }
+        memberWakeCv.notify_all();
+        memberWorker.join();
+        memberLog.write("context_publisher_stopped");
+    }
+
+    // Asks the worker to publish now instead of at the next poll.
+    void ContextPublisher::wake() {
+        {
+            std::lock_guard lock(memberWaitMutex);
+            memberWoken = true;
+        }
+        memberWakeCv.notify_all();
+    }
+
+    // Polls the local context and posts each new revision once it differs
+    // from the last one the server accepted (or finally refused). Transport
+    // errors and 502/503/504 retry the newest revision with capped backoff.
+    void ContextPublisher::run() {
+        std::uint64_t published = 0;
+        auto          retryDelay = PUBLISH_RETRY_INITIAL;
+        bool          failing = false;
+        unsigned      failures = 0;  // consecutive; only the first and every 16th are logged
+        while (!memberStopping) {
+            {
+                std::unique_lock lock(memberWaitMutex);
+                memberWakeCv.wait_for(lock, failing ? retryDelay : PUBLISH_POLL, [this]() { return memberStopping.load() || memberWoken; });
+                memberWoken = false;
+            }
+            if (memberStopping) {
+                break;
+            }
+            const auto snap = memberContext.snapshot();
+            if (snap.clientId.empty() || snap.revision == published) {
+                failing = false;
+                continue;
+            }
+            const nlohmann::json body = {
+                { "game_instance_id", snap.instanceId },
+                { "client_id", snap.clientId },
+                { "context_revision", snap.revision },
+                { "load_generation", snap.loadGeneration },
+                { "state", snap.ready ? "ready" : "not_ready" },
+                { "reason", snap.reason },
+            };
+            const std::string fields = "context_revision=" + std::to_string(snap.revision) + " state=" + (snap.ready ? "ready" : "not_ready") +
+                                       " reason=" + snap.reason + " load_generation=" + std::to_string(snap.loadGeneration);
+            try {
+                auto       client = makeApiClient(memberApiBase, PUBLISH_MAX_TIMEOUT);
+                const auto response = client.Post("/api/v1/game/context", dumpJson(body), "application/json");
+                if (!response) {
+                    if (++failures % 16 == 1) {
+                        memberLog.write("context_publish_failed", fields + " error=" + httplib::to_string(response.error()) + " failures=" + std::to_string(failures));
+                    }
+                } else if (response->status == 200) {
+                    const auto ack = parseBoundedJson(response->body);
+                    const bool duplicate = ack.is_object() && ack.contains("duplicate") && ack["duplicate"] == true;
+                    const auto staled = ack.is_object() && ack.contains("staled_turns") && ack["staled_turns"].is_number_unsigned()
+                                            ? ack["staled_turns"].get<std::uint64_t>()
+                                            : 0;
+                    memberLog.write("context_published", fields + (duplicate ? " duplicate=1" : " duplicate=0") + " staled_turns=" + std::to_string(staled));
+                    published = snap.revision;
+                    failing = false;
+                    failures = 0;
+                    retryDelay = PUBLISH_RETRY_INITIAL;
+                    continue;
+                } else if (!transientStatus(response->status)) {
+                    // Permanent refusal (for example a newer revision is stored): do not loop on it.
+                    memberLog.write("context_publish_refused", fields + " http_status=" + std::to_string(response->status));
+                    published = snap.revision;
+                    failing = false;
+                    failures = 0;
+                    continue;
+                } else if (++failures % 16 == 1) {
+                    memberLog.write("context_publish_failed", fields + " http_status=" + std::to_string(response->status) + " failures=" + std::to_string(failures));
+                }
+            } catch (...) {
+                // Any exception, standard or not, counts as a failed attempt and is retried.
+                // The count is formatted without allocating, so this handler cannot throw.
+                if (++failures % 16 == 1) {
+                    char       count[24] = " failures=";
+                    const auto end = std::to_chars(count + 10, count + sizeof(count), failures).ptr;
+                    memberLog.writeFailure("context_publish_failed", fields, std::string_view(count, static_cast<std::size_t>(end - count)), std::current_exception());
+                }
+            }
+            retryDelay = failing ? (std::min)(retryDelay * 2, PUBLISH_RETRY_MAX) : PUBLISH_RETRY_INITIAL;
+            failing = true;
+        }
+    }
+}

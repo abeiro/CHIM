@@ -1,0 +1,147 @@
+// Native voiced replies inside the game: plays the audio files chim::VoicePlayer
+// prepared as one engine sound at the speaking actor, re-checks the fences and the
+// target while it plays, and settles each ticket on the game thread. One instance
+// is created at plugin load and never destroyed.
+
+#pragma once
+
+#include "context.h"
+#include "features/voice/VoiceTurnOwner.h"
+#include "skyrim/GameState.h"
+#include "transport.h"
+#include "voice.h"
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace chim {
+    // chim::VoicePlayer downloads and verifies the audio on its own worker and
+    // writes it to Data/Sound/CHIM4/<speech_id>.wav. Everything here runs on
+    // the game thread unless a method says otherwise: the start task builds one
+    // file-backed engine sound, places it at the target and makes it follow the
+    // target's 3D, then plays it; a state check every 50 ms while it is active
+    // (scheduled by the voice worker, at most one outstanding) re-checks the
+    // fences and the target and reads the handle. The handle never leaves the
+    // game thread. "spoken" is reported only after IsPlaying() was observed
+    // true, later no longer playing, with no stop of ours and with observed
+    // playback covering the file's duration (see chim::classifyVoice).
+    class GameVoice {
+    public:
+        // Where VoicePlayer writes the audio files and the engine resource path that names them.
+        static constexpr auto VOICE_CACHE_DIR = "Data/Sound/CHIM4";
+        static constexpr auto VOICE_RESOURCE_PREFIX = "Sound\\CHIM4\\";
+
+        // Keeps references to the process-lifetime load state, context and log. argRunDeferred
+        // applies all game-thread work whose own task could not be queued (the plugin's
+        // recovery step); an ending task calls it first, so earlier endings settle in order.
+        GameVoice(GameState& argState, GameContext& argContext, Log& argLog, void (*argRunDeferred)());
+
+        GameVoice(const GameVoice&) = delete;
+        GameVoice& operator=(const GameVoice&) = delete;
+
+        // Plugin load, before the request worker starts: binds the chat panel, so no
+        // voice task ever runs without it.
+        void setTurnOwner(VoiceTurnOwner& argOwner) { memberTurnOwner = &argOwner; }
+
+        // Plugin load: the voice worker whose queued voices stopTurn() also cancels.
+        void setPlayer(VoicePlayer* argPlayer) { memberPlayer = argPlayer; }
+
+        // The engine seam the voice worker schedules its game-thread tasks through.
+        VoiceEngine& engine() { return memberEngine; }
+
+        // Game thread: one state check of the active voice. Never waits.
+        void step();
+
+        // Game thread: a menu that closes the chat panel also stops any voice,
+        // including one not owned by the panel.
+        void onMenu(std::string_view argMenu, bool argOpening);
+
+        // Game thread: stops the voice of this turn at once, queued or active.
+        void stopTurn(const std::string& argTurnId, const char* argReason);
+
+        // Game thread, from the plugin's recovery step: settles the endings whose task could
+        // not be queued, oldest first.
+        void applyDeferredEnds();
+
+    private:
+        // Schedules game-thread work only; never waits.
+        class Engine final : public VoiceEngine {
+        public:
+            // Keeps a reference to the voice that owns this engine.
+            explicit Engine(GameVoice& argOwner) : memberOwner(argOwner) {}
+
+            // Queues the start task. Returns false when it cannot be queued, so the worker settles the ticket; a
+            // failed AddTask writes a log line, but a missing SKSE task interface returns false without one.
+            bool start(const std::shared_ptr<VoiceTicket>& argTicket) override;
+
+            // Queues one state check unless one is already outstanding; a failed queue is logged and the worker polls again later.
+            void poll() override;
+
+            // Queues the ending task. If that fails, the ticket is kept for the
+            // game thread instead: its cleanup is never run here and never skipped.
+            void ended(const std::shared_ptr<VoiceTicket>& argTicket) override;
+
+        private:
+            GameVoice& memberOwner;
+        };
+
+        // The one sound being played and what the state checks observed of it.
+        struct ActiveVoice {
+            std::shared_ptr<VoiceTicket>          ticket;
+            RE::BSSoundHandle                     handle;
+            std::chrono::steady_clock::time_point started;
+            // First and latest check that observed IsPlaying(); a delayed start is
+            // never counted as playback.
+            std::chrono::steady_clock::time_point firstPlaying{};
+            std::chrono::steady_clock::time_point lastPlaying{};
+        };
+
+        // Ended tickets kept while their game-thread task could not be queued.
+        static constexpr std::size_t MAX_DEFERRED_VOICE_ENDS = 8;
+
+        // Game thread: why the voice must not (continue to) play, or nullptr.
+        // argActor receives the resolved target when it may.
+        const char* fenceFailure(const VoiceJob& argJob, RE::Actor** argActor);
+
+        // Logs a voice event with the ticket's speech and turn IDs and optional extra fields.
+        void logVoice(const char* argEvent, const VoiceTicket& argTicket, const std::string& argExtra = {});
+
+        // Game thread: settles and releases the active voice, stopping its handle.
+        void endActive(const char* argReason);
+
+        // Game thread: the start task of one ticket.
+        void startTicket(const std::shared_ptr<VoiceTicket>& argTicket);
+
+        // Game thread: the voice worker finished with this ticket.
+        void settleEnded(const std::shared_ptr<VoiceTicket>& argTicket);
+
+        // Any thread: keeps an ended ticket for applyDeferredEnds().
+        void deferEnd(const std::shared_ptr<VoiceTicket>& argTicket);
+
+        GameState&                 memberState;
+        GameContext&               memberContext;
+        Log&                       memberLog;
+        void                       (*memberRunDeferred)();
+        VoiceTurnOwner*            memberTurnOwner = nullptr;  // bound once at plugin load
+        VoicePlayer*               memberPlayer = nullptr;     // set once at plugin load; null without requests
+        Engine                     memberEngine{ *this };
+        std::optional<ActiveVoice> memberActiveVoice;  // game thread only
+        std::atomic<bool>          memberPollQueued{ false };
+
+        // Ended tickets whose game-thread task could not be queued, oldest first.
+        // A fixed array, so keeping one never allocates storage while memory is short;
+        // the failure report deferEnd() writes afterwards may still allocate.
+        // Guarded by memberDeferredMutex; drained by applyDeferredEnds().
+        std::mutex                                                     memberDeferredMutex;
+        std::array<std::shared_ptr<VoiceTicket>, MAX_DEFERRED_VOICE_ENDS> memberDeferredEnds;
+        std::size_t                                                    memberDeferredCount = 0;
+        std::atomic<bool>                                              memberEndsDeferred{ false };
+    };
+}

@@ -184,3 +184,63 @@ this stage; nothing was copied from CHIM, HerikaServer or other repositories.
 - [ ] Skyrim with a loaded save answers real cell/worldspace/position
 - [ ] Repeated, expired and stale (old `client_id`, load during capture)
       queries never capture later
+
+## Stage S6: basic Prisma chat (native side)
+
+### What
+
+`src/chat.h`/`chat.cpp` (in `chim_transport`, no game dependency) hold the UI
+command parser, the render snapshot serializer and `ChatWorker`, the single
+chat HTTP worker. `src/plugin.cpp` holds the game-thread controller: F8 input
+sink, crosshair target pinning, PrismaUI view lifetime and focus, the menu and
+context invalidation and `presentChat()`. `GameContext::setChangeListener`
+lets a disconnect on the WebSocket thread schedule a game-thread close.
+
+### Why
+
+- Ownership: a chat reply needs the panel session that owns that exact
+  `chat_` turn ID and target, the unchanged context the panel opened in, and
+  a successful `claimPresentation()`. Ownership is keyed by turn ID, so a
+  turn closed or cancelled before its POST returned (turn revision still
+  unknown) is already refused; once the revision is known it is also fenced
+  with `cancelTurn()`. A suppressed chat turn fails capture with
+  `TURN_SUPERSEDED` and presentation with `CANCELLED`; neither reaches the HUD.
+- Bounded work: the worker holds at most one submission and no queue. A
+  cancelled submission stays as its tombstone until its cancellation POST was
+  attempted, so a new message waits for it to settle. Every HTTP exchange has
+  a finite deadline; status polls are at least 500 ms apart and stop at the
+  turn deadline. That deadline is the server's 60 s TTL, anchored before the
+  first POST; each returned `expires_in_ms`, applied from the start of the
+  request that carried it, can only shorten it. `expired` ends polling at
+  once; a `ready` turn with a presentation settles before its
+  `expires_in_ms` of 0 would read as a timeout.
+- Retries and cancellation: a transport error or 502/503/504 re-sends the
+  same creation bytes (at most three POSTs within 8 s), with an interruptible
+  250 ms backoff. A local cancel or stop ends the retries: no further creation
+  POST is sent, the original ID and fences are cancelled best-effort (not when
+  stopping) and the submission settles `cancelled`. A delayed acceptance after
+  a cancel is still reported, so the owner fences the revision, and is then
+  cancelled, never displayed. If `process()` throws after a creation POST,
+  the worker attempts the same bounded cancel before dropping the job.
+- Envelope checks: a POST acknowledgement or status body is used only if it
+  is `chim.dialogue_turn/1` and its turn ID, game instance, client, context
+  revision, load generation, target, player text and turn revision equal the
+  submission's (the revision as first acknowledged). A mismatched
+  acknowledgement reports no revision, so it can never fence another turn; the
+  submission's own ID is cancelled and it settles `failed`/`invalid_ack`.
+  Mismatched status bodies are ignored until the deadline.
+  `chat_cancel_posted` is logged only when the server confirms that turn. Prisma command callbacks copy at most 4096 bytes and at most
+  four commands wait for the game thread; render and context-check tasks are
+  coalesced to one queued task each.
+- Threads: Prisma and engine calls run only on the game thread. The chat
+  mutex is never held across Prisma or HTTP calls; its only nested lock is the
+  context mutex inside `claimPresentation()` (chat, then context).
+- Lifetime: the worker is process-lifetime and never joined in the DLL.
+
+### Known limits
+
+- Not run in Skyrim: F8 delivery while the view holds focus, PrismaUI focus
+  release on Escape, menu interaction and rendering are unverified.
+- The server's acceptance of the chat contract is validated separately.
+- Draft clearing on acceptance is the page's responsibility; the DLL marks
+  acceptance by adding the player line and keeping `status` `sending`.
