@@ -100,7 +100,7 @@ namespace chim {
     public:
         // argPulse queues at most one game-thread fence/focus check; false cancels fail-closed.
         VoiceInput(AudioCapture& argCapture, TranscriptionTransport& argTransport, const VoiceClock& argClock,
-            std::function<bool()> argPulse);
+            std::function<bool()> argPulse, std::function<bool()> argForeground);
         // External/test shutdown only; never destroy/join this process-lifetime owner in DllMain or a game callback.
         ~VoiceInput();
         VoiceInput(const VoiceInput&) = delete;
@@ -138,6 +138,7 @@ namespace chim {
         TranscriptionTransport& transport;
         const VoiceClock& clock;
         std::function<bool()> pulse;
+        std::function<bool()> foreground; // bounded OS-only guard; never engine/Prisma reads on this thread
         mutable std::mutex mutex;
         std::condition_variable cv;
         std::optional<TranscriptionRequest> job;

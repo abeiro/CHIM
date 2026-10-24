@@ -276,6 +276,10 @@ namespace chim {
 
     // Any thread (GameContext listener). At most one check task is queued.
     void ChatPanel::onContextChanged() {
+        // GameContext has already invalidated its revision. Stop capture/HTTP even if game tasks cannot run yet.
+        if (memberVoiceInput) {
+            memberVoiceInput->cancel();
+        }
         const auto* tasks = SKSE::GetTaskInterface();
         if (!memberOpen.load() || !tasks || memberCheckQueued.exchange(true)) {
             return;
@@ -1028,6 +1032,9 @@ namespace chim {
         if (!memberVoiceInput->begin(target.request)) {
             memberVoiceTarget.reset();
             refuse("Voice input is unavailable. Finish or cancel the current request first.");
+        } else if (!memberContext.isCurrent(target.request.context.revision)) {
+            // A receive-thread context change can race admission; recheck after begin reset its local flags.
+            cancelVoiceInput();
         }
         render();
     }

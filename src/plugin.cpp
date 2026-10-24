@@ -153,7 +153,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
             auto* capture = new chim::WinMmCapture();
             auto* transcription = new chim::TranscriptionHttp(apiBase);
             auto* voiceClock = new chim::VoiceClock();
-            auto* voiceInput = new chim::VoiceInput(*capture, *transcription, *voiceClock, []() { return chatPanel->onVoicePulse(); });
+            auto* voiceInput = new chim::VoiceInput(*capture, *transcription, *voiceClock,
+                []() { return chatPanel->onVoicePulse(); }, []() {
+                    // OS-only watcher guard; it works even if the background game stops executing SKSE tasks.
+                    DWORD process = 0;
+                    const auto window = GetForegroundWindow();
+                    return window && GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId();
+                });
             if (voiceInput->start()) {
                 chatPanel->setVoiceInput(voiceInput, config.voiceKey);
             } else {

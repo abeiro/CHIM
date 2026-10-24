@@ -81,6 +81,37 @@ namespace chim {
             return encoded;
         }
 
+        // Match STT's Unicode whitespace rule without changing the established typed-chat validator.
+        // The shared validator already checked UTF-8, codepoint count and C0/DEL before this bounded scan.
+        bool validTranscript(std::string_view text) {
+            if (text.size() > 2000 || !validChatText(text)) {
+                return false;
+            }
+            constexpr std::string_view spaces[] = {
+                "\xC2\x85", "\xC2\xA0", "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82",
+                "\xE2\x80\x83", "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87", "\xE2\x80\x88",
+                "\xE2\x80\x89", "\xE2\x80\x8A", "\xE2\x80\xA8", "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F", "\xE3\x80\x80"
+            };
+            for (std::size_t offset = 0; offset < text.size();) {
+                if (text[offset] == ' ') {
+                    ++offset;
+                    continue;
+                }
+                bool whitespace = false;
+                for (const auto space : spaces) {
+                    if (text.compare(offset, space.size(), space) == 0) {
+                        offset += space.size();
+                        whitespace = true;
+                        break;
+                    }
+                }
+                if (!whitespace) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // Status and transcript are accepted only with the complete exact original metadata echo.
         // Valid text is unusable when even one original fence or job ID differs.
         TranscriptionReply reply(int status, const std::string& body, const TranscriptionRequest& request) {
@@ -99,7 +130,7 @@ namespace chim {
                     return {};
                 }
                 const auto text = doc["text"].get<std::string>();
-                if (text.size() > 2000 || !validChatText(text)) {
+                if (!validTranscript(text)) {
                     return {};
                 }
                 return {state, text};
@@ -179,7 +210,8 @@ namespace chim {
 
     // Dependencies and callback are fixed before either worker starts.
     VoiceInput::VoiceInput(AudioCapture& argCapture, TranscriptionTransport& argTransport, const VoiceClock& argClock,
-        std::function<bool()> argPulse) : capture(argCapture), transport(argTransport), clock(argClock), pulse(std::move(argPulse)) {}
+        std::function<bool()> argPulse, std::function<bool()> argForeground) : capture(argCapture), transport(argTransport),
+        clock(argClock), pulse(std::move(argPulse)), foreground(std::move(argForeground)) {}
 
     // Only external/test shutdown calls this; the plugin keeps its owner for process lifetime.
     VoiceInput::~VoiceInput() {
@@ -268,6 +300,8 @@ namespace chim {
     void VoiceInput::cancel() {
         cancelled = true;
         std::lock_guard lock(mutex);
+        // begin() may have held this mutex while cancellation arrived; do not let its reset erase the stop intent.
+        cancelled = true;
         if (job) {
             status = "cancelling";
         }
@@ -355,7 +389,7 @@ namespace chim {
             audio.pcm.clear();
             while (!cancelled && !stopping && clock.now() < deadline) {
                 if (answer.state == "ready") {
-                    if (answer.text.size() <= 2000 && validChatText(answer.text)) {
+                    if (validTranscript(answer.text)) {
                         completed.text = std::move(answer.text);
                         completed.reason.clear();
                         return completed;
@@ -431,7 +465,8 @@ namespace chim {
             }
             bool queued = false;
             try {
-                queued = pulse && pulse();
+                // OS foreground checks must still run when the game has paused its task queue after alt-tab.
+                queued = foreground && foreground() && pulse && pulse();
             } catch (...) {
                 // Missing game-task delivery cannot authorize voice publication.
             }
