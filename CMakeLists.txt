@@ -66,6 +66,7 @@ add_library(
 	src/features/actions/ActionProtocol.cpp src/features/actions/ActionProtocol.h src/features/actions/ActionSource.h
 	src/features/actions/ActionBridge.cpp src/features/actions/ActionBridge.h
 	src/features/voiceinput/VoiceInput.cpp src/features/voiceinput/VoiceInput.h
+	src/features/voiceinput/AutomaticSegment.cpp src/features/voiceinput/AutomaticSegment.h
 	src/json_http.h
 )
 target_compile_features(chim_transport PUBLIC cxx_std_17)

@@ -3,6 +3,7 @@
 
 #include "context.h"
 #include "features/voiceinput/VoiceOutputGate.h"
+#include "features/voiceinput/AutomaticSegment.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <deque>
 #include <vector>
 
 namespace chim {
@@ -26,12 +28,14 @@ namespace chim {
         std::uint64_t issuedAtMs = 0;
         VoiceInputMode mode = VoiceInputMode::PTT; // local ownership only; never sent to the server
         std::uint64_t outputRevision = 0;
+        AutomaticCapturePolicy automatic;
     };
 
     struct CaptureResult {
         std::vector<std::uint8_t> pcm;
         std::string reason;
         bool cleanupBlocked = false;
+        bool automaticComplete = false;
     };
 
     class AudioCapture {
@@ -41,6 +45,10 @@ namespace chim {
         // Called only on the worker. Release finalizes; cancel discards; started follows actual device start.
         virtual CaptureResult record(const std::atomic<bool>& argRelease, const std::atomic<bool>& argCancel, const std::atomic<std::int64_t>& argReleaseNs,
             const std::function<void()>& argStarted) = 0;
+        // An adapter without a real shared-device automatic path must remain unavailable.
+        virtual CaptureResult recordAutomatic(const AutomaticCapturePolicy&, const std::atomic<bool>&, const std::function<void(bool)>&) {
+            return {{}, "automatic_capture_unavailable", false, false};
+        }
     };
 
     struct TranscriptionReply {
@@ -144,11 +152,16 @@ namespace chim {
         void state(const char* argState);
         // Cancellation-aware poll spacing, using a condition variable rather than busy waiting.
         bool wait(std::chrono::milliseconds argDuration);
+        // Counts attempts before upload; no refund for an ambiguous acknowledgement or provider failure.
+        bool reserveAutomaticUpload(const TranscriptionRequest& argRequest);
 
         AudioCapture& capture;
         TranscriptionTransport& transport;
         const VoiceClock& clock;
         VoiceOutputGate* output = nullptr; // process lifetime, fixed before startup
+        std::deque<std::chrono::steady_clock::time_point> automaticUploads; // at most3, same owner mutex
+        std::uint64_t uploadArm = 0;
+        unsigned armUploads = 0;
         std::function<bool()> pulse;
         std::function<bool()> foreground; // bounded OS-only guard; never engine/Prisma reads on this thread
         mutable std::mutex mutex;

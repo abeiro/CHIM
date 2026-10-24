@@ -26,9 +26,16 @@ namespace chim {
         // The single VoiceInput worker owns every WinMM call and all buffers.
         CaptureResult record(const std::atomic<bool>& argRelease, const std::atomic<bool>& argCancel,
             const std::atomic<std::int64_t>& argReleaseNs, const std::function<void()>& argStarted) override;
+        // Same worker and device ring as PTT; energy segmentation is local and cannot choose a provider.
+        CaptureResult recordAutomatic(const AutomaticCapturePolicy& argPolicy, const std::atomic<bool>& argCancel,
+            const std::function<void(bool)>& argProgress) override;
 
     private:
         struct Device;
+        // Both modes share one checked open/capture/drain/close path; no parallel monitor exists.
+        CaptureResult recordPolicy(const std::atomic<bool>& argRelease, const std::atomic<bool>& argCancel,
+            const std::atomic<std::int64_t>& argReleaseNs, const std::function<void()>& argStarted,
+            const AutomaticCapturePolicy* argAutomatic, const std::function<void(bool)>& argProgress);
         // Stops/resets/unprepares/closes in order, preserving storage if any driver ownership is uncertain.
         bool finish(Device& argDevice);
         WaveInputApi api;
