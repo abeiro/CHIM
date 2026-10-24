@@ -76,6 +76,8 @@ namespace chim {
         view.chatBinding = memberChatBinding;
         view.menuBinding = memberMenuBinding;
         view.voiceBinding = memberVoiceBinding;
+        view.manualActivationBinding = memberManualActivationBinding;
+        view.activationEntry = memberSession != 0 && memberActivationEntry;
         if (memberSession != 0) {
             view.message = DisplayText::copy(memberMessage, MenuMessages::MAX_MESSAGE_BYTES, true);
             view.canOpenChat = memberCanOpenChat;
@@ -245,7 +247,11 @@ namespace chim {
     // a ready game and no blocking menu, open chat panel or other focused view; otherwise it
     // stays closed. A context change that races the opening closes the menu again before
     // it is shown or takes focus.
-    void MasterMenu::openMenu() {
+    void MasterMenu::openMenu(bool argActivation) {
+        // Never replace an open selection or discard an explicit preference draft.
+        if (memberOpen.load()) {
+            return;
+        }
         if (!memberPrisma || !memberView) {
             if (!memberMissingLogged) {
                 memberMissingLogged = true;
@@ -271,7 +277,10 @@ namespace chim {
             return;
         }
         const auto context = memberContext.snapshot();
-        if (!context.ready) {
+        if (!context.ready || (argActivation && context.clientId.empty())) {
+            if (argActivation) {
+                RE::DebugNotification("CHIM activation controls need a ready server connection.", nullptr, false);
+            }
             return;
         }
         // The chat panel is closed here, so its recent conversation cannot change while
@@ -289,6 +298,7 @@ namespace chim {
         memberHistoryBefore.reset();
         memberSessionCounter = memberSessionCounter >= MenuMessages::MAX_TOKEN ? 1 : memberSessionCounter + 1;
         memberSession = memberSessionCounter;
+        memberActivationEntry = argActivation;
         memberContextRevision = context.revision;
         memberLoadGeneration = memberGameState.loadGeneration();
         describeChat(context);
@@ -307,6 +317,13 @@ namespace chim {
             return;
         }
         memberFocused = true;
+        if (argActivation) {
+            // Status is read-only: no Details fetch, discovery or preference save on the shortcut.
+            requestActivation();
+            if (memberSession == 0) {
+                return;
+            }
+        }
         memberLog.write("menu_opened", "session=" + std::to_string(memberSession) + " context_revision=" + std::to_string(context.revision) +
                                        " chat=" + (memberCanOpenChat ? "1" : "0") + " recent_lines=" + std::to_string(memberRecent.lines.size()) +
                                        " npc_target=" + NpcDetailsMessages::targetName(memberNpc.target.status));
@@ -1281,6 +1298,15 @@ namespace chim {
                 continue;
             }
             const auto* button = event->AsButtonEvent();
+            if (memberOwner.memberManualActivationBinding.effective != 0 && button && button->IsDown()
+                && button->GetIDCode() == memberOwner.memberManualActivationBinding.effective) {
+                const bool open = memberOwner.memberOpen.load();
+                memberOwner.memberRunDeferred();
+                if (!open) {
+                    memberOwner.openMenu(true);
+                }
+                break;
+            }
             if (memberOwner.memberToggleKey != 0 && button && button->IsDown() && button->GetIDCode() == memberOwner.memberToggleKey) {
                 memberOwner.toggle();
                 break;
@@ -1289,11 +1315,11 @@ namespace chim {
         return RE::BSEventNotifyControl::kContinue;
     }
 
-    // Game thread, at DataLoaded. A disabled key registers nothing and creates no view.
-    // Otherwise the key sink is registered even without PrismaUI, so the menu key can
+    // Game thread, at DataLoaded. Two disabled keys register nothing and create no view.
+    // Otherwise one key sink is registered even without PrismaUI, so either key can
     // explain why the menu is unavailable.
     void MasterMenu::init(std::uint32_t argToggleKey) {
-        if (argToggleKey == 0) {
+        if (argToggleKey == 0 && memberManualActivationBinding.effective == 0) {
             memberLog.write("menu_disabled", "reason=no_key");
             return;
         }

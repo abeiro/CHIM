@@ -56,7 +56,7 @@ namespace chim {
         MasterMenu& operator=(const MasterMenu&) = delete;
 
         // Game thread, at DataLoaded: registers the menu key and creates the hidden view.
-        // A key of 0 disables the menu. PrismaUI is optional: without it the menu key
+        // Both menu and activation keys of 0 disable the view. PrismaUI is optional: without it either key
         // only shows a short notice.
         void init(std::uint32_t argToggleKey);
 
@@ -65,6 +65,7 @@ namespace chim {
             memberChatBinding = argConfig.chatBinding;
             memberMenuBinding = argConfig.menuBinding;
             memberVoiceBinding = argConfig.voiceBinding;
+            memberManualActivationBinding = argConfig.manualActivationBinding;
         }
 
         // Plugin load only: process-lifetime dispatcher, configured independently of page/server messages.
@@ -162,8 +163,8 @@ namespace chim {
         // Game thread: the message and Chat availability for the current state.
         void describeChat(const ContextSnapshot& argContext);
 
-        // Game thread: opens the menu in the current context.
-        void openMenu();
+        // Game thread: captures one target and opens either the main page or its read-only activation status.
+        void openMenu(bool argActivation = false);
 
         // Game thread, from the menu key: closes an open menu or opens a closed one.
         void toggle();
@@ -261,6 +262,8 @@ namespace chim {
         ControlBinding memberChatBinding{66, 66};
         ControlBinding memberMenuBinding{67, 67};
         ControlBinding memberVoiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
+        ControlBinding memberManualActivationBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
+        bool memberActivationEntry = false; // fixed for one menu session
         GameState&   memberGameState;
         GameContext& memberContext;
         ChatPanel&   memberChatPanel;

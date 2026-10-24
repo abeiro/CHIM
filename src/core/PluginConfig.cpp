@@ -33,7 +33,8 @@ namespace chim {
                 continue;
             }
             const auto equals = line.find('=');
-            if ((section != "connection" && section != "chat" && section != "menu" && section != "voice") || equals == std::string::npos) {
+            if ((section != "connection" && section != "chat" && section != "menu" && section != "voice"
+                && section != "manualactivation") || equals == std::string::npos) {
                 continue;
             }
             const auto key = lower(trim(line.substr(0, equals)));
@@ -45,7 +46,7 @@ namespace chim {
             if (value.empty() && key != "togglekey") {
                 continue;
             }
-            if (section == "chat" || section == "menu" || section == "voice") {
+            if (section == "chat" || section == "menu" || section == "voice" || section == "manualactivation") {
                 if (section == "chat" && key == "progressivevoice") {
                     config.progressiveVoice = value == "1";
                     if (value != "0" && value != "1") {
@@ -58,6 +59,8 @@ namespace chim {
                         selected = &config.chatBinding;
                     } else if (section == "menu") {
                         selected = &config.menuBinding;
+                    } else if (section == "manualactivation") {
+                        selected = &config.manualActivationBinding;
                     }
                     auto& binding = *selected;
                     binding.fromIni = true;
@@ -94,6 +97,14 @@ namespace chim {
             config.voiceBinding.effective = 0;
             config.voiceBinding.reason = ControlBinding::Reason::COLLISION;
             argLog.write("config_ignored", "key=voice.togglekey reason=duplicate_chat_menu_key voice=disabled");
+        }
+        // Existing controls keep precedence over the optional activation navigation key.
+        auto& manual = config.manualActivationBinding;
+        if (manual.effective != 0 && (manual.effective == config.chatKey || manual.effective == config.menuKey
+            || manual.effective == config.voiceKey)) {
+            manual.effective = 0;
+            manual.reason = ControlBinding::Reason::COLLISION;
+            argLog.write("config_ignored", "key=manualactivation.togglekey reason=duplicate_control_key action=disabled");
         }
         if (urlSet) {
             argLog.write("config_loaded", "source=ini");

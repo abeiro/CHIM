@@ -168,6 +168,8 @@ namespace chim {
             { "browser", argView.browser },
             { "controls", {{"chat", bindingJson(argView.chatBinding)}, {"menu", bindingJson(argView.menuBinding)}} },
             { "voiceControl", bindingJson(argView.voiceBinding) },
+            { "manualActivationControl", bindingJson(argView.manualActivationBinding) },
+            { "activationEntry", argView.activationEntry },
             { "recent", recent },
             { "recentTruncated", argView.recentTruncated },
             { "npc", npcPageJson(argView.npc) },

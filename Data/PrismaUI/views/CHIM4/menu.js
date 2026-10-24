@@ -354,14 +354,17 @@
 
     // Accepts only validated startup codes and closed native reasons; omission is an older build.
     // Reject contradictory metadata so unavailable state cannot look like a working shortcut.
-    function normalizeControls(value, voiceValue) {
+    function normalizeControls(value, voiceValue, manualValue) {
         if (value === undefined) { return null; }
         if (!isObject(value) || Object.keys(value).length !== 2) { return false; }
         if (Object.keys(value).some(function (key) { return ['chat', 'menu'].indexOf(key) === -1; })) { return false; }
         var result = {};
         var names = voiceValue === undefined ? ['chat', 'menu'] : ['chat', 'menu', 'voice'];
+        if (manualValue !== undefined) { names.push('manual'); }
         for (var i = 0; i < names.length; i++) {
-            var b = names[i] === 'voice' ? voiceValue : value[names[i]];
+            var b = value[names[i]];
+            if (names[i] === 'voice') { b = voiceValue; }
+            else if (names[i] === 'manual') { b = manualValue; }
             if (!isObject(b) || Object.keys(b).length !== 4 || ['ini', 'default'].indexOf(b.source) === -1
                 || ['bound', 'unbound', 'invalid', 'collision'].indexOf(b.reason) === -1
                 || !Number.isInteger(b.effective) || b.effective < 0 || b.effective > 255
@@ -370,13 +373,18 @@
                 || (b.reason === 'bound' ? b.effective < 1 || b.effective !== b.configured : b.effective !== 0)
                 || (b.reason === 'unbound' && b.configured !== 0 && b.configured !== -1)
                 || (b.reason === 'collision' && (names[i] === 'chat' || b.configured < 1))
-                || (b.source === 'default' && b.configured !== ({chat: 66, menu: 67, voice: 0}[names[i]]))) { return false; }
+                || (b.source === 'default' && b.configured !== ({chat: 66, menu: 67, voice: 0, manual: 0}[names[i]]))) { return false; }
             result[names[i]] = {configured: b.configured, effective: b.effective, source: b.source, reason: b.reason};
         }
         if (result.menu.reason === 'collision' && (result.chat.effective === 0 || result.chat.effective !== result.menu.configured)) { return false; }
         if (result.chat.effective !== 0 && result.chat.effective === result.menu.effective) { return false; }
         if (result.voice && ((result.voice.reason === 'collision' && result.voice.configured !== result.chat.effective && result.voice.configured !== result.menu.effective)
             || (result.voice.effective !== 0 && (result.voice.effective === result.chat.effective || result.voice.effective === result.menu.effective)))) { return false; }
+        if (result.manual) {
+            var higher = [result.chat.effective, result.menu.effective, result.voice ? result.voice.effective : 0];
+            if ((result.manual.reason === 'collision' && higher.indexOf(result.manual.configured) === -1)
+                || (result.manual.effective !== 0 && higher.indexOf(result.manual.effective) !== -1)) { return false; }
+        }
         return result;
     }
 
@@ -402,8 +410,9 @@
         if (['unsupported', 'not_configured', 'invalid_url', 'worker_unavailable', 'ready', 'opening', 'opened', 'open_failed'].indexOf(browser) === -1) {
             return null;
         }
-        var controls = normalizeControls(data.controls, data.voiceControl);
+        var controls = normalizeControls(data.controls, data.voiceControl, data.manualActivationControl);
         if (controls === false) { return null; }
+        if (data.activationEntry !== undefined && typeof data.activationEntry !== 'boolean') { return null; }
         var recent = normalizeRecent(data.recent);
         if (!recent) {
             return null;
@@ -452,6 +461,7 @@
             canOpenChat: data.canOpenChat,
             browser: browser,
             controls: controls,
+            activationEntry: data.activationEntry === true,
             recent: recent,
             recentTruncated: data.recentTruncated === true,
             npc: npc,
@@ -1313,6 +1323,8 @@
         renderCustom();
         renderActivation();
         var ready = npcReady();
+        var activationOnly = state.activationEntry && state.npc.target.status === 'ok' && state.npc.request === 0 && state.npc.state === 'idle';
+        el.npcRetry.textContent = activationOnly ? 'View saved details' : 'Try again';
         var text = ready ? '' : npcStateText();
         var key = JSON.stringify([ready ? state.npc.details : null, ready ? state.npc.request : 0, text]);
         if (key === npcKey) {
@@ -1320,7 +1332,7 @@
         }
         npcKey = key;
         el.npcMessage.textContent = text;
-        el.npcMessage.hidden = ready;
+        el.npcMessage.hidden = ready || activationOnly;
         var failed = ['unavailable', 'stale', 'offline', 'unknown'].indexOf(state.npc.state) !== -1 && state.npc.request > npcShownAfter;
         el.npcMessage.setAttribute('data-kind', !ready && (failed || npcNotice) ? 'error' : 'info');
         el.npcBody.hidden = !ready;
@@ -1851,7 +1863,7 @@
     function renderBindings() {
         clearList(el.controlsList);
         var rows = [['Prisma Chat', 'chat'], ['Voice Chat', 'voice'], ['Halt AI Actions'], ['Master Menu', 'menu'],
-            ['Manual AI Activate'], ['Soulgaze'], ['Legacy Text Chat']];
+            ['Manual AI Activate', 'manual'], ['Soulgaze'], ['Legacy Text Chat']];
         var reasons = {bound: 'Bound', unbound: 'Unbound', invalid: 'Invalid value; action disabled',
             collision: 'Disabled: same key as a higher-priority control'};
         for (var i = 0; i < rows.length; i++) {
@@ -2215,7 +2227,7 @@
         } else if (page === 'recent') {
             order = [el.back, el.close];
         } else if (page === 'npc') {
-            order = [el.npcBack, el.close];
+            order = state.activationEntry ? [el.activationPreference, el.activationRefresh, el.npcBack, el.close] : [el.npcBack, el.close];
         } else if (page === 'settings') {
             order = [el.settingsBack, el.close];
         } else if (page === 'history') {
@@ -2377,6 +2389,7 @@
         state.canOpenChat = snap.canOpenChat;
         state.browser = snap.browser;
         state.controls = snap.controls;
+        state.activationEntry = snap.activationEntry;
         state.recent = snap.recent;
         state.recentTruncated = snap.recentTruncated;
         state.npc = snap.npc;
@@ -2422,9 +2435,9 @@
         if (!state.visible && el.menu.contains(document.activeElement)) {
             document.activeElement.blur();
         }
-        // A closed menu or a new session starts again on the main page.
+        // Only the native opening route selects activation; later snapshots never change navigation.
         if (!state.visible || newSession) {
-            showPage('main');
+            showPage(state.visible && snap.activationEntry ? 'npc' : 'main');
         }
         renderBindings();
         renderRecent();
@@ -2434,7 +2447,7 @@
         el.menu.hidden = !state.visible;
 
         updateControls();
-        if (!wasShown && isShown()) {
+        if ((!wasShown || newSession) && isShown()) {
             focusDefault();
         }
         return true;
