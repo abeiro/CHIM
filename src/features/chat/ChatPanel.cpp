@@ -62,9 +62,10 @@ namespace chim {
     }
 
     // Keeps at most MAX_CHAT_LINES and records that older lines were dropped; the caller holds memberMutex.
-    void ChatPanel::addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText) {
+    void ChatPanel::addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText, bool argFromVoice) {
         argState.lines.push_back({ argState.nextLine++, argNpc, DisplayText::copy(argSpeaker, MAX_CHAT_SPEAKER_BYTES, true),
             DisplayText::copy(argText, MAX_CHAT_LINE_BYTES, true) });
+        argState.lines.back().fromVoice = argFromVoice;
         while (argState.lines.size() > MAX_CHAT_LINES) {
             argState.lines.pop_front();
             argState.linesDropped = true;
@@ -81,6 +82,9 @@ namespace chim {
     void ChatPanel::render() {
         const bool         pageReady = memberPrisma && memberView && memberDomReady;
         ChatView           view;
+        const auto input = memberVoiceInput ? memberVoiceInput->view() : VoiceInputView{};
+        view.voiceInput = input;
+        memberRenderedVoice = input;
         ChatActivity       activity;
         std::exception_ptr activityError;
         std::exception_ptr chatError;
@@ -116,8 +120,8 @@ namespace chim {
                         view.status = s.status;
                         view.message = s.message;
                         view.lines = s.lines;
-                        view.canSend = s.activeTurn.empty() && s.cancellingTurn.empty() && s.workerTurn.empty() && s.voiceTurn.empty();
-                        view.canCancel = !s.activeTurn.empty() && s.status == "sending";
+                        view.canSend = s.activeTurn.empty() && s.cancellingTurn.empty() && s.workerTurn.empty() && s.voiceTurn.empty() && !input.busy;
+                        view.canCancel = input.busy || (!s.activeTurn.empty() && s.status == "sending");
                     }
                 } catch (...) {
                     chatError = std::current_exception();
@@ -196,6 +200,7 @@ namespace chim {
     // after the cancellation, voice stop and focus release, so a failed allocation
     // while retaining cannot leave focus held or the turn running.
     void ChatPanel::close(const char* argReason) {
+        cancelVoiceInput();
         std::string          turn;
         std::string          voice;
         std::uint64_t        turnRevision = 0;
@@ -494,7 +499,25 @@ namespace chim {
     // and target identity are checked again first, and the panel owns the turn before the
     // worker gets it, so an immediate acceptance finds it. Any refusal keeps the panel open
     // with an error message, and the page keeps the draft.
-    void ChatPanel::send(const std::string& argText) {
+    void ChatPanel::send(const std::string& argText, bool argFromVoice) {
+        if (argFromVoice && !voiceFocus()) {
+            refuse("Voice input lost focus. Press again for a new recording.");
+            return;
+        }
+        if (!argFromVoice && memberVoiceInput && memberVoiceInput->view().busy) {
+            return;
+        }
+        if (argFromVoice) {
+            bool busy = false;
+            {
+                std::lock_guard lock(memberMutex);
+                busy = !memberChat.activeTurn.empty() || !memberChat.cancellingTurn.empty() || !memberChat.workerTurn.empty();
+            }
+            if (busy) {
+                refuse("Voice transcription was not sent. Finish or cancel the current request first.");
+                return;
+            }
+        }
         std::uint32_t       rid = 0;
         ReferenceProvenance expected;
         std::uint64_t       opened = 0;
@@ -538,6 +561,7 @@ namespace chim {
             std::lock_guard lock(memberMutex);
             memberChat.activeTurn = submission.turnId;
             memberChat.activeText = argText;
+            memberChat.activeFromVoice = argFromVoice;
             memberChat.activeRevision = 0;
             memberChat.workerTurn = submission.turnId;
             memberChat.status = "sending";
@@ -563,6 +587,11 @@ namespace chim {
     // The panel shows "Cancelling..." until the worker settles, or "Request cancelled." when
     // only the playback was left.
     void ChatPanel::cancel() {
+        if (memberVoiceInput && memberVoiceInput->view().busy) {
+            cancelVoiceInput();
+            render();
+            return;
+        }
         std::string   turn;
         std::uint64_t turnRevision = 0;
         bool          voiced = false;
@@ -710,7 +739,7 @@ namespace chim {
                     suppressedRevision = argResult.turnRevision;
                 } else if (s.activeRevision == 0) {
                     s.activeRevision = argResult.turnRevision;
-                    addLine(s, false, s.playerName, s.activeText);
+                    addLine(s, false, s.playerName, s.activeText, s.activeFromVoice);
                     s.message = "Waiting for a reply...";
                 }
             } else {
@@ -858,7 +887,7 @@ namespace chim {
             }
             if (s.activeRevision == 0) {
                 // The reply arrived before the acceptance result.
-                addLine(s, false, s.playerName, s.activeText);
+                addLine(s, false, s.playerName, s.activeText, s.activeFromVoice);
             }
             addLine(s, true, argSpeaker, argText);
             s.lines.back().segments = argSegments;
@@ -883,6 +912,167 @@ namespace chim {
         return outcome;
     }
 
+    // Worker thread: one outstanding callback only; failed delivery cancels the worker fail-closed.
+    // A missed task marks recovery; it never permits engine work on the calling worker.
+    bool ChatPanel::onVoicePulse() {
+        if (memberVoiceCheckQueued.exchange(true)) {
+            return true;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            memberVoiceCheckQueued = false;
+            memberVoiceCheckOwed = true;
+            return false;
+        }
+        try {
+            tasks->AddTask([this]() {
+                memberVoiceCheckQueued = false;
+                checkVoiceInput();
+            });
+            return true;
+        } catch (...) {
+            memberVoiceCheckQueued = false;
+            memberVoiceCheckOwed = true;
+            SkseTasks::reportEnqueueFailure("voice_input_check");
+            return false;
+        }
+    }
+
+    // Recovery never performs driver/network cleanup or automatically starts another capture.
+    void ChatPanel::applyDeferredVoice() {
+        if (memberVoiceCheckOwed.exchange(false)) {
+            checkVoiceInput();
+        }
+    }
+
+    // Only the foreground game process and this exact owned Prisma view can keep a capture alive.
+    bool ChatPanel::voiceFocus() const {
+        DWORD process = 0;
+        const auto window = GetForegroundWindow();
+        if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId()) {
+            return false;
+        }
+        return memberPrisma && memberView && memberDomReady && memberPrisma->HasFocus(memberView);
+    }
+
+    // Generation invalidation precedes the asynchronous stop/cancel request; a late result cannot regain ownership.
+    void ChatPanel::cancelVoiceInput() {
+        if (memberVoiceTarget && memberCaptureGeneration < MAX_CHAT_TOKEN) {
+            ++memberCaptureGeneration;
+        }
+        memberVoiceTarget.reset();
+        if (memberVoiceInput) {
+            memberVoiceInput->cancel();
+        }
+    }
+
+    // One press owns one original panel target. Repeats and a delayed old key-up never create another request.
+    // Engine/provenance checks stay here; the worker receives plain copied values only.
+    void ChatPanel::voiceKey(bool down) {
+        if (!down) {
+            if (memberVoiceHeld && memberVoiceInput) {
+                memberVoiceInput->release();
+            }
+            memberVoiceHeld = false;
+            return;
+        }
+        if (memberVoiceHeld) {
+            return;
+        }
+        memberVoiceHeld = true;
+        memberRunDeferred();
+        if (!memberVoiceInput) {
+            RE::DebugNotification("CHIM voice input is unavailable. Check the server address.", nullptr, false);
+            return;
+        }
+        if (memberVoiceInput->view().busy || !memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
+            return;
+        }
+        DWORD process = 0;
+        const auto window = GetForegroundWindow();
+        if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId()) {
+            return;
+        }
+        if (!memberOpen.load()) {
+            openPanel();
+        }
+        if (!memberOpen.load() || !voiceFocus()) {
+            return;
+        }
+        VoiceTarget target;
+        {
+            std::lock_guard lock(memberMutex);
+            if (!memberChat.activeTurn.empty() || !memberChat.workerTurn.empty() || !memberChat.cancellingTurn.empty()
+                || !memberChat.voiceTurn.empty() || memberCaptureGeneration >= MAX_CHAT_TOKEN) {
+                return;
+            }
+            target.request.session = memberChat.session;
+            target.request.targetRid = memberChat.rid;
+            target.provenance = memberChat.provenance;
+            target.request.context = memberContext.snapshot();
+            if (target.request.context.revision != memberChat.contextRevision) {
+                return;
+            }
+        }
+        auto* form = RE::TESForm::LookupByID(target.request.targetRid);
+        ReferenceProvenance current;
+        if (targetFailure(form ? form->As<RE::Actor>() : nullptr, current) != nullptr
+            || DisplayText::asciiLower(current.plugin) != DisplayText::asciiLower(target.provenance.plugin)
+            || current.localFormId != target.provenance.localFormId) {
+            refuse("This person is no longer available. Close the chat and open it again.");
+            return;
+        }
+        target.request.id = "stt_" + randomHexId();
+        target.request.generation = ++memberCaptureGeneration;
+        memberVoiceTarget = target;
+        if (!memberVoiceInput->begin(target.request)) {
+            memberVoiceTarget.reset();
+            refuse("Voice input is unavailable. Finish or cancel the current request first.");
+        }
+        render();
+    }
+
+    // The original actor/provenance is looked up again; current crosshair and transcript never choose a listener.
+    void ChatPanel::checkVoiceInput() {
+        if (!memberVoiceInput) {
+            return;
+        }
+        bool current = false;
+        if (memberVoiceTarget && memberOpen.load() && memberGameState.gameLoaded() && !GameState::blockingMenuOpen() && voiceFocus()) {
+            const auto& target = *memberVoiceTarget;
+            const auto context = memberContext.snapshot();
+            auto* form = RE::TESForm::LookupByID(target.request.targetRid);
+            ReferenceProvenance provenance;
+            const bool actor = targetFailure(form ? form->As<RE::Actor>() : nullptr, provenance) == nullptr
+                && DisplayText::asciiLower(provenance.plugin) == DisplayText::asciiLower(target.provenance.plugin)
+                && provenance.localFormId == target.provenance.localFormId;
+            std::lock_guard lock(memberMutex);
+            auto observed = target.request;
+            observed.context = context;
+            observed.session = memberChat.session;
+            observed.targetRid = memberChat.rid;
+            observed.generation = memberCaptureGeneration;
+            current = actor && VoiceInput::sameOwner(target.request, observed);
+        }
+        if (!current) {
+            cancelVoiceInput();
+        }
+        auto result = memberVoiceInput->takeResult();
+        if (result) {
+            const bool owned = current && memberVoiceTarget && VoiceInput::sameOwner(memberVoiceTarget->request, result->request);
+            memberVoiceTarget.reset();
+            if (owned && result->reason.empty() && validChatText(result->text)) {
+                // Consumption above is the one-shot cut-off; existing send rechecks actor/context before ChatWorker admission.
+                send(result->text, true);
+                return;
+            }
+        }
+        const auto view = memberVoiceInput->view();
+        if (view.busy != memberRenderedVoice.busy || view.state != memberRenderedVoice.state || view.reason != memberRenderedVoice.reason) {
+            render();
+        }
+    }
+
     // Game thread: only a keyboard key-down of the configured key toggles the panel.
     RE::BSEventNotifyControl ChatPanel::KeySink::ProcessEvent(RE::InputEvent* const* argEvent, RE::BSTEventSource<RE::InputEvent*>*) {
         for (auto* event = argEvent ? *argEvent : nullptr; event; event = event->next) {
@@ -890,6 +1080,15 @@ namespace chim {
                 continue;
             }
             const auto* button = event->AsButtonEvent();
+            // Release belongs to the latched capture even after a focus/menu/context change.
+            if (button && memberOwner.memberVoiceKey != 0 && button->GetIDCode() == memberOwner.memberVoiceKey) {
+                if (button->IsUp()) {
+                    memberOwner.voiceKey(false);
+                } else if (button->IsDown()) {
+                    memberOwner.voiceKey(true);
+                }
+                continue;
+            }
             if (memberOwner.memberToggleKey != 0 && button && button->IsDown() && button->GetIDCode() == memberOwner.memberToggleKey) {
                 memberOwner.toggle();
                 break;

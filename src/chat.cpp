@@ -363,6 +363,9 @@ namespace chim {
                 { "speaker", line.speaker },
                 { "text", line.text },
             });
+            if (!line.npc && line.fromVoice) {
+                messages.back()["input"] = "voice";
+            }
             if (!line.segments.empty()) {
                 messages.back()["segments"] = json::parse(narrationDisplayJson(line.segments));
             }
@@ -381,6 +384,7 @@ namespace chim {
             { "messages", messages },
             { "canSend", argView.canSend },
             { "canCancel", argView.canCancel },
+            { "voiceInput", {{"busy", argView.voiceInput.busy}, {"state", argView.voiceInput.state}, {"reason", argView.voiceInput.reason}} },
         });
     }
 

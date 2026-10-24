@@ -33,7 +33,7 @@ namespace chim {
                 continue;
             }
             const auto equals = line.find('=');
-            if ((section != "connection" && section != "chat" && section != "menu") || equals == std::string::npos) {
+            if ((section != "connection" && section != "chat" && section != "menu" && section != "voice") || equals == std::string::npos) {
                 continue;
             }
             const auto key = lower(trim(line.substr(0, equals)));
@@ -45,7 +45,7 @@ namespace chim {
             if (value.empty() && key != "togglekey") {
                 continue;
             }
-            if (section == "chat" || section == "menu") {
+            if (section == "chat" || section == "menu" || section == "voice") {
                 if (section == "chat" && key == "progressivevoice") {
                     config.progressiveVoice = value == "1";
                     if (value != "0" && value != "1") {
@@ -53,7 +53,13 @@ namespace chim {
                     }
                 }
                 if (key == "togglekey") {
-                    auto& binding = section == "chat" ? config.chatBinding : config.menuBinding;
+                    auto* selected = &config.voiceBinding;
+                    if (section == "chat") {
+                        selected = &config.chatBinding;
+                    } else if (section == "menu") {
+                        selected = &config.menuBinding;
+                    }
+                    auto& binding = *selected;
                     binding.fromIni = true;
                     binding.configured = keyCode(value);
                     binding.effective = binding.configured && *binding.configured > 0
@@ -80,6 +86,14 @@ namespace chim {
             config.menuBinding.reason = ControlBinding::Reason::COLLISION;
             config.menuKey = MENU_KEY_DISABLED;
             argLog.write("config_ignored", "key=menu.togglekey reason=duplicate_chat_key menu=disabled");
+        }
+        config.voiceKey = config.voiceBinding.effective;
+        // Chat/Menu keep their established priority; a conflicting Voice choice disables Voice only.
+        if (config.voiceKey != 0 && (config.voiceKey == config.chatKey || config.voiceKey == config.menuKey)) {
+            config.voiceKey = 0;
+            config.voiceBinding.effective = 0;
+            config.voiceBinding.reason = ControlBinding::Reason::COLLISION;
+            argLog.write("config_ignored", "key=voice.togglekey reason=duplicate_chat_menu_key voice=disabled");
         }
         if (urlSet) {
             argLog.write("config_loaded", "source=ini");

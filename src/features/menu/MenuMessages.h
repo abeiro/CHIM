@@ -83,6 +83,7 @@ namespace chim {
         std::string          browser = "not_configured";
         ControlBinding       chatBinding{66, 66};
         ControlBinding       menuBinding{67, 67};
+        ControlBinding       voiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
         std::deque<ChatLine> recent;
         bool                 recentTruncated = false;
         NpcPageView          npc;

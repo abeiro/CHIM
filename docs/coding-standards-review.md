@@ -1017,3 +1017,12 @@ Historical failed runs remain disclosed in recovery-fix/NOTES.txt: 14:12 and 14:
 ### Evidence boundary
 
 Stand-in checks do not verify real Skyrim audio, focus, input, SKSE task timing or event dispatch. Chat extraction has build/token-comparison evidence but no stand-in interaction test. OOM and broken-lock guarantees and concurrency race-window coverage remain limited as above. Nothing was deployed; source remains CHIM_4 unstable at f36cdee4ce75c3e51c07e0ac7c089db9144fcf6a plus preserved uncommitted work.
+
+
+## S83 — 2026-10-24: bounded push-to-talk own-source review
+
+Reviewed new VoiceInput/TranscriptionHttp/VoiceClock and WinMmCapture classes, their game-thread ChatPanel integration, startup binding/Controls projection, chat snapshot/draft metadata, plugin/deferred wiring and build dependency. Purpose/method comments, camelCase/UPPER_SNAKE_CASE, same-line braces/four spaces, class/resource ownership, callback/worker exception handling and no I/O/joins under game/Prisma/loader locks checked. WinMM cleanup uncertainty preserves bounded driver-owned storage and blocks reuse; no fabricated unload hook. Injectable capture/API table/clock/transport and shared sameOwner gate are narrow regression/resource/ownership seams, not a generic audio framework. Existing DisplayText/ActorTargeting/ChatWorker/delivery owners retained; no moved files or legacy recorder copy.
+
+All new capture/encoding/network work is off the game thread; engine/provenance/focus reads remain game-thread only. Worker locks do not cover callbacks or network. Native consumes once before submission; original metadata/context/actor fences are rechecked and no transcript retargets. DefaultVoice unbound, Chat/Menu priority, no new native page commands or key writer. Native history appends only after existing acceptance; voice-origin line metadata preserves typed drafts. Unknown provider/errors are bounded categories, not raw diagnostics.
+
+Compiled fake lifecycle/clock/driver/config/wire probes, exact-source browser/draft checks, compiled Windows-to-WSL synthetic HTTP and Release x64 build evidence live outside source in D:/build/chim4-campaign/s83. No new product test files. Build/runtime/fake/game/quality evidence remain distinct; actual game/device/driver/live provider qualification is still open. Existing historical repository gaps are not waived or mass-reformatted.

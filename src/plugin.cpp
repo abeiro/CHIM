@@ -15,6 +15,7 @@
 #include "core/PluginConfig.h"
 #include "features/actions/ActionBridge.h"
 #include "features/chat/ChatPanel.h"
+#include "features/voiceinput/WinMmCapture.h"
 #include "features/menu/MasterMenu.h"
 #include "features/minihud/MiniHud.h"
 #include "features/status/StatusBar.h"
@@ -97,6 +98,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     }, []() { masterMenu->onBrowserResult(); });
     browserShortcut->start();
     masterMenu->setControls(config);
+    chatPanel->setVoiceInput(nullptr, config.voiceKey);
     masterMenu->setBrowserShortcut(browserShortcut);
     static auto* gameEvents = new chim::GameEvents(*gameState, *context, *chatPanel, *masterMenu, *gameVoice, *statusBar, *miniHud, *log, config.chatKey,
         config.menuKey);
@@ -146,6 +148,16 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
             chat->setProgressiveVoice(config.progressiveVoice);
             if (chat->start()) {
                 chatPanel->setWorker(chat);
+            }
+            // No device is opened at startup. The deliberate configured Voice press owns all later work.
+            auto* capture = new chim::WinMmCapture();
+            auto* transcription = new chim::TranscriptionHttp(apiBase);
+            auto* voiceClock = new chim::VoiceClock();
+            auto* voiceInput = new chim::VoiceInput(*capture, *transcription, *voiceClock, []() { return chatPanel->onVoicePulse(); });
+            if (voiceInput->start()) {
+                chatPanel->setVoiceInput(voiceInput, config.voiceKey);
+            } else {
+                log->write("voice_input_unavailable", "reason=worker_start_failed");
             }
             // Process lifetime like the other workers; its notifier only queues a game-thread task.
             auto* details = new chim::NpcDetailsWorker(apiBase, *log, []() { masterMenu->onDetailsResult(); });

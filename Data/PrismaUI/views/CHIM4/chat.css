@@ -426,3 +426,16 @@ body {
         transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
 }
+
+/* Voice activity shares the existing target/input inset; an idle status consumes no space. */
+.chat-voice {
+    margin: 0;
+    padding: 10px 14px 0;
+    color: #ddd;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.chat-voice:empty {
+    display: none;
+}

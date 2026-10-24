@@ -5,6 +5,7 @@
 #pragma once
 
 #include "context.h"
+#include "features/voiceinput/VoiceInput.h"
 #include "features/chat/NarrationDisplay.h"
 #include "transport.h"
 
@@ -65,6 +66,7 @@ namespace chim {
         std::string   speaker;
         std::string   text;
         std::vector<DisplaySegment> segments;
+        bool fromVoice = false; // voice acceptance must never clear a typed draft
     };
 
     // Complete snapshot sent to window.chim4ChatRender. status is one of
@@ -81,6 +83,7 @@ namespace chim {
         std::deque<ChatLine> lines;
         bool                 canSend = false;
         bool                 canCancel = false;
+        VoiceInputView       voiceInput;
     };
     // Serializes the snapshot as the JSON the page's render function reads.
     std::string renderChatJson(const ChatView& argView);

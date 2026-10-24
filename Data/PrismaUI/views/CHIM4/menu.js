@@ -354,13 +354,14 @@
 
     // Accepts only validated startup codes and closed native reasons; omission is an older build.
     // Reject contradictory metadata so unavailable state cannot look like a working shortcut.
-    function normalizeControls(value) {
+    function normalizeControls(value, voiceValue) {
         if (value === undefined) { return null; }
         if (!isObject(value) || Object.keys(value).length !== 2) { return false; }
+        if (Object.keys(value).some(function (key) { return ['chat', 'menu'].indexOf(key) === -1; })) { return false; }
         var result = {};
-        var names = ['chat', 'menu'];
+        var names = voiceValue === undefined ? ['chat', 'menu'] : ['chat', 'menu', 'voice'];
         for (var i = 0; i < names.length; i++) {
-            var b = value[names[i]];
+            var b = names[i] === 'voice' ? voiceValue : value[names[i]];
             if (!isObject(b) || Object.keys(b).length !== 4 || ['ini', 'default'].indexOf(b.source) === -1
                 || ['bound', 'unbound', 'invalid', 'collision'].indexOf(b.reason) === -1
                 || !Number.isInteger(b.effective) || b.effective < 0 || b.effective > 255
@@ -368,12 +369,14 @@
             if ((b.reason === 'invalid') !== (b.configured === null)
                 || (b.reason === 'bound' ? b.effective < 1 || b.effective !== b.configured : b.effective !== 0)
                 || (b.reason === 'unbound' && b.configured !== 0 && b.configured !== -1)
-                || (b.reason === 'collision' && (names[i] !== 'menu' || b.configured < 1))
-                || (b.source === 'default' && b.configured !== (i === 0 ? 66 : 67))) { return false; }
+                || (b.reason === 'collision' && (names[i] === 'chat' || b.configured < 1))
+                || (b.source === 'default' && b.configured !== ({chat: 66, menu: 67, voice: 0}[names[i]]))) { return false; }
             result[names[i]] = {configured: b.configured, effective: b.effective, source: b.source, reason: b.reason};
         }
         if (result.menu.reason === 'collision' && (result.chat.effective === 0 || result.chat.effective !== result.menu.configured)) { return false; }
         if (result.chat.effective !== 0 && result.chat.effective === result.menu.effective) { return false; }
+        if (result.voice && ((result.voice.reason === 'collision' && result.voice.configured !== result.chat.effective && result.voice.configured !== result.menu.effective)
+            || (result.voice.effective !== 0 && (result.voice.effective === result.chat.effective || result.voice.effective === result.menu.effective)))) { return false; }
         return result;
     }
 
@@ -399,7 +402,7 @@
         if (['unsupported', 'not_configured', 'invalid_url', 'worker_unavailable', 'ready', 'opening', 'opened', 'open_failed'].indexOf(browser) === -1) {
             return null;
         }
-        var controls = normalizeControls(data.controls);
+        var controls = normalizeControls(data.controls, data.voiceControl);
         if (controls === false) { return null; }
         var recent = normalizeRecent(data.recent);
         if (!recent) {
@@ -1847,10 +1850,10 @@
     // Shows fixed action names with startup metadata only; raw INI text never reaches the DOM.
     function renderBindings() {
         clearList(el.controlsList);
-        var rows = [['Prisma Chat', 'chat'], ['Voice Chat'], ['Halt AI Actions'], ['Master Menu', 'menu'],
+        var rows = [['Prisma Chat', 'chat'], ['Voice Chat', 'voice'], ['Halt AI Actions'], ['Master Menu', 'menu'],
             ['Manual AI Activate'], ['Soulgaze'], ['Legacy Text Chat']];
         var reasons = {bound: 'Bound', unbound: 'Unbound', invalid: 'Invalid value; action disabled',
-            collision: 'Disabled: same key as Prisma Chat'};
+            collision: 'Disabled: same key as a higher-priority control'};
         for (var i = 0; i < rows.length; i++) {
             var label = document.createElement('dt');label.textContent = rows[i][0];
             var value = document.createElement('dd');

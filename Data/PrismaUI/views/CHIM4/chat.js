@@ -33,6 +33,7 @@
         log: document.getElementById('chat-log'),
         empty: document.getElementById('chat-empty'),
         status: document.getElementById('chat-status'),
+        voice: document.getElementById('chat-voice'),
         cancel: document.getElementById('chat-cancel'),
         input: document.getElementById('chat-input'),
         send: document.getElementById('chat-send'),
@@ -50,7 +51,8 @@
         message: '',
         messages: [],
         canSend: false,
-        canCancel: false
+        canCancel: false,
+        voiceInput: {busy: false, state: 'idle', reason: ''}
     };
 
     var pending = null;          // { session, text } of the last submitted draft
@@ -180,6 +182,7 @@
             if (segments === null || (m.role !== 'npc' && segments.length > 0)) { return null; }
             result.push({
                 segments: segments,
+                fromVoice: m.input === 'voice',
                 id: id,
                 role: m.role,
                 speaker: cleanLine(m.speaker, MAX_NAME_CHARS),
@@ -210,6 +213,36 @@
         return value === '' || value === 0;
     }
 
+    // Native alone owns capture and device/HTTP work; the page accepts only closed status data.
+    // Unknown status metadata is rejected rather than presented as an active recording.
+    function normalizeVoiceInput(value) {
+        if (value === undefined) return {busy: false, state: 'idle', reason: ''};
+        var states = ['idle', 'starting', 'recording', 'transcribing', 'cancelling', 'error'];
+        var reasons = ['', 'cancelled', 'not_ready', 'short_capture', 'silent_capture', 'recording_limit',
+            'device_unavailable', 'device_cleanup_failed', 'transcription_failed', 'voice_failed'];
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 3
+            || typeof value.busy !== 'boolean' || states.indexOf(value.state) === -1 || reasons.indexOf(value.reason) === -1
+            || (!value.busy && ['starting', 'recording', 'transcribing', 'cancelling'].indexOf(value.state) !== -1)) return null;
+        return {busy: value.busy, state: value.state, reason: value.reason};
+    }
+
+    // Display uses fixed copy only; transcript text never becomes a status or a command.
+    function voiceText() {
+        var voice = state.voiceInput;
+        var states = {starting: 'Preparing voice input for this target... Release to stop; Cancel discards.',
+            recording: 'Recording for this target... Release to transcribe; Cancel discards.',
+            transcribing: 'Transcribing for this target... Cancel discards.', cancelling: 'Cancelling voice input...'};
+        var reasons = {cancelled: 'Voice input cancelled.', not_ready: 'Voice input is unavailable. Check the recognition connection and worker.',
+            short_capture: 'Recording was too short. Hold the configured Voice key and try again.',
+            silent_capture: 'The recording contained no nonzero audio. Check the device and try again.',
+            recording_limit: 'Recording limit reached. Press again to record a new message.',
+            device_unavailable: 'The recording device could not capture this format. Check Windows microphone access.',
+            device_cleanup_failed: 'The recording device did not close safely. Restart Skyrim before recording again.',
+            transcription_failed: 'Transcription failed or expired. Press again for a new recording.',
+            voice_failed: 'Voice input failed. Press again for a new recording.'};
+        return states[voice.state] || reasons[voice.reason] || (voice.busy ? 'Finishing voice input...' : '');
+    }
+
     function normalizeSnapshot(data) {
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
             return null;
@@ -234,7 +267,8 @@
         }
 
         var messages = normalizeMessages(data.messages);
-        if (messages === null) { return null; }
+        var voiceInput = normalizeVoiceInput(data.voiceInput);
+        if (messages === null || voiceInput === null) { return null; }
         return {
             revision: data.revision,
             session: data.session,
@@ -244,6 +278,7 @@
             message: message,
             messages: messages,
             canSend: supported && data.canSend === true,
+            voiceInput: voiceInput,
             canCancel: supported && data.canCancel === true
         };
     }
@@ -290,7 +325,7 @@
     }
 
     function canType() {
-        return hasSession() && hasBridge() && state.target !== null;
+        return hasSession() && hasBridge() && state.target !== null && !state.voiceInput.busy;
     }
 
     function canSubmit(validation) {
@@ -472,7 +507,7 @@
         var accepted = false;
         for (var i = 0; i < snap.messages.length; i++) {
             var m = snap.messages[i];
-            if (m.role !== 'player') {
+            if (m.role !== 'player' || m.fromVoice) {
                 continue;
             }
             if (pending && !seenPlayerIds[m.id] && m.text === pending.text) {
@@ -525,6 +560,9 @@
         state.messages = snap.messages;
         state.canSend = snap.canSend;
         state.canCancel = snap.canCancel;
+        state.voiceInput = snap.voiceInput;
+        if (el.voice) el.voice.textContent = voiceText();
+        el.cancel.textContent = state.voiceInput.busy ? 'Cancel voice input' : 'Cancel reply';
 
         if (!state.visible && el.panel.contains(document.activeElement)) {
             document.activeElement.blur();

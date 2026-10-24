@@ -167,6 +167,7 @@ namespace chim {
             { "canOpenChat", argView.canOpenChat },
             { "browser", argView.browser },
             { "controls", {{"chat", bindingJson(argView.chatBinding)}, {"menu", bindingJson(argView.menuBinding)}} },
+            { "voiceControl", bindingJson(argView.voiceBinding) },
             { "recent", recent },
             { "recentTruncated", argView.recentTruncated },
             { "npc", npcPageJson(argView.npc) },

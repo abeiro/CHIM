@@ -75,6 +75,7 @@ namespace chim {
         view.version = memberVersion;
         view.chatBinding = memberChatBinding;
         view.menuBinding = memberMenuBinding;
+        view.voiceBinding = memberVoiceBinding;
         if (memberSession != 0) {
             view.message = DisplayText::copy(memberMessage, MenuMessages::MAX_MESSAGE_BYTES, true);
             view.canOpenChat = memberCanOpenChat;

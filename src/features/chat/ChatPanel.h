@@ -57,6 +57,15 @@ namespace chim {
         // Set once, after the worker started and before the game can open the panel.
         void setWorker(ChatWorker* argWorker) { memberWorker = argWorker; }
 
+        // Plugin load: optional process-lifetime PTT owner and startup-only effective key.
+        void setVoiceInput(VoiceInput* argInput, std::uint32_t argKey) { memberVoiceInput = argInput; memberVoiceKey = argKey; }
+
+        // Worker thread: queue one bounded game-thread focus/fence/result check, never engine calls here.
+        bool onVoicePulse();
+
+        // Game thread recovery for a queue failure; never waits for audio or HTTP.
+        void applyDeferredVoice();
+
         // Plugin load: the status bar told about every rendered panel state. Set once,
         // before the game can open the panel.
         void setStatusBar(StatusBar* argStatusBar) { memberStatusBar = argStatusBar; }
@@ -155,6 +164,7 @@ namespace chim {
             // The single live turn this panel owns; presentation requires an exact match.
             std::string          activeTurn;
             std::string          activeText;
+            bool                 activeFromVoice = false;
             std::uint64_t        activeRevision = 0;  // 0 until the server accepted it
             std::string          cancellingTurn;      // cancelled in this session, not yet settled
             std::string          workerTurn;          // still held by the worker, from any session
@@ -171,7 +181,7 @@ namespace chim {
         static void commandCallback(const char* argArgument);
 
         // Appends a display-safe line to the panel history. The caller holds memberMutex.
-        static void addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText);
+        static void addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText, bool argFromVoice = false);
 
         // Game thread: a user-facing reason why argActor cannot be the chat target, or nullptr.
         static const char* targetFailure(RE::Actor* argActor, ReferenceProvenance& argProvenance);
@@ -201,7 +211,7 @@ namespace chim {
         void refuse(const char* argMessage);
 
         // Game thread: sends the player's text for the panel's target.
-        void send(const std::string& argText);
+        void send(const std::string& argText, bool argFromVoice = false);
 
         // Game thread: cancels the panel's live turn at once.
         void cancel();
@@ -217,6 +227,31 @@ namespace chim {
 
         // Prisma thread: queues domReady(), or keeps the view for the recovery step.
         void onDomReady(std::uint64_t argView);
+
+        // Game thread: preserves the owned key-up even when focus/menu changed after key-down.
+        void voiceKey(bool argDown);
+
+        // Game thread: revalidates the frozen actor/session/load and consumes a transcript once.
+        void checkVoiceInput();
+
+        // Game thread: invalidate generation before signalling device/server cleanup.
+        void cancelVoiceInput();
+
+        // Game thread: foreground process and this exact Prisma view must own interaction.
+        bool voiceFocus() const;
+
+        struct VoiceTarget {
+            TranscriptionRequest request;
+            ReferenceProvenance provenance;
+        };
+        VoiceInputView memberRenderedVoice;
+        VoiceInput* memberVoiceInput = nullptr;
+        std::uint32_t memberVoiceKey = 0;
+        std::uint64_t memberCaptureGeneration = 0;
+        bool memberVoiceHeld = false;
+        std::optional<VoiceTarget> memberVoiceTarget;
+        std::atomic<bool> memberVoiceCheckQueued{false};
+        std::atomic<bool> memberVoiceCheckOwed{false};
 
         static ChatPanel* memberInstance;  // set once at plugin load, never cleared
 

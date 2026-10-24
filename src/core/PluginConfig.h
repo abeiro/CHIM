@@ -1,5 +1,5 @@
 // Plugin settings read from chim.ini: the notification WebSocket URL, the optional
-// HTTP API base and the chat panel and master menu toggle keys. It has no CommonLibSSE or game
+// HTTP API base, the chat/menu keys and an optional unbound push-to-talk key. It has no CommonLibSSE or game
 // dependency, so the same reader can be checked outside Skyrim.
 
 #pragma once
@@ -41,11 +41,14 @@ namespace chim {
         std::uint32_t chatKey = DEFAULT_CHAT_KEY;
         std::uint32_t menuKey = DEFAULT_MENU_KEY;  // MENU_KEY_DISABLED when it equals chatKey
 
+        std::uint32_t voiceKey = 0; // deliberate PTT is unbound until explicitly configured
+        ControlBinding voiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
+
         ControlBinding chatBinding{66, DEFAULT_CHAT_KEY};
         ControlBinding menuBinding{67, DEFAULT_MENU_KEY};
 
         // Reads Url, ApiUrl and optional EditorUrl from [Connection], and ToggleKey from the
-        // [Chat] and [Menu] sections of the INI file at argPath. Only those keys are
+        // [Chat], [Menu] and [Voice] sections of the INI file at argPath. Only those keys are
         // recognised; omitted keys keep defaults, explicit 0/-1 unbind, invalid values disable. A menu
         // key equal to the chat key disables the menu and keeps the chat key. The outcome
         // is written to argLog as config_loaded, config_default or config_ignored.

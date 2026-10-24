@@ -65,6 +65,7 @@ add_library(
 	src/features/minihud/MiniHudModel.cpp src/features/minihud/MiniHudModel.h
 	src/features/actions/ActionProtocol.cpp src/features/actions/ActionProtocol.h src/features/actions/ActionSource.h
 	src/features/actions/ActionBridge.cpp src/features/actions/ActionBridge.h
+	src/features/voiceinput/VoiceInput.cpp src/features/voiceinput/VoiceInput.h
 	src/json_http.h
 )
 target_compile_features(chim_transport PUBLIC cxx_std_17)
@@ -130,6 +131,7 @@ if(CHIM_BUILD_PLUGIN)
 			src/features/voice/GameVoice.cpp
 			src/features/voice/GameVoice.h
 			src/features/voice/VoiceTurnOwner.h
+			src/features/voiceinput/WinMmCapture.cpp src/features/voiceinput/WinMmCapture.h
 			src/skyrim/ActionExecutor.cpp
 			src/skyrim/ActionExecutor.h
 			src/skyrim/ActorTargeting.cpp
@@ -152,7 +154,7 @@ if(CHIM_BUILD_PLUGIN)
 	if(CHIM_INPUT_DIAGNOSTICS)
 		target_compile_definitions(chim PRIVATE CHIM_INPUT_DIAGNOSTICS=1)
 	endif()
-	target_link_libraries(chim PRIVATE chim_transport shell32 ole32)
+	target_link_libraries(chim PRIVATE chim_transport shell32 ole32 winmm)
 	target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 	set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 endif()

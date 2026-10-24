@@ -64,6 +64,7 @@ namespace chim {
         void setControls(const PluginConfig& argConfig) {
             memberChatBinding = argConfig.chatBinding;
             memberMenuBinding = argConfig.menuBinding;
+            memberVoiceBinding = argConfig.voiceBinding;
         }
 
         // Plugin load only: process-lifetime dispatcher, configured independently of page/server messages.
@@ -259,6 +260,7 @@ namespace chim {
 
         ControlBinding memberChatBinding{66, 66};
         ControlBinding memberMenuBinding{67, 67};
+        ControlBinding memberVoiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
         GameState&   memberGameState;
         GameContext& memberContext;
         ChatPanel&   memberChatPanel;
