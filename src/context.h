@@ -163,8 +163,10 @@ namespace chim {
     private:
         // Worker loop that posts each new context revision (see context.cpp).
         void run();
-        // Tells the published listener about an accepted ready context; a listener failure is logged, never retried.
-        void notifyPublished(const ContextSnapshot& argSnapshot, const std::string& argAckBody);
+        // Validates the paired server's complete acknowledgement before publication or dependent work.
+        bool acknowledge(const ContextSnapshot& argSnapshot, const std::string& argBody, bool& argDuplicate, std::uint64_t& argStaled);
+        // Tells the listener only about a still-current accepted ready context; callback failure is not retried.
+        void notifyPublished(const ContextSnapshot& argSnapshot);
 
         std::string             memberApiBase;
         Log&                    memberLog;

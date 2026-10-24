@@ -251,3 +251,11 @@ lets a disconnect on the WebSocket thread schedule a game-thread close.
 - The server's acceptance of the chat contract is validated separately.
 - Draft clearing on acceptance is the page's responsibility; the DLL marks
   acceptance by adding the player line and keeping `status` `sending`.
+
+### S93 context acknowledgement recovery
+
+ContextPublisher validates the paired server's complete four-field acknowledgement and ten-field `chim.context/1` view before advancing its published revision or logging success. The echoed instance, client, revision, load, state and reason must match the sent snapshot; applied/duplicate flags and server metadata must have the expected types and bounds. This applies to ready and not_ready contexts, including when no dependent listener is installed.
+
+Malformed or mismatched HTTP200 replies follow the existing capped retry/backoff path, so a later valid acknowledgement for the same revision can recover. A valid duplicate publishes once; callback failure does not repeat accepted work. Late responses after a newer local context, disconnect or shutdown cannot log successful publication or invoke the ready listener. Permanent HTTP refusal and bounded transport/gateway retry semantics remain unchanged. This corrects acknowledgement recovery; it adds no manual Resume gate, state/reason, schema or persistence policy.
+
+Offline checks use the actual publisher/context against owned loopback HTTP fixtures, plus the unchanged paired server's synthetic presentContext projection. They cover repeated invalid then valid same-revision replies, both ready states, exact field/type mismatches, duplicates, backoff spacing, listener failure, late contexts and shutdown. Release DLL/CLI builds and source review are separate from native input, installed service, laptop or in-game qualification; none of those runtime surfaces was exercised by S93.
