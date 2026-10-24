@@ -1,0 +1,15 @@
+# S89 Open Mic — foundation only, unavailable
+
+S89A adds native output lifetime inhibition and exact capture-mode cancellation. Open Mic remains unavailable: there is no AUTO arming UI, configuration, energy segmentation or automatic capture path yet. Ordinary PTT remains the only user capture mode. The overall S89 implementation is incomplete.
+
+Every VoicePlayer ticket retains a shared output reservation through queues, start/end tasks and an active GameVoice handle. Settling a ticket does not release that reservation. Progressive turns retain another reservation through pre-first-line and inter-line gaps and transfer it to the final control callback. A newer output admission advances a monotonic revision, so an older automatic capture can never become current again merely because output subsequently ends.
+
+GameVoice checks Stop's return and a valid, non-playing handle acknowledgement. A failed/invalid/still-playing stop or saturated deferred ending storage makes automatic capture unavailable until process restart. This conservative failure affects the AUTO gate only; it does not rewrite speech/delivery results or stop ordinary PTT. Natural completion follows the existing observed-handle classification. This is local engine-lifecycle evidence, not an acoustic silence/AEC guarantee.
+
+VoiceInput adds local-only PTT/AUTO ownership and output revision; server JSON is unchanged. Exact-owner cancel/release prevents an old AUTO mute or key-up from cancelling/finalizing a newer PTT slot. Output admission invalidates AUTO through capture, upload, polling and result consumption. The existing single capture/transcription worker and watcher are reused; no second recorder/thread family or idle polling is added.
+
+Offline foundation checks use the actual gate/ticket/worker primitives with injected handle observations, fake WinMM/PCM and transport. The actual RequestHandler/VoicePlayer progressive pipeline is exercised with a temporary in-process loopback server and synthetic WAVs, including receipt failures, reconnect/load, reorder, failed playback and presentation failure. No real engine, microphone, provider or game is exercised. No native playback/input/acoustic qualification is claimed.
+
+Before enabling AUTO, complete bounded same-worker segmentation, deterministic manual-held handoff, explicit OFF/unset/unarmed/muted defaults, current-Prisma-target Arm/Mute/Disarm with privacy/upload disclosure, finite arm/listen/segment/upload limits, all final output/target checks and exact-source UI validation. Known cleanup uncertainty must stay unavailable. No installed configuration, new endpoint/schema, provider activation, laptop/game or deployment is part of this work.
+
+Coding standards: new output gate has a purpose comment and documented methods, concrete bounded ownership, monotonic invalidation, shared state that outlives delayed tasks, and capture-only fail-closed saturation. Reused existing ticket/session/worker boundaries, added no general owner manager, and kept engine reads on the game thread. Existing third-party warnings and historical standards gaps remain outside this slice.

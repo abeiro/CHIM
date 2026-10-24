@@ -210,8 +210,8 @@ namespace chim {
 
     // Dependencies and callback are fixed before either worker starts.
     VoiceInput::VoiceInput(AudioCapture& argCapture, TranscriptionTransport& argTransport, const VoiceClock& argClock,
-        std::function<bool()> argPulse, std::function<bool()> argForeground) : capture(argCapture), transport(argTransport),
-        clock(argClock), pulse(std::move(argPulse)), foreground(std::move(argForeground)) {}
+        std::function<bool()> argPulse, std::function<bool()> argForeground, VoiceOutputGate* argOutput) : capture(argCapture), transport(argTransport),
+        clock(argClock), output(argOutput), pulse(std::move(argPulse)), foreground(std::move(argForeground)) {}
 
     // Only external/test shutdown calls this; the plugin keeps its owner for process lifetime.
     VoiceInput::~VoiceInput() {
@@ -221,6 +221,7 @@ namespace chim {
     // Shared by active native checks and final-result consumption, so every fence has the same cut-off.
     bool VoiceInput::sameOwner(const TranscriptionRequest& expected, const TranscriptionRequest& observed) {
         return validRequest(expected) && expected.id == observed.id && expected.session == observed.session
+            && expected.mode == observed.mode && expected.outputRevision == observed.outputRevision
             && expected.generation == observed.generation && expected.targetRid == observed.targetRid
             && observed.context.ready && expected.context.instanceId == observed.context.instanceId
             && expected.context.clientId == observed.context.clientId && expected.context.revision == observed.context.revision
@@ -273,7 +274,7 @@ namespace chim {
     // Reserves exactly one generation; slot ownership lasts through result consumption and device cleanup.
     bool VoiceInput::begin(TranscriptionRequest request) {
         std::lock_guard lock(mutex);
-        if (!running || stopping || blocked || job || result || !validRequest(request) || request.issuedAtMs != 0) {
+        if (!running || stopping || blocked || job || result || !validRequest(request) || request.issuedAtMs != 0 || !outputCurrent(request)) {
             return false;
         }
         released = false;
@@ -312,6 +313,31 @@ namespace chim {
         cv.notify_all();
     }
 
+    // Match under the same lock as admission; no delayed write can reach a replacement job.
+    bool VoiceInput::cancelOwner(const TranscriptionRequest& expected) {
+        std::lock_guard lock(mutex);
+        if ((!job || !sameOwner(expected, *job)) && (!result || !sameOwner(expected, result->request))) { return false; }
+        cancelled = true;
+        if (job) { status = "cancelling"; }
+        if (result) { result->text.clear(); result->reason = "cancelled"; }
+        cv.notify_all();
+        return true;
+    }
+
+    // Matching admission and release under one lock prevents a stale key-up reaching a replacement slot.
+    bool VoiceInput::releaseOwner(const TranscriptionRequest& expected) {
+        std::lock_guard lock(mutex);
+        if (!job || !sameOwner(expected, *job)) { return false; }
+        release();
+        return true;
+    }
+
+    // PTT keeps its deliberate behavior; AUTO needs the same proven quiet output revision.
+    bool VoiceInput::outputCurrent(const TranscriptionRequest& request) const noexcept {
+        if (request.mode == VoiceInputMode::PTT) { return true; }
+        return request.mode == VoiceInputMode::AUTO && output && output->stillQuiet(request.outputRevision);
+    }
+
     // No sensitive payloads are projected into render snapshots.
     VoiceInputView VoiceInput::view() const {
         std::lock_guard lock(mutex);
@@ -321,6 +347,10 @@ namespace chim {
     // The result becomes unavailable before the panel makes any submission decision.
     std::optional<VoiceInputResult> VoiceInput::takeResult() {
         std::lock_guard lock(mutex);
+        if (result && !outputCurrent(result->request)) {
+            result->text.clear();
+            result->reason = "cancelled";
+        }
         auto value = std::move(result);
         result.reset();
         return value;
@@ -345,14 +375,14 @@ namespace chim {
         VoiceInputResult completed{request, {}, "cancelled"};
         bool issued = false;
         try {
-            if (cancelled || stopping) {
+            if (cancelled || stopping || !outputCurrent(request)) {
                 return completed;
             }
             if (!transport.ready()) {
                 completed.reason = "not_ready";
                 return completed;
             }
-            if (cancelled || stopping || released) {
+            if (cancelled || stopping || released || !outputCurrent(request)) {
                 completed.reason = released && !cancelled ? "short_capture" : "cancelled";
                 return completed;
             }
@@ -361,8 +391,8 @@ namespace chim {
                 std::lock_guard lock(mutex);
                 blocked = true;
             }
-            if (cancelled || stopping || !audio.reason.empty() || audio.cleanupBlocked) {
-                completed.reason = cancelled || stopping ? "cancelled" : audio.reason;
+            if (cancelled || stopping || !outputCurrent(request) || !audio.reason.empty() || audio.cleanupBlocked) {
+                completed.reason = cancelled || stopping || !outputCurrent(request) ? "cancelled" : audio.reason;
                 if (audio.cleanupBlocked) {
                     completed.reason = "device_cleanup_failed";
                 }
@@ -381,13 +411,13 @@ namespace chim {
             completed.request = request;
             issued = true;
             const auto deadline = clock.now() + std::chrono::seconds(45);
-            if (cancelled || stopping) {
+            if (cancelled || stopping || !outputCurrent(request)) {
                 transport.cancel(request);
                 return completed;
             }
             auto answer = transport.submit(request, audio.pcm);
             audio.pcm.clear();
-            while (!cancelled && !stopping && clock.now() < deadline) {
+            while (!cancelled && !stopping && outputCurrent(request) && clock.now() < deadline) {
                 if (answer.state == "ready") {
                     if (validTranscript(answer.text)) {
                         completed.text = std::move(answer.text);
@@ -440,7 +470,7 @@ namespace chim {
             auto completed = process(request);
             {
                 std::lock_guard lock(mutex);
-                if (cancelled || stopping) {
+                if (cancelled || stopping || !outputCurrent(request)) {
                     completed.text.clear();
                     completed.reason = "cancelled";
                 }
@@ -456,13 +486,17 @@ namespace chim {
     // Idle means no scheduled game polling; active HTTP/capture gets a bounded queue attempt every50ms.
     void VoiceInput::watch() {
         for (;;) {
+            std::optional<TranscriptionRequest> watched;
             {
                 std::unique_lock lock(mutex);
                 cv.wait(lock, [this]() { return stopping || job || result; });
                 if (stopping) {
                     return;
                 }
+                if (job) { watched = *job; }
+                else if (result) { watched = result->request; }
             }
+            if (watched && !outputCurrent(*watched)) { cancelOwner(*watched); }
             bool queued = false;
             try {
                 // OS foreground checks must still run when the game has paused its task queue after alt-tab.
@@ -471,7 +505,7 @@ namespace chim {
                 // Missing game-task delivery cannot authorize voice publication.
             }
             if (!queued) {
-                cancel();
+                if (watched) { cancelOwner(*watched); }
             }
             std::unique_lock lock(mutex);
             cv.wait_for(lock, std::chrono::milliseconds(50), [this]() { return stopping.load(); });

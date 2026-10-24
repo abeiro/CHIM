@@ -7,6 +7,7 @@
 
 #include "requests.h"
 #include "transport.h"
+#include "features/voiceinput/VoiceOutputGate.h"
 
 #include <atomic>
 #include <chrono>
@@ -116,7 +117,13 @@ namespace chim {
     class VoiceTicket {
     public:
         // Creates the ticket for one accepted job; argSequence orders tickets by dispatch.
-        VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence = 0, std::optional<bool> argSequenceResult = std::nullopt);
+        VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence = 0, std::optional<bool> argSequenceResult = std::nullopt,
+            std::shared_ptr<VoiceOutputHold> argOutputHold = {});
+
+        // Game thread, after Stop: only a successful, valid and non-playing acknowledgement can allow AUTO.
+        void observeOutputStop(bool argStopped, bool argValid, bool argPlaying) const noexcept {
+            if ((!argStopped || !argValid || argPlaying) && memberOutputHold) { memberOutputHold->markUncertain(); }
+        }
 
         // Present only on a control-only sequence ending; it is never audio playback evidence.
         [[nodiscard]] std::optional<bool> sequenceResult() const { return memberSequenceResult; }
@@ -159,6 +166,7 @@ namespace chim {
         const std::string         memberResourcePath;
         const std::uint64_t       memberSequence;
         const std::optional<bool> memberSequenceResult;
+        const std::shared_ptr<VoiceOutputHold> memberOutputHold;
         mutable std::mutex        memberMutex;
         std::condition_variable   memberCv;
         std::string               memberCancelReason;
@@ -217,7 +225,10 @@ namespace chim {
         // calling thread (bounded).
         std::shared_ptr<VoiceTicket> dispatch(VoiceJob argJob);
         // Request worker: releases sequence ownership without reporting another speech receipt.
-        void endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason);
+        void endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceOutputHold> argOutputHold = {});
+
+        // Shared native output lifetime; no sound/engine reads occur through this gate.
+        VoiceOutputGate& outputGate() { return memberOutputGate; }
         // Request worker, when the voiced reply was truthfully not presented
         // (the claim never happened): accepts the speech ID once, settles it as
         // not_spoken with argReason and reports it on the calling thread with the
@@ -253,6 +264,7 @@ namespace chim {
         std::filesystem::path cacheFile(const std::string& argSpeechId) const;
 
         std::string                              memberApiBase;
+        VoiceOutputGate                          memberOutputGate;
         Log&                                     memberLog;
         VoiceEngine&                             memberEngine;
         const std::filesystem::path              memberCacheDir;

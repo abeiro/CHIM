@@ -159,7 +159,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
                     DWORD process = 0;
                     const auto window = GetForegroundWindow();
                     return window && GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId();
-                });
+                }, &voice->outputGate());
             if (voiceInput->start()) {
                 chatPanel->setVoiceInput(voiceInput, config.voiceKey);
             } else {

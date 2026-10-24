@@ -23,6 +23,7 @@
 #include <thread>
 
 namespace chim {
+    class VoiceOutputHold;
     // A form copied out of the game as plain values. id is the runtime form ID.
     struct FormRef {
         std::uint32_t              id = 0;
@@ -255,6 +256,7 @@ namespace chim {
 
         // Worker-owned, bounded to one live turn and eight immutable line descriptions.
         struct ProgressiveTurn {
+            std::shared_ptr<VoiceOutputHold> outputHold; // retains inhibition through inter-line and pre-first-line gaps
             WorkItem item;
             std::vector<std::string> lines;
             std::shared_ptr<VoiceTicket> ticket;

@@ -1381,6 +1381,7 @@ namespace chim {
         endSegments(false, "cancelled");
         memberSegmentFloor = argItem.fences.turnRevision;
         ProgressiveTurn turn;
+        turn.outputHold = memberVoice->outputGate().acquire();
         turn.item = argItem;
         turn.loadGeneration = memberContext.snapshot().loadGeneration;
         turn.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
@@ -1400,7 +1401,7 @@ namespace chim {
             memberVoice->cancelTurn(turn.item.fences.turnId, argReason);
         }
         if (turn.lastJob) {
-            memberVoice->endSequence(*turn.lastJob, argSpoken, argReason);
+            memberVoice->endSequence(*turn.lastJob, argSpoken, argReason, std::move(turn.outputHold));
         }
         memberLog.write("segments_ended", fenceFields(turn.item.fences) + " spoken=" + (argSpoken ? "1" : "0") + " reason=" + argReason);
         if (!argSpoken) {

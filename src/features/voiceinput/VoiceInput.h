@@ -1,7 +1,8 @@
-// One bounded push-to-talk owner and injectable capture/HTTP seams. No engine calls or device opens at construction.
+// One bounded capture/transcription owner and injectable audio/HTTP seams. AUTO remains unavailable until its arming path exists.
 #pragma once
 
 #include "context.h"
+#include "features/voiceinput/VoiceOutputGate.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -14,6 +15,8 @@
 #include <vector>
 
 namespace chim {
+    enum class VoiceInputMode { PTT, AUTO };
+
     struct TranscriptionRequest {
         std::string id;
         ContextSnapshot context;
@@ -21,6 +24,8 @@ namespace chim {
         std::uint64_t session = 0;
         std::uint64_t generation = 0;
         std::uint64_t issuedAtMs = 0;
+        VoiceInputMode mode = VoiceInputMode::PTT; // local ownership only; never sent to the server
+        std::uint64_t outputRevision = 0;
     };
 
     struct CaptureResult {
@@ -100,7 +105,7 @@ namespace chim {
     public:
         // argPulse queues at most one game-thread fence/focus check; false cancels fail-closed.
         VoiceInput(AudioCapture& argCapture, TranscriptionTransport& argTransport, const VoiceClock& argClock,
-            std::function<bool()> argPulse, std::function<bool()> argForeground);
+            std::function<bool()> argPulse, std::function<bool()> argForeground, VoiceOutputGate* argOutput = nullptr);
         // External/test shutdown only; never destroy/join this process-lifetime owner in DllMain or a game callback.
         ~VoiceInput();
         VoiceInput(const VoiceInput&) = delete;
@@ -115,8 +120,14 @@ namespace chim {
         bool begin(TranscriptionRequest argRequest);
         // Latches release even during readiness/device startup. Never waits or encodes.
         void release();
+        // A delayed manual key-up cannot finalize a newer automatic segment.
+        bool releaseOwner(const TranscriptionRequest& argExpected);
         // Invalidates local publication before worker/device/server cleanup. Never waits.
         void cancel();
+        // An old AUTO mute/cleanup may cancel only the exact mode and generation it owned.
+        bool cancelOwner(const TranscriptionRequest& argExpected);
+        // AUTO publication is fenced even when a newer output has already finished again.
+        bool outputCurrent(const TranscriptionRequest& argRequest) const noexcept;
         // A bounded state copy, with no audio/transcript/endpoint fields.
         VoiceInputView view() const;
         // Game thread consumes exactly once, before revalidation and attempted existing-chat submission.
@@ -137,6 +148,7 @@ namespace chim {
         AudioCapture& capture;
         TranscriptionTransport& transport;
         const VoiceClock& clock;
+        VoiceOutputGate* output = nullptr; // process lifetime, fixed before startup
         std::function<bool()> pulse;
         std::function<bool()> foreground; // bounded OS-only guard; never engine/Prisma reads on this thread
         mutable std::mutex mutex;

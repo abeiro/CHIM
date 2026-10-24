@@ -374,11 +374,12 @@ namespace chim {
     // ----- VoiceTicket -----
 
     // Stores the job and its cache resource path; the ticket starts unclaimed and unsettled.
-    VoiceTicket::VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence, std::optional<bool> argSequenceResult) :
+    VoiceTicket::VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence, std::optional<bool> argSequenceResult,
+        std::shared_ptr<VoiceOutputHold> argOutputHold) :
         memberJob(std::move(argJob)),
         memberResourcePath(std::move(argResourcePath)),
         memberSequence(argSequence),
-        memberSequenceResult(argSequenceResult) {}
+        memberSequenceResult(argSequenceResult), memberOutputHold(std::move(argOutputHold)) {}
 
     // Records the first cancellation reason (an unknown reason becomes "cancelled") and wakes
     // waiters; ignored once the ticket is settled or already cancelled.
@@ -570,7 +571,7 @@ namespace chim {
         }
         // Numbered under the lock, so queue order and sequence order agree.
         auto resourcePath = memberResourcePrefix + id + ".wav";
-        argTicket = std::make_shared<VoiceTicket>(std::move(argJob), std::move(resourcePath), ++memberSequence);
+        argTicket = std::make_shared<VoiceTicket>(std::move(argJob), std::move(resourcePath), ++memberSequence, std::nullopt, memberOutputGate.acquire());
         memberSeen.push_back(id);
         if (memberSeen.size() > SEEN_SPEECH_IDS) {
             memberSeen.pop_front();
@@ -606,10 +607,10 @@ namespace chim {
     }
 
     // Ends the turn separately from its individual speech tickets; no download or receipt.
-    void VoicePlayer::endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason) {
+    void VoicePlayer::endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceOutputHold> argOutputHold) {
         auto job = argLast;
         job.progressive = false;
-        auto ending = std::make_shared<VoiceTicket>(std::move(job), std::string(), 0, argSpoken);
+        auto ending = std::make_shared<VoiceTicket>(std::move(job), std::string(), 0, argSpoken, std::move(argOutputHold));
         ending->finish(false, argReason); // no synthetic claim that another audio file played
         memberEngine.ended(ending);
     }

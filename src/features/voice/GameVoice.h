@@ -56,6 +56,11 @@ namespace chim {
         // The engine seam the voice worker schedules its game-thread tasks through.
         VoiceEngine& engine() { return memberEngine; }
 
+        // No automatic recording until every native output reservation is proven released.
+        std::optional<std::uint64_t> captureQuietRevision() const {
+            return memberPlayer ? memberPlayer->outputGate().quietRevision() : std::nullopt;
+        }
+
         // Game thread: one state check of the active voice. Never waits.
         void step();
 
@@ -71,6 +76,9 @@ namespace chim {
         void applyDeferredEnds();
 
     private:
+        // Game thread: check the engine's stop result before releasing this handle's capture reservation.
+        static void stopHandle(RE::BSSoundHandle& argHandle, const std::shared_ptr<VoiceTicket>& argTicket);
+
         // Schedules game-thread work only; never waits.
         class Engine final : public VoiceEngine {
         public:
