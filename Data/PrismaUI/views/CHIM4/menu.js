@@ -132,6 +132,7 @@
         menu: document.getElementById('menu'),
         close: document.getElementById('menu-close'),
         chat: document.getElementById('menu-chat'),
+        narrators: document.getElementById('menu-narrators'),
         recent: document.getElementById('menu-recent'),
         main: document.getElementById('menu-main'),
         recentPage: document.getElementById('recent-page'),
@@ -2204,7 +2205,7 @@
         } else if (page === 'history') {
             controls = [el.close, el.historyList, el.historyOlder, el.historyNewest, el.historyRetry, el.historyBack];
         } else {
-            controls = [el.close, el.chat, el.recent, el.npc, el.settings, el.browser, el.history, el.diary, el.statusBar, el.miniHud, el.miniHudRefresh];
+            controls = [el.close, el.chat, el.narrators, el.recent, el.npc, el.settings, el.browser, el.history, el.diary, el.statusBar, el.miniHud, el.miniHudRefresh];
         }
         return controls.filter(function (control) {
             return control.disabled !== true && !control.hidden;
@@ -2235,7 +2236,7 @@
             var held = historyHeld === 'older' ? el.historyOlder : (historyHeld === 'newest' ? el.historyNewest : (historyHeld === 'retry' ? el.historyRetry : null));
             order = (held ? [held] : []).concat([el.historyNewest, el.historyBack, el.close]);
         } else {
-            order = [el.chat, el.recent, el.npc, el.settings, el.browser, el.history, el.diary, el.statusBar, el.miniHud, el.close];
+            order = [el.chat, el.narrators, el.recent, el.npc, el.settings, el.browser, el.history, el.diary, el.statusBar, el.miniHud, el.close];
         }
         for (var i = 0; i < order.length; i++) {
             if (!order[i].disabled) {
@@ -2280,6 +2281,7 @@
         var allowed = canCommand();
         el.close.disabled = !allowed;
         el.chat.disabled = !(allowed && state.canOpenChat);
+        el.narrators.disabled = !allowed;
         el.browser.disabled = !(allowed && state.browser === 'ready');
         var browserMessages = {
             unsupported: 'Browser shortcut is unavailable with this client.',
@@ -2510,6 +2512,7 @@
         buttons[next].focus();
     }
 
+    el.narrators.addEventListener('click', function () { sendCommand('open_narrators'); });
     el.chat.addEventListener('click', function () {
         sendCommand('open_chat');
     });

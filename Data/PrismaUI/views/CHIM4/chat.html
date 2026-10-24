@@ -28,6 +28,11 @@
                     </p>
                 </div>
 
+                <section id="narrator-selector" class="narrator-selector" aria-label="Narrator selection" hidden>
+                    <p class="chat-hint">Native narrator text chat. Speech must be explicitly off in the character editor. Voice and microphone input are unavailable in this mode.</p>
+                    <button type="button" id="narrator-refresh" class="btn">Refresh narrators</button>
+                    <ul id="narrator-list" aria-label="Available narrators"></ul>
+                </section>
                 <p id="chat-voice" class="chat-voice" role="status" aria-live="polite"></p>
                 <fieldset id="open-mic" class="open-mic" hidden>
                     <legend>Open Mic · current target only</legend>

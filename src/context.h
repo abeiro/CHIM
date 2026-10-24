@@ -79,7 +79,7 @@ namespace chim {
 
         // Starts a turn only if it is newer than every turn seen so far; it
         // becomes the single active turn.
-        bool beginTurn(std::uint64_t argTurnRevision);
+        bool beginTurn(std::uint64_t argTurnRevision, std::uint64_t argExpectedContext = 0);
         // Invalidates the turn (and any older active turn) immediately.
         void cancelTurn(std::uint64_t argTurnRevision);
         // Whether this turn is still active, was superseded by a newer turn or was cancelled.

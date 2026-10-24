@@ -25,6 +25,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace PRISMA_UI_API {
     class IVPrismaUI1;
@@ -97,6 +98,14 @@ namespace chim {
         // argContextRevision. It never closes an open panel.
         void requestOpen(std::uint64_t argContextRevision);
 
+        // Existing master-menu action opens the actor-independent selector; no new hotkey or provider call.
+        void requestNarrators(std::uint64_t argContextRevision);
+
+        // Game thread: explicit narrator ownership/presentation; the actor-based interface remains unchanged.
+        bool ownsNarratorTurn(const std::string& argTurnId, const NarratorTarget& argTarget) override;
+        PresentOutcome presentNarrator(const TurnFences& argFences, const NarratorTarget& argTarget,
+            const std::string& argSpeaker, const std::string& argText) override;
+
         // Any thread: true while a chat panel session is open.
         [[nodiscard]] bool isOpen() const { return memberOpen.load(); }
 
@@ -162,6 +171,9 @@ namespace chim {
             RecentFence          fence;                // the game and load the panel was opened in
             std::uint32_t        rid = 0;
             ReferenceProvenance  provenance;
+            bool narratorSelector = false;
+            std::optional<NarratorTarget> narrator;
+            std::vector<std::pair<NarratorTarget, std::string>> narrators;
             std::string          name;
             std::string          playerName;
             std::string          status = "idle";
@@ -210,7 +222,16 @@ namespace chim {
         void close(const char* argReason);
 
         // Game thread: opens the panel for the actor under the crosshair.
-        void openPanel();
+        void openPanel(bool argNarratorSelector = false);
+
+        // Native-held catalog rows are selected by UUID only after session-correlated validation.
+        void refreshNarrators();
+        void selectNarrator(const std::string& argId);
+
+        // Shared text presentation keeps one claim/session path for a closed physical-or-narrator target type.
+        PresentOutcome presentOwned(const TurnFences& argFences, const std::variant<std::uint32_t, NarratorTarget>& argTarget,
+            const std::string& argSpeaker, const std::string& argText, bool argVoiced, bool argContinuation,
+            const std::vector<DisplaySegment>& argSegments);
 
         // Game thread, from the chat key: closes an open panel or opens a closed one.
         void toggle();

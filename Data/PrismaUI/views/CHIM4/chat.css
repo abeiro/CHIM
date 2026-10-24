@@ -462,3 +462,13 @@ body {
 .open-mic-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .open-mic-actions .btn { padding: 6px 10px; font-size: 12px; }
 .open-mic[hidden] { display: none; }
+
+/* Narrator selection stays in the existing chat; long UUIDs and bounded lists remain reachable on narrow views. */
+.narrator-selector { flex: 0 0 auto; margin: 8px 0; }
+.narrator-selector[hidden] { display: none; }
+.narrator-selector p { margin: 0 0 8px; }
+.narrator-selector ul { list-style: none; padding: 0; margin: 8px 0; max-height: 140px; overflow: auto; }
+.narrator-selector li + li { margin-top: 4px; }
+.narrator-selector li .btn { display: block; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.narrator-selector .btn[aria-pressed="true"] { border-color: var(--accent, #c98b3b); }
+.chat-target-name { overflow-wrap: anywhere; }

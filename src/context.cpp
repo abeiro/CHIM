@@ -120,8 +120,11 @@ namespace chim {
     }
 
     // Makes this turn the single active turn if it is newer than any turn seen; older or repeated revisions are refused.
-    bool GameContext::beginTurn(std::uint64_t argTurnRevision) {
+    bool GameContext::beginTurn(std::uint64_t argTurnRevision, std::uint64_t argExpectedContext) {
         std::lock_guard lock(memberMutex);
+        if (argExpectedContext != 0 && (!memberConnected || !memberReady || memberRevision != argExpectedContext)) {
+            return false;
+        }
         if (argTurnRevision == 0 || argTurnRevision <= memberHighestTurn) {
             return false;
         }

@@ -171,7 +171,7 @@ namespace chim {
 
         // Game thread: closes the menu and asks the chat panel to open, if the menu's
         // context is still current.
-        void openChat();
+        void openChat(bool argNarrators = false);
 
         // Game thread, at opening: the person under the crosshair and their provenance,
         // captured before the menu takes focus and kept for the whole session.

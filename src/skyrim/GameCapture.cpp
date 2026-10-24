@@ -367,6 +367,30 @@ namespace chim {
         return outcome;
     }
 
+    // Actor-free text claims the original current-load turn only in its exact owning panel.
+    // The task owns every argument and cannot fall back to actor targeting or HUD output.
+    PresentOutcome GameDialogueSource::presentNarratorTurn(const TurnFences& fences, const NarratorTarget& target,
+        const std::string& speaker, const std::string& text, std::chrono::steady_clock::time_point deadline, std::chrono::milliseconds wait) {
+        PresentOutcome outcome;
+        const auto status = memberTasks.run([this, fences, target, speaker, text, deadline]() -> PresentOutcome {
+            if (memberContext.snapshot().instanceId != fences.instanceId) { return {false, false, "CONTEXT_CHANGED"}; }
+            if (!memberState.gameLoaded() || GameState::blockingMenuOpen() || !memberContext.isCurrent(fences.contextRevision)) {
+                return {false, false, "CONTEXT_CHANGED"};
+            }
+            if (std::chrono::steady_clock::now() >= deadline) { return {false, false, "EXPIRED"}; }
+            if (!memberChat.ownsNarratorTurn(fences.turnId, target)) { return {false, false, "CANCELLED"}; }
+            if (!memberContext.beginTurn(fences.turnRevision, fences.contextRevision)) { return {false, false, "TURN_SUPERSEDED"}; }
+            return memberChat.presentNarrator(fences, target, speaker, text);
+        }, wait, outcome);
+        switch (status) {
+        case GameTaskStatus::DONE: return outcome;
+        case GameTaskStatus::NOT_RUN: return {false, false, "PRESENT_TIMEOUT"};
+        case GameTaskStatus::BUSY: return {false, false, "PRESENT_BUSY"};
+        case GameTaskStatus::SCHEDULE_FAILED: return {false, false, "INTERNAL_ERROR"};
+        default: return {false, true, {}};
+        }
+    }
+
     // The task copies every argument, so an abandoned task never reads the worker's
     // stack; the source itself lives for the whole process.
     PresentOutcome GameDialogueSource::present(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,

@@ -40,6 +40,10 @@
         hint: document.getElementById('chat-hint'),
         count: document.getElementById('chat-count')
     };
+    el.narratorSelector = document.getElementById('narrator-selector');
+    el.narratorList = document.getElementById('narrator-list');
+    el.narratorRefresh = document.getElementById('narrator-refresh');
+    var narratorListKey = '';
     el.openMic = document.getElementById('open-mic');
     el.autoStatus = document.getElementById('open-mic-status');
     el.autoSetup = document.getElementById('open-mic-setup');
@@ -230,7 +234,7 @@
         var states = ['idle', 'starting', 'listening', 'recording', 'transcribing', 'cancelling', 'error'];
         var reasons = ['', 'cancelled', 'not_ready', 'short_capture', 'silent_capture', 'recording_limit',
             'device_unavailable', 'device_cleanup_failed', 'transcription_failed', 'voice_failed',
-            'automatic_capture_unavailable', 'no_activity', 'arm_expired', 'upload_limit', 'invalid_audio'];
+            'automatic_capture_unavailable', 'no_activity', 'arm_expired', 'upload_limit', 'invalid_audio', 'narrator_text_only'];
         if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 3
             || typeof value.busy !== 'boolean' || states.indexOf(value.state) === -1 || reasons.indexOf(value.reason) === -1
             || (!value.busy && ['starting', 'listening', 'recording', 'transcribing', 'cancelling'].indexOf(value.state) !== -1)) return null;
@@ -239,6 +243,7 @@
 
     // Display uses fixed copy only; transcript text never becomes a status or a command.
     function voiceText() {
+        if (state.narratorSelector) { return 'Narrator input is text only. Microphone and Open Mic are unavailable.'; }
         var voice = state.voiceInput;
         if (state.openMic && state.openMic.captureAutomatic) { return ''; }
         var states = {starting: 'Preparing voice input for this target... Release to stop; Cancel discards.',
@@ -261,7 +266,7 @@
         var states = ['off', 'unavailable', 'armed', 'muted', 'paused', 'handoff', 'starting', 'listening', 'recording', 'transcribing', 'cleanup', 'error'];
         var reasons = ['', 'disabled', 'setup', 'not_ready', 'output_cleanup', 'cancelled', 'manual_text', 'interrupted',
             'automatic_capture_unavailable', 'device_cleanup_failed', 'device_unavailable', 'recording_limit', 'no_activity',
-            'arm_expired', 'upload_limit', 'transcription_failed', 'voice_failed', 'invalid_audio', 'short_capture', 'silent_capture', 'manual_handoff_timeout'];
+            'arm_expired', 'upload_limit', 'transcription_failed', 'voice_failed', 'invalid_audio', 'short_capture', 'silent_capture', 'manual_handoff_timeout', 'narrator_text_only'];
         if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 12
             || ['permitted', 'configured', 'armed', 'muted', 'canArm', 'captureAutomatic'].some(function (key) { return typeof value[key] !== 'boolean'; })
             || !Number.isSafeInteger(value.generation) || value.generation < 1
@@ -279,7 +284,7 @@
     // Local fixed copy never treats a mute request or ticket completion as hardware silence.
     function renderOpenMic() {
         var auto = state.openMic;
-        el.openMic.hidden = !auto;
+        el.openMic.hidden = !auto || state.narratorSelector;
         if (!auto) { return; }
         var labels = {off: 'Automatic mode off.', unavailable: 'Open Mic is unavailable.', armed: 'Armed for this target. Waiting for a safe listen window.',
             muted: 'Open Mic muted. Push-to-talk is still available.', paused: 'Open Mic paused for manual input or CHIM reply.',
@@ -344,6 +349,27 @@
             target = { name: cleanLine(t.name, MAX_NAME_CHARS) || 'Unknown NPC' };
         }
 
+        var narratorSelector = data.narratorSelector === true;
+        var narrators = [];
+        var uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+        if (t && t.kind === 'narrator') {
+            if (!narratorSelector || t.rid !== undefined || typeof t.narratorId !== 'string' || !uuid.test(t.narratorId)
+                || !Number.isSafeInteger(t.controlRevision) || t.controlRevision < 1) { return null; }
+            target = {name: cleanLine(t.name, MAX_NAME_CHARS) || 'Narrator', narratorId: t.narratorId};
+        }
+        if (narratorSelector) {
+            if (t && t.kind !== 'narrator') { return null; }
+            if (!Array.isArray(data.narrators) || data.narrators.length > 128) { return null; }
+            var seenNarrators = {};
+            for (var n = 0; n < data.narrators.length; n++) {
+                var option = data.narrators[n];
+                if (!option || option.rid !== undefined || typeof option.narratorId !== 'string' || !uuid.test(option.narratorId) || seenNarrators[option.narratorId]
+                    || !Number.isSafeInteger(option.revision) || option.revision < 1 || typeof option.name !== 'string') { return null; }
+                seenNarrators[option.narratorId] = true;
+                narrators.push({id: option.narratorId, name: cleanLine(option.name, MAX_NAME_CHARS) || 'Narrator'});
+            }
+        }
+
         var supported = STATUSES.indexOf(data.status) !== -1;
         var message = cleanLine(data.message, MAX_STATUS_CHARS);
         if (!supported) {
@@ -359,6 +385,8 @@
             session: data.session,
             visible: data.visible === true,
             target: target,
+            narratorSelector: narratorSelector,
+            narrators: narrators,
             status: supported ? data.status : 'error',
             message: message,
             messages: messages,
@@ -654,6 +682,7 @@
         state.canCancel = snap.canCancel;
         state.voiceInput = snap.voiceInput;
         state.openMic = snap.openMic;
+        state.narratorSelector = snap.narratorSelector;state.narrators = snap.narrators;
         if (el.voice) el.voice.textContent = voiceText();
         el.cancel.textContent = state.voiceInput.busy ? 'Cancel voice input' : 'Cancel reply';
 
@@ -663,7 +692,25 @@
         el.panel.hidden = !state.visible;
 
         el.panel.setAttribute('data-target', state.target ? 'set' : 'none');
-        el.targetName.textContent = state.target ? state.target.name : 'No NPC selected';
+        el.targetName.textContent = state.target ? state.target.name + (state.target.narratorId ? ' · ' + state.target.narratorId : '')
+            : state.narratorSelector ? 'Select a narrator' : 'No NPC selected';
+        el.narratorSelector.hidden = !state.narratorSelector;
+        var listKey = JSON.stringify([state.session, state.narrators]);
+        if (listKey !== narratorListKey) {
+            narratorListKey = listKey;
+            while (el.narratorList.firstChild) { el.narratorList.removeChild(el.narratorList.firstChild); }
+            (state.narrators || []).forEach(function (option) {
+                var item = document.createElement('li');
+                var button = document.createElement('button');button.type = 'button';button.className = 'btn';
+                button.textContent = option.name + ' · ' + option.id;button.dataset.narratorId = option.id;
+                item.appendChild(button);el.narratorList.appendChild(item);
+            });
+        }
+        el.narratorRefresh.disabled = !hasSession() || !hasBridge() || !!pending;
+        Array.prototype.forEach.call(el.narratorList.querySelectorAll('button'), function (button) {
+            button.disabled = !hasSession() || !hasBridge();
+            button.setAttribute('aria-pressed', String(!!state.target && state.target.narratorId === button.dataset.narratorId));
+        });
 
         renderMessages();
         updateControls();
@@ -751,6 +798,16 @@
     el.input.addEventListener('input', updateControls);
     el.send.addEventListener('click', submitDraft);
     el.cancel.addEventListener('click', cancelReply);
+    el.narratorRefresh.addEventListener('click', function () {
+        if (state.narratorSelector && hasSession()) { sendCommand({action: 'refresh_narrators', session: state.session}); }
+    });
+    el.narratorList.addEventListener('click', function (event) {
+        var button = event.target.closest('button[data-narrator-id]');
+        if (button && !button.disabled && state.narratorSelector && hasSession()) {
+            sendCommand({action: 'select_narrator', session: state.session, narratorId: button.dataset.narratorId});
+        }
+    });
+
     el.close.addEventListener('click', closeChat);
     el.autoArm.addEventListener('click', function () { automaticCommand('open_mic_arm'); });
     el.autoMute.addEventListener('click', function () { automaticCommand('open_mic_mute'); });

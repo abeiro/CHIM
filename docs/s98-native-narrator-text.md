@@ -1,0 +1,11 @@
+# Native narrator text in Prisma
+
+Master Menu → Narrators · Text only opens the existing chat with an active UUID/revision catalog. No crosshair actor is required. Select a narrator, type, and send. Create/edit narrators in the existing server character editor. Explicitly turn saved speech off there; enabled speech is clearly refused without changing settings. The current server must support `prisma_narrator_text_v1`; older servers report unavailable.
+
+The selector sends a session-correlated UUID intent, then native code selects only from its validated catalog. Duplicate names remain distinct by UUID. Selection cancels prior work, changes the panel session and clears its transcript/draft; the old worker slot remains occupied until settlement. Late catalog/results cannot retarget to another narrator. Close/load/menu/context cancellation and one-time presentation use the existing panel and GameContext owners. Narrator lines are not inserted into the physical NPC Recent Context buffer.
+
+Catalog and dialogue share one bounded ChatWorker slot/thread. Narrator results have their own typed schema, UUID/control ownership and plain reply. Polling invokes one game-thread presentation attempt through GameDialogueSource; its exact panel, current instance/context, deadline and turn claim must all match. There is no actor lookup or HUD fallback. A lost/unknown presentation acknowledgement does not repeat text submission. Native receipts use the existing server route and original fences.
+
+Narrator microphone, push-to-talk and AUTO are unavailable. The selector cannot arm a device; existing NPC input, voice and Open Mic behavior stay on their original paths. Narrator speech is not implemented: the human requires Skyrim dialogue-volume integration and rejected Windows-controlled narrator playback. No fake actor/player anchor is used.
+
+Release x64 DLL/CLI, actual source parsers/worker with owned HTTP/synthetic model, extracted panel lifecycle logic with real GameContext, and exact page browser checks pass offline. Evidence: `D:/build/chim4-campaign/s98`. Extracted methods stub native/Prisma side effects; browser screenshots are not Skyrim proof. Native engine focus/render/timing and actual visible in-game text remain unverified. No installed files, game, laptop, device, real provider or deployment were accessed.

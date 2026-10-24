@@ -121,6 +121,8 @@ namespace chim {
             bool                      progressive = false;
             std::string               speechStatus;    // empty until speech_delivery, then spoken or not_spoken
             std::string               speechReason;
+            std::string narratorSpeaker;
+            std::string narratorText;
         };
 
         // The turn body only if its schema, turn ID, game instance, client, context
@@ -138,11 +140,19 @@ namespace chim {
             const auto*   clientId = stringMember(argTurn, "client_id");
             const auto*   targetRid = stringMember(argTurn, "target_rid");
             const auto*   playerText = stringMember(argTurn, "player_text");
+            const auto target = argTurn.find("target");
+            bool targetMatches = targetRid && *targetRid == ridHex(argSubmission.targetRid);
+            if (argSubmission.narrator) {
+                targetMatches = !argTurn.contains("target_rid") && target != argTurn.end() && target->is_object() && target->size() == 3
+                    && stringMember(*target, "kind") && *stringMember(*target, "kind") == "narrator"
+                    && stringMember(*target, "narrator_id") && *stringMember(*target, "narrator_id") == argSubmission.narrator->id
+                    && revisionMember(*target, "revision") == argSubmission.narrator->revision;
+            }
             std::uint64_t contextRevision = 0;
             std::uint64_t loadGeneration = 0;
             std::uint64_t expiresIn = 0;
-            if (!schema || *schema != TURN_SCHEMA || !turnId || *turnId != argSubmission.turnId || !instanceId || *instanceId != ctx.instanceId ||
-                !clientId || *clientId != ctx.clientId || !targetRid || *targetRid != ridHex(argSubmission.targetRid) ||
+            if (!schema || *schema != (argSubmission.narrator ? "chim.narrator_turn/1" : TURN_SCHEMA) || !turnId || *turnId != argSubmission.turnId || !instanceId || *instanceId != ctx.instanceId ||
+                !clientId || *clientId != ctx.clientId || !targetMatches ||
                 !playerText || *playerText != argSubmission.text ||
                 !unsignedMember(argTurn, "context_revision", MAX_REVISION, contextRevision) || contextRevision != ctx.revision ||
                 !unsignedMember(argTurn, "load_generation", MAX_LOAD_GENERATION, loadGeneration) || loadGeneration != ctx.loadGeneration ||
@@ -180,6 +190,15 @@ namespace chim {
             // A voiced reply settles only with a speech_delivery for this exact speech.
             const auto reply = argTurn.find("reply");
             if (reply != argTurn.end() && reply->is_object()) {
+                if (argSubmission.narrator) {
+                    const auto* speaker = stringMember(*reply, "speaker_name");
+                    const auto* text = stringMember(*reply, "text");
+                    if (reply->size() != 2 || !speaker || speaker->empty() || speaker->size() > 1024 || !text || text->empty() || text->size() > 16384) {
+                        return std::nullopt;
+                    }
+                    view.narratorSpeaker = *speaker;
+                    view.narratorText = *text;
+                }
                 const auto speech = reply->find("speech");
                 if (speech != reply->end() && !speech->is_null()) {
                     const auto* speechId = speech->is_object() ? stringMember(*speech, "speech_id") : nullptr;
@@ -320,7 +339,7 @@ namespace chim {
             return command;
         }
         for (const auto& item : doc.items()) {
-            if (item.key() != "action" && item.key() != "session" && item.key() != "text" && item.key() != "stateGeneration") {
+            if (item.key() != "action" && item.key() != "session" && item.key() != "text" && item.key() != "stateGeneration" && item.key() != "narratorId") {
                 return command;
             }
         }
@@ -333,6 +352,16 @@ namespace chim {
         if (token == 0) {
             return command;
         }
+        if (*action == "select_narrator") {
+            const auto* id = stringMember(doc, "narratorId");
+            if (doc.size() != 3 || !id || !validNarratorId(*id)) { return command; }
+            command.action = ChatAction::SELECT_NARRATOR;command.session = token;command.narratorId = *id;return command;
+        }
+        if (*action == "refresh_narrators") {
+            if (doc.size() != 2) { return command; }
+            command.action = ChatAction::REFRESH_NARRATORS;command.session = token;return command;
+        }
+        if (doc.contains("narratorId")) { return command; }
         const auto text = doc.find("text");
         const auto state = doc.find("stateGeneration");
         if (*action == "open_mic_arm" || *action == "open_mic_mute" || *action == "open_mic_disarm") {
@@ -383,9 +412,10 @@ namespace chim {
         }
         json target = nullptr;
         if (argView.hasTarget) {
-            target = { { "rid", ridHex(argView.targetRid) }, { "name", argView.targetName } };
+            target = argView.narrator ? json{{"kind", "narrator"}, {"narratorId", argView.narrator->id}, {"controlRevision", argView.narrator->revision}, {"name", argView.targetName}}
+                : json{{"rid", ridHex(argView.targetRid)}, {"name", argView.targetName}};
         }
-        return dumpJson({
+        json snapshot = {
             { "session", argView.session },
             { "revision", argView.revision },
             { "visible", argView.visible },
@@ -401,7 +431,102 @@ namespace chim {
                 {"captureAutomatic", argView.openMic.captureAutomatic}, {"generation", argView.openMic.generation},
                 {"threshold", argView.openMic.threshold}, {"endDelayMs", argView.openMic.endDelayMs}, {"muteKey", argView.openMic.muteKey},
                 {"state", argView.openMic.state}, {"reason", argView.openMic.reason}} },
-        });
+        };
+        if (argView.narratorSelector) {
+            snapshot["narratorSelector"] = true;
+            snapshot["narrators"] = json::array();
+            for (const auto& option : argView.narrators) {
+                snapshot["narrators"].push_back({{"narratorId", option.first.id}, {"revision", option.first.revision}, {"name", option.second}});
+            }
+        }
+        return dumpJson(snapshot);
+    }
+
+    // Only canonical server-generated UUIDv4 identities are admitted to the nonphysical target branch.
+    // The parser is shared by native commands and catalog rows, before any target is stored.
+    bool validNarratorId(std::string_view id) {
+        if (id.size() != 36 || id[14] != '4' || std::string_view("89ab").find(id[19]) == std::string_view::npos) {
+            return false;
+        }
+        for (std::size_t i = 0; i < id.size(); ++i) {
+            if (i == 8 || i == 13 || i == 18 || i == 23) {
+                if (id[i] != '-') {
+                    return false;
+                }
+            } else if (!((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Catalog reads and sends share one worker slot, so no extra thread or unbounded request queue is introduced.
+    bool ChatWorker::requestNarrators(ContextSnapshot context, std::uint64_t session,
+                                 std::function<void(ContextSnapshot, std::uint64_t, std::vector<std::pair<NarratorTarget, std::string>>, std::string)> notify) {
+        std::lock_guard lock(memberMutex);
+        if (memberJob || memberCatalog || memberStopping || !memberWorker.joinable()) {
+            return false;
+        }
+        memberCatalog = CatalogJob{std::move(context), session, std::move(notify)};
+        memberCv.notify_all();
+        return true;
+    }
+
+    // Read only identity/control metadata; correlation and every row are checked before the native owner receives it.
+    // Release the worker slot before notifying; a late callback still carries its original panel session.
+    void ChatWorker::fetchNarrators(const CatalogJob& job) {
+        std::vector<std::pair<NarratorTarget, std::string>> options;
+        std::string error = "NARRATORS_UNAVAILABLE";
+        try {
+            const auto& ctx = job.context;
+            auto client = makeApiClient(memberApiBase, std::chrono::milliseconds(3000));
+            const auto response = client.Post("/api/v1/game/narrators/list",
+                                              dumpJson({{"capability", "prisma_narrator_text_v1"},
+                                                        {"client_id", ctx.clientId},
+                                                        {"game_instance_id", ctx.instanceId},
+                                                        {"context_revision", ctx.revision},
+                                                        {"load_generation", ctx.loadGeneration}}),
+                                              "application/json");
+            if (response && response->status == 200) {
+                const auto doc = parseBoundedJson(response->body);
+                const auto c = doc.find("context");
+                const auto list = doc.find("narrators");
+                std::uint64_t load = 0;
+                if (doc.is_object() && doc.value("schema", "") == "chim.native_narrators/1" && doc.value("capability", "") == "prisma_narrator_text_v1" &&
+                    c != doc.end() && c->is_object() && c->value("client_id", "") == ctx.clientId && c->value("game_instance_id", "") == ctx.instanceId &&
+                    revisionMember(*c, "context_revision") == ctx.revision && unsignedMember(*c, "load_generation", MAX_LOAD_GENERATION, load) &&
+                    load == ctx.loadGeneration && c->value("state", "") == "ready" && list != doc.end() && list->is_array() && list->size() <= 128) {
+                    error.clear();
+                    for (const auto& row : *list) {
+                        const auto* id = row.is_object() ? stringMember(row, "narrator_id") : nullptr;
+                        const auto* name = row.is_object() ? stringMember(row, "display_name") : nullptr;
+                        const auto revision = revisionMember(row, "revision");
+                        if (!row.is_object() || row.size() != 3 || !id || !validNarratorId(*id) || !name || name->empty() || name->size() > 320 ||
+                            revision == 0 || std::any_of(options.begin(), options.end(), [&](const auto& old) { return old.first.id == *id; })) {
+                            error = "INVALID_NARRATOR_CATALOG";
+                            break;
+                        }
+                        options.push_back({NarratorTarget{*id, revision}, *name});
+                    }
+                }
+            }
+        } catch (...) {
+            error = "NARRATORS_UNAVAILABLE";
+        }
+        if (!error.empty()) {
+            options.clear();
+        }
+        {
+            std::lock_guard lock(memberMutex);
+            memberCatalog.reset();
+        }
+        if (!memberStopping) {
+            try {
+                job.notify(job.context, job.session, std::move(options), std::move(error));
+            } catch (...) {
+                memberLog.write("narrator_catalog_callback_failed");
+            }
+        }
     }
 
     // Stores the settings and the result callback; start() launches the worker.
@@ -450,6 +575,7 @@ namespace chim {
         {
             std::lock_guard lock(memberMutex);
             memberStopping = true;
+            memberCatalog.reset(); // A stopped selector read is never replayed after a later start.
         }
         memberCv.notify_all();
         memberWorker.join();
@@ -458,10 +584,10 @@ namespace chim {
 
     // Accepts a new submission only when no other one is in progress and the worker is running.
     bool ChatWorker::submit(ChatSubmission argSubmission) {
-        argSubmission.progressiveVoice = memberProgressiveVoice;
+        argSubmission.progressiveVoice = !argSubmission.narrator && memberProgressiveVoice;
         {
             std::lock_guard lock(memberMutex);
-            if (memberJob || memberStopping || !memberWorker.joinable()) {
+            if (memberJob || memberCatalog || memberStopping || !memberWorker.joinable()) {
                 return false;
             }
             memberJob = Job{ std::move(argSubmission), false };
@@ -528,13 +654,19 @@ namespace chim {
     void ChatWorker::run() {
         while (true) {
             ChatSubmission submission;
+            std::optional<CatalogJob> catalog;
             {
                 std::unique_lock lock(memberMutex);
-                memberCv.wait(lock, [this]() { return memberStopping.load() || memberJob.has_value(); });
+                memberCv.wait(lock, [this]() { return memberStopping.load() || memberJob.has_value() || memberCatalog.has_value(); });
                 if (memberStopping) {
                     return;
                 }
-                submission = memberJob->submission;
+                if (memberCatalog) { catalog = memberCatalog; }
+                else { submission = memberJob->submission; }
+            }
+            if (catalog) {
+                fetchNarrators(*catalog);
+                continue;
             }
             Progress           progress;
             std::exception_ptr error;
@@ -651,7 +783,12 @@ namespace chim {
              { "target_rid", ridHex(argSubmission.targetRid) },
              { "text", argSubmission.text },
         };
-        if (argSubmission.progressiveVoice) {
+        if (argSubmission.narrator) {
+            request.erase("target_rid");
+            request["capability"] = "prisma_narrator_text_v1";
+            request["narrator_id"] = argSubmission.narrator->id;
+            request["expected_narrator_revision"] = argSubmission.narrator->revision;
+        } else if (argSubmission.progressiveVoice) {
             request["speech_mode"] = "segments_v1";
         } else {
             request["presentation_format"] = "narration_voice_v1";
@@ -677,7 +814,7 @@ namespace chim {
             const auto requestStart = std::chrono::steady_clock::now();
             auto       client = makeApiClient(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT));
             argProgress.posted = true;
-            const auto response = client.Post(REQUEST_PATH, serialized, "application/json");
+            const auto response = client.Post(argSubmission.narrator ? "/api/v1/dialogue/narrators/request" : REQUEST_PATH, serialized, "application/json");
             const auto attemptField = " attempt=" + std::to_string(attempt);
             if (response && (response->status == 200 || response->status == 201)) {
                 const auto doc = parseBoundedJson(response->body);
@@ -765,6 +902,7 @@ namespace chim {
         if (!cancelled(id)) {
             outcome = terminalOutcome(*ack, detail);
         }
+        bool narratorAttempted = false;
         bool pollFailureLogged = false;
         bool pollMismatchLogged = false;
         while (outcome.empty()) {
@@ -830,6 +968,36 @@ namespace chim {
                 }
                 if (allSpoken) {
                     view->speechStatus = "spoken";
+                }
+            }
+            if (argSubmission.narrator && !narratorAttempted && view->status == "ready" && view->presentation.empty()
+                && !view->narratorText.empty() && !cancelled(id)) {
+                narratorAttempted = true; // Never submit the text twice, even if the presentation receipt is lost.
+                const TurnFences fences{id, ctx.instanceId, ctx.revision, result.turnRevision};
+                const auto shown = memberNarratorPresenter ? memberNarratorPresenter->presentNarratorTurn(fences, *argSubmission.narrator,
+                    view->narratorSpeaker, view->narratorText, turnDeadline, std::chrono::milliseconds(1000))
+                    : PresentOutcome{false, false, "INTERNAL_ERROR"};
+                if (!shown.unknown) {
+                    json report = {{"game_instance_id", ctx.instanceId}, {"context_revision", ctx.revision},
+                        {"turn_revision", result.turnRevision}, {"outcome", shown.presented ? "presented" : "not_presented"}};
+                    if (!shown.presented) { report["reason"] = shown.reason; }
+                    const auto body = dumpJson(report);
+                    for (int attempt = 0; attempt < MAX_POSTS && !memberStopping; ++attempt) {
+                        auto reporter = makeApiClient(memberApiBase, std::chrono::milliseconds(1000));
+                        const auto receipt = reporter.Post("/api/v1/game/dialogue/turns/" + id + "/presentation", body, "application/json");
+                        if (receipt && receipt->status == 200) {
+                            const auto doc = parseBoundedJson(receipt->body);
+                            const auto echoed = doc.is_object() ? doc.find("turn") : doc.end();
+                            if (echoed != doc.end()) {
+                                const auto confirmed = readTurn(*echoed, argSubmission, result.turnRevision);
+                                if (confirmed && confirmed->presentation == (shown.presented ? "presented" : "not_presented")
+                                    && (shown.presented || confirmed->presentationReason == shown.reason)) {
+                                    *view = *confirmed;break;
+                                }
+                            }
+                        }
+                        if (receipt && !transientStatus(receipt->status)) { break; }
+                    }
                 }
             }
             shorten(pollStart, *view);

@@ -116,13 +116,18 @@ namespace chim {
                     view.revision = s.revision;
                     view.visible = s.session != 0;
                     if (s.session != 0) {
-                        view.hasTarget = true;
+                        view.hasTarget = !s.narratorSelector || s.narrator.has_value();
+                        view.narratorSelector = s.narratorSelector;view.narrator = s.narrator;view.narrators = s.narrators;
                         view.targetRid = s.rid;
                         view.targetName = s.name;
                         view.status = s.status;
                         view.message = s.message;
                         view.lines = s.lines;
-                        view.canSend = s.activeTurn.empty() && s.cancellingTurn.empty() && s.workerTurn.empty() && s.voiceTurn.empty() && !input.busy;
+                        if (s.narratorSelector) {
+                            view.voiceInput = VoiceInputView{};view.voiceInput.reason = "narrator_text_only";
+                            view.openMic = OpenMicView{};view.openMic.reason = "narrator_text_only";
+                        }
+                        view.canSend = view.hasTarget && s.activeTurn.empty() && s.cancellingTurn.empty() && s.workerTurn.empty() && s.voiceTurn.empty() && !input.busy;
                         view.canCancel = input.busy || (!s.activeTurn.empty() && s.status == "sending");
                     }
                 } catch (...) {
@@ -207,6 +212,7 @@ namespace chim {
         std::string          voice;
         std::uint64_t        turnRevision = 0;
         bool                 wasOpen = false;
+        bool wasNarrator = false;
         const bool           shown = memberFocused;
         std::deque<ChatLine> lines;
         bool                 linesDropped = false;
@@ -215,6 +221,8 @@ namespace chim {
             std::lock_guard lock(memberMutex);
             auto&           s = memberChat;
             wasOpen = s.session != 0;
+            wasNarrator = s.narratorSelector;
+            s.narratorSelector = false;s.narrator.reset();s.narrators.clear();
             turn = std::move(s.activeTurn);
             turnRevision = s.activeRevision;
             voice = std::move(s.voiceTurn);
@@ -250,7 +258,7 @@ namespace chim {
         }
         releaseFocus();
         render();
-        if (wasOpen && shown) {
+        if (wasOpen && shown && !wasNarrator) {
             memberRecent.retain(fence, currentFence(), std::move(lines), linesDropped);
         }
         if (wasOpen) {
@@ -326,11 +334,102 @@ namespace chim {
         return nullptr;
     }
 
+    // Game thread: called by the existing Master Menu after it releases focus.
+    void ChatPanel::requestNarrators(std::uint64_t revision) {
+        memberRunDeferred();
+        if (!memberOpen && memberContext.isCurrent(revision)) {
+            openPanel(true);
+        }
+    }
+
+    // Catalog callbacks only copy bounded data under the panel lock; rendering stays on the game thread.
+    // The original session, instance and load prevent a delayed catalog from repopulating a different panel.
+    void ChatPanel::refreshNarrators() {
+        const auto context = memberContext.snapshot();
+        std::uint64_t session = 0;
+        {
+            std::lock_guard lock(memberMutex);
+            if (!memberChat.narratorSelector || !memberChat.session || !context.ready || context.revision != memberChat.contextRevision) {
+                return;
+            }
+            session = memberChat.session;
+            memberChat.message = "Loading narrators...";
+        }
+        render();
+        if (!memberWorker->requestNarrators(
+                context, session,
+                [this](ContextSnapshot original, std::uint64_t token, std::vector<std::pair<NarratorTarget, std::string>> options, std::string error) {
+                    {
+                        std::lock_guard lock(memberMutex);
+                        if (!memberChat.narratorSelector || memberChat.session != token || memberChat.contextRevision != original.revision ||
+                            memberChat.fence.instanceId != original.instanceId || memberChat.fence.loadGeneration != original.loadGeneration) {
+                            return;
+                        }
+                        memberChat.narrators = std::move(options);
+                        memberChat.message = error.empty() ? (memberChat.narrators.empty() ? "No active narrators. Create one in the character editor."
+                                                                                           : "Select a narrator. Text only; saved speech must be off.")
+                                                           : "Native narrator text chat is unavailable on this server. NPC chat is unchanged.";
+                    }
+                    requestRender();
+                })) {
+            refuse("Finish the current request, then refresh narrators.");
+        }
+    }
+
+    // Selection changes future input only; pending work is cancelled and its old session can never present as the new one.
+    // Keep the worker slot until the original settlement arrives, even after the display ownership is cleared.
+    void ChatPanel::selectNarrator(const std::string& id) {
+        std::optional<std::pair<NarratorTarget, std::string>> selected;
+        {
+            std::lock_guard lock(memberMutex);
+            if (!memberChat.narratorSelector) {
+                return;
+            }
+            for (const auto& option : memberChat.narrators) {
+                if (option.first.id == id) {
+                    selected = option;
+                    break;
+                }
+            }
+        }
+        if (!selected) {
+            refuse("Refresh narrators before selecting this identity.");
+            return;
+        }
+        cancel();
+        disarmOpenMic("narrator_text_only");
+        cancelVoiceInput();
+        {
+            std::lock_guard lock(memberMutex);
+            memberSessionCounter = memberSessionCounter >= MAX_CHAT_TOKEN ? 1 : memberSessionCounter + 1;
+            auto& state = memberChat;
+            state.session = memberSessionCounter;
+            state.narrator = selected->first;
+            state.name = DisplayText::copy(selected->second, MAX_CHAT_SPEAKER_BYTES, true);
+            state.lines.clear();
+            state.linesDropped = false;
+            state.nextLine = 1;
+            state.activeTurn.clear();
+            state.activeText.clear();
+            state.activeRevision = 0;
+            state.cancellingTurn.clear();
+            state.status = "idle";
+            state.message = state.workerTurn.empty() ? "Text only. Saved speech must be off." : "Finishing the previous request...";
+        }
+        render();
+    }
+
+    // Game thread: a nonphysical turn is owned by UUID/revision, never by the unused physical field.
+    bool ChatPanel::ownsNarratorTurn(const std::string& turn, const NarratorTarget& target) {
+        std::lock_guard lock(memberMutex);
+        return memberChat.session != 0 && memberChat.activeTurn == turn && memberChat.narrator && *memberChat.narrator == target;
+    }
+
     // Game thread: opens the panel for the actor under the crosshair. It needs PrismaUI, a
     // loaded page, a running chat worker, a ready and connected context and a valid target;
     // otherwise a short notice says why. A context change that races the opening closes the
     // panel again before it is shown or takes focus.
-    void ChatPanel::openPanel() {
+    void ChatPanel::openPanel(bool argNarratorSelector) {
         if (!memberPrisma || !memberView) {
             if (!memberMissingLogged) {
                 memberMissingLogged = true;
@@ -359,17 +458,19 @@ namespace chim {
             RE::DebugNotification("CHIM is not connected to the server.", nullptr, false);
             return;
         }
-        auto*               pick = RE::CrosshairPickData::GetSingleton();
+        auto*               pick = argNarratorSelector ? nullptr : RE::CrosshairPickData::GetSingleton();
         const auto          ref = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
         auto*               actor = ref ? ref->As<RE::Actor>() : nullptr;
         ReferenceProvenance provenance;
-        if (const char* failure = targetFailure(actor, provenance)) {
-            RE::DebugNotification(failure, nullptr, false);
-            return;
+        if (!argNarratorSelector) {
+            if (const char* failure = targetFailure(actor, provenance)) {
+                RE::DebugNotification(failure, nullptr, false);
+                return;
+            }
         }
-        auto*      player = RE::PlayerCharacter::GetSingleton();
-        const auto name = ActorTargeting::textOrNull(actor->GetDisplayFullName());
-        const auto playerName = ActorTargeting::textOrNull(player->GetDisplayFullName());
+        auto*      player = argNarratorSelector ? nullptr : RE::PlayerCharacter::GetSingleton();
+        const auto name = argNarratorSelector ? std::optional<std::string>("Select a narrator") : ActorTargeting::textOrNull(actor->GetDisplayFullName());
+        const auto playerName = argNarratorSelector ? std::optional<std::string>("You") : ActorTargeting::textOrNull(player->GetDisplayFullName());
         memberSessionCounter = memberSessionCounter >= MAX_CHAT_TOKEN ? 1 : memberSessionCounter + 1;
         {
             std::lock_guard lock(memberMutex);
@@ -377,7 +478,10 @@ namespace chim {
             s.session = memberSessionCounter;
             s.contextRevision = context.revision;
             s.fence = currentFence();
-            s.rid = actor->GetFormID();
+            s.rid = argNarratorSelector ? 0 : actor->GetFormID();
+            s.narratorSelector = argNarratorSelector;
+            s.narrator.reset();
+            s.narrators.clear();
             s.provenance = provenance;
             s.name = DisplayText::copy(name.value_or("Unknown"), MAX_CHAT_SPEAKER_BYTES, true);
             s.playerName = playerName.value_or("You");
@@ -450,6 +554,7 @@ namespace chim {
                 }
             });
 #endif
+        if (argNarratorSelector) { refreshNarrators();return; }
         char rid[9]{};
         std::snprintf(rid, sizeof(rid), "%08X", actor->GetFormID());
         memberLog.write("chat_opened", std::string("target_rid=") + rid + " context_revision=" + std::to_string(context.revision));
@@ -527,6 +632,8 @@ namespace chim {
             }
         }
         std::uint32_t       rid = 0;
+        std::optional<NarratorTarget> narrator;
+        bool selector = false;
         ReferenceProvenance expected;
         std::uint64_t       opened = 0;
         {
@@ -536,6 +643,7 @@ namespace chim {
                 return false;
             }
             rid = memberChat.rid;
+            narrator = memberChat.narrator;selector = memberChat.narratorSelector;
             expected = memberChat.provenance;
             opened = memberChat.contextRevision;
         }
@@ -552,10 +660,13 @@ namespace chim {
             refuse("The game is not ready.");
             return false;
         }
-        auto*               form = RE::TESForm::LookupByID(rid);
+        if (selector && (!narrator || argFromVoice)) {
+            refuse("Select a narrator. Native narrators currently accept typed text only.");return false;
+        }
+        auto*               form = selector ? nullptr : RE::TESForm::LookupByID(rid);
         auto*               actor = form ? form->As<RE::Actor>() : nullptr;
         ReferenceProvenance current;
-        if (targetFailure(actor, current) != nullptr || DisplayText::asciiLower(current.plugin) != DisplayText::asciiLower(expected.plugin) || current.localFormId != expected.localFormId) {
+        if (!selector && (targetFailure(actor, current) != nullptr || DisplayText::asciiLower(current.plugin) != DisplayText::asciiLower(expected.plugin) || current.localFormId != expected.localFormId)) {
             refuse("This person is no longer available. Close the chat and open it again.");
             return false;
         }
@@ -563,6 +674,7 @@ namespace chim {
         submission.turnId = std::string(CHAT_TURN_PREFIX) + randomHexId();
         submission.context = context;
         submission.targetRid = rid;
+        submission.narrator = narrator;
         submission.text = argText;
         {
             // Owned before submission, so an immediate acceptance finds it.
@@ -678,6 +790,10 @@ namespace chim {
             return;
         }
         switch (command.action) {
+        case ChatAction::SELECT_NARRATOR:
+            selectNarrator(command.narratorId);break;
+        case ChatAction::REFRESH_NARRATORS:
+            refreshNarrators();break;
         case ChatAction::SEND:
             send(command.text);
             break;
@@ -802,6 +918,12 @@ namespace chim {
                         s.message = "Too many messages. Wait a moment and send again.";
                     } else if (outcome == "refused_stale") {
                         s.message = "The game changed before the message was accepted. Send again.";
+                    } else if (argResult.detail == "NARRATOR_VOICE_UNAVAILABLE") {
+                        s.message = "Narrator voice is unavailable. Explicitly disable this character's speech setting in the editor for text-only chat. Saved settings were not changed.";
+                    } else if (argResult.detail == "NARRATOR_SETTINGS_UNAVAILABLE") {
+                        s.message = "This narrator's saved model/settings are unavailable. Check the character editor.";
+                    } else if (argResult.detail == "narrator_changed" || argResult.detail == "narrator_unavailable") {
+                        s.message = "The narrator changed or was archived. Refresh the narrator selection.";
                     } else if (outcome == "refused") {
                         s.message = "The server refused the message" + detail + ".";
                     } else if (outcome == "unreachable") {
@@ -840,13 +962,13 @@ namespace chim {
     // Game thread (GameDialogueSource): read under memberMutex.
     bool ChatPanel::ownsTurn(const std::string& argTurnId, std::uint32_t argRid) {
         std::lock_guard lock(memberMutex);
-        return memberChat.session != 0 && memberChat.activeTurn == argTurnId && memberChat.rid == argRid;
+        return !memberChat.narratorSelector && memberChat.session != 0 && memberChat.activeTurn == argTurnId && memberChat.rid == argRid;
     }
 
     // Game thread (GameVoice): read under memberMutex.
     bool ChatPanel::ownsVoice(const std::string& argTurnId, std::uint32_t argRid) {
         std::lock_guard lock(memberMutex);
-        return memberChat.session != 0 && memberChat.voiceTurn == argTurnId && memberChat.activeTurn == argTurnId && memberChat.rid == argRid;
+        return !memberChat.narratorSelector && memberChat.session != 0 && memberChat.voiceTurn == argTurnId && memberChat.activeTurn == argTurnId && memberChat.rid == argRid;
     }
 
     // Game thread: only a sending panel that owns this spoken turn shows "Speaking...".
@@ -896,11 +1018,25 @@ namespace chim {
     // Anything else is refused and never falls back to the HUD.
     PresentOutcome ChatPanel::present(const TurnFences& argFences, std::uint32_t argRid, const std::string& argSpeaker, const std::string& argText,
         bool argVoiced, bool argContinuation, const std::vector<DisplaySegment>& argSegments) {
+        return presentOwned(argFences, argRid, argSpeaker, argText, argVoiced, argContinuation, argSegments);
+    }
+
+    // Game thread: this branch can only submit text in its exact UUID/revision panel.
+    PresentOutcome ChatPanel::presentNarrator(const TurnFences& fences, const NarratorTarget& target, const std::string& speaker, const std::string& text) {
+        return presentOwned(fences, target, speaker, text, false, false, {});
+    }
+
+    // One shared claim/transcript path; the target alternatives can never be mistaken for each other.
+    PresentOutcome ChatPanel::presentOwned(const TurnFences& argFences, const std::variant<std::uint32_t, NarratorTarget>& target,
+        const std::string& argSpeaker, const std::string& argText, bool argVoiced, bool argContinuation, const std::vector<DisplaySegment>& argSegments) {
         PresentOutcome outcome;
         {
             std::lock_guard lock(memberMutex);
             auto&           s = memberChat;
-            if (s.session == 0 || s.activeTurn != argFences.turnId || s.rid != argRid || s.contextRevision != argFences.contextRevision) {
+            const bool match = std::holds_alternative<NarratorTarget>(target)
+                ? s.narrator && *s.narrator == std::get<NarratorTarget>(target)
+                : !s.narratorSelector && s.rid == std::get<std::uint32_t>(target);
+            if (!match || s.session == 0 || s.activeTurn != argFences.turnId || s.contextRevision != argFences.contextRevision) {
                 outcome.reason = "CANCELLED";
                 return outcome;
             }
@@ -1002,6 +1138,7 @@ namespace chim {
         VoiceTarget target;
         {
             std::lock_guard lock(memberMutex);
+            if (memberChat.narratorSelector) { return std::nullopt; }
             target.request.session = memberChat.session;
             target.request.targetRid = memberChat.rid;
             target.provenance = memberChat.provenance;
@@ -1074,6 +1211,7 @@ namespace chim {
     // A state token is consumed by every accepted or refused Arm; an old UI intent cannot become a later arm.
     // Muting/disarming applies only to automatic capture and never to an accepted chat turn.
     void ChatPanel::openMicCommand(ChatAction action, std::uint64_t expected) {
+        { std::lock_guard lock(memberMutex);if (memberChat.narratorSelector) { return; } }
         if (expected != memberOpenMic.generation()) { return; }
         if (action == ChatAction::OPEN_MIC_DISARM) { disarmOpenMic("cancelled");return; }
         if (action == ChatAction::OPEN_MIC_MUTE) {
@@ -1135,6 +1273,7 @@ namespace chim {
     // The same bounded status reflects actual input ownership even while AUTO mute is draining its device.
     OpenMicView ChatPanel::openMicView() {
         OpenMicView view;
+        { std::lock_guard lock(memberMutex);if (memberChat.narratorSelector) { view.reason = "narrator_text_only";return view; } }
         view.permitted = memberOpenMic.permitted();view.configured = memberOpenMic.configured();
         view.armed = memberOpenMic.armed();view.muted = memberOpenMic.muted();view.generation = memberOpenMic.generation();
         view.threshold = memberOpenMic.sensitivity();view.endDelayMs = memberOpenMic.endDelayMs();view.muteKey = memberOpenMicMuteKey;

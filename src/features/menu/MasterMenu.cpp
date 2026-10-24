@@ -1124,7 +1124,7 @@ namespace chim {
     // refusal keeps the menu open with the reason and the Chat button off. Otherwise the
     // menu releases its focus and closes first, and a later game-thread task asks the chat
     // panel to open for the actor under the crosshair, fenced to the same context.
-    void MasterMenu::openChat() {
+    void MasterMenu::openChat(bool argNarrators) {
         const auto context = memberContext.snapshot();
         if (context.revision != memberContextRevision || !context.ready || memberGameState.loadGeneration() != memberLoadGeneration) {
             close("context_changed");
@@ -1134,8 +1134,8 @@ namespace chim {
             close("menu");
             return;
         }
-        describeChat(context);
-        if (!memberCanOpenChat) {
+        if (!argNarrators) { describeChat(context); }
+        if ((!argNarrators && !memberCanOpenChat) || (argNarrators && !memberChatPanel.hasWorker())) {
             memberLog.write("menu_open_chat_refused", "session=" + std::to_string(memberSession));
             render();
             return;
@@ -1147,7 +1147,10 @@ namespace chim {
         bool        queued = false;
         if (tasks) {
             try {
-                tasks->AddTask([this, expectedContext]() { memberChatPanel.requestOpen(expectedContext); });
+                tasks->AddTask([this, expectedContext, argNarrators]() {
+                    if (argNarrators) { memberChatPanel.requestNarrators(expectedContext); }
+                    else { memberChatPanel.requestOpen(expectedContext); }
+                });
                 queued = true;
             } catch (...) {
                 SkseTasks::reportEnqueueFailure("menu_open_chat");
@@ -1196,6 +1199,8 @@ namespace chim {
             render();
         } else if (command.action == MenuAction::OPEN_CHAT) {
             openChat();
+        } else if (command.action == MenuAction::OPEN_NARRATORS) {
+            openChat(true);
         } else if (command.action == MenuAction::NPC_DETAILS) {
             requestDetails();
         } else if (command.action == MenuAction::NPC_ACTIVATION_REFRESH) {

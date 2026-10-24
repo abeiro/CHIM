@@ -44,6 +44,10 @@ namespace chim {
     // DialogueSource for the plugin: dialogue captures and reply presentation run as bounded game-thread tasks.
     class GameDialogueSource final : public DialogueSource {
     public:
+        // Reuses the bounded game-thread task boundary without capturing or impersonating an actor.
+        PresentOutcome presentNarratorTurn(const TurnFences& argFences, const NarratorTarget& argTarget,
+            const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argDeadline,
+            std::chrono::milliseconds argWait) override;
         // Keeps references to the process-lifetime load state, context, task dispatcher and chat panel.
         GameDialogueSource(GameState& argState, GameContext& argContext, GameTaskDispatcher& argTasks, ChatTurnPresenter& argChat);
 

@@ -147,6 +147,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
             publisher->start();
             auto* chat = new chim::ChatWorker(apiBase, *log, [](const chim::ChatResult& argResult) { chatPanel->onWorkerResult(argResult); });
             chat->setProgressiveVoice(config.progressiveVoice);
+            chat->setNarratorPresenter(dialogue);
             if (chat->start()) {
                 chatPanel->setWorker(chat);
             }

@@ -97,6 +97,8 @@ namespace chim {
         }
         if (name == "open_chat") {
             command.action = MenuAction::OPEN_CHAT;
+        } else if (name == "open_narrators") {
+            command.action = MenuAction::OPEN_NARRATORS;
         } else if (name == "open_browser") {
             command.action = MenuAction::OPEN_BROWSER;
         } else if (name == "close") {

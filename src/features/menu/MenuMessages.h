@@ -24,6 +24,7 @@ namespace chim {
     enum class MenuAction {
         INVALID,
         OPEN_CHAT,
+        OPEN_NARRATORS,
         OPEN_BROWSER, // native-owned editor destination; no URL from the page
         CLOSE,
         NPC_CUSTOM_SAVE,  // explicit text with session/details correlation; identity stays native-owned

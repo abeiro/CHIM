@@ -87,6 +87,15 @@ namespace chim {
         std::uint32_t localFormId = 0;
     };
 
+    // Server-owned nonphysical identity, independent of names and every placed-reference field.
+    struct NarratorTarget {
+        std::string id;
+        std::uint64_t revision = 0;
+        // Exact immutable identity and its control token must agree; display names never participate.
+        bool operator==(const NarratorTarget& other) const { return id == other.id && revision == other.revision; }
+    };
+    bool validNarratorId(std::string_view argId);
+
     // A voice type editor ID the snapshot may carry: 1-128 ASCII letters,
     // digits or underscores.
     bool validVoiceType(std::string_view argEditorId);
@@ -137,6 +146,11 @@ namespace chim {
     class DialogueSource {
     public:
         virtual ~DialogueSource() = default;
+        // Actor-free text presentation is explicitly supported by an adapter; never falls back to a RID or HUD.
+        virtual PresentOutcome presentNarratorTurn(const TurnFences&, const NarratorTarget&, const std::string&, const std::string&,
+            std::chrono::steady_clock::time_point, std::chrono::milliseconds) {
+            return {false, false, "INTERNAL_ERROR"};
+        }
         // Reads the target NPC, player and location snapshot on the game thread after re-checking the fences.
         virtual SnapshotOutcome captureTurn(const TurnFences& argFences, std::uint32_t argRid, std::chrono::milliseconds argWait) = 0;
         // Shows the reply text once on the game thread if the fences and target still match.
