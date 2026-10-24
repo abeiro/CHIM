@@ -47,6 +47,9 @@ namespace chim {
     // changes to onContextChanged().
     class ChatPanel final : public ChatTurnPresenter, public VoiceTurnOwner {
     public:
+        // Startup-only, immutable before views are created; no new command or settings writer.
+        void configureAppearance(const PluginConfig& argConfig) { memberAppearance = argConfig.appearanceJson(); }
+
         // Keeps references to the process-lifetime load state, context, game voice and log.
         // argRunDeferred applies all game-thread work whose own task could not be queued
         // (the plugin's recovery step); the chat key and page commands call it first.
@@ -150,6 +153,7 @@ namespace chim {
         void voiceEnded(const std::string& argTurnId, bool argSpoken, const std::string& argReason) override;
 
     private:
+        std::string memberAppearance; // Copied bounded startup metadata; read on the game thread only.
         // Toggles the chat panel on the configured key.
         class KeySink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:

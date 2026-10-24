@@ -1,5 +1,5 @@
 // Plugin settings read from chim.ini: the notification WebSocket URL, the optional
-// HTTP API base, the chat/menu keys and an optional unbound push-to-talk key. It has no CommonLibSSE or game
+// HTTP API base, the chat/menu keys, an optional unbound push-to-talk key and closed local appearance settings. It has no CommonLibSSE or game
 // dependency, so the same reader can be checked outside Skyrim.
 
 #pragma once
@@ -34,6 +34,17 @@ namespace chim {
         // A menu key of 0 means the master menu is disabled.
         static constexpr std::uint32_t MENU_KEY_DISABLED = 0;
 
+        // Appearance is startup-only and never changes input, routing or saved server settings.
+        std::string appearanceTheme = "chim";
+        std::uint32_t surfaceOpacity = 100;
+        bool appearanceThemeConfigured = false;
+        bool appearanceOpacityConfigured = false;
+        bool appearanceThemeInvalid = false;
+        bool appearanceOpacityInvalid = false;
+
+        // Closed presentation metadata shared by all four existing Prisma views.
+        std::string appearanceJson() const;
+
         std::string   url = DEFAULT_URL;
         std::string   apiUrl;  // empty: derived from url
         std::string   editorUrl; // empty: Browser unavailable; never derived from transport URLs
@@ -55,6 +66,7 @@ namespace chim {
 
         // Reads Url, ApiUrl and optional EditorUrl from [Connection], and ToggleKey from the
         // [Chat], [Menu], [Voice] and [ManualActivation] sections, plus local [OpenMic] permission/tuning/mute.
+        // [Appearance] accepts only a closed Theme and bounded SurfaceOpacity; explicit invalid values use defaults independently.
         // Only those keys are
         // recognised; omitted keys keep defaults, explicit 0/-1 unbind, invalid values disable. A menu
         // key equal to the chat key disables the menu and keeps the chat key. The outcome

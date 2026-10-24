@@ -131,6 +131,7 @@ namespace chim {
             close("diary_view_stale");
             return;
         }
+        if (!memberAppearance.empty()) { memberPrisma->InteropCall(memberView, "chim4AppearanceRender", memberAppearance.c_str()); }
         memberPrisma->InteropCall(memberView, MENU_RENDER_FUNCTION, json.c_str());
     }
 

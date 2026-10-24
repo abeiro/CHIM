@@ -9,6 +9,16 @@
 #include <fstream>
 
 namespace chim {
+    // Only fixed theme names, bounded numeric opacity and fixed provenance leave the INI parser.
+    // The plugin has no JSON/HTTP dependency: this serializes only fixed ASCII labels and a bounded integer, never raw INI text.
+    std::string PluginConfig::appearanceJson() const {
+        return std::string("{\"schema\":\"chim.appearance/1\",\"theme\":\"")
+            + (appearanceTheme == "skyui_inspired" ? "skyui_inspired" : "chim")
+            + "\",\"surfaceOpacity\":" + std::to_string(surfaceOpacity >= 85 && surfaceOpacity <= 100 ? surfaceOpacity : 100)
+            + ",\"themeSource\":\"" + (appearanceThemeInvalid ? "invalid_default" : appearanceThemeConfigured ? "ini" : "default")
+            + "\",\"opacitySource\":\"" + (appearanceOpacityInvalid ? "invalid_default" : appearanceOpacityConfigured ? "ini" : "default") + "\"}";
+    }
+
     // Reads the file line by line, tracking the current section. Comments, unknown
     // sections and unknown keys are skipped; an explicit invalid ToggleKey disables only
     // that action. No input value is written back or copied into diagnostics. A menu
@@ -35,11 +45,31 @@ namespace chim {
             }
             const auto equals = line.find('=');
             if ((section != "connection" && section != "chat" && section != "menu" && section != "voice"
-                && section != "manualactivation" && section != "openmic") || equals == std::string::npos) {
+                && section != "manualactivation" && section != "openmic" && section != "appearance") || equals == std::string::npos) {
                 continue;
             }
             const auto key = lower(trim(line.substr(0, equals)));
             const auto value = trim(line.substr(equals + 1));
+            if (section == "appearance") {
+                if (key == "theme") {
+                    config.appearanceThemeConfigured = true;
+                    config.appearanceThemeInvalid = value != "chim" && value != "skyui_inspired";
+                    config.appearanceTheme = config.appearanceThemeInvalid ? "chim" : value;
+                } else if (key == "surfaceopacity") {
+                    config.appearanceOpacityConfigured = true;
+                    config.appearanceOpacityInvalid = true;
+                    config.surfaceOpacity = 100;
+                    if (value.size() >= 2 && value.size() <= 3
+                        && std::all_of(value.begin(), value.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+                        const auto opacity = std::stoul(value);
+                        if (opacity >= 85 && opacity <= 100 && value.front() != '0') {
+                            config.surfaceOpacity = static_cast<std::uint32_t>(opacity);
+                            config.appearanceOpacityInvalid = false;
+                        }
+                    }
+                }
+                continue;
+            }
             if (section == "connection" && key == "editorurl") {
                 config.editorUrl = value;
                 continue;

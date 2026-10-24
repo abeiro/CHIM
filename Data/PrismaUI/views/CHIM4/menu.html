@@ -16,6 +16,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CHIM</title>
     <link rel="stylesheet" href="menu.css">
+    <link rel="stylesheet" href="appearance.css">
 </head>
 <body>
     <div id="menu" class="menu" data-status="offline" role="dialog" aria-modal="true" aria-labelledby="menu-title" aria-describedby="menu-status">
@@ -158,6 +159,7 @@
 
         <section id="settings-page" class="menu-content recent-page npc-page" aria-labelledby="settings-title" hidden>
             <h2 id="settings-title" class="menu-group-title">Settings</h2>
+            <p id="appearance-note" class="settings-note">Appearance: CHIM default. Native appearance settings unavailable with this client.</p>
             <p class="recent-note">Global inline narration can be saved below. Model and speech details show how they are configured on the CHIM server. A model assigned to a planned task is stored only; that task does not run yet.</p>
             <p id="settings-scope" class="recent-note"></p>
             <p id="settings-message" class="recent-empty npc-message" role="status" aria-live="polite"></p>
@@ -217,6 +219,7 @@
             <span id="menu-version" class="menu-version"></span>
         </footer>
     </div>
+    <script src="appearance.js"></script>
     <script src="menu.js"></script>
 </body>
 </html>

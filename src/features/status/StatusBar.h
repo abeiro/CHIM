@@ -8,6 +8,7 @@
 #pragma once
 
 #include "context.h"
+#include "core/PluginConfig.h"
 #include "features/status/StatusModel.h"
 #include "skyrim/GameState.h"
 #include "transport.h"
@@ -39,6 +40,9 @@ namespace chim {
     // at plugin load before the view is created.
     class StatusBar final {
     public:
+        // Startup-only, immutable before views are created; no new command or settings writer.
+        void configureAppearance(const PluginConfig& argConfig) { memberAppearance = argConfig.appearanceJson(); }
+
         // Keeps references to the process-lifetime load state, context and log.
         StatusBar(GameState& argGameState, GameContext& argContext, Log& argLog);
 
@@ -80,6 +84,7 @@ namespace chim {
         void applyDeferredRender() noexcept;
 
     private:
+        std::string memberAppearance; // Copied bounded startup metadata; read on the game thread only.
         // Prisma thread: the page of argView finished loading.
         static void domReadyCallback(std::uint64_t argView);
 

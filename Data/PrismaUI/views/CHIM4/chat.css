@@ -70,7 +70,7 @@ body {
     flex: none;
     display: flex;
     flex-direction: column;
-    background: rgba(12, 12, 18, 0.95);
+    background: rgba(12, 12, 18, var(--chim-chat-alpha, 0.95));
     border: 1px solid rgba(242, 124, 17, 0.45);
     border-radius: 8px;
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.75);

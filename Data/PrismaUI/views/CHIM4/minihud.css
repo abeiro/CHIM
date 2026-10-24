@@ -39,7 +39,7 @@ body {
     overflow: hidden;
     padding: 8px 10px;
     /* No backdrop-filter: Ultralight blur can stall ASW in VR (as in 3.0). */
-    background: rgba(0, 0, 0, 0.6);
+    background: rgba(0, 0, 0, var(--chim-hud-alpha, 0.6));
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 10px;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);

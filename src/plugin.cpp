@@ -80,6 +80,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     gameVoice->setTurnOwner(*chatPanel);
     chatPanel->setStatusBar(statusBar);
     static auto* masterMenu = new chim::MasterMenu(*gameState, *context, *chatPanel, *statusBar, *miniHud, *log, chim::GameEvents::runDeferredGameWork);
+    chatPanel->configureAppearance(config);
+    masterMenu->configureAppearance(config);
+    statusBar->configureAppearance(config);
+    miniHud->configureAppearance(config);
     // This feature owns one process-lifetime thread, matching the other plugin workers.
     // No destructor/join runs under the DLL loader lock; a blocked OS association is ended by process exit.
     static auto* browserShortcut = new chim::BrowserShortcut(config.editorUrl, [](const std::string& destination) {

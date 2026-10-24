@@ -75,6 +75,7 @@ namespace chim {
             }
             view.revision = memberModel.takeRevision();
             const auto json = StatusModel::renderJson(view);
+            if (!memberAppearance.empty()) { memberPrisma->InteropCall(memberView, "chim4AppearanceRender", memberAppearance.c_str()); }
             memberPrisma->InteropCall(memberView, STATUS_RENDER_FUNCTION, json.c_str());
             const bool hidden = memberPrisma->IsHidden(memberView);
             if (view.visible && hidden) {

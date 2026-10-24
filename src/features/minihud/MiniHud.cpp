@@ -169,6 +169,7 @@ namespace chim {
             }
             view.revision = memberModel.takeRevision();
             const auto json = MiniHudModel::renderJson(view);
+            if (!memberAppearance.empty()) { memberPrisma->InteropCall(memberView, "chim4AppearanceRender", memberAppearance.c_str()); }
             memberPrisma->InteropCall(memberView, MINIHUD_RENDER_FUNCTION, json.c_str());
             const bool hidden = memberPrisma->IsHidden(memberView);
             if (view.visible && hidden) {

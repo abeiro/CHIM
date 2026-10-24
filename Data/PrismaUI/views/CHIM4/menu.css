@@ -40,7 +40,7 @@ body {
     max-height: calc(100vh - 24px);
     display: flex;
     flex-direction: column;
-    background: rgba(28, 28, 32, 0.98);
+    background: rgba(28, 28, 32, var(--chim-menu-alpha, 0.98));
     border: 2px solid rgba(242, 124, 17, 0.4);
     border-radius: 8px;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8);

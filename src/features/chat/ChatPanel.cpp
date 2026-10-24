@@ -139,6 +139,7 @@ namespace chim {
         if (pageReady && !chatError) {
             try {
                 const auto json = renderChatJson(view);
+                if (!memberAppearance.empty()) { memberPrisma->InteropCall(memberView, "chim4AppearanceRender", memberAppearance.c_str()); }
                 memberPrisma->InteropCall(memberView, CHAT_RENDER_FUNCTION, json.c_str());
             } catch (...) {
                 chatError = std::current_exception();

@@ -11,6 +11,7 @@
 #pragma once
 
 #include "context.h"
+#include "core/PluginConfig.h"
 #include "features/chat/ChatPanel.h"
 #include "features/history/ConversationHistory.h"
 #include "features/menu/MenuMessages.h"
@@ -44,6 +45,9 @@ namespace chim {
     // once, at plugin load before any of them is registered.
     class MasterMenu final {
     public:
+        // Startup-only, immutable before views are created; no new command or settings writer.
+        void configureAppearance(const PluginConfig& argConfig) { memberAppearance = argConfig.appearanceJson(); }
+
         // Keeps references to the process-lifetime load state, context, chat panel, status bar,
         // MiniHUD and log.
         // argRunDeferred applies all game-thread work whose own task could not be queued
@@ -132,6 +136,7 @@ namespace chim {
         void onHistoryResult();
 
     private:
+        std::string memberAppearance; // Copied bounded startup metadata; read on the game thread only.
         // Toggles the menu on the configured key.
         class KeySink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
