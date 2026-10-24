@@ -1,5 +1,12 @@
 # Implementation notes: stage 1 notification transport
 
+C2 selected-NPC current-load preferences and their validation limits are documented
+in [S61](s61-current-load-activation-controls.md).
+
+C1 optional player observation and paired-server requirements are documented in
+[S59 player crosshair context](s59-player-crosshair-context.md). Its compiled
+transport probes use synthetic captures; native gameplay remains unverified.
+
 ## What
 
 - `src/transport.h/.cpp`: `chim::Log` (UTC millisecond, flushed, one line per

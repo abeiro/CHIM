@@ -172,10 +172,14 @@ namespace chim {
     // The same one-time claim, which also makes the turn the voice turn until its
     // playback ends (endVoice), the context changes, or cancelTurn or a newer
     // beginTurn invalidates it.
-    GameContext::Claim GameContext::claimVoicedPresentation(std::uint64_t argContextRevision, std::uint64_t argTurnRevision) {
+    GameContext::Claim GameContext::claimVoicedPresentation(std::uint64_t argContextRevision, std::uint64_t argTurnRevision, bool argContinuation) {
         std::lock_guard lock(memberMutex);
         if (!memberConnected.load() || !memberReady.load() || memberRevision.load() != argContextRevision) {
             return Claim::CONTEXT_CHANGED;
+        }
+        // Only the sequence coordinator may request a continuation after its per-line deduplication.
+        if (argContinuation) {
+            return argTurnRevision != 0 && memberVoiceTurn == argTurnRevision ? Claim::CLAIMED : Claim::CANCELLED;
         }
         if (argTurnRevision == 0 || memberActiveTurn.load() != argTurnRevision) {
             return memberHighestTurn > argTurnRevision ? Claim::SUPERSEDED : Claim::CANCELLED;
@@ -306,6 +310,7 @@ namespace chim {
                     failing = false;
                     failures = 0;
                     retryDelay = PUBLISH_RETRY_INITIAL;
+                    notifyPublished(snap, response->body);
                     continue;
                 } else if (!transientStatus(response->status)) {
                     // Permanent refusal (for example a newer revision is stored): do not loop on it.
@@ -328,6 +333,31 @@ namespace chim {
             }
             retryDelay = failing ? (std::min)(retryDelay * 2, PUBLISH_RETRY_MAX) : PUBLISH_RETRY_INITIAL;
             failing = true;
+        }
+    }
+
+    // Calls the listener only when the acknowledgement echoes exactly the ready context that
+    // was sent, so work tied to a context (action registration) never starts for a revision
+    // the server did not store as current. Without a listener nothing is parsed. A listener
+    // failure is logged and not retried; the publish itself already succeeded.
+    void ContextPublisher::notifyPublished(const ContextSnapshot& argSnapshot, const std::string& argAckBody) {
+        if (!memberPublishedListener || !argSnapshot.ready) {
+            return;
+        }
+        try {
+            const auto ack = parseBoundedJson(argAckBody);
+            const auto echo = ack.is_object() ? ack.find("context") : ack.end();
+            const bool exact = echo != ack.end() && echo->is_object() && echo->value("game_instance_id", nlohmann::json()) == argSnapshot.instanceId &&
+                               echo->value("client_id", nlohmann::json()) == argSnapshot.clientId &&
+                               echo->value("context_revision", nlohmann::json()) == argSnapshot.revision &&
+                               echo->value("load_generation", nlohmann::json()) == argSnapshot.loadGeneration && echo->value("state", nlohmann::json()) == "ready";
+            if (!exact) {
+                memberLog.write("context_listener_skipped", "context_revision=" + std::to_string(argSnapshot.revision) + " reason=echo_mismatch");
+                return;
+            }
+            memberPublishedListener(argSnapshot);
+        } catch (...) {
+            memberLog.writeFailure("context_listener_failed", "context_revision=", std::to_string(argSnapshot.revision), std::current_exception());
         }
     }
 }

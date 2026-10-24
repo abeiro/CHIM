@@ -8,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -63,6 +64,10 @@ namespace chim {
         // True when argMenu is one of the menus that block the chat panel and voiced playback.
         [[nodiscard]] static bool isBlockingMenu(std::string_view argMenu);
 
+        // The position of argMenu in the blocking-menu list, or BLOCKING_MENU_COUNT when it
+        // does not block. Lets the status bar track each open blocking menu separately.
+        [[nodiscard]] static std::size_t blockingMenuIndex(std::string_view argMenu);
+
     private:
         // Menus that block opening the panel and close it when they open. The
         // focus and cursor menus PrismaUI uses for this panel are not listed.
@@ -73,6 +78,11 @@ namespace chim {
             "Tutorial Menu", "Credits Menu"
         };
 
+    public:
+        // Number of blocking menus; also the "not blocking" result of blockingMenuIndex().
+        static constexpr std::size_t BLOCKING_MENU_COUNT = CHAT_BLOCKING_MENUS.size();
+
+    private:
         std::atomic<std::uint32_t> memberLoadGeneration{ 0 };
         std::atomic<bool>          memberGameLoaded{ false };
         std::atomic<bool>          memberMainMenuOpen{ false };

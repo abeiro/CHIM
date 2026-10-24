@@ -189,8 +189,14 @@ namespace chim {
     // Validates reply.speech: the speech ID, the exact audio route for it, a 64-character
     // lowercase SHA-256, audio/wav and a size within the WAV limits. argOut is filled only
     // when every check passes.
-    bool readSpeechMeta(const json& argSpeech, SpeechMeta& argOut) {
+    bool readSpeechMeta(const json& argSpeech, SpeechMeta& argOut, bool argOrderedSegments) {
         if (!argSpeech.is_object()) {
+            return false;
+        }
+        const auto content = argSpeech.find("content");
+        // Mixed audio is accepted only by the explicitly role-aware whole-WAV path.
+        if (argOrderedSegments ? (content == argSpeech.end() || !content->is_string() || *content != "ordered_segments")
+            : (content != argSpeech.end() && (!content->is_string() || *content != "dialogue"))) {
             return false;
         }
         const auto id = argSpeech.find("speech_id");
@@ -368,10 +374,11 @@ namespace chim {
     // ----- VoiceTicket -----
 
     // Stores the job and its cache resource path; the ticket starts unclaimed and unsettled.
-    VoiceTicket::VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence) :
+    VoiceTicket::VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence, std::optional<bool> argSequenceResult) :
         memberJob(std::move(argJob)),
         memberResourcePath(std::move(argResourcePath)),
-        memberSequence(argSequence) {}
+        memberSequence(argSequence),
+        memberSequenceResult(argSequenceResult) {}
 
     // Records the first cancellation reason (an unknown reason becomes "cancelled") and wakes
     // waiters; ignored once the ticket is settled or already cancelled.
@@ -395,7 +402,7 @@ namespace chim {
     // Game thread: claims the right to start playback once; false after a cancellation, a settle or an earlier claim.
     bool VoiceTicket::claimStart() {
         std::lock_guard lock(memberMutex);
-        if (memberEnded || memberClaimed || !memberCancelReason.empty()) {
+        if (memberSequenceResult.has_value() || memberEnded || memberClaimed || !memberCancelReason.empty()) {
             return false;
         }
         memberClaimed = true;
@@ -574,13 +581,13 @@ namespace chim {
     // Queues an accepted job for the worker. When the queue is full or the worker is not
     // running, the job is settled as not_spoken, reported on the calling thread and the
     // engine is told it ended.
-    void VoicePlayer::dispatch(VoiceJob argJob) {
+    std::shared_ptr<VoiceTicket> VoicePlayer::dispatch(VoiceJob argJob) {
         std::shared_ptr<VoiceTicket> ticket;
         bool                         queued = false;
         {
             std::lock_guard lock(memberMutex);
             if (!acceptLocked(argJob, ticket)) {
-                return;
+                return {};
             }
             if (!memberStopping && memberWorker.joinable() && memberQueue.size() < MAX_QUEUED_VOICES) {
                 memberQueue.push_back(ticket);
@@ -589,12 +596,22 @@ namespace chim {
         }
         if (queued) {
             memberCv.notify_all();
-            return;
+            return ticket;
         }
         memberLog.write("voice_queue_full", "speech_id=" + ticket->job().speech.speechId + " turn_id=" + ticket->job().fences.turnId);
         ticket->finish(false, memberStopping ? "shutdown" : "playback_failed");
         report(ticket, memberStopping ? SHUTDOWN_BUDGET : DELIVERY_BUDGET);
         memberEngine.ended(ticket);
+        return ticket;
+    }
+
+    // Ends the turn separately from its individual speech tickets; no download or receipt.
+    void VoicePlayer::endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason) {
+        auto job = argLast;
+        job.progressive = false;
+        auto ending = std::make_shared<VoiceTicket>(std::move(job), std::string(), 0, argSpoken);
+        ending->finish(false, argReason); // no synthetic claim that another audio file played
+        memberEngine.ended(ending);
     }
 
     // Settles a voiced reply that was never presented as not_spoken with argReason and reports it; nothing is downloaded or played.

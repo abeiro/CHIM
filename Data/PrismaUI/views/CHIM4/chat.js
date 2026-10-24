@@ -60,6 +60,37 @@
     var submitTimer = 0;
     var localNotice = '';        // shown until the next accepted native snapshot
 
+    // Display tags are checked independently; they never replace the dialogue projection.
+    function normalizeNarration(segments, dialogue) {
+        if (segments === undefined) { return []; }
+        if (!Array.isArray(segments) || segments.length < 1 || segments.length > 8) { return null; }
+        var count = 0;
+        var spoken = [];
+        var clean = [];
+        for (var i = 0; i < segments.length; i++) {
+            var s = segments[i];
+            if (!s || Object.keys(s).sort().join(',') !== 'kind,text' || ['dialogue', 'narration'].indexOf(s.kind) === -1
+                || typeof s.text !== 'string' || s.text.trim() === '' || /[\u0000-\u001F\u007F]/.test(s.text)) { return null; }
+            count += Array.from(s.text).length + (i === 0 ? 0 : 1);
+            if (count > 400) { return null; }
+            if (s.kind === 'dialogue') { spoken.push(s.text); }
+            clean.push({kind: s.kind, text: s.text});
+        }
+        return spoken.length > 0 && spoken.join(' ') === dialogue ? clean : null;
+    }
+
+    // Each segment is textContent; even fictional markup remains inert display text.
+    function renderNarration(body, segments, dialogue) {
+        body.textContent = '';
+        if (!segments || segments.length === 0) { body.textContent = dialogue; return; }
+        segments.forEach(function (segment, index) {
+            if (index > 0) { body.appendChild(document.createTextNode(' ')); }
+            var part = document.createElement(segment.kind === 'narration' ? 'em' : 'span');
+            part.textContent = (segment.kind === 'narration' ? 'Narration: ' : '') + segment.text;
+            body.appendChild(part);
+        });
+    }
+
     function hasBridge() {
         return typeof window.chim4ChatCommand === 'function';
     }
@@ -145,7 +176,10 @@
                 continue;
             }
             ids[id] = true;
+            var segments = normalizeNarration(m.segments, m.text);
+            if (segments === null || (m.role !== 'npc' && segments.length > 0)) { return null; }
             result.push({
+                segments: segments,
                 id: id,
                 role: m.role,
                 speaker: cleanLine(m.speaker, MAX_NAME_CHARS),
@@ -199,6 +233,8 @@
             message = 'Chat state was not recognised. Close the chat and try again.';
         }
 
+        var messages = normalizeMessages(data.messages);
+        if (messages === null) { return null; }
         return {
             revision: data.revision,
             session: data.session,
@@ -206,7 +242,7 @@
             target: target,
             status: supported ? data.status : 'error',
             message: message,
-            messages: normalizeMessages(data.messages),
+            messages: messages,
             canSend: supported && data.canSend === true,
             canCancel: supported && data.canCancel === true
         };
@@ -399,9 +435,7 @@
             if (node.firstChild.textContent !== speaker) {
                 node.firstChild.textContent = speaker;
             }
-            if (node.lastChild.textContent !== m.text) {
-                node.lastChild.textContent = m.text;
-            }
+            renderNarration(node.lastChild, m.segments, m.text);
             var current = log.children[i] || null;
             if (current !== node) {
                 log.insertBefore(node, current);

@@ -8,10 +8,12 @@
 namespace chim {
     GameEvents* GameEvents::memberInstance = nullptr;
 
-    // Called once, after the game voice and chat panel exist and before the SKSE listener
-    // is registered or any worker starts, so later readers see the pointer.
-    GameEvents::GameEvents(GameState& argGameState, GameContext& argContext, ChatPanel& argChatPanel, GameVoice& argVoice, Log& argLog, std::uint32_t argChatKey) :
-        memberGameState(argGameState), memberContext(argContext), memberChatPanel(argChatPanel), memberVoice(argVoice), memberLog(argLog), memberChatKey(argChatKey) {
+    // Called once, after the game voice, chat panel and master menu exist and before the
+    // SKSE listener is registered or any worker starts, so later readers see the pointer.
+    GameEvents::GameEvents(GameState& argGameState, GameContext& argContext, ChatPanel& argChatPanel, MasterMenu& argMenu, GameVoice& argVoice, StatusBar& argStatusBar,
+        MiniHud& argMiniHud, Log& argLog, std::uint32_t argChatKey, std::uint32_t argMenuKey) :
+        memberGameState(argGameState), memberContext(argContext), memberChatPanel(argChatPanel), memberMenu(argMenu), memberVoice(argVoice),
+        memberStatusBar(argStatusBar), memberMiniHud(argMiniHud), memberLog(argLog), memberChatKey(argChatKey), memberMenuKey(argMenuKey) {
         memberInstance = this;
     }
 
@@ -20,6 +22,17 @@ namespace chim {
     void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMsg) {
         if (memberInstance && argMsg) {
             memberInstance->handleMessage(*argMsg);
+        }
+    }
+
+    // Any thread. The context calls one listener only, so this passes each change on to
+    // every view instead of letting one registration replace the other.
+    void GameEvents::onContextChanged() {
+        if (memberInstance) {
+            memberInstance->memberChatPanel.onContextChanged();
+            memberInstance->memberMenu.onContextChanged();
+            memberInstance->memberStatusBar.onContextChanged();
+            memberInstance->memberMiniHud.onContextChanged();
         }
     }
 
@@ -41,8 +54,9 @@ namespace chim {
             if (memberPublisher) {
                 memberPublisher->wake();
             }
-            // A changed context closes the chat panel before anything stale is shown.
+            // A changed context closes the chat panel and the menu before anything stale is shown.
             memberChatPanel.checkContext();
+            memberMenu.checkContext();
             // ...and stops a reply that is being spoken.
             memberVoice.step();
         }
@@ -66,7 +80,10 @@ namespace chim {
             memberOwner.updateContext(argEvent->opening ? "loading" : "loaded", true);
         }
         memberOwner.memberChatPanel.onMenu(name, argEvent->opening);
+        memberOwner.memberMenu.onMenu(name, argEvent->opening);
         memberOwner.memberVoice.onMenu(name, argEvent->opening);
+        memberOwner.memberStatusBar.onMenu(name, argEvent->opening);
+        memberOwner.memberMiniHud.onMenu(name, argEvent->opening);
         return RE::BSEventNotifyControl::kContinue;
     }
 
@@ -98,13 +115,18 @@ namespace chim {
         memberLog.write("context_events_registered", std::string("menus=") + (menus ? "1" : "0") + " cells=" + (cells ? "1" : "0"));
     }
 
-    // DataLoaded registers the sinks and then the chat panel; load and new-game messages
-    // move the load generation, log it and record a new context revision.
+    // DataLoaded registers the sinks, the chat panel, the master menu, the status bar, the
+    // MiniHUD and then the context listener; load and new-game messages move the load generation, log it and record a
+    // new context revision.
     void GameEvents::handleMessage(const SKSE::MessagingInterface::Message& argMsg) {
         switch (argMsg.type) {
         case SKSE::MessagingInterface::kDataLoaded:
             registerEventSinks();
             memberChatPanel.init(memberChatKey);
+            memberMenu.init(memberMenuKey);
+            memberStatusBar.init();
+            memberMiniHud.init();
+            memberContext.setChangeListener(onContextChanged);
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
             memberGameState.beginLoad();
@@ -128,13 +150,20 @@ namespace chim {
     }
 
     // Applies the owed work in the order those tasks would have run. Called from menu
-    // events, the chat key, chat commands and voice endings. Every item keeps its own
-    // checks: the DOM-ready only marks the current view, a voice ending touches only its
-    // exact turn, and the context check and render use the current state.
+    // events, the chat and menu keys, chat and menu commands and voice endings. Every item
+    // keeps its own checks: the DOM-ready only marks the current view, a voice ending
+    // touches only its exact turn, and the context checks and renders use the current state.
     void GameEvents::applyDeferredWork() {
         memberChatPanel.applyDeferredDomReady();
+        memberMenu.applyDeferredDomReady();
+        memberStatusBar.applyDeferredDomReady();
+        memberMiniHud.applyDeferredDomReady();
         memberVoice.applyDeferredEnds();
         memberChatPanel.applyDeferredCheck();
+        memberMenu.applyDeferredCheck();
         memberChatPanel.applyDeferredRender();
+        memberMenu.applyDeferredRender();
+        memberStatusBar.applyDeferredRender();
+        memberMiniHud.applyDeferredRender();
     }
 }

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<!--
+    CHIM 4 Master Menu. The layout and look follow the CHIM 3.0 Master Menu
+    (AIAgent/PrismaUI/views/CHIM/master_menu.html at fc56996), trimmed to what
+    CHIM 4 supports today: open CHIM Chat, read the recent conversation, read
+    the saved NPC Details of the targeted person, read the Settings (global or
+    effective for that person), read the Conversation History with that person
+    in this load, switch the Status Bar on or off, switch the MiniHUD (a
+    read-only snapshot of nearby people) on or off and refresh it, close the
+    menu, version and status.
+    Behaviour lives in menu.js; element IDs are part of that script's wiring.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM</title>
+    <link rel="stylesheet" href="menu.css">
+</head>
+<body>
+    <div id="menu" class="menu" data-status="offline" role="dialog" aria-modal="true" aria-labelledby="menu-title" aria-describedby="menu-status">
+        <header class="menu-head">
+            <h1 class="menu-brand">
+                <img class="menu-icon" src="images/chim-icon.png" alt="">
+                <span id="menu-title">CHIM</span>
+            </h1>
+            <button type="button" id="menu-close" class="menu-close-btn" aria-label="Close menu" title="Close (Esc)" disabled>&times;</button>
+        </header>
+
+        <div id="menu-main" class="menu-content">
+            <h2 class="menu-group-title">Menu Select</h2>
+            <div class="menu-actions">
+                <button type="button" id="menu-chat" class="menu-btn" disabled>CHIM Chat</button>
+                <button type="button" id="menu-recent" class="menu-btn" disabled>Recent Conversation</button>
+                <button type="button" id="menu-npc" class="menu-btn" disabled>NPC Details</button>
+                <button type="button" id="menu-settings" class="menu-btn" disabled>Settings</button>
+                <button type="button" id="menu-browser" class="menu-btn" aria-describedby="browser-help" disabled>Browser</button>
+                <p id="browser-help" class="recent-note" role="status" aria-live="polite"></p>
+                <button type="button" id="menu-diary" class="menu-btn" disabled>Diaries</button>
+                <button type="button" id="menu-history" class="menu-btn" disabled>Conversation History</button>
+                <button type="button" id="menu-status-bar" class="menu-btn" aria-pressed="false" disabled>Status Bar: Off</button>
+                <button type="button" id="menu-minihud" class="menu-btn" aria-pressed="false" disabled>MiniHUD: Off</button>
+                <button type="button" id="menu-minihud-refresh" class="menu-btn" hidden disabled>Refresh MiniHUD</button>
+            </div>
+        </div>
+
+        <section id="recent-page" class="menu-content recent-page" aria-labelledby="recent-title" hidden>
+            <h2 id="recent-title" class="menu-group-title">Recent Conversation</h2>
+            <p class="recent-note">Recent chat text from your latest chat this session: your accepted messages and presented NPC replies. It is not saved, is cleared when you load or start a game, and does not show what was spoken or heard.</p>
+            <p id="recent-truncated" class="recent-note" hidden>Older lines did not fit and are not shown.</p>
+            <p id="recent-empty" class="recent-empty" hidden>No recent conversation. Lines appear here after you close a chat.</p>
+            <ol id="recent-list" class="recent-list" tabindex="0" aria-label="Recent conversation lines" hidden></ol>
+            <div class="recent-actions">
+                <button type="button" id="recent-back" class="menu-btn recent-back" disabled>Back</button>
+            </div>
+        </section>
+
+        <section id="npc-page" class="menu-content recent-page npc-page" aria-labelledby="npc-title" hidden>
+            <h2 id="npc-title" class="menu-group-title">NPC Details</h2>
+            <p class="recent-note">Saved details for the person selected when you opened this menu. You can edit Custom notes for an existing profile and change activation for this load.</p>
+            <fieldset id="npc-activation" class="npc-activation" hidden>
+                <legend>Activation · this load only</legend>
+                <p id="npc-activation-target" class="recent-note"></p>
+                <div class="activation-controls">
+                    <label for="npc-activation-preference">Preference</label>
+                    <select id="npc-activation-preference" aria-describedby="npc-activation-help" disabled>
+                        <option value="automatic">Automatic</option>
+                        <option value="always_enabled">Always enabled</option>
+                        <option value="excluded">Excluded</option>
+                    </select>
+                    <button type="button" id="npc-activation-save" class="menu-btn recent-back" disabled>Save</button>
+                    <button type="button" id="npc-activation-refresh" class="menu-btn recent-back" disabled>Refresh status</button>
+                </div>
+                <p id="npc-activation-help" class="recent-note">Resets to Automatic after a load. Always enabled still needs a fresh game observation; it does not make an unavailable NPC ready. Excluded stays off.</p>
+                <p id="npc-activation-status" class="recent-note" role="status" aria-live="polite"></p>
+            </fieldset>
+            <p id="npc-message" class="recent-empty npc-message" role="status" aria-live="polite"></p>
+            <div id="npc-body" class="recent-list npc-body" tabindex="0" aria-label="NPC details" hidden>
+                <h3 class="npc-section">Identity</h3>
+                <dl class="npc-fields">
+                    <dt>Name</dt><dd id="npc-name"></dd>
+                    <dt>Reference</dt><dd id="npc-ref"></dd>
+                </dl>
+                <h3 class="npc-section">Saved roleplay</h3>
+                <p id="npc-truncated" class="recent-note" hidden>Some long text was shortened by the server to fit.</p>
+                <dl id="npc-profile" class="npc-fields"></dl>
+                <h3 class="npc-section">Goals</h3>
+                <ul id="npc-goals" class="npc-goals"></ul>
+                <h3 class="npc-section">Custom</h3>
+                <p id="npc-custom" class="npc-text" hidden></p>
+                <label for="npc-custom-edit">Your roleplay notes</label>
+                <textarea id="npc-custom-edit" rows="5" aria-describedby="npc-custom-help npc-custom-status" spellcheck="false"></textarea>
+                <p id="npc-custom-help" class="recent-note">Your own notes for this selected profile. Never filled automatically.</p>
+                <div class="custom-actions">
+                    <button type="button" id="npc-custom-save" class="menu-btn">Save Custom</button>
+                    <button type="button" id="npc-custom-clear" class="menu-btn">Clear saved Custom</button>
+                    <button type="button" id="npc-custom-reload" class="menu-btn">Reload saved text</button>
+                </div>
+                <p id="npc-custom-status" class="recent-note" role="status" aria-live="polite"></p>
+                <h3 class="npc-section">Saved settings</h3>
+                <dl class="npc-fields">
+                    <dt>Settings preset</dt><dd id="npc-preset"></dd>
+                    <dt>Voice</dt><dd id="npc-voice"></dd>
+                </dl>
+            </div>
+            <div class="recent-actions npc-actions">
+                <button type="button" id="npc-retry" class="menu-btn recent-back" hidden disabled>Try again</button>
+                <button type="button" id="npc-learned" class="menu-btn recent-back" disabled>Learned in this load</button>
+                <button type="button" id="npc-back" class="menu-btn recent-back" disabled>Back</button>
+            </div>
+        </section>
+
+        <section id="learned-page" class="menu-content recent-page" aria-labelledby="learned-title" hidden>
+            <h2 id="learned-title" class="menu-group-title">Learned in this load</h2>
+            <p class="recent-note">Stored learned notes, separate from your authored memories and diaries. Stored does not mean verified or currently recalled.</p>
+            <p id="learned-target" class="recent-note"></p>
+            <p id="learned-status" class="recent-note" role="status" aria-live="polite"></p>
+            <div id="learned-body" class="npc-body" tabindex="0" hidden>
+                <p id="learned-text" class="npc-text"></p>
+                <h3 id="learned-source-label" class="npc-section"></h3>
+                <p id="learned-source" class="npc-text"></p>
+            </div>
+            <div class="recent-actions custom-actions">
+                <button type="button" id="learned-newest" class="menu-btn">Newest</button>
+                <button type="button" id="learned-older" class="menu-btn">Older</button>
+                <button type="button" id="learned-refresh" class="menu-btn">Refresh</button>
+                <button type="button" id="learned-back" class="menu-btn">Back</button>
+            </div>
+        </section>
+
+        <section id="diary-page" class="menu-content recent-page" aria-labelledby="diary-title" hidden>
+            <h2 id="diary-title" class="menu-group-title">Diaries</h2>
+            <p class="recent-note">Saved personal interpretations for the selected NPC in this load. Diary prose is not factual memory.</p>
+            <p id="diary-target" class="recent-note"></p>
+            <p id="diary-status" class="recent-note" role="status" aria-live="polite"></p>
+            <div id="diary-entry" class="npc-body" tabindex="0" aria-label="Saved diary entry" hidden></div>
+            <div class="recent-actions custom-actions">
+                <button type="button" id="diary-newest" class="menu-btn">Newest</button>
+                <button type="button" id="diary-older" class="menu-btn">Older</button>
+                <button type="button" id="diary-refresh" class="menu-btn">Refresh</button>
+                <button type="button" id="diary-back" class="menu-btn">Back</button>
+            </div>
+        </section>
+
+        <section id="settings-page" class="menu-content recent-page npc-page" aria-labelledby="settings-title" hidden>
+            <h2 id="settings-title" class="menu-group-title">Settings</h2>
+            <p class="recent-note">Global inline narration can be saved below. Model and speech details show how they are configured on the CHIM server. A model assigned to a planned task is stored only; that task does not run yet.</p>
+            <p id="settings-scope" class="recent-note"></p>
+            <p id="settings-message" class="recent-empty npc-message" role="status" aria-live="polite"></p>
+            <div id="settings-scroll" class="recent-list" tabindex="0" aria-label="Settings" hidden>
+                <section id="narration-edit" aria-label="Global inline narration" hidden>
+                    <h3 class="npc-section">Inline narration</h3>
+                    <p class="recent-note">Global — applies to future replies</p>
+                    <label for="narration-mode">Mode</label>
+                    <select id="narration-mode" aria-describedby="narration-help narration-status">
+                        <option value="off">Off</option>
+                        <option value="text_only">Text only</option>
+                        <option value="character_voice">Character voice</option>
+                        <option id="narration-unavailable" value="default_narrator_voice" disabled hidden>Default narrator voice — unavailable</option>
+                    </select>
+                    <p id="narration-help" class="recent-note">Replies keep the setting captured when their game context is accepted. A request still waiting for context may use the new setting.</p>
+                    <p id="narration-status" class="recent-note" role="status" aria-live="polite"></p>
+                    <div class="recent-actions npc-actions">
+                        <button id="narration-save" class="menu-btn recent-back" type="button" disabled>Save</button>
+                        <button id="narration-refresh" class="menu-btn recent-back" type="button">Refresh (discard draft)</button>
+                    </div>
+                </section>
+                <div id="settings-body" class="npc-body" hidden>
+                    <h3 class="npc-section">Conversation</h3>
+                    <dl id="settings-conversation" class="npc-fields"></dl>
+                    <h3 class="npc-section">Dialogue models</h3>
+                    <dl id="settings-slots" class="npc-fields"></dl>
+                    <h3 class="npc-section">Supporting roles</h3>
+                    <dl id="settings-roles" class="npc-fields"></dl>
+                    <h3 class="npc-section">Tasks</h3>
+                    <dl id="settings-tasks" class="npc-fields"></dl>
+                    <h3 class="npc-section">Speech</h3>
+                    <dl id="settings-speech" class="npc-fields"></dl>
+                </div>
+            </div>
+            <div class="recent-actions npc-actions">
+                <button type="button" id="settings-retry" class="menu-btn recent-back" hidden disabled>Try again</button>
+                <button type="button" id="settings-back" class="menu-btn recent-back" disabled>Back</button>
+            </div>
+        </section>
+
+        <section id="history-page" class="menu-content recent-page npc-page" aria-labelledby="history-title" hidden>
+            <h2 id="history-title" class="menu-group-title">Conversation History</h2>
+            <p class="recent-note">Read-only history for this NPC in the current game session. Up to 10 exchanges per page; oldest first.</p>
+            <p id="history-position" class="recent-note history-position"></p>
+            <p id="history-message" class="recent-empty npc-message" role="status" aria-live="polite"></p>
+            <ol id="history-list" class="recent-list history-list" tabindex="0" aria-label="Conversation history exchanges" hidden></ol>
+            <div class="recent-actions npc-actions history-actions">
+                <button type="button" id="history-older" class="menu-btn recent-back" disabled>Older</button>
+                <button type="button" id="history-newest" class="menu-btn recent-back" disabled>Newest</button>
+                <button type="button" id="history-retry" class="menu-btn recent-back" hidden disabled>Try again</button>
+                <button type="button" id="history-back" class="menu-btn recent-back" disabled>Back</button>
+            </div>
+        </section>
+
+        <footer class="menu-footer">
+            <p id="menu-status" class="menu-status" role="status" aria-live="polite"></p>
+            <span id="menu-version" class="menu-version"></span>
+        </footer>
+    </div>
+    <script src="menu.js"></script>
+</body>
+</html>

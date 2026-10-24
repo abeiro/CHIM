@@ -5,6 +5,7 @@
 #include "chat.h"
 
 #include "json_http.h"
+#include "voice.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -117,6 +118,7 @@ namespace chim {
             std::string               presentationReason;
             std::string               errorCode;
             bool                      voiced = false;  // reply.speech is present
+            bool                      progressive = false;
             std::string               speechStatus;    // empty until speech_delivery, then spoken or not_spoken
             std::string               speechReason;
         };
@@ -148,6 +150,12 @@ namespace chim {
                 return std::nullopt;
             }
             TurnView view;
+            const auto* mode = stringMember(argTurn, "speech_mode");
+            view.progressive = mode && *mode == "segments_v1";
+            if (view.progressive != argSubmission.progressiveVoice || (mode && *mode != "segments_v1" && *mode != "single")) {
+                return std::nullopt;
+            }
+            view.voiced = view.progressive;
             view.revision = revisionMember(argTurn, "turn_revision");
             if (view.revision == 0 || (argKnownRevision != 0 && view.revision != argKnownRevision)) {
                 return std::nullopt;
@@ -355,6 +363,9 @@ namespace chim {
                 { "speaker", line.speaker },
                 { "text", line.text },
             });
+            if (!line.segments.empty()) {
+                messages.back()["segments"] = json::parse(narrationDisplayJson(line.segments));
+            }
         }
         json target = nullptr;
         if (argView.hasTarget) {
@@ -427,6 +438,7 @@ namespace chim {
 
     // Accepts a new submission only when no other one is in progress and the worker is running.
     bool ChatWorker::submit(ChatSubmission argSubmission) {
+        argSubmission.progressiveVoice = memberProgressiveVoice;
         {
             std::lock_guard lock(memberMutex);
             if (memberJob || memberStopping || !memberWorker.joinable()) {
@@ -610,7 +622,7 @@ namespace chim {
         }
 
         const auto& ctx = argSubmission.context;
-        const auto  serialized = dumpJson({
+        json request = {
              { "turn_id", id },
              { "client_id", ctx.clientId },
              { "game_instance_id", ctx.instanceId },
@@ -618,7 +630,13 @@ namespace chim {
              { "load_generation", ctx.loadGeneration },
              { "target_rid", ridHex(argSubmission.targetRid) },
              { "text", argSubmission.text },
-        });
+        };
+        if (argSubmission.progressiveVoice) {
+            request["speech_mode"] = "segments_v1";
+        } else {
+            request["presentation_format"] = "narration_voice_v1";
+        }
+        const auto serialized = dumpJson(request);
 
         // One turn deadline for the whole submission, anchored before the first
         // POST. A returned expires_in_ms is applied from the start of the request
@@ -747,13 +765,52 @@ namespace chim {
                 }
                 continue;
             }
-            const auto view = readTurn(parseBoundedJson(response->body), argSubmission, result.turnRevision);
+            auto view = readTurn(parseBoundedJson(response->body), argSubmission, result.turnRevision);
             if (!view) {
                 if (!pollMismatchLogged) {
                     pollMismatchLogged = true;
                     memberLog.write("chat_poll_mismatch", fields);
                 }
                 continue;
+            }
+            if (view->progressive && view->status == "ready") {
+                const auto linesResponse = client.Get("/api/v1/dialogue/turns/" + id + "/speeches");
+                if (!linesResponse || linesResponse->status != 200) {
+                    continue;
+                }
+                const auto list = parseBoundedJson(linesResponse->body);
+                if (!list.is_object() || !list.contains("turn") || !list.contains("speeches") ||
+                    !list["speeches"].is_array() || list["speeches"].empty() || list["speeches"].size() > 8 ||
+                    !list.contains("generation_complete") || list["generation_complete"] != true) {
+                    continue;
+                }
+                const auto confirmed = readTurn(list["turn"], argSubmission, result.turnRevision);
+                if (!confirmed || !confirmed->progressive || confirmed->status != "ready") {
+                    continue;
+                }
+                bool allSpoken = true;
+                std::vector<std::string> ids;
+                for (const auto& line : list["speeches"]) {
+                    const auto* speechId = line.is_object() ? stringMember(line, "speech_id") : nullptr;
+                    const auto receipt = line.is_object() ? line.find("delivery") : line.end();
+                    if (!speechId || !validSpeechId(*speechId) || std::find(ids.begin(), ids.end(), *speechId) != ids.end() ||
+                        receipt == line.end() || !receipt->is_object()) {
+                        allSpoken = false;
+                        break;
+                    }
+                    const auto* deliveredId = stringMember(*receipt, "speech_id");
+                    const auto* deliveredTurn = stringMember(*receipt, "turn_id");
+                    const auto* deliveredStatus = stringMember(*receipt, "status");
+                    if (!deliveredId || *deliveredId != *speechId || !deliveredTurn || *deliveredTurn != id ||
+                        !deliveredStatus || *deliveredStatus != "spoken") {
+                        allSpoken = false;
+                        break;
+                    }
+                    ids.push_back(*speechId);
+                }
+                if (allSpoken) {
+                    view->speechStatus = "spoken";
+                }
             }
             shorten(pollStart, *view);
             outcome = terminalOutcome(*view, detail);

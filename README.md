@@ -1,11 +1,13 @@
 # CHIM 4 (SKSE plugin)
 
 `chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. It
-receives server notifications over a WebSocket and writes them to a log. Stage
-S5a adds fetching stored requests over HTTP and answering one read-only query,
-the player's location (see [Stored requests (S5a)](#stored-requests-s5a)). It
-has no UI, Papyrus, MCM, game hooks, actions, dialogue, database or save
-handling, changes nothing in the game, and needs no ESP.
+receives server notifications, fetches stored requests and supports guarded
+NPC chat with optional voiced replies. Prisma chat and a compact Master Menu
+reuse the CHIM 3.0 presentation with fresh 4.0 bindings. No ESP is required.
+
+See [S28: Prisma chat and Master Menu](docs/s28-prisma-shell.md) for the current
+scope, controls, verification and remaining in-game checks. Older milestone
+sections below describe the transport and request foundation.
 
 The repository also builds `chim_probe`, a small standalone program that runs
 the same connection code outside Skyrim.

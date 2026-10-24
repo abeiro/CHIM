@@ -139,6 +139,23 @@ namespace chim {
         return present(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argWait, true);
     }
 
+    // Display tags do not create an additional claim or speech delivery report.
+    PresentOutcome GameDialogueSource::presentNarrationTurn(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
+        const std::string& argSpeaker, const std::string& argText, const std::vector<DisplaySegment>& argSegments, bool argVoiced,
+        std::chrono::steady_clock::time_point argLocalDeadline, std::chrono::milliseconds argWait) {
+        if (!isChatTurn(argFences.turnId)) {
+            return {false, false, "INTERNAL_ERROR"};
+        }
+        return present(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argWait, argVoiced, false, argSegments);
+    }
+
+    // Subsequent line: retain the voice claim while still rechecking the target on the game thread.
+    PresentOutcome GameDialogueSource::presentSegment(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
+        const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argLocalDeadline,
+        std::chrono::milliseconds argWait) {
+        return present(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argWait, true, true);
+    }
+
     // Loaded game and no blocking Main Menu or loading screen, then the context
     // revision, then the turn revision.
     const char* GameDialogueSource::turnFenceFailure(const TurnFences& argFences) const {
@@ -235,6 +252,50 @@ namespace chim {
         if (const auto* location = player->GetCurrentLocation()) {
             snap.location = FormRef{ location->GetFormID(), ActorTargeting::formName(location) };
         }
+        // Read the engine's existing pick independently of the listener. The local
+        // smart pointer dies here; workers receive only bounded descriptive values.
+        auto* pick = RE::CrosshairPickData::GetSingleton();
+        const auto ref = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        if (ref && ref.get() != player && ref->GetFormID() != 0 && !ref->IsDisabled() && !ref->IsDeleted()
+            && ref->Is3DLoaded() && ref->GetParentCell() == cell) {
+            const auto* base = ref->GetBaseObject();
+            const char* formType = nullptr;
+            if (ref->As<RE::Actor>()) {
+                formType = "actor";
+            } else if (base) {
+                switch (base->GetFormType()) {
+                case RE::FormType::Door: formType = "door"; break;
+                case RE::FormType::Container: formType = "container"; break;
+                case RE::FormType::Weapon: formType = "weapon"; break;
+                case RE::FormType::Activator: formType = "activator"; break;
+                case RE::FormType::TalkingActivator: formType = "talking_activator"; break;
+                case RE::FormType::Armor: formType = "armor"; break;
+                case RE::FormType::Book: formType = "book"; break;
+                case RE::FormType::Ingredient: formType = "ingredient"; break;
+                case RE::FormType::Light: formType = "light"; break;
+                case RE::FormType::Misc: formType = "misc"; break;
+                case RE::FormType::Flora: formType = "flora"; break;
+                case RE::FormType::Furniture: formType = "furniture"; break;
+                case RE::FormType::Ammo: formType = "ammo"; break;
+                case RE::FormType::KeyMaster: formType = "key"; break;
+                case RE::FormType::AlchemyItem: formType = "alchemy_item"; break;
+                case RE::FormType::SoulGem: formType = "soul_gem"; break;
+                case RE::FormType::Static: formType = "static"; break;
+                case RE::FormType::MovableStatic: formType = "movable_static"; break;
+                case RE::FormType::Tree: formType = "tree"; break;
+                default: break;
+                }
+            }
+            if (formType) {
+                const char* displayName = ref->GetDisplayFullName();
+                std::size_t nameBytes = 0;
+                while (displayName && nameBytes < 1024 && displayName[nameBytes] != '\0') {
+                    ++nameBytes;
+                }
+                auto name = DisplayText::copy(displayName ? std::string_view(displayName, nameBytes) : std::string_view(), 256, true);
+                snap.crosshairTarget = CrosshairTarget{ ref->GetFormID(), ActorTargeting::textOrNull(name.c_str()), formType };
+            }
+        }
         return outcome;
     }
 
@@ -246,13 +307,17 @@ namespace chim {
     // made without the lock held. "presented" means the text was submitted to
     // the console and HUD queue, not that a frame showing it was rendered.
     PresentOutcome GameDialogueSource::presentDialogue(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
-        const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argDeadline, bool argVoiced) {
+        const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argDeadline, bool argVoiced, bool argContinuation, const std::vector<DisplaySegment>& argSegments) {
         PresentOutcome outcome;
         const auto     refuse = [&outcome](const char* argReason) {
             outcome.reason = argReason;
             return outcome;
         };
-        if (const char* fence = presentFenceFailure(argFences)) {
+        if (argContinuation) {
+            if (!memberState.gameLoaded() || GameState::menusBlock() || !memberContext.voiceCurrent(argFences.contextRevision, argFences.turnRevision)) {
+                return refuse("CONTEXT_CHANGED");
+            }
+        } else if (const char* fence = presentFenceFailure(argFences)) {
             return refuse(fence);
         }
         if (std::chrono::steady_clock::now() >= argDeadline) {
@@ -277,12 +342,12 @@ namespace chim {
         }
         // A chat turn is shown only in the panel that owns it, never on the HUD.
         if (isChatTurn(argFences.turnId)) {
-            return memberChat.present(argFences, argRid, argSpeaker, argText, argVoiced);
+            return memberChat.present(argFences, argRid, argSpeaker, argText, argVoiced, argContinuation, argSegments);
         }
         const auto speaker = DisplayText::copy(argSpeaker, 128);
         const auto consoleLine = DisplayText::copy(speaker + ": " + argText, MAX_CONSOLE_BYTES);
         const auto notification = DisplayText::copy(speaker + ": " + argText, MAX_NOTIFICATION_BYTES);
-        const auto claim = argVoiced ? memberContext.claimVoicedPresentation(argFences.contextRevision, argFences.turnRevision)
+        const auto claim = argVoiced ? memberContext.claimVoicedPresentation(argFences.contextRevision, argFences.turnRevision, argContinuation)
                                      : memberContext.claimPresentation(argFences.contextRevision, argFences.turnRevision);
         switch (claim) {
         case GameContext::Claim::CLAIMED:
@@ -306,10 +371,10 @@ namespace chim {
     // stack; the source itself lives for the whole process.
     PresentOutcome GameDialogueSource::present(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
         const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argLocalDeadline,
-        std::chrono::milliseconds argWait, bool argVoiced) {
+        std::chrono::milliseconds argWait, bool argVoiced, bool argContinuation, const std::vector<DisplaySegment>& argSegments) {
         PresentOutcome outcome;
-        const auto     present = [this, argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argVoiced]() {
-            return presentDialogue(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argVoiced);
+        const auto     present = [this, argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argVoiced, argContinuation, argSegments]() {
+            return presentDialogue(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argVoiced, argContinuation, argSegments);
         };
         switch (memberTasks.run(present, argWait, outcome)) {
         case GameTaskStatus::DONE:

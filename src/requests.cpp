@@ -1,14 +1,19 @@
 // Implements RequestHandler: validates server notifications, keeps the local turn
 // fences and runs the request worker that fetches stored requests and dialogue
 // turns, captures game data, presents replies and posts each outcome with bounded retries.
+// With an action adapter installed it also registers actions once per accepted context and
+// claims each notified action exactly once.
 
 #include "requests.h"
 
+#include "features/actions/ActionSource.h"
+#include "chat.h"
 #include "json_http.h"
 #include "voice.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 #include <exception>
 #include <string>
@@ -48,6 +53,49 @@ namespace chim {
         constexpr std::uint64_t MAX_REVISION = 9007199254740991ULL;
         constexpr std::size_t MAX_REPLY_BYTES = 2048;
         constexpr std::size_t MAX_NAME_BYTES = 1024;
+        // S37 actions: the part of the server's result budget kept for the one result POST. An
+        // action may start only until the budget minus this reserve.
+        constexpr auto        ACTION_RESULT_RESERVE = HTTP_MAX_TIMEOUT;
+        constexpr auto        BINDING_CAPTURE_WAIT = CAPTURE_WAIT;
+        // Longest the worker waits for an adapter's execution, never past the start deadline.
+        constexpr auto        ACTION_EXECUTE_WAIT = CAPTURE_WAIT;
+        // A registration tries a timed-out capture, and a failed or 5xx post of the same bytes,
+        // at most this many times each.
+        constexpr int         MAX_REGISTER_ATTEMPTS = 2;
+        // Action work cannot be interrupted once the worker starts it, so each item is bounded:
+        // - action.ready: one claim (HTTP_MAX_TIMEOUT), one execution (ACTION_EXECUTE_WAIT plus
+        //   the adapter's game-task grace, 1 s in the plugin) and one result post (HTTP_MAX_TIMEOUT),
+        //   about 9 s;
+        // - registration: two captures (BINDING_CAPTURE_WAIT plus grace each), two posts
+        //   (HTTP_MAX_TIMEOUT each) and one RESULT_POST_BACKOFF, about 12.3 s.
+        // Query and dialogue work queued meanwhile runs next, before any other action work.
+        // Cancellation never waits for the worker: it is applied on the receive thread.
+        constexpr std::size_t MAX_QUEUED_ACTION_READY = 1;
+
+        // Ends a claimed action's ledger entry on every exit path, including an exception, so
+        // the entry is not left claiming or running for the rest of the load. Finishing only
+        // stops the ID being claimed again; it does not undo anything the action did.
+        class LedgerFinish {
+        public:
+            // Remembers the entry to finish.
+            LedgerFinish(ActionLedger& argLedger, std::string argActionId) : memberLedger(argLedger), memberActionId(std::move(argActionId)) {}
+
+            // Finishes the entry; a failure here cannot be reported further and is ignored.
+            ~LedgerFinish() {
+                try {
+                    memberLedger.finish(memberActionId, std::chrono::steady_clock::now());
+                } catch (...) {
+                    // The entry stays claiming or running, which only refuses that ID until the next load.
+                }
+            }
+
+            LedgerFinish(const LedgerFinish&) = delete;
+            LedgerFinish& operator=(const LedgerFinish&) = delete;
+
+        private:
+            ActionLedger& memberLedger;
+            std::string   memberActionId;
+        };
 
         // A URL authority (host and optional port) limited to the characters a host name or IP literal uses.
         bool validAuthority(std::string_view argAuthority) {
@@ -364,6 +412,8 @@ namespace chim {
             return true;
         }
         memberStopping = false;
+        // A fresh flag, so a task still holding the flag of an earlier run keeps seeing its stop.
+        memberActionStop = std::make_shared<std::atomic<bool>>(false);
         try {
             // The thread entry catches any exception escaping run(); recovery can still
             // terminate in MSVC Debug builds (see abandonAfterAbort). An
@@ -373,6 +423,7 @@ namespace chim {
                     run();
                 } catch (...) {
                     memberStopping = true;
+                    memberActionStop->store(true);
                     memberLog.writeFailure("request_worker_aborted", {}, {}, std::current_exception());
                     abandonAfterAbort();
                 }
@@ -394,29 +445,63 @@ namespace chim {
             std::lock_guard lock(memberQueueMutex);
             memberStopping = true;
         }
+        memberActionStop->store(true);
         memberQueueCv.notify_all();
         memberWorker.join();
         memberLog.write("request_worker_stopped");
     }
 
-    // Adds work to the bounded queue and wakes the worker. When the worker is stopping or
-    // aborted, or the queue is full, the new item is dropped with a log line.
+    // Adds work to the bounded queue and wakes the worker. Query and dialogue items share
+    // MAX_QUEUED_WORK slots; action items have their own: one action.ready (a second one is
+    // dropped, never claimed) and one registration (a newer one replaces the queued one,
+    // which could only be skipped as stale). When the worker is stopping or aborted, or the
+    // item's lane is full, the new item is dropped with a log line.
     void RequestHandler::enqueue(WorkItem argItem) {
-        bool stopping = false;
+        const std::string id = argItem.id;
+        const WorkKind    kind = argItem.kind;
+        bool              stopping = false;
+        bool              replaced = false;
         {
             std::lock_guard lock(memberQueueMutex);
             stopping = memberStopping;
-            if (!stopping && memberQueue.size() < MAX_QUEUED_WORK) {
-                memberQueue.push_back(std::move(argItem));
+            const auto sameKind = [kind](const WorkItem& argQueued) { return argQueued.kind == kind; };
+            if (!stopping && kind == WorkKind::ACTION_REGISTER) {
+                const auto queued = std::find_if(memberQueue.begin(), memberQueue.end(), sameKind);
+                replaced = queued != memberQueue.end();
+                if (replaced) {
+                    *queued = std::move(argItem);
+                } else {
+                    memberQueue.push_back(std::move(argItem));
+                }
                 memberQueueCv.notify_one();
-                return;
+            } else if (!stopping && kind == WorkKind::ACTION_READY) {
+                if (static_cast<std::size_t>(std::count_if(memberQueue.begin(), memberQueue.end(), sameKind)) < MAX_QUEUED_ACTION_READY) {
+                    memberQueue.push_back(std::move(argItem));
+                    memberQueueCv.notify_one();
+                    return;
+                }
+            } else if (!stopping) {
+                const auto queuedWork = std::count_if(memberQueue.begin(), memberQueue.end(), [](const WorkItem& argQueued) {
+                    return argQueued.kind != WorkKind::ACTION_READY && argQueued.kind != WorkKind::ACTION_REGISTER;
+                });
+                if (static_cast<std::size_t>(queuedWork) < MAX_QUEUED_WORK) {
+                    memberQueue.push_back(std::move(argItem));
+                    memberQueueCv.notify_one();
+                    return;
+                }
             }
         }
         if (stopping) {
-            memberLog.write("work_rejected", "id=" + argItem.id + " reason=worker_stopped");
-            return;
+            memberLog.write("work_rejected", "id=" + id + " reason=worker_stopped");
+        } else if (kind == WorkKind::ACTION_REGISTER) {
+            if (replaced) {
+                memberLog.write("action_register_superseded", "id=" + id + " reason=replaced_queued_registration");
+            }
+        } else if (kind == WorkKind::ACTION_READY) {
+            memberLog.write("action_rejected", "action_id=" + id + " reason=action_slot_busy");
+        } else {
+            memberLog.write("work_queue_full", "id=" + id + " queued=" + std::to_string(MAX_QUEUED_WORK));
         }
-        memberLog.write("work_queue_full", "id=" + argItem.id + " queued=" + std::to_string(MAX_QUEUED_WORK));
     }
 
     // Worker loop: waits for work and runs one item at a time, logging any
@@ -426,16 +511,45 @@ namespace chim {
             WorkItem item;
             {
                 std::unique_lock lock(memberQueueMutex);
-                memberQueueCv.wait(lock, [this]() { return memberStopping.load() || !memberQueue.empty(); });
+                if (memberProgressive) {
+                    memberQueueCv.wait_until(lock, memberNextSegmentPoll, [this]() { return memberStopping.load() || !memberQueue.empty(); });
+                } else {
+                    memberQueueCv.wait(lock, [this]() { return memberStopping.load() || !memberQueue.empty(); });
+                }
                 if (memberStopping) {
+                    lock.unlock();
+                    endSegments(false, "shutdown");
                     return;
                 }
-                item = std::move(memberQueue.front());
-                memberQueue.pop_front();
+                if (memberQueue.empty()) {
+                    lock.unlock();
+                    try {
+                        pollSegments();
+                    } catch (...) {
+                        endSegments(false, "playback_failed");
+                        memberLog.writeFailure("segments_error", {}, {}, std::current_exception());
+                    }
+                    memberNextSegmentPoll = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+                    continue;
+                }
+                // Query and dialogue work first, in arrival order; action work only when none is waiting.
+                auto next = std::find_if(memberQueue.begin(), memberQueue.end(), [](const WorkItem& argQueued) {
+                    return argQueued.kind != WorkKind::ACTION_READY && argQueued.kind != WorkKind::ACTION_REGISTER;
+                });
+                if (next == memberQueue.end()) {
+                    next = memberQueue.begin();
+                }
+                item = std::move(*next);
+                memberQueue.erase(next);
             }
             try {
                 process(item);
+                if (memberProgressive && std::chrono::steady_clock::now() >= memberNextSegmentPoll) {
+                    pollSegments();
+                    memberNextSegmentPoll = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+                }
             } catch (...) {
+                endSegments(false, "playback_failed");
                 memberLog.writeFailure("request_handler_error", "id=", item.id, std::current_exception());
             }
         }
@@ -471,6 +585,7 @@ namespace chim {
                     // The line could not be built; the item is dropped either way.
                 }
             }
+            endSegments(false, "playback_failed");
         } catch (...) {
             memberStopping = true;
             memberLog.writeFailure("request_recovery_error", {}, {}, std::current_exception());
@@ -488,6 +603,15 @@ namespace chim {
             break;
         case WorkKind::TURN_REPLY:
             handleTurnReply(argItem);
+            break;
+        case WorkKind::TURN_SEGMENTS:
+            beginSegments(argItem);
+            break;
+        case WorkKind::ACTION_READY:
+            handleActionReady(argItem.action);
+            break;
+        case WorkKind::ACTION_REGISTER:
+            registerActions(argItem.context);
             break;
         }
     }
@@ -519,6 +643,30 @@ namespace chim {
             // The load context is copied here, before any HTTP, so a load that
             // starts during the fetch makes the later capture fail with LOAD_CHANGED.
             enqueue({ WorkKind::REQUEST, *requestId, argClientId, memberLocation.loadContext(), {} });
+            return;
+        }
+        if (*event == "action.ready") {
+            // A notification only names an action; the worker decides whether to claim it.
+            ActionReady ready;
+            const auto  refusal = ActionProtocol::parseReady(argDataJson, ready);
+            if (!refusal.empty()) {
+                memberLog.write("action_rejected", "reason=" + refusal);
+                return;
+            }
+            if (!memberActions) {
+                memberLog.write("action_rejected", "action_id=" + ready.actionId + " reason=actions_disabled");
+                return;
+            }
+            if (ready.instanceId != memberContext.instanceId()) {
+                memberLog.write("action_rejected", "action_id=" + ready.actionId + " reason=wrong_game_instance");
+                return;
+            }
+            WorkItem item;
+            item.kind = WorkKind::ACTION_READY;
+            item.id = ready.actionId;
+            item.clientId = argClientId;
+            item.action = std::move(ready);
+            enqueue(std::move(item));
             return;
         }
         if (*event != "dialogue.turn" && *event != "dialogue.cancel") {
@@ -570,11 +718,29 @@ namespace chim {
             enqueue({ WorkKind::TURN_CAPTURE, fences.turnId, argClientId, {}, fences });
             return;
         }
+        if (*phase == "segments") {
+            enqueue({ WorkKind::TURN_SEGMENTS, fences.turnId, argClientId, {}, fences });
+            return;
+        }
         if (*phase == "reply") {
             enqueue({ WorkKind::TURN_REPLY, fences.turnId, argClientId, {}, fences });
             return;
         }
         memberLog.write("turn_rejected", fields + " reason=unknown_phase");
+    }
+
+    // Context publisher thread: queues the one registration of an accepted ready context.
+    // Without an action adapter nothing is queued, so the plain path costs nothing.
+    void RequestHandler::onContextPublished(const ContextSnapshot& argContext) {
+        if (!memberActions || !argContext.ready) {
+            return;
+        }
+        WorkItem item;
+        item.kind = WorkKind::ACTION_REGISTER;
+        item.id = "action_register#" + std::to_string(argContext.revision);
+        item.clientId = argContext.clientId;
+        item.context = argContext;
+        enqueue(std::move(item));
     }
 
     // True when the key is in the recent-ID cache (worker only).
@@ -602,6 +768,9 @@ namespace chim {
         // never captures or presents again; the server stores the first and
         // answers an identical repeat as a duplicate.
         for (int attempt = 1;; ++attempt) {
+            if (memberStopping || std::chrono::steady_clock::now() >= argDeadline) {
+                return { false, 0 };
+            }
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(argDeadline - std::chrono::steady_clock::now());
             // A zero max timeout would mean unbounded in cpp-httplib, so at least 1 ms.
             auto       client = makeApiClient(memberApiBase, (std::max)(std::chrono::milliseconds(1), (std::min)(std::chrono::milliseconds(HTTP_MAX_TIMEOUT), left)));
@@ -880,6 +1049,19 @@ namespace chim {
             outcome.errorMessage = "the game context changed after the capture";
         }
 
+        if (outcome.errorCode.empty()) {
+            const auto ctx = memberContext.snapshot();
+            auto plugin = outcome.snapshot.provenance.plugin;
+            std::transform(plugin.begin(), plugin.end(), plugin.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            const json actors = json::array({{{"rid", formIdHex(outcome.snapshot.rid)}, {"plugin", plugin},
+                {"local_form_id", localIdHex(outcome.snapshot.provenance.localFormId)}}});
+            const auto approval = ctx.revision == fences.contextRevision ? approveActors(ctx, dumpJson(actors), fences.turnId, localDeadline) : std::nullopt;
+            if (!approval || approval->size() != 1) {
+                outcome = {};
+                outcome.errorCode = "ACTOR_NOT_APPROVED";
+                outcome.errorMessage = "activation was refused or could not be confirmed";
+            }
+        }
         json body = {
             { "client_id", argItem.clientId },
             { "game_instance_id", fences.instanceId },
@@ -910,6 +1092,13 @@ namespace chim {
             if (s.voiceType && validVoiceType(*s.voiceType)) {
                 body["snapshot"]["target"]["voice_type"] = *s.voiceType;
             }
+            body["snapshot"]["crosshair_target"] = nullptr;
+            if (s.crosshairTarget) {
+                const auto& crosshair = *s.crosshairTarget;
+                body["snapshot"]["crosshair_target"] = {
+                    { "rid", formIdHex(crosshair.rid) }, { "name", optionalText(crosshair.name) }, { "form_type", crosshair.formType },
+                };
+            }
             summary += " status=captured plugin=" + escapeControls(s.provenance.plugin) + " local_form_id=" + localIdHex(s.provenance.localFormId);
         } else {
             body["status"] = "failed";
@@ -920,6 +1109,11 @@ namespace chim {
         const auto submitted = parseBoundedJson(serialized);
         postWithRetry("/api/v1/game/dialogue/turns/" + fences.turnId + "/snapshot", serialized, localDeadline, "turn_snapshot", summary,
             [&](const json& argAck) { return acknowledgesSnapshot(argAck, fences, submitted); });
+        // Follow from capture as well as notification, so a missed line-ready hint cannot stall playback.
+        const auto* mode = stringMember(doc, "speech_mode");
+        if (mode && *mode == "segments_v1" && outcome.errorCode.empty()) {
+            beginSegments(argItem);
+        }
     }
 
     // Reply phase of a dialogue turn: checks the ledger and the local fences, fetches and
@@ -929,6 +1123,9 @@ namespace chim {
     void RequestHandler::handleTurnReply(const WorkItem& argItem) {
         const auto& fences = argItem.fences;
         const auto  fields = fenceFields(fences);
+        if (fences.turnRevision <= memberSegmentFloor) {
+            return; // segmented replies own their own presentation and receipt lifecycle
+        }
         // The ledger decides duplicates before any fence, so a reply that was
         // already presented is never shown again nor reported as superseded.
         ledgerSync();
@@ -977,6 +1174,11 @@ namespace chim {
         const auto reject = [&](const std::string& argReason) {
             memberLog.write("turn_reply_rejected", fields + " reason=" + argReason);
         };
+        const auto* mode = doc.is_object() ? stringMember(doc, "speech_mode") : nullptr;
+        if (mode && *mode == "segments_v1") {
+            beginSegments(argItem);
+            return;
+        }
         if (!doc.is_object()) {
             reject("malformed_json");
             return;
@@ -1031,6 +1233,34 @@ namespace chim {
             reject("malformed_reply");
             return;
         }
+        std::vector<DisplaySegment> displaySegments;
+        const auto format = doc.find("presentation_format");
+        const auto segments = reply->find("segments");
+        const bool voicedNarration = format != doc.end() && format->is_string() && *format == "narration_voice_v1";
+        const bool narration = voicedNarration || (format != doc.end() && format->is_string() && *format == "narration_text_v1");
+        const auto requestedFormat = doc.find("requested_presentation_format");
+        const auto speechMode = doc.find("speech_mode");
+        if (voicedNarration && (requestedFormat == doc.end() || !requestedFormat->is_string() || *requestedFormat != "narration_voice_v1"
+            || (speechMode != doc.end() && (!speechMode->is_string() || *speechMode != "single")))) {
+            reject("invalid_narration_audio");
+            return;
+        }
+        if (format != doc.end() && (!format->is_string() || (*format != "plain" && !narration))) {
+            reject("invalid_presentation_format");
+            return;
+        }
+        if (narration != (segments != reply->end())) {
+            reject("invalid_narration_display");
+            return;
+        }
+        if (narration) {
+            auto checked = readNarrationDisplay(dumpJson(*segments), *text);
+            if (!checked) {
+                reject("invalid_narration_display");
+                return;
+            }
+            displaySegments = std::move(*checked);
+        }
         const auto expiresMs = expiryMember(doc);
         if (expiresMs < 0) {
             reject("invalid_expiry");
@@ -1049,9 +1279,13 @@ namespace chim {
         // state are checked here, before anything is presented or downloaded.
         std::optional<VoiceJob> voice;
         const auto              speechIt = reply->find("speech");
+        if (voicedNarration && (speechIt == reply->end() || speechIt->is_null())) {
+            reject("missing_narration_audio");
+            return;
+        }
         if (speechIt != reply->end() && !speechIt->is_null()) {
             VoiceJob job;
-            if (!readSpeechMeta(*speechIt, job.speech)) {
+            if (!readSpeechMeta(*speechIt, job.speech, voicedNarration)) {
                 reject("malformed_speech");
                 return;
             }
@@ -1095,8 +1329,13 @@ namespace chim {
         PresentOutcome outcome;
         try {
             const auto wait = (std::min)(std::chrono::milliseconds(CAPTURE_WAIT), remaining);
-            outcome = voice ? memberDialogue.presentVoicedTurn(fences, rid, expected, *speaker, *text, localDeadline, wait)
-                            : memberDialogue.presentTurn(fences, rid, expected, *speaker, *text, localDeadline, wait);
+            if (narration) {
+                outcome = memberDialogue.presentNarrationTurn(fences, rid, expected, *speaker, *text, displaySegments, voice.has_value(), localDeadline, wait);
+            } else if (voice) {
+                outcome = memberDialogue.presentVoicedTurn(fences, rid, expected, *speaker, *text, localDeadline, wait);
+            } else {
+                outcome = memberDialogue.presentTurn(fences, rid, expected, *speaker, *text, localDeadline, wait);
+            }
         } catch (const std::exception&) {
             outcome = {};
             outcome.unknown = true;
@@ -1129,6 +1368,261 @@ namespace chim {
         } else {
             memberLog.write("turn_not_presented", fields + " reason=" + outcome.reason);
             finishReply(fences, Presentation::NOT_PRESENTED, outcome.reason);
+        }
+    }
+
+    // One current sequence; the monotonic floor prevents late hints from restarting uncertain playback.
+    void RequestHandler::beginSegments(const WorkItem& argItem) {
+        if (!memberVoice || argItem.fences.turnRevision <= memberSegmentFloor ||
+            !memberContext.isCurrent(argItem.fences.contextRevision) ||
+            memberContext.turnState(argItem.fences.turnRevision) != TurnState::ACTIVE) {
+            return;
+        }
+        endSegments(false, "cancelled");
+        memberSegmentFloor = argItem.fences.turnRevision;
+        ProgressiveTurn turn;
+        turn.item = argItem;
+        turn.loadGeneration = memberContext.snapshot().loadGeneration;
+        turn.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
+        memberProgressive = std::move(turn);
+        memberNextSegmentPoll = std::chrono::steady_clock::now();
+    }
+
+    // Stop audio first, then release the retained game/chat ownership. No additional receipt is invented.
+    void RequestHandler::endSegments(bool argSpoken, const std::string& argReason) {
+        if (!memberProgressive) {
+            return;
+        }
+        auto turn = std::move(*memberProgressive);
+        memberProgressive.reset();
+        if (!argSpoken) {
+            memberContext.cancelTurn(turn.item.fences.turnRevision);
+            memberVoice->cancelTurn(turn.item.fences.turnId, argReason);
+        }
+        if (turn.lastJob) {
+            memberVoice->endSequence(*turn.lastJob, argSpoken, argReason);
+        }
+        memberLog.write("segments_ended", fenceFields(turn.item.fences) + " spoken=" + (argSpoken ? "1" : "0") + " reason=" + argReason);
+        if (!argSpoken) {
+            // Best effort with the original fences. A lost response never restarts the sequence.
+            auto client = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
+            const auto response = client.Post("/api/v1/dialogue/cancel", dumpJson({
+                { "turn_id", turn.item.fences.turnId }, { "client_id", turn.item.clientId },
+                { "game_instance_id", turn.item.fences.instanceId }, { "context_revision", turn.item.fences.contextRevision },
+                { "load_generation", turn.loadGeneration }
+            }), "application/json");
+            memberLog.write("segments_cancel_attempted", "turn_id=" + turn.item.fences.turnId + " http_status=" +
+                std::to_string(response ? response->status : 0));
+        }
+    }
+
+    // Poll one bounded list, validate the whole prefix, then dispatch at most one new line.
+    // Server receipts and the local ticket must agree before moving forward; retrieval is never acknowledgement.
+    void RequestHandler::pollSegments() {
+        if (!memberProgressive) {
+            return;
+        }
+        auto& sequence = *memberProgressive;
+        const auto& item = sequence.item;
+        const auto& fences = item.fences;
+        const auto ctx = memberContext.snapshot();
+        if (!memberContext.isCurrent(fences.contextRevision) || ctx.clientId != item.clientId ||
+            (!sequence.presented && memberContext.turnState(fences.turnRevision) != TurnState::ACTIVE) ||
+            (sequence.presented && !memberContext.voiceCurrent(fences.contextRevision, fences.turnRevision))) {
+            endSegments(false, "context_changed");
+            return;
+        }
+        const auto fetchStart = std::chrono::steady_clock::now();
+        if (fetchStart >= sequence.deadline) {
+            endSegments(false, "playback_failed");
+            return;
+        }
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(sequence.deadline - fetchStart);
+        auto client = makeApiClient(memberApiBase, (std::max)(std::chrono::milliseconds(1), (std::min)(remaining, HTTP_MAX_TIMEOUT)));
+        const auto path = "/api/v1/dialogue/turns/" + fences.turnId;
+        const auto response = client.Get(path);
+        if (!response || transientStatus(response->status)) {
+            return;
+        }
+        auto turn = parseBoundedJson(response->body);
+        const auto matches = [&](const json& argTurn) {
+            std::uint32_t generation = 0;
+            return argTurn.is_object() && argTurn.value("schema", std::string()) == TURN_SCHEMA &&
+                argTurn.value("turn_id", std::string()) == fences.turnId &&
+                argTurn.value("client_id", std::string()) == item.clientId &&
+                argTurn.value("game_instance_id", std::string()) == fences.instanceId &&
+                argTurn.value("speech_mode", std::string()) == "segments_v1" &&
+                revisionMember(argTurn, "context_revision") == fences.contextRevision &&
+                revisionMember(argTurn, "turn_revision") == fences.turnRevision &&
+                uint32Member(argTurn, "load_generation", generation) && generation == sequence.loadGeneration && generation == ctx.loadGeneration;
+        };
+        if (response->status != 200 || !matches(turn)) {
+            endSegments(false, "playback_failed");
+            return;
+        }
+        const auto status = turn.value("status", std::string());
+        if (status == "queued" || status == "capture_pending") {
+            return;
+        }
+        if (status != "generating" && status != "ready") {
+            endSegments(false, "cancelled");
+            return;
+        }
+        const auto listResponse = client.Get(path + "/speeches");
+        if (!listResponse || transientStatus(listResponse->status)) {
+            return;
+        }
+        const auto list = parseBoundedJson(listResponse->body);
+        if (listResponse->status != 200 || !list.is_object() || !list.contains("turn") || !matches(list["turn"]) ||
+            !list.contains("generation_complete") || !list["generation_complete"].is_boolean() ||
+            !list.contains("speeches") || !list["speeches"].is_array() || list["speeches"].size() > 8) {
+            endSegments(false, "playback_failed");
+            return;
+        }
+        turn = list["turn"];
+        const bool complete = list["generation_complete"].get<bool>();
+        if (turn.value("status", std::string()) != (complete ? "ready" : "generating")) {
+            endSegments(false, "playback_failed");
+            return;
+        }
+        const auto& lines = list["speeches"];
+        std::vector<std::string> descriptions;
+        std::vector<SpeechMeta> metadata;
+        std::vector<std::string> deliveries;
+        std::size_t textBytes = 0;
+        std::size_t textCharacters = 0;
+        for (const auto& line : lines) {
+            if (!line.is_object() || !line.contains("text") || !line["text"].is_string() || !line.contains("delivery")) {
+                endSegments(false, "invalid_audio");
+                return;
+            }
+            auto audio = line;
+            audio["content_type"] = "audio/wav"; // segments_v1 defines PCM WAV; bytes are independently checked before playing
+            SpeechMeta meta;
+            const auto text = line["text"].get<std::string>();
+            textBytes += text.size();
+            textCharacters += static_cast<std::size_t>(std::count_if(text.begin(), text.end(), [](unsigned char c) { return (c & 0xC0) != 0x80; }));
+            if (!readSpeechMeta(audio, meta) || !validChatText(text) || textBytes > 1600 || textCharacters > 400 ||
+                std::any_of(metadata.begin(), metadata.end(), [&](const SpeechMeta& argMeta) { return argMeta.speechId == meta.speechId; })) {
+                endSegments(false, "invalid_audio");
+                return;
+            }
+            std::string delivery;
+            if (!line["delivery"].is_null()) {
+                const auto& receipt = line["delivery"];
+                if (!receipt.is_object() || receipt.value("speech_id", std::string()) != meta.speechId ||
+                    receipt.value("turn_id", std::string()) != fences.turnId) {
+                    endSegments(false, "playback_failed");
+                    return;
+                }
+                delivery = receipt.value("status", std::string());
+                if (delivery != "spoken" && delivery != "not_spoken") {
+                    endSegments(false, "playback_failed");
+                    return;
+                }
+            }
+            audio.erase("delivery");
+            descriptions.push_back(dumpJson(audio));
+            metadata.push_back(std::move(meta));
+            deliveries.push_back(std::move(delivery));
+        }
+        if (descriptions.size() < sequence.lines.size() || !std::equal(sequence.lines.begin(), sequence.lines.end(), descriptions.begin()) ||
+            (complete && lines.empty())) {
+            endSegments(false, "playback_failed");
+            return;
+        }
+        sequence.lines = std::move(descriptions);
+        if (sequence.ticket) {
+            if (!sequence.ticket->ended()) {
+                return;
+            }
+            if (!sequence.ticket->spoken()) {
+                endSegments(false, sequence.ticket->reason());
+                return;
+            }
+            if (sequence.completed < metadata.size() && sequence.ticket->job().speech.speechId == metadata[sequence.completed].speechId) {
+                if (deliveries[sequence.completed].empty()) {
+                    return; // the bounded receipt retries may still be running; never replay
+                }
+                if (deliveries[sequence.completed] != "spoken") {
+                    endSegments(false, "playback_failed");
+                    return;
+                }
+                ++sequence.completed;
+            }
+        }
+        for (std::size_t index = 0; index < sequence.completed; ++index) {
+            if (deliveries[index] != "spoken") {
+                endSegments(false, "playback_failed");
+                return;
+            }
+        }
+        if (complete && sequence.completed == lines.size()) {
+            endSegments(true, {});
+            return;
+        }
+        const auto expires = expiryMember(turn);
+        if (expires <= 0) {
+            endSegments(false, "playback_failed");
+            return;
+        }
+        sequence.deadline = (std::min)(sequence.deadline, fetchStart + std::chrono::milliseconds(expires));
+        if (sequence.completed == lines.size()) {
+            return; // more model/TTS work is still pending
+        }
+        // A receipt without our own playback record is uncertain, not permission to skip/replay.
+        for (std::size_t index = 0; index < deliveries.size(); ++index) {
+            if ((index < sequence.completed && deliveries[index] != "spoken") ||
+                (index >= sequence.completed && !deliveries[index].empty())) {
+                endSegments(false, "playback_failed");
+                return;
+            }
+        }
+        const auto target = turn.find("target");
+        const auto* ridText = stringMember(turn, "target_rid");
+        const auto* plugin = target != turn.end() && target->is_object() ? stringMember(*target, "plugin") : nullptr;
+        const auto* local = plugin ? stringMember(*target, "local_form_id") : nullptr;
+        const auto* speaker = plugin ? stringMember(*target, "name") : nullptr;
+        std::uint32_t rid = 0;
+        if (!ridText || !parseRid(*ridText, rid) || !plugin || plugin->empty() || !local || local->size() != 6 ||
+            !std::all_of(local->begin(), local->end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'); }) ||
+            !speaker || speaker->empty() || speaker->size() > MAX_NAME_BYTES) {
+            endSegments(false, "target_unavailable");
+            return;
+        }
+        const auto identity = dumpJson(json{ { "rid", *ridText }, { "target", *target } });
+        if (!sequence.target.empty() && sequence.target != identity) {
+            endSegments(false, "target_unavailable");
+            return;
+        }
+        sequence.target = identity;
+        VoiceJob job;
+        job.fences = fences;
+        job.clientId = item.clientId;
+        job.loadGeneration = ctx.loadGeneration;
+        job.rid = rid;
+        job.provenance = { *plugin, static_cast<std::uint32_t>(std::stoul(*local, nullptr, 16)) };
+        job.speech = metadata[sequence.completed];
+        job.deadline = sequence.deadline;
+        job.progressive = true;
+        if (memberVoice->seen(job.speech.speechId)) {
+            endSegments(false, "playback_failed");
+            return;
+        }
+        const auto text = lines[sequence.completed]["text"].get<std::string>();
+        sequence.lastJob = std::make_shared<VoiceJob>(job);
+        const auto outcome = sequence.presented
+            ? memberDialogue.presentSegment(fences, rid, job.provenance, *speaker, text, sequence.deadline, CAPTURE_WAIT)
+            : memberDialogue.presentVoicedTurn(fences, rid, job.provenance, *speaker, text, sequence.deadline, CAPTURE_WAIT);
+        if (!outcome.presented && !outcome.unknown) {
+            memberVoice->refuse(job, voiceRefusalReason(outcome.reason));
+            endSegments(false, voiceRefusalReason(outcome.reason));
+            return;
+        }
+        sequence.presented = true;
+        sequence.ticket = memberVoice->dispatch(std::move(job));
+        if (!sequence.ticket) {
+            endSegments(false, "playback_failed");
         }
     }
 
@@ -1182,6 +1676,367 @@ namespace chim {
         }
         if (argOutcome != Presentation::UNKNOWN) {
             reportPresentation(argFences, argOutcome == Presentation::PRESENTED, argReason);
+        }
+    }
+
+    // ----- S37: native actions -----
+
+    // Confirm captured physical identities before dialogue or capability registration.
+    std::optional<std::vector<std::string>> RequestHandler::approveActors(const ContextSnapshot& argContext, const std::string& argActors,
+        const std::string& argRequestId, std::chrono::steady_clock::time_point argDeadline) {
+        // Reuse the bounded registration lane and HTTP retry budget. Approval never means a game action ran.
+        const auto current = [&]() {
+            const auto now = memberContext.snapshot();
+            return !memberStopping && now.ready && now.clientId == argContext.clientId && now.revision == argContext.revision
+                && now.loadGeneration == argContext.loadGeneration;
+        };
+        if (!current() || std::chrono::steady_clock::now() >= argDeadline) {
+            return std::nullopt;
+        }
+        auto actors = parseBoundedJson(argActors);
+        if (!actors.is_array() || actors.empty() || actors.size() > 32) {
+            return std::nullopt;
+        }
+        for (auto& actor : actors) {
+            if (!actor.is_object() || !actor.contains("plugin") || !actor["plugin"].is_string()) {
+                return std::nullopt;
+            }
+            auto plugin = actor["plugin"].get<std::string>();
+            std::transform(plugin.begin(), plugin.end(), plugin.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            actor["plugin"] = plugin;
+        }
+        const json request = {{"request_id", argRequestId}, {"game_instance_id", memberContext.instanceId()},
+            {"client_id", argContext.clientId}, {"context_revision", argContext.revision}, {"load_generation", argContext.loadGeneration},
+            {"operation", "discover"}, {"actors", actors}};
+        std::vector<std::string> approved;
+        const auto result = postWithRetry("/api/v1/game/characters/activation", dumpJson(request), argDeadline, "actor_activation",
+            "request_id=" + argRequestId, [&](const json& ack) {
+                if (!ack.is_object() || !ack.contains("actors") || !ack["actors"].is_array() || ack["actors"].size() != actors.size()) {
+                    return false;
+                }
+                for (const auto* key : {"request_id", "game_instance_id", "client_id", "context_revision", "load_generation"}) {
+                    if (!ack.contains(key) || ack[key] != request[key]) {
+                        return false;
+                    }
+                }
+                std::vector<std::string> seen;
+                for (const auto& actor : ack["actors"]) {
+                    if (!actor.is_object() || !actor.contains("approved") || !actor["approved"].is_boolean()
+                        || !actor.contains("rid") || !actor["rid"].is_string()) {
+                        return false;
+                    }
+                    if (!actor.contains("revision") || !actor["revision"].is_number_unsigned() || actor["revision"].get<std::uint64_t>() == 0
+                        || !actor.contains("preference") || !actor.contains("reason")
+                        || (actor["approved"].get<bool>() && (actor["reason"] != "approved"
+                            || (actor["preference"] != "automatic" && actor["preference"] != "always_enabled")))
+                        || (!actor["approved"].get<bool>() && (actor["reason"] != "excluded" || actor["preference"] != "excluded"))) {
+                        return false;
+                    }
+                    const auto rid = actor["rid"].get<std::string>();
+                    if (std::find(seen.begin(), seen.end(), rid) != seen.end()) {
+                        return false;
+                    }
+                    const auto match = std::find_if(actors.begin(), actors.end(), [&](const json& sent) {
+                        return sent["rid"] == actor["rid"] && actor.contains("plugin") && sent["plugin"] == actor["plugin"]
+                            && actor.contains("local_form_id") && sent["local_form_id"] == actor["local_form_id"];
+                    });
+                    if (match == actors.end()) {
+                        return false;
+                    }
+                    seen.push_back(rid);
+                    if (actor["approved"].get<bool>()) {
+                        approved.push_back(rid);
+                    }
+                }
+                return true;
+            });
+        if (!result.acknowledged || !current() || std::chrono::steady_clock::now() >= argDeadline) {
+            return std::nullopt;
+        }
+        return approved;
+    }
+
+    // Runs once per exact context the server accepted, and only while that context is still
+    // the local one before and after the adapter's capture. Bindings the server would refuse
+    // are left out one by one with a logged reason. A capture the game thread did not run in
+    // time, and a post lost in transport or answered with a 5xx, are tried once more while
+    // the context is still current; a retried post sends the same bytes, which the server
+    // answers as a duplicate if the first one was stored. Any other failure, or a second one,
+    // leaves this context unregistered, so none of its actions is claimed, and the next
+    // accepted context registers again. Only a response that maps every sent binding to its
+    // own character ID is kept for checking claims.
+    void RequestHandler::registerActions(const ContextSnapshot& argContext) {
+        const std::string fields = "context_revision=" + std::to_string(argContext.revision) + " load_generation=" + std::to_string(argContext.loadGeneration);
+        if (memberRegisterAttempt.clientId == argContext.clientId && memberRegisterAttempt.revision == argContext.revision) {
+            memberLog.write("action_register_skipped", fields + " reason=already_attempted");
+            return;
+        }
+        memberRegisterAttempt = { argContext.clientId, argContext.revision, argContext.loadGeneration };
+        const auto stillCurrent = [this, &argContext]() {
+            const auto now = memberContext.snapshot();
+            return now.ready && now.instanceId == argContext.instanceId && now.clientId == argContext.clientId && now.revision == argContext.revision &&
+                   now.loadGeneration == argContext.loadGeneration;
+        };
+        if (!stillCurrent()) {
+            memberLog.write("action_register_skipped", fields + " reason=context_changed");
+            return;
+        }
+
+        std::vector<std::string> capabilities;
+        BindingCapture           capture;
+        for (int attempt = 1;; ++attempt) {
+            try {
+                capabilities = memberActions->capabilities();
+                capture = memberActions->captureBindings(argContext.loadGeneration, BINDING_CAPTURE_WAIT);
+            } catch (...) {
+                memberLog.writeFailure("action_register_capture_error", fields, {}, std::current_exception());
+                capture = {};
+                capture.errorCode = "INTERNAL_ERROR";
+            }
+            // Only a game thread that did not run the capture in time is worth one more try.
+            if (capture.errorCode != "CAPTURE_TIMEOUT" || attempt >= MAX_REGISTER_ATTEMPTS || memberStopping || !stillCurrent()) {
+                break;
+            }
+            memberLog.write("action_register_capture_retry", fields + " attempt=" + std::to_string(attempt));
+        }
+        if (!capture.errorCode.empty()) {
+            memberLog.write("action_register_skipped", fields + " reason=capture_failed error_code=" + escapeControls(capture.errorCode));
+            return;
+        }
+        auto registration = ActionProtocol::buildRegistration(argContext, capabilities, capture.bindings);
+        for (const auto& dropped : registration.dropped) {
+            memberLog.write("action_registration_dropped", fields + " " + dropped);
+        }
+        const std::string counts = " capabilities=" + std::to_string(registration.capabilities.size()) + " bindings=" +
+                                   std::to_string(registration.bindings.size()) + " dropped=" + std::to_string(registration.droppedCount);
+        if (registration.body.empty()) {
+            memberLog.write("action_register_skipped", fields + " reason=" + (registration.capabilities.empty() ? "no_capabilities" : "no_bindings") + counts);
+            return;
+        }
+        // The capture ran on the game thread; the context may have moved meanwhile.
+        if (!stillCurrent()) {
+            memberLog.write("action_register_skipped", fields + " reason=context_changed");
+            return;
+        }
+
+        const auto submitted = parseBoundedJson(registration.body);
+        const auto approved = approveActors(argContext, dumpJson(submitted["bindings"]),
+            "actions_" + argContext.clientId + "_" + std::to_string(argContext.revision),
+            std::chrono::steady_clock::now() + std::chrono::seconds(5));
+        if (!approved || !stillCurrent()) {
+            memberLog.write("action_register_skipped", fields + " reason=activation_unconfirmed");
+            return;
+        }
+        capture.bindings.erase(std::remove_if(capture.bindings.begin(), capture.bindings.end(), [&](const ActionBinding& binding) {
+            return std::find(approved->begin(), approved->end(), formIdHex(binding.rid)) == approved->end();
+        }), capture.bindings.end());
+        registration = ActionProtocol::buildRegistration(argContext, capabilities, capture.bindings);
+        if (registration.body.empty()) {
+            memberLog.write("action_register_skipped", fields + " reason=no_approved_bindings");
+            return;
+        }
+        for (int attempt = 1;; ++attempt) {
+            const std::string attemptField = " attempt=" + std::to_string(attempt);
+            auto              client = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
+            const auto        response = client.Post(ActionProtocol::REGISTER_PATH, registration.body, "application/json");
+            if (response && (response->status < 500 || response->status > 599)) {
+                auto read = ActionProtocol::parseRegistrationResponse(response->status, response->body, registration.bindings);
+                if (!read.accepted) {
+                    memberLog.write("action_register_refused", fields + attemptField + " http_status=" + std::to_string(response->status) +
+                                                                   " error_code=" + read.errorCode);
+                    return;
+                }
+                memberRegistered = memberRegisterAttempt;
+                memberRegistered.bindings = std::move(read.bindings);
+                memberHasRegistration = true;
+                memberLog.write("action_registered", fields + counts + attemptField + (read.duplicate ? " duplicate=1" : " duplicate=0"));
+                return;
+            }
+            const std::string failure = response ? " http_status=" + std::to_string(response->status) + " error_code=" +
+                                                       ActionProtocol::parseRegistrationResponse(response->status, response->body, {}).errorCode
+                                                 : " error=" + httplib::to_string(response.error());
+            if (attempt >= MAX_REGISTER_ATTEMPTS || memberStopping || !stillCurrent()) {
+                memberLog.write("action_register_failed", fields + attemptField + failure);
+                return;
+            }
+            memberLog.write("action_register_retry", fields + attemptField + failure);
+            std::this_thread::sleep_for(RESULT_POST_BACKOFF);
+        }
+    }
+
+    // Handles action.ready on the worker. The notification must match the exact current
+    // context the server registered, and the per-load ledger must admit it, before the one
+    // claim is sent. A claim that is lost, refused or malformed is final: it is never retried
+    // and the action is never run. The local deadline starts from the steady clock read just
+    // before the claim is sent, because the server stamps claimed_at while handling it.
+    void RequestHandler::handleActionReady(const ActionReady& argReady) {
+        const std::string idField = "action_id=" + argReady.actionId + " context_revision=" + std::to_string(argReady.contextRevision) +
+                                    " load_generation=" + std::to_string(argReady.loadGeneration);
+        const auto        reject = [&](const std::string& argReason) {
+            memberLog.write("action_rejected", idField + " reason=" + argReason);
+        };
+        const auto context = memberContext.snapshot();
+        const auto stale = ActionProtocol::checkReadyContext(argReady, context);
+        if (!stale.empty()) {
+            reject(stale);
+            return;
+        }
+        if (!memberHasRegistration || memberRegistered.clientId != context.clientId || memberRegistered.revision != context.revision ||
+            memberRegistered.loadGeneration != context.loadGeneration) {
+            reject("not_registered");
+            return;
+        }
+        if (!memberActionLedger.syncLoad(context.loadGeneration)) {
+            reject("load_went_back");
+            return;
+        }
+        switch (memberActionLedger.admit(argReady, std::chrono::steady_clock::now())) {
+        case LedgerAdmission::ADMITTED:
+            break;
+        case LedgerAdmission::ALREADY_SEEN:
+            memberLog.write("action_duplicate_ignored", idField);
+            return;
+        case LedgerAdmission::WRONG_LOAD:
+            reject("load_changed");
+            return;
+        case LedgerAdmission::SATURATED:
+            reject("ledger_full");
+            return;
+        }
+        if (memberStopping || !memberActionLedger.beginClaim(argReady.actionId)) {
+            reject(memberStopping ? "worker_stopping" : "claim_not_allowed");
+            memberActionLedger.finish(argReady.actionId, std::chrono::steady_clock::now());
+            return;
+        }
+        // From here on every exit, an exception included, finishes the entry exactly once.
+        const LedgerFinish finishEntry(memberActionLedger, argReady.actionId);
+
+        const auto request = ActionProtocol::makeClaimRequest(argReady, context);
+        memberLog.write("action_claim_sending", idField);
+        const auto claimSent = std::chrono::steady_clock::now();
+        auto       client = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
+        const auto response = client.Post(ActionProtocol::claimPath(argReady.actionId), ActionProtocol::claimBody(request), "application/json");
+        if (!response) {
+            // The server may have claimed it; without the response the action is unknown and the server times it out.
+            memberLog.write("action_claim_lost", idField + " error=" + httplib::to_string(response.error()));
+            return;
+        }
+        const auto claim = ActionProtocol::parseClaimResponse(response->status, response->body, request);
+        if (claim.status != ClaimStatus::CLAIMED) {
+            memberLog.write(claim.status == ClaimStatus::REFUSED ? "action_claim_refused" : "action_claim_invalid",
+                idField + " http_status=" + std::to_string(response->status) + " error_code=" + claim.errorCode);
+            return;
+        }
+        const auto resultDeadline = claimSent + std::chrono::milliseconds(claim.claim.resultBudgetMs);
+        const auto startDeadline = resultDeadline - ACTION_RESULT_RESERVE;
+        memberLog.write("action_claimed", ActionProtocol::logFields(claim.claim));
+        // Only an action this worker is claiming may run; anything else means the ledger and
+        // the claim disagree, so it is left to the server's result timeout. The ledger keeps the
+        // entry until after the local result deadline, as ActionLedger::recordClaimed() states.
+        if (!memberActionLedger.recordClaimed(argReady.actionId, resultDeadline)) {
+            memberLog.write("action_not_run", ActionProtocol::logFields(claim.claim) + " reason=ledger_state reported=0");
+            return;
+        }
+        runClaimedAction(claim.claim, context, startDeadline, resultDeadline);
+    }
+
+    // The claim was valid only for the context it was sent in, so that context is checked
+    // again after the response. Another client or load: the server fences any result, so
+    // nothing is run or posted. Same client and load but a moved revision or lost readiness:
+    // the action is not run, and that known outcome is reported, because the server accepts
+    // a claimed action's result across revisions. A passed start deadline or a stopping
+    // worker leaves the action unrun and unreported. The claimed character IDs and rids must
+    // match the bindings the server confirmed for this context, or the action is not run and
+    // that is reported. The adapter gets the expected client, revision, load and registered
+    // bindings to re-check on the game thread, a wait that never passes the start deadline
+    // and the stop flag. Only the adapter's known outcomes are reported.
+    void RequestHandler::runClaimedAction(const ActionClaim& argClaim, const ContextSnapshot& argClaimedIn,
+        std::chrono::steady_clock::time_point argStartDeadline, std::chrono::steady_clock::time_point argResultDeadline) {
+        const auto fields = ActionProtocol::logFields(argClaim);
+        const auto now = memberContext.snapshot();
+        if (now.clientId != argClaimedIn.clientId || now.loadGeneration != argClaimedIn.loadGeneration) {
+            memberLog.write("action_not_run", fields + " reason=" + (now.clientId != argClaimedIn.clientId ? "client_changed" : "load_changed") + " reported=0");
+            return;
+        }
+        if (!now.ready || now.revision != argClaimedIn.revision) {
+            memberLog.write("action_not_run", fields + " reason=context_changed report=attempt");
+            reportActionResult(argClaim, { false, "CONTEXT_CHANGED", "the game context changed before the action started" }, argResultDeadline);
+            return;
+        }
+        if (std::chrono::steady_clock::now() >= argStartDeadline || memberStopping) {
+            memberLog.write("action_not_run", fields + " reason=" + (memberStopping ? "worker_stopping" : "deadline_passed") + " reported=0");
+            return;
+        }
+
+        // memberRegistered is the registration handleActionReady() required for exactly this
+        // claimed-in context; only this worker changes it, so it cannot have moved since.
+        ActionCommand command{ argClaim.actionId, argClaim.clientId, argClaim.contextRevision, argClaim.loadGeneration, argClaim.request, {}, {} };
+        const auto    mismatch = ActionProtocol::matchClaimBindings(argClaim, memberRegistered.bindings, command.actor, command.target);
+        if (!mismatch.empty()) {
+            memberLog.write("action_not_run", fields + " reason=" + mismatch + " report=attempt");
+            reportActionResult(argClaim, { false, "BINDING_MISMATCH", "the claimed NPCs do not match the bindings registered for this context" },
+                argResultDeadline);
+            return;
+        }
+
+        const auto      startWindow = std::chrono::duration_cast<std::chrono::milliseconds>(argStartDeadline - std::chrono::steady_clock::now());
+        const auto      wait = (std::max)(std::chrono::milliseconds(1), (std::min)(std::chrono::milliseconds(ACTION_EXECUTE_WAIT), startWindow));
+        const auto      started = std::chrono::steady_clock::now();
+        ActionExecution execution;
+        try {
+            execution = memberActions->execute(command, argStartDeadline, wait, memberActionStop);
+        } catch (...) {
+            // It may have started on the game thread, so the outcome is unknown.
+            memberLog.writeFailure("action_execute_error", fields, {}, std::current_exception());
+            execution = {};
+        }
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+        const auto timing = " wait_ms=" + std::to_string(wait.count()) + " execute_ms=" + std::to_string(elapsed);
+        if (execution.status == ExecutionStatus::UNKNOWN) {
+            memberLog.write("action_outcome_unknown", fields + timing + " reported=0");
+            return;
+        }
+        const bool completed = execution.status == ExecutionStatus::COMPLETED;
+        memberLog.write("action_executed", fields + timing + " status=" + (completed ? "completed" : "failed") +
+                                               (execution.code.empty() ? std::string() : " error_code=" + escapeControls(execution.code)));
+        reportActionResult(argClaim, { completed, execution.code, execution.message }, argResultDeadline);
+    }
+
+    // One POST, never retried: a lost or refused report leaves the action to the server's
+    // result timeout (outcome_unknown). The client and load are checked again first, because
+    // the server fences a result from any other client or load. The body quotes the claim
+    // token, so it is never logged.
+    void RequestHandler::reportActionResult(const ActionClaim& argClaim, const ActionOutcome& argOutcome, std::chrono::steady_clock::time_point argResultDeadline) {
+        const auto fields = ActionProtocol::logFields(argClaim) + " status=" + (argOutcome.completed ? "completed" : "failed");
+        const auto now = memberContext.snapshot();
+        if (now.clientId != argClaim.clientId || now.loadGeneration != argClaim.loadGeneration) {
+            memberLog.write("action_result_skipped", fields + " reason=" + (now.clientId != argClaim.clientId ? "client_changed" : "load_changed") +
+                                                         " reported=0");
+            return;
+        }
+        const auto built = ActionProtocol::buildResultBody(argClaim, argOutcome);
+        if (!built.errorCode.empty()) {
+            memberLog.write("action_result_invalid", fields + " reason=" + built.errorCode);
+            return;
+        }
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(argResultDeadline - std::chrono::steady_clock::now());
+        if (left < MIN_POST_ATTEMPT) {
+            memberLog.write("action_result_dropped", fields + " reason=deadline_passed");
+            return;
+        }
+        auto       client = makeApiClient(memberApiBase, (std::min)(std::chrono::milliseconds(HTTP_MAX_TIMEOUT), left));
+        const auto response = client.Post(ActionProtocol::RESULT_PATH, built.body, "application/json");
+        if (!response) {
+            memberLog.write("action_result_post_failed", fields + " error=" + httplib::to_string(response.error()));
+            return;
+        }
+        if (ActionProtocol::resultAcknowledged(response->status, response->body, argClaim.actionId, argOutcome.completed)) {
+            memberLog.write("action_result_posted", fields);
+        } else if (response->status == 200) {
+            memberLog.write("action_result_ack_mismatch", fields);
+        } else {
+            memberLog.write("action_result_refused", fields + " http_status=" + std::to_string(response->status) + " error_code=" +
+                                                          ActionProtocol::resultRefusal(response->body));
         }
     }
 }

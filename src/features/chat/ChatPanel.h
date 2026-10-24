@@ -8,6 +8,8 @@
 
 #include "chat.h"
 #include "context.h"
+#include "features/chat/RecentConversation.h"
+#include "features/status/StatusModel.h"
 #include "features/voice/GameVoice.h"
 #include "features/voice/VoiceTurnOwner.h"
 #include "requests.h"
@@ -27,6 +29,8 @@ namespace PRISMA_UI_API {
 }
 
 namespace chim {
+    class StatusBar;
+
     // The page sends JSON commands through window.chim4ChatCommand and receives complete
     // snapshots through window.chim4ChatRender; it never supplies a target, rid or fence.
     // Every engine and Prisma call runs on the game thread; Prisma callbacks and worker
@@ -34,9 +38,10 @@ namespace chim {
     // memberChat and is never held across a Prisma or HTTP call. A chat reply is shown only
     // by present(), after the existing fence, target and claimPresentation checks.
     //
-    // PrismaUI's callbacks and the GameContext change listener are plain function pointers
-    // with no user data, so the static callbacks reach the one instance through a private
-    // pointer that the constructor sets once, at plugin load before any of them is registered.
+    // PrismaUI's callbacks are plain function pointers with no user data, so the static
+    // callbacks reach the one instance through a private pointer that the constructor sets
+    // once, at plugin load before any of them is registered. GameEvents forwards context
+    // changes to onContextChanged().
     class ChatPanel final : public ChatTurnPresenter, public VoiceTurnOwner {
     public:
         // Keeps references to the process-lifetime load state, context, game voice and log.
@@ -52,6 +57,10 @@ namespace chim {
         // Set once, after the worker started and before the game can open the panel.
         void setWorker(ChatWorker* argWorker) { memberWorker = argWorker; }
 
+        // Plugin load: the status bar told about every rendered panel state. Set once,
+        // before the game can open the panel.
+        void setStatusBar(StatusBar* argStatusBar) { memberStatusBar = argStatusBar; }
+
         // Game thread, at DataLoaded: registers the chat key and creates the hidden view.
         // PrismaUI is optional: without it the chat key only shows a short notice.
         void init(std::uint32_t argToggleKey);
@@ -62,6 +71,24 @@ namespace chim {
 
         // Game thread: closes the panel when a blocking menu opens.
         void onMenu(std::string_view argMenu, bool argOpening);
+
+        // Any thread (GameContext listener): queues at most one context check.
+        void onContextChanged();
+
+        // Game thread, from the master menu: opens a closed panel for the actor under the
+        // crosshair, like the chat key, but only while the context is still exactly
+        // argContextRevision. It never closes an open panel.
+        void requestOpen(std::uint64_t argContextRevision);
+
+        // Any thread: true while a chat panel session is open.
+        [[nodiscard]] bool isOpen() const { return memberOpen.load(); }
+
+        // True when a running chat worker was set at plugin load.
+        [[nodiscard]] bool hasWorker() const { return memberWorker != nullptr; }
+
+        // Game thread: the lines the latest closed panel session showed, when that session
+        // belongs to the current game instance and load; otherwise empty.
+        RecentSnapshot recentConversation();
 
         // Chat worker thread: applies one result to the owning session only.
         void onWorkerResult(const ChatResult& argResult);
@@ -84,7 +111,7 @@ namespace chim {
         // Game thread: shows the reply only in the panel session that owns this exact turn
         // and target, and only after the presentation claim succeeds.
         PresentOutcome present(const TurnFences& argFences, std::uint32_t argRid, const std::string& argSpeaker, const std::string& argText,
-            bool argVoiced) override;
+            bool argVoiced, bool argContinuation = false, const std::vector<DisplaySegment>& argSegments = {}) override;
 
         // True while the open panel owns this exact turn and target and that turn is
         // the one being spoken, so a voice may keep playing.
@@ -115,6 +142,7 @@ namespace chim {
             std::uint64_t        session = 0;  // 0 while closed
             std::uint64_t        revision = 0;
             std::uint64_t        contextRevision = 0;  // the context the panel was opened in
+            RecentFence          fence;                // the game and load the panel was opened in
             std::uint32_t        rid = 0;
             ReferenceProvenance  provenance;
             std::string          name;
@@ -122,6 +150,7 @@ namespace chim {
             std::string          status = "idle";
             std::string          message;
             std::deque<ChatLine> lines;  // at most chim::MAX_CHAT_LINES
+            bool                 linesDropped = false;  // older lines of this session were dropped
             std::uint64_t        nextLine = 1;
             // The single live turn this panel owns; presentation requires an exact match.
             std::string          activeTurn;
@@ -132,6 +161,7 @@ namespace chim {
             // The owned turn whose reply text is shown and is now being spoken. It
             // keeps activeTurn (Cancel, no Send) until the local playback settled.
             std::string          voiceTurn;
+            bool                 voiceSpeaking = false;  // playback of voiceTurn was observed
         };
 
         // Prisma thread: the page of argView finished loading.
@@ -139,9 +169,6 @@ namespace chim {
 
         // Prisma listener thread: one command from the page.
         static void commandCallback(const char* argArgument);
-
-        // Any thread (GameContext listener): the context changed.
-        static void contextChangedCallback();
 
         // Appends a display-safe line to the panel history. The caller holds memberMutex.
         static void addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText);
@@ -158,11 +185,11 @@ namespace chim {
         // Game thread: releases only the focus this plugin took and hides the view.
         void releaseFocus();
 
+        // Game thread: the current game instance and load generation.
+        RecentFence currentFence() const;
+
         // Game thread: invalidates the session and cancels its owned turn.
         void close(const char* argReason);
-
-        // Any thread (GameContext listener): queues at most one context check.
-        void onContextChanged();
 
         // Game thread: opens the panel for the actor under the crosshair.
         void openPanel();
@@ -199,10 +226,12 @@ namespace chim {
         Log&         memberLog;
         void         (*memberRunDeferred)();
         ChatWorker*  memberWorker = nullptr;  // set once at plugin load; null without a running worker
+        StatusBar*   memberStatusBar = nullptr;  // set once at plugin load; null without a status bar
         KeySink      memberKeySink{ *this };
 
         std::mutex                  memberMutex;
         ChatState                   memberChat;  // guarded by memberMutex
+        RecentConversation          memberRecent;  // game thread only
         PRISMA_UI_API::IVPrismaUI1* memberPrisma = nullptr;  // set once at DataLoaded on the game thread
         std::uint64_t               memberView = 0;          // PrismaView; game thread
         std::uint32_t               memberToggleKey = 0;     // set at DataLoaded before the key sink is registered

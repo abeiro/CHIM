@@ -64,6 +64,16 @@ namespace chim {
             const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argLocalDeadline,
             std::chrono::milliseconds argWait) override;
 
+        // Request worker: one tagged display, using the same text or voice ownership claim.
+        PresentOutcome presentNarrationTurn(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
+            const std::string& argSpeaker, const std::string& argText, const std::vector<DisplaySegment>& argSegments, bool argVoiced,
+            std::chrono::steady_clock::time_point argLocalDeadline, std::chrono::milliseconds argWait) override;
+
+        // Request worker: presents a subsequent line under the existing voice ownership.
+        PresentOutcome presentSegment(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
+            const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argLocalDeadline,
+            std::chrono::milliseconds argWait) override;
+
     private:
         // Game thread: whether the turn is still the active turn of the unchanged
         // ready context. Returns an allowlisted reason, or nullptr when it is.
@@ -81,14 +91,14 @@ namespace chim {
         // the target's provenance, cell and distance are re-checked before the
         // presentation claim (see the definition for the claim's cut-off).
         PresentOutcome presentDialogue(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
-            const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argDeadline, bool argVoiced);
+            const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argDeadline, bool argVoiced, bool argContinuation, const std::vector<DisplaySegment>& argSegments);
 
         // Runs presentDialogue() in one bounded game-thread task and maps the task status to an
         // outcome. A task that started but did not finish is reported as unknown, never as
         // presented or not presented.
         PresentOutcome present(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
             const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argLocalDeadline,
-            std::chrono::milliseconds argWait, bool argVoiced);
+            std::chrono::milliseconds argWait, bool argVoiced, bool argContinuation = false, const std::vector<DisplaySegment>& argSegments = {});
 
         GameState&          memberState;
         GameContext&        memberContext;

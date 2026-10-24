@@ -148,7 +148,9 @@ namespace chim {
                     logVoice("voice_stopped", *voice.ticket, " reason=" + voice.ticket->reason());
                 }
             }
-            memberContext.endVoice(voice.ticket->job().fences.turnRevision);
+            if (!voice.ticket->job().progressive || !voice.ticket->spoken()) {
+                memberContext.endVoice(voice.ticket->job().fences.turnRevision);
+            }
             memberActiveVoice.reset();
             return;
         default:
@@ -272,11 +274,17 @@ namespace chim {
             // Settled off the game thread (forced): stop the handle now.
             step();
         }
+        // Per-line cleanup must not release the turn between progressive lines.
+        // The sequence owner sends a separate final ending, including on failure.
+        if (argTicket->job().progressive) {
+            return;
+        }
         if (!memberActiveVoice || memberActiveVoice->ticket != argTicket) {
             memberContext.endVoice(fences.turnRevision);
         }
         if (memberTurnOwner) {
-            memberTurnOwner->voiceEnded(fences.turnId, argTicket->spoken(), argTicket->reason());
+            const bool spoken = argTicket->sequenceResult().value_or(argTicket->spoken());
+            memberTurnOwner->voiceEnded(fences.turnId, spoken, spoken ? std::string() : argTicket->reason());
         }
     }
 

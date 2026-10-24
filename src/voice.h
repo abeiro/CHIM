@@ -105,6 +105,7 @@ namespace chim {
         std::uint32_t                         rid = 0;
         ReferenceProvenance                   provenance;
         SpeechMeta                            speech;
+        bool                                  progressive = false; // the owner closes the whole sequence separately
         std::chrono::steady_clock::time_point deadline;  // the turn's local deadline (generation + TTS + playback)
     };
 
@@ -115,7 +116,10 @@ namespace chim {
     class VoiceTicket {
     public:
         // Creates the ticket for one accepted job; argSequence orders tickets by dispatch.
-        VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence = 0);
+        VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence = 0, std::optional<bool> argSequenceResult = std::nullopt);
+
+        // Present only on a control-only sequence ending; it is never audio playback evidence.
+        [[nodiscard]] std::optional<bool> sequenceResult() const { return memberSequenceResult; }
 
         // The validated job; it never changes.
         [[nodiscard]] const VoiceJob&    job() const { return memberJob; }
@@ -154,6 +158,7 @@ namespace chim {
         const VoiceJob            memberJob;
         const std::string         memberResourcePath;
         const std::uint64_t       memberSequence;
+        const std::optional<bool> memberSequenceResult;
         mutable std::mutex        memberMutex;
         std::condition_variable   memberCv;
         std::string               memberCancelReason;
@@ -210,7 +215,9 @@ namespace chim {
         // playback. When it cannot queue (also when the worker never started),
         // the job is settled as not_spoken (playback_failed) and reported on the
         // calling thread (bounded).
-        void dispatch(VoiceJob argJob);
+        std::shared_ptr<VoiceTicket> dispatch(VoiceJob argJob);
+        // Request worker: releases sequence ownership without reporting another speech receipt.
+        void endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason);
         // Request worker, when the voiced reply was truthfully not presented
         // (the claim never happened): accepts the speech ID once, settles it as
         // not_spoken with argReason and reports it on the calling thread with the

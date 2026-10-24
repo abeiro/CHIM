@@ -5,6 +5,7 @@
 #pragma once
 
 #include "context.h"
+#include "features/chat/NarrationDisplay.h"
 #include "transport.h"
 
 #include <atomic>
@@ -63,6 +64,7 @@ namespace chim {
         bool          npc = false;
         std::string   speaker;
         std::string   text;
+        std::vector<DisplaySegment> segments;
     };
 
     // Complete snapshot sent to window.chim4ChatRender. status is one of
@@ -89,6 +91,7 @@ namespace chim {
         ContextSnapshot context;
         std::uint32_t   targetRid = 0;
         std::string     text;
+        bool            progressiveVoice = false; // set by ChatWorker from its startup setting
     };
 
     // Reported by the worker. ACCEPTED is sent once when the server created
@@ -133,6 +136,9 @@ namespace chim {
         ChatWorker(const ChatWorker&) = delete;
         ChatWorker& operator=(const ChatWorker&) = delete;
 
+        // Before start: request S40 segmented speech instead of the legacy single-file reply.
+        void setProgressiveVoice(bool argEnabled) { memberProgressiveVoice = argEnabled; }
+
         // Starts the worker; false, with a log line, when the thread cannot be created.
         bool start();
         // Bounded by the HTTP exchange in progress. Not under the loader lock.
@@ -145,6 +151,7 @@ namespace chim {
         void cancel(const std::string& argTurnId);
 
     private:
+        bool memberProgressiveVoice = false; // immutable once started
         struct Job {
             ChatSubmission submission;
             bool           cancelled = false;

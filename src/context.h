@@ -9,6 +9,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -104,7 +105,7 @@ namespace chim {
         // becomes the single voice turn, which stays current for its playback
         // until any invalidation (change, setConnection, a newer beginTurn,
         // cancelTurn at or above it) or endVoice().
-        [[nodiscard]] Claim claimVoicedPresentation(std::uint64_t argContextRevision, std::uint64_t argTurnRevision);
+        [[nodiscard]] Claim claimVoicedPresentation(std::uint64_t argContextRevision, std::uint64_t argTurnRevision, bool argContinuation = false);
         // True while connected, ready, at exactly this revision and the turn is the voice turn.
         [[nodiscard]] bool voiceCurrent(std::uint64_t argContextRevision, std::uint64_t argTurnRevision) const;
         // Clears the voice turn when its playback ends, but only if it is still exactly this turn.
@@ -146,6 +147,12 @@ namespace chim {
         ContextPublisher(const ContextPublisher&) = delete;
         ContextPublisher& operator=(const ContextPublisher&) = delete;
 
+        // Optional, before start(): called on the publisher thread once for each ready context
+        // revision the server accepted and echoed back exactly (instance, client, revision,
+        // load and state). It must only queue work and never block. Without it nothing extra
+        // is read from the acknowledgement.
+        void setPublishedListener(std::function<void(const ContextSnapshot&)> argListener) { memberPublishedListener = std::move(argListener); }
+
         // Starts the publishing worker; false, with a log line, when the thread cannot be created.
         bool start();
         // Bounded by one HTTP exchange (3 s). Not under the loader lock.
@@ -156,10 +163,13 @@ namespace chim {
     private:
         // Worker loop that posts each new context revision (see context.cpp).
         void run();
+        // Tells the published listener about an accepted ready context; a listener failure is logged, never retried.
+        void notifyPublished(const ContextSnapshot& argSnapshot, const std::string& argAckBody);
 
         std::string             memberApiBase;
         Log&                    memberLog;
         GameContext&            memberContext;
+        std::function<void(const ContextSnapshot&)> memberPublishedListener;  // set before start(); read by the worker only
         std::atomic<bool>       memberStopping{ false };
         std::mutex              memberWaitMutex;
         std::condition_variable memberWakeCv;

@@ -1,4 +1,10 @@
 <!DOCTYPE html>
+<!--
+    CHIM 4 chat panel. The layout and look follow the CHIM 3.0 Prisma chat
+    (AIAgent/PrismaUI/views/CHIM/chatbox.html at fc56996), trimmed to the
+    controls CHIM 4 supports: target, conversation, status, cancel, send, close.
+    Behaviour lives in chat.js; element IDs are part of that script's wiring.
+-->
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -8,37 +14,46 @@
 </head>
 <body>
     <main id="chat" class="chat" data-status="offline" data-target="none" aria-labelledby="chat-title">
-        <header class="chat-head">
-            <div class="chat-head-text">
-                <h1 id="chat-title" class="chat-brand">CHIM</h1>
-                <p class="chat-target">
-                    <span class="chat-target-label">Talking to</span>
-                    <span id="chat-target-name" class="chat-target-name">No NPC selected</span>
-                </p>
-            </div>
-            <button type="button" id="chat-close" class="btn btn-close" aria-label="Close chat" title="Close (Esc)" disabled>&times;</button>
-        </header>
+        <div class="chat-shell">
+            <section class="chat-panel">
+                <header class="chat-head">
+                    <h1 id="chat-title" class="chat-brand">CHIM Chat</h1>
+                    <button type="button" id="chat-close" class="btn btn-close" aria-label="Close chat" title="Close (Esc)" disabled>&times;</button>
+                </header>
 
-        <div class="chat-log-wrap">
-            <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation" tabindex="0"></div>
-            <p id="chat-empty" class="chat-empty">No messages yet.</p>
-        </div>
+                <div class="chat-controls">
+                    <p class="chat-target">
+                        <span class="chat-target-label">Current Target</span>
+                        <span id="chat-target-name" class="chat-target-name">No NPC selected</span>
+                    </p>
+                </div>
 
-        <div class="chat-status-row">
-            <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
-            <button type="button" id="chat-cancel" class="btn btn-secondary" disabled>Cancel reply</button>
-        </div>
+                <div class="chat-compose">
+                    <label for="chat-input" class="sr-only">Message</label>
+                    <input id="chat-input" class="chat-input" type="text" maxlength="1000" autocomplete="off" spellcheck="true"
+                           enterkeyhint="send" placeholder="Say something..." aria-describedby="chat-hint chat-count" disabled>
+                    <div class="chat-meta">
+                        <span id="chat-hint" class="chat-hint"></span>
+                        <span id="chat-count" class="chat-count">0/500</span>
+                    </div>
+                </div>
 
-        <div class="chat-compose">
-            <label for="chat-input" class="sr-only">Message</label>
-            <input id="chat-input" class="chat-input" type="text" maxlength="1000" autocomplete="off" spellcheck="true"
-                   enterkeyhint="send" placeholder="Say something..." aria-describedby="chat-hint chat-count" disabled>
-            <button type="button" id="chat-send" class="btn btn-primary" disabled>Send</button>
-        </div>
+                <div class="chat-status-row">
+                    <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
+                    <div class="chat-actions">
+                        <button type="button" id="chat-cancel" class="btn btn-stop" disabled>Cancel reply</button>
+                        <button type="button" id="chat-send" class="btn btn-primary" disabled>Send</button>
+                    </div>
+                </div>
+            </section>
 
-        <div class="chat-meta">
-            <span id="chat-hint" class="chat-hint"></span>
-            <span id="chat-count" class="chat-count">0/500</span>
+            <section class="chat-context" aria-label="Conversation">
+                <div class="chat-context-head" aria-hidden="true">Conversation</div>
+                <div class="chat-log-wrap">
+                    <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation" tabindex="0"></div>
+                    <p id="chat-empty" class="chat-empty">No messages yet.</p>
+                </div>
+            </section>
         </div>
     </main>
     <script src="chat.js"></script>

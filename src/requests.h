@@ -1,10 +1,13 @@
 // Request and dialogue-turn handling: plain-value types copied out of the game, the
 // interfaces the plugin implements for game-thread work, and RequestHandler, which turns
-// server notifications into fetches, captures, presentations and result posts.
+// server notifications into fetches, captures, presentations, action claims and result posts.
 
 #pragma once
 
+#include "features/chat/NarrationDisplay.h"
+
 #include "context.h"
+#include "features/actions/ActionProtocol.h"
 #include "transport.h"
 
 #include <atomic>
@@ -12,6 +15,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -86,6 +90,14 @@ namespace chim {
     // digits or underscores.
     bool validVoiceType(std::string_view argEditorId);
 
+    // A descriptive player observation, not stable identity or permission to act.
+    // No engine handle or pointer leaves the game-thread capture.
+    struct CrosshairTarget {
+        std::uint32_t              rid = 0;
+        std::optional<std::string> name;
+        std::string                formType;
+    };
+
     // Game-thread snapshot of one targeted NPC, the player and the location.
     struct DialogueSnapshot {
         std::uint32_t              rid = 0;
@@ -101,6 +113,7 @@ namespace chim {
         FormRef                    cell;
         bool                       interior = false;
         std::optional<FormRef>     location;
+        std::optional<CrosshairTarget> crosshairTarget;
     };
 
     // Result of one dialogue-target capture.
@@ -137,9 +150,23 @@ namespace chim {
             std::chrono::milliseconds argWait) {
             return presentTurn(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argWait);
         }
+        // Explicit tagged display support; adapters must opt in and preserve the existing receipt meaning.
+        virtual PresentOutcome presentNarrationTurn(const TurnFences&, std::uint32_t, const ReferenceProvenance&,
+            const std::string&, const std::string&, const std::vector<DisplaySegment>&, bool,
+            std::chrono::steady_clock::time_point, std::chrono::milliseconds) {
+            return { false, false, "INTERNAL_ERROR" };
+        }
+        // Subsequent progressive line. Adapters must explicitly support a retained voice claim.
+        virtual PresentOutcome presentSegment(const TurnFences&, std::uint32_t, const ReferenceProvenance&,
+            const std::string&, const std::string&, std::chrono::steady_clock::time_point, std::chrono::milliseconds) {
+            return { false, false, "INTERNAL_ERROR" };
+        }
     };
 
     class VoicePlayer;
+    class VoiceTicket;
+    struct VoiceJob;
+    class ActionSource;
 
     // Request IDs are 1-64 characters of A-Z a-z 0-9 _ - (the server's pattern).
     bool validRequestId(std::string_view argId);
@@ -155,7 +182,9 @@ namespace chim {
     // work, so WebSocket receipt and control messages (cancellation, newer
     // turns) are never delayed by HTTP or game-thread waits. One request worker
     // thread runs the queued HTTP fetches, captures, presentations and posts.
-    // Only the configured API base is ever contacted.
+    // Only the configured API base is ever contacted. Action work never takes a
+    // query or dialogue queue slot: at most one action.ready and one registration
+    // wait at a time, and the worker always takes query and dialogue work first.
     class RequestHandler {
     public:
         // Stores the settings and game interfaces; nothing runs until start().
@@ -170,6 +199,12 @@ namespace chim {
         // presentation. Without it every reply is handled as text only.
         void setVoice(VoicePlayer* argVoice) { memberVoice = argVoice; }
 
+        // Optional, before start() and before notifications arrive: the game adapter that
+        // supplies action capabilities and bindings and runs claimed actions. Without it
+        // action.ready is refused at once and nothing is registered, claimed or reported.
+        // The adapter must outlive stop().
+        void setActions(ActionSource* argActions) { memberActions = argActions; }
+
         // Starts the request worker; false, with a log line, when the thread cannot be created.
         bool start();
         // Bounded by the work item in progress. Not under the loader lock.
@@ -179,26 +214,63 @@ namespace chim {
         void onConnection(const std::string& argClientId);
         // Receive thread: the "data" object of a notification frame, as JSON text.
         void onNotification(const std::string& argDataJson, const std::string& argClientId);
+        // Context publisher thread (ContextPublisher::setPublishedListener): the server accepted
+        // this ready context. With an action adapter it queues the context's one registration;
+        // without one it does nothing. Never waits.
+        void onContextPublished(const ContextSnapshot& argContext);
 
     private:
         enum class WorkKind {
             REQUEST,
             TURN_CAPTURE,
-            TURN_REPLY
+            TURN_REPLY,
+            TURN_SEGMENTS,
+            ACTION_READY,
+            ACTION_REGISTER
         };
 
         struct WorkItem {
-            WorkKind    kind = WorkKind::REQUEST;
-            std::string id;
-            std::string clientId;
-            LoadContext load;
-            TurnFences  fences;
+            WorkKind        kind = WorkKind::REQUEST;
+            std::string     id;
+            std::string     clientId;
+            LoadContext     load;
+            TurnFences      fences;
+            ActionReady     action;   // ACTION_READY only
+            ContextSnapshot context;  // ACTION_REGISTER only: the context the server accepted
+        };
+
+        // The exact context an action registration was accepted for, and the bindings the
+        // server confirmed for it (empty for an attempt that was not accepted).
+        struct RegisteredContext {
+            std::string                    clientId;
+            std::uint64_t                  revision = 0;
+            std::uint32_t                  loadGeneration = 0;
+            std::vector<RegisteredBinding> bindings;
         };
 
         struct PostOutcome {
             bool        acknowledged = false;
             int         httpStatus = 0;
         };
+
+        // Worker-owned, bounded to one live turn and eight immutable line descriptions.
+        struct ProgressiveTurn {
+            WorkItem item;
+            std::vector<std::string> lines;
+            std::shared_ptr<VoiceTicket> ticket;
+            std::shared_ptr<VoiceJob> lastJob; // retained before presentation, including a throwing/unknown dispatch
+            std::size_t completed = 0;
+            bool presented = false;
+            std::uint32_t loadGeneration = 0;
+            std::string target;
+            std::chrono::steady_clock::time_point deadline;
+        };
+        // Starts following an explicitly segmented turn once; repeated hints cannot restart it.
+        void beginSegments(const WorkItem& argItem);
+        // One bounded poll. Playback and receipts run on the separate voice worker.
+        void pollSegments();
+        // Releases the retained voice turn and suppresses any further lines.
+        void endSegments(bool argSpoken, const std::string& argReason);
 
         enum class Presentation {
             PRESENTED,
@@ -213,7 +285,7 @@ namespace chim {
             std::string  reason;
         };
 
-        // Queues work for the worker; a full queue drops it with a log line.
+        // Queues work for the worker; a full queue or a busy action slot drops it with a log line.
         void enqueue(WorkItem argItem);
         // Worker loop: runs queued items one at a time until stopped.
         void run();
@@ -246,6 +318,23 @@ namespace chim {
         // The ledger entry for a turn ID, or nullptr.
         const LedgerEntry* ledgerFind(const std::string& argTurnId) const;
 
+        // Approves captured physical actors on the existing worker; no cached approval survives a context change.
+        std::optional<std::vector<std::string>> approveActors(const ContextSnapshot& argContext, const std::string& argActors,
+            const std::string& argRequestId, std::chrono::steady_clock::time_point argDeadline);
+
+        // Registers the adapter's capabilities and bindings once for an accepted context,
+        // trying a timed-out capture or a failed post once more while the context is current.
+        void registerActions(const ContextSnapshot& argContext);
+        // Claims one notified action exactly once and runs it only on a valid claim.
+        void handleActionReady(const ActionReady& argReady);
+        // Runs a claimed action unless the context moved or its start deadline passed, then
+        // reports a known outcome once.
+        void runClaimedAction(const ActionClaim& argClaim, const ContextSnapshot& argClaimedIn,
+            std::chrono::steady_clock::time_point argStartDeadline, std::chrono::steady_clock::time_point argResultDeadline);
+        // Posts one result body once, never retried, if the client and load are unchanged and
+        // it can arrive before argResultDeadline.
+        void reportActionResult(const ActionClaim& argClaim, const ActionOutcome& argOutcome, std::chrono::steady_clock::time_point argResultDeadline);
+
         // Posts the same serialized body at most 3 times (transport error or
         // 502/503/504) within argDeadline. Logs <argEvent>_posted, _ack_mismatch,
         // _refused, _post_failed and _unacknowledged with argSummary.
@@ -259,6 +348,9 @@ namespace chim {
         GameContext&            memberContext;
         DialogueSource&         memberDialogue;
         VoicePlayer*            memberVoice = nullptr;
+        std::optional<ProgressiveTurn> memberProgressive; // request worker only
+        std::uint64_t memberSegmentFloor = 0; // never restart an attempted sequence
+        std::chrono::steady_clock::time_point memberNextSegmentPoll{};
         std::deque<std::string> memberRecent;  // worker only: at most 64 keys, oldest evicted first; process-lifetime only
         // Worker only. Presentation outcomes of the current context revision,
         // at most LEDGER_ENTRIES, oldest evicted first. A context change clears
@@ -270,9 +362,20 @@ namespace chim {
         std::uint64_t           memberLedgerContext = 0;
         std::uint64_t           memberLedgerFloor = 0;
 
+        ActionSource*           memberActions = nullptr;  // set before start(); null means actions are off
+        ActionLedger            memberActionLedger;       // worker only
+        RegisteredContext       memberRegisterAttempt;    // worker only: the last context a registration was tried for
+        RegisteredContext       memberRegistered;         // worker only: the last context the server registered
+        bool                    memberHasRegistration = false;
+        // Replaced by start() before the worker runs and set by stop() or an abort, so an
+        // adapter's game-thread task can see the stop even after the worker has gone.
+        std::shared_ptr<std::atomic<bool>> memberActionStop = std::make_shared<std::atomic<bool>>(false);
+
         std::mutex              memberQueueMutex;
         std::condition_variable memberQueueCv;
-        std::deque<WorkItem>    memberQueue;  // bounded (8); full queues drop new work with a log line
+        // At most 8 query and dialogue items plus one action.ready and one registration; full
+        // lanes drop new work with a log line (a newer registration replaces the queued one).
+        std::deque<WorkItem>    memberQueue;
         std::atomic<bool>       memberStopping{ false };
         std::thread             memberWorker;
     };

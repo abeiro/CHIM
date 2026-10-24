@@ -20,8 +20,28 @@ namespace chim {
     // Serializes JSON; invalid UTF-8 from game strings becomes U+FFFD instead of throwing. Defined in requests.cpp.
     std::string dumpJson(const nlohmann::json& argValue);
 
+    struct NpcPageView;
+    // The NPC Details part of a master menu snapshot. Defined in features/npc/NpcDetails.cpp.
+    nlohmann::json npcPageJson(const NpcPageView& argView);
+
+    struct SettingsPageView;
+    // The Settings part of a master menu snapshot. Defined in features/settings/PrismaSettings.cpp.
+    nlohmann::json settingsPageJson(const SettingsPageView& argView);
+
+    struct LearnedPageView;
+    // Read-only learned display omits entry IDs and both revision tokens.
+    nlohmann::json learnedPageJson(const LearnedPageView& argView);
+
+    struct DiaryPageView;
+    // Display-only diary snapshot; no cursor or entry ID is exposed to the page.
+    nlohmann::json diaryPageJson(const DiaryPageView& argView);
+
+    struct HistoryPageView;
+    // The Conversation History part of a master menu snapshot. Defined in features/history/ConversationHistory.cpp.
+    nlohmann::json historyPageJson(const HistoryPageView& argView);
+
     struct SpeechMeta;
     // Validates reply.speech: speech ID, the exact audio route for it, a 64
-    // lowercase hex SHA-256, 46 B-16 MiB and content_type audio/wav. Defined in voice.cpp.
-    bool readSpeechMeta(const nlohmann::json& argSpeech, SpeechMeta& argOut);
+    // lowercase hex SHA-256, 46 B-16 MiB and content_type audio/wav. Ordered content requires explicit opt-in. Defined in voice.cpp.
+    bool readSpeechMeta(const nlohmann::json& argSpeech, SpeechMeta& argOut, bool argOrderedSegments = false);
 }

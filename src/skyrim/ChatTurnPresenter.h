@@ -22,6 +22,6 @@ namespace chim {
         // Shows a chat reply only in the panel session that owns this exact turn and target,
         // after the presentation claim; anything else is refused and never shown on the HUD.
         virtual PresentOutcome present(const TurnFences& argFences, std::uint32_t argRid, const std::string& argSpeaker, const std::string& argText,
-            bool argVoiced) = 0;
+            bool argVoiced, bool argContinuation = false, const std::vector<DisplaySegment>& argSegments = {}) = 0;
     };
 }

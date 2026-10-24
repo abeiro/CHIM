@@ -53,4 +53,9 @@ namespace chim {
     bool GameState::isBlockingMenu(std::string_view argMenu) {
         return std::ranges::find(CHAT_BLOCKING_MENUS, argMenu) != CHAT_BLOCKING_MENUS.end();
     }
+
+    // Exact, case-sensitive match; the index is stable for the process.
+    std::size_t GameState::blockingMenuIndex(std::string_view argMenu) {
+        return static_cast<std::size_t>(std::ranges::find(CHAT_BLOCKING_MENUS, argMenu) - CHAT_BLOCKING_MENUS.begin());
+    }
 }

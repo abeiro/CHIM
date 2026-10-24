@@ -10,7 +10,8 @@
 namespace chim {
     // Reads the file line by line, tracking the current section. Comments, unknown
     // sections, unknown keys and empty values are skipped; an invalid ToggleKey is
-    // logged and ignored so one bad value does not discard the other settings.
+    // logged and ignored so one bad value does not discard the other settings. A menu
+    // key that equals the chat key disables the menu.
     PluginConfig PluginConfig::load(const std::filesystem::path& argPath, Log& argLog) {
         PluginConfig  config;
         std::ifstream file(argPath);
@@ -32,22 +33,33 @@ namespace chim {
                 continue;
             }
             const auto equals = line.find('=');
-            if ((section != "connection" && section != "chat") || equals == std::string::npos) {
+            if ((section != "connection" && section != "chat" && section != "menu") || equals == std::string::npos) {
                 continue;
             }
             const auto key = lower(trim(line.substr(0, equals)));
             const auto value = trim(line.substr(equals + 1));
+            if (section == "connection" && key == "editorurl") {
+                config.editorUrl = value;
+                continue;
+            }
             if (value.empty()) {
                 continue;
             }
-            if (section == "chat") {
+            if (section == "chat" || section == "menu") {
+                if (section == "chat" && key == "progressivevoice") {
+                    config.progressiveVoice = value == "1";
+                    if (value != "0" && value != "1") {
+                        argLog.write("config_ignored", "key=chat.progressivevoice reason=expected_0_or_1");
+                    }
+                }
                 if (key == "togglekey") {
-                    const bool digits = value.size() <= 3 && std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-                    const auto code = digits ? std::stoul(value) : 0UL;
-                    if (code >= 1 && code <= 255) {
-                        config.chatKey = static_cast<std::uint32_t>(code);
+                    const auto code = keyCode(value);
+                    if (code == 0) {
+                        argLog.write("config_ignored", "key=" + section + ".togglekey reason=invalid_key_code");
+                    } else if (section == "chat") {
+                        config.chatKey = code;
                     } else {
-                        argLog.write("config_ignored", "key=chat.togglekey reason=invalid_key_code");
+                        config.menuKey = code;
                     }
                 }
             } else if (key == "url") {
@@ -57,12 +69,25 @@ namespace chim {
                 config.apiUrl = value;
             }
         }
+        // Checked once after the whole file, so the order of the sections does not matter
+        // and one key press can never toggle both the chat panel and the menu.
+        if (config.menuKey == config.chatKey) {
+            config.menuKey = MENU_KEY_DISABLED;
+            argLog.write("config_ignored", "key=menu.togglekey reason=duplicate_chat_key menu=disabled");
+        }
         if (urlSet) {
             argLog.write("config_loaded", "source=ini");
         } else {
             argLog.write("config_default", "reason=url_not_set");
         }
         return config;
+    }
+
+    // Accepts only plain decimal digits, so signs, spaces and hex never reach stoul.
+    std::uint32_t PluginConfig::keyCode(const std::string& argValue) {
+        const bool digits = !argValue.empty() && argValue.size() <= 3 && std::all_of(argValue.begin(), argValue.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+        const auto code = digits ? std::stoul(argValue) : 0UL;
+        return code >= 1 && code <= 255 ? static_cast<std::uint32_t>(code) : 0;
     }
 
     // Removes leading and trailing spaces, tabs and line breaks.

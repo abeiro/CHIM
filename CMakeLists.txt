@@ -8,6 +8,7 @@ endif()
 
 option(CHIM_BUILD_PLUGIN "Build the chim.dll SKSE plugin (Windows x64, CommonLibSSE-NG)." ${WIN32})
 option(CHIM_BUILD_CLI "Build the chim_probe standalone transport diagnostic." ON)
+option(CHIM_INPUT_DIAGNOSTICS "Log bounded chat focus observations; never records input text." OFF)
 
 include(FetchContent)
 
@@ -38,9 +39,12 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
-# Shared notification transport, request/turn handling and the local game
-# context fences used by both the plugin and the CLI. It has no CommonLibSSE or
-# game dependency.
+# Shared notification transport, request/turn handling, the local game context
+# fences, the recent conversation, the master menu page messages and the NPC Details
+# and Prisma Settings and Conversation History requests and workers, and the status bar
+# and MiniHUD state rules, and the S38 action wire format, per-load action ledger, adapter interface
+# and the bounded game-thread action bridge,
+# used by both the plugin and the CLI. It has no CommonLibSSE or game dependency.
 add_library(
 	chim_transport STATIC
 	src/transport.cpp src/transport.h
@@ -48,6 +52,19 @@ add_library(
 	src/context.cpp src/context.h
 	src/chat.cpp src/chat.h
 	src/voice.cpp src/voice.h
+	src/features/chat/RecentConversation.cpp src/features/chat/RecentConversation.h
+	src/features/chat/NarrationDisplay.cpp src/features/chat/NarrationDisplay.h
+	src/features/menu/MenuMessages.cpp src/features/menu/MenuMessages.h
+	src/features/menu/BrowserShortcut.cpp src/features/menu/BrowserShortcut.h
+	src/features/npc/NpcDetails.cpp src/features/npc/NpcDetails.h
+	src/features/settings/PrismaSettings.cpp src/features/settings/PrismaSettings.h
+	src/features/history/ConversationHistory.cpp src/features/history/ConversationHistory.h
+	src/features/diary/Diary.cpp src/features/diary/Diary.h
+	src/features/learned/Learned.cpp src/features/learned/Learned.h
+	src/features/status/StatusModel.cpp src/features/status/StatusModel.h
+	src/features/minihud/MiniHudModel.cpp src/features/minihud/MiniHudModel.h
+	src/features/actions/ActionProtocol.cpp src/features/actions/ActionProtocol.h src/features/actions/ActionSource.h
+	src/features/actions/ActionBridge.cpp src/features/actions/ActionBridge.h
 	src/json_http.h
 )
 target_compile_features(chim_transport PUBLIC cxx_std_17)
@@ -67,7 +84,8 @@ if(MSVC)
 endif()
 
 if(CHIM_BUILD_CLI)
-	add_executable(chim_probe src/cli.cpp)
+	# The labelled action simulation is part of chim_probe only, never chim.dll.
+	add_executable(chim_probe src/cli.cpp src/features/actions/ActionSimulation.cpp src/features/actions/ActionSimulation.h)
 	target_link_libraries(chim_probe PRIVATE chim_transport)
 	if(MSVC)
 		target_compile_options(chim_probe PRIVATE /utf-8 /permissive- /W4)
@@ -103,9 +121,17 @@ if(CHIM_BUILD_PLUGIN)
 			src/core/PluginConfig.h
 			src/features/chat/ChatPanel.cpp
 			src/features/chat/ChatPanel.h
+			src/features/menu/MasterMenu.cpp
+			src/features/menu/MasterMenu.h
+			src/features/minihud/MiniHud.cpp
+			src/features/minihud/MiniHud.h
+			src/features/status/StatusBar.cpp
+			src/features/status/StatusBar.h
 			src/features/voice/GameVoice.cpp
 			src/features/voice/GameVoice.h
 			src/features/voice/VoiceTurnOwner.h
+			src/skyrim/ActionExecutor.cpp
+			src/skyrim/ActionExecutor.h
 			src/skyrim/ActorTargeting.cpp
 			src/skyrim/ActorTargeting.h
 			src/skyrim/ChatTurnPresenter.h
@@ -123,7 +149,10 @@ if(CHIM_BUILD_PLUGIN)
 	# plugin precompiled header being present in every translation unit.
 	target_precompile_headers(chim PRIVATE src/PCH.h)
 	target_compile_features(chim PRIVATE cxx_std_23)
-	target_link_libraries(chim PRIVATE chim_transport)
+	if(CHIM_INPUT_DIAGNOSTICS)
+		target_compile_definitions(chim PRIVATE CHIM_INPUT_DIAGNOSTICS=1)
+	endif()
+	target_link_libraries(chim PRIVATE chim_transport shell32 ole32)
 	target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 	set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 endif()
