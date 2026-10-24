@@ -298,3 +298,5 @@ that API declaration is reused.
 
 This repository does not yet declare a license. Fetched dependencies keep
 their own licenses (all MIT at the pinned commits).
+
+Local startup bindings and the read-only Master Menu Controls page: [Controls](docs/native-controls.md).

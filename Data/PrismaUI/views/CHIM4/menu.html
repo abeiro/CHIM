@@ -33,6 +33,7 @@
                 <button type="button" id="menu-chat" class="menu-btn" disabled>CHIM Chat</button>
                 <button type="button" id="menu-recent" class="menu-btn" disabled>Recent Conversation</button>
                 <button type="button" id="menu-npc" class="menu-btn" disabled>NPC Details</button>
+                <button type="button" id="menu-controls" class="menu-btn" disabled>Controls</button>
                 <button type="button" id="menu-settings" class="menu-btn" disabled>Settings</button>
                 <button type="button" id="menu-browser" class="menu-btn" aria-describedby="browser-help" disabled>Browser</button>
                 <p id="browser-help" class="recent-note" role="status" aria-live="polite"></p>
@@ -43,6 +44,18 @@
                 <button type="button" id="menu-minihud-refresh" class="menu-btn" hidden disabled>Refresh MiniHUD</button>
             </div>
         </div>
+
+        <section id="controls-page" class="menu-content recent-page" aria-labelledby="controls-title" hidden>
+            <h2 id="controls-title" class="menu-group-title">Controls</h2>
+            <p class="recent-note">Keyboard bindings loaded at startup. Read only. These local settings do not need the server.</p>
+            <dl id="controls-list" class="npc-fields controls-list" tabindex="0" aria-label="Control bindings"></dl>
+            <p class="recent-note">To change the two supported bindings, edit [Chat] or [Menu] ToggleKey in chim.ini, then restart Skyrim. Omitted keys use F8 and F9. Use 0 or -1 to unbind. Invalid values disable that action.</p>
+            <p class="recent-note">If the Master Menu key is disabled, restore its INI binding and restart to open this menu. Without PrismaUI, configure bindings in the INI.</p>
+            <p class="recent-note">Legacy bindings are not imported. The five unavailable actions cannot be assigned here.</p>
+            <div class="recent-actions">
+                <button type="button" id="controls-back" class="menu-btn recent-back">Back</button>
+            </div>
+        </section>
 
         <section id="recent-page" class="menu-content recent-page" aria-labelledby="recent-title" hidden>
             <h2 id="recent-title" class="menu-group-title">Recent Conversation</h2>

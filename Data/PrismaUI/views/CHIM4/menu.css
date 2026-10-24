@@ -588,3 +588,6 @@ body {
 #narration-edit .recent-note { margin-top: 6px; }
 #narration-edit .recent-actions { margin-top: 8px; }
 #settings-body[hidden] { display: none; }
+
+/* Local startup binding values wrap within the existing compact menu. */
+.controls-list dd { overflow-wrap: anywhere; }

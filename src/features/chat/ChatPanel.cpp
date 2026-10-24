@@ -890,7 +890,7 @@ namespace chim {
                 continue;
             }
             const auto* button = event->AsButtonEvent();
-            if (button && button->IsDown() && button->GetIDCode() == memberOwner.memberToggleKey) {
+            if (memberOwner.memberToggleKey != 0 && button && button->IsDown() && button->GetIDCode() == memberOwner.memberToggleKey) {
                 memberOwner.toggle();
                 break;
             }

@@ -96,6 +96,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
         return opened;
     }, []() { masterMenu->onBrowserResult(); });
     browserShortcut->start();
+    masterMenu->setControls(config);
     masterMenu->setBrowserShortcut(browserShortcut);
     static auto* gameEvents = new chim::GameEvents(*gameState, *context, *chatPanel, *masterMenu, *gameVoice, *statusBar, *miniHud, *log, config.chatKey,
         config.menuKey);

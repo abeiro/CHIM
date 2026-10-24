@@ -9,8 +9,18 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <optional>
 
 namespace chim {
+    // A bounded startup binding snapshot; invalid input is never copied to logs or UI.
+    struct ControlBinding {
+        std::optional<std::int32_t> configured;
+        std::uint32_t effective = 0;
+        bool fromIni = false;
+        enum class Reason { BOUND, UNBOUND, INVALID, COLLISION };
+        Reason reason = Reason::BOUND;
+    };
+
     // Holds the settings the plugin needs at startup and reads them from chim.ini.
     class PluginConfig {
     public:
@@ -31,16 +41,19 @@ namespace chim {
         std::uint32_t chatKey = DEFAULT_CHAT_KEY;
         std::uint32_t menuKey = DEFAULT_MENU_KEY;  // MENU_KEY_DISABLED when it equals chatKey
 
+        ControlBinding chatBinding{66, DEFAULT_CHAT_KEY};
+        ControlBinding menuBinding{67, DEFAULT_MENU_KEY};
+
         // Reads Url, ApiUrl and optional EditorUrl from [Connection], and ToggleKey from the
         // [Chat] and [Menu] sections of the INI file at argPath. Only those keys are
-        // recognised; a missing file, key or invalid key code keeps the defaults. A menu
+        // recognised; omitted keys keep defaults, explicit 0/-1 unbind, invalid values disable. A menu
         // key equal to the chat key disables the menu and keeps the chat key. The outcome
         // is written to argLog as config_loaded, config_default or config_ignored.
         static PluginConfig load(const std::filesystem::path& argPath, Log& argLog);
 
     private:
-        // A DirectInput key code of one to three digits in 1-255, or 0 for anything else.
-        static std::uint32_t keyCode(const std::string& argValue);
+        // Strict decimal keyboard code 1..255, 0/-1 unbound, or no value for invalid input.
+        static std::optional<std::int32_t> keyCode(const std::string& argValue);
 
         // Removes leading and trailing spaces, tabs and line breaks.
         static std::string trim(const std::string& argText);

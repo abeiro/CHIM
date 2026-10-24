@@ -150,6 +150,14 @@ namespace chim {
                 recent.back()["segments"] = nlohmann::json::parse(narrationDisplayJson(line.segments));
             }
         }
+        // Only fixed reason/source labels and validated codes cross into this local view.
+        const auto bindingJson = [](const ControlBinding& binding) {
+            const auto reason = binding.reason == ControlBinding::Reason::UNBOUND ? "unbound"
+                : binding.reason == ControlBinding::Reason::INVALID ? "invalid"
+                : binding.reason == ControlBinding::Reason::COLLISION ? "collision" : "bound";
+            return nlohmann::json{{"configured", binding.configured ? nlohmann::json(*binding.configured) : nlohmann::json(nullptr)},
+                {"effective", binding.effective}, {"source", binding.fromIni ? "ini" : "default"}, {"reason", reason}};
+        };
         return dumpJson({
             { "revision", argView.revision },
             { "session", argView.session },
@@ -158,6 +166,7 @@ namespace chim {
             { "message", argView.message },
             { "canOpenChat", argView.canOpenChat },
             { "browser", argView.browser },
+            { "controls", {{"chat", bindingJson(argView.chatBinding)}, {"menu", bindingJson(argView.menuBinding)}} },
             { "recent", recent },
             { "recentTruncated", argView.recentTruncated },
             { "npc", npcPageJson(argView.npc) },

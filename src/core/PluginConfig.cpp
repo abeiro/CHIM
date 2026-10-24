@@ -9,8 +9,8 @@
 
 namespace chim {
     // Reads the file line by line, tracking the current section. Comments, unknown
-    // sections, unknown keys and empty values are skipped; an invalid ToggleKey is
-    // logged and ignored so one bad value does not discard the other settings. A menu
+    // sections and unknown keys are skipped; an explicit invalid ToggleKey disables only
+    // that action. No input value is written back or copied into diagnostics. A menu
     // key that equals the chat key disables the menu.
     PluginConfig PluginConfig::load(const std::filesystem::path& argPath, Log& argLog) {
         PluginConfig  config;
@@ -42,7 +42,7 @@ namespace chim {
                 config.editorUrl = value;
                 continue;
             }
-            if (value.empty()) {
+            if (value.empty() && key != "togglekey") {
                 continue;
             }
             if (section == "chat" || section == "menu") {
@@ -53,13 +53,15 @@ namespace chim {
                     }
                 }
                 if (key == "togglekey") {
-                    const auto code = keyCode(value);
-                    if (code == 0) {
-                        argLog.write("config_ignored", "key=" + section + ".togglekey reason=invalid_key_code");
-                    } else if (section == "chat") {
-                        config.chatKey = code;
-                    } else {
-                        config.menuKey = code;
+                    auto& binding = section == "chat" ? config.chatBinding : config.menuBinding;
+                    binding.fromIni = true;
+                    binding.configured = keyCode(value);
+                    binding.effective = binding.configured && *binding.configured > 0
+                        ? static_cast<std::uint32_t>(*binding.configured) : 0;
+                    binding.reason = !binding.configured ? ControlBinding::Reason::INVALID
+                        : binding.effective == 0 ? ControlBinding::Reason::UNBOUND : ControlBinding::Reason::BOUND;
+                    if (!binding.configured) {
+                        argLog.write("config_ignored", "key=" + section + ".togglekey reason=invalid_key_code action=disabled");
                     }
                 }
             } else if (key == "url") {
@@ -71,7 +73,11 @@ namespace chim {
         }
         // Checked once after the whole file, so the order of the sections does not matter
         // and one key press can never toggle both the chat panel and the menu.
-        if (config.menuKey == config.chatKey) {
+        config.chatKey = config.chatBinding.effective;
+        config.menuKey = config.menuBinding.effective;
+        if (config.chatKey != 0 && config.menuKey == config.chatKey) {
+            config.menuBinding.effective = 0;
+            config.menuBinding.reason = ControlBinding::Reason::COLLISION;
             config.menuKey = MENU_KEY_DISABLED;
             argLog.write("config_ignored", "key=menu.togglekey reason=duplicate_chat_key menu=disabled");
         }
@@ -83,11 +89,18 @@ namespace chim {
         return config;
     }
 
-    // Accepts only plain decimal digits, so signs, spaces and hex never reach stoul.
-    std::uint32_t PluginConfig::keyCode(const std::string& argValue) {
-        const bool digits = !argValue.empty() && argValue.size() <= 3 && std::all_of(argValue.begin(), argValue.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-        const auto code = digits ? std::stoul(argValue) : 0UL;
-        return code >= 1 && code <= 255 ? static_cast<std::uint32_t>(code) : 0;
+    // Bounds length before conversion; no signs except the exact legacy unbound alias,
+    // trailing junk, embedded whitespace or overflow can produce a binding.
+    std::optional<std::int32_t> PluginConfig::keyCode(const std::string& argValue) {
+        if (argValue == "-1" || argValue == "0") {
+            return argValue == "-1" ? -1 : 0;
+        }
+        if (argValue.empty() || argValue.size() > 3
+            || !std::all_of(argValue.begin(), argValue.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+            return std::nullopt;
+        }
+        const auto code = std::stoul(argValue);
+        return code >= 1 && code <= 255 ? std::optional<std::int32_t>(static_cast<std::int32_t>(code)) : std::nullopt;
     }
 
     // Removes leading and trailing spaces, tabs and line breaks.

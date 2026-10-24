@@ -5,6 +5,7 @@
 #pragma once
 
 #include "chat.h"
+#include "core/PluginConfig.h"
 #include "features/menu/BrowserShortcut.h"
 #include "features/history/ConversationHistory.h"
 #include "features/diary/Diary.h"
@@ -80,6 +81,8 @@ namespace chim {
         std::string          message;
         bool                 canOpenChat = false;
         std::string          browser = "not_configured";
+        ControlBinding       chatBinding{66, 66};
+        ControlBinding       menuBinding{67, 67};
         std::deque<ChatLine> recent;
         bool                 recentTruncated = false;
         NpcPageView          npc;

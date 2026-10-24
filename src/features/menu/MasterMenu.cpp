@@ -73,6 +73,8 @@ namespace chim {
         view.session = memberSession;
         view.visible = memberSession != 0;
         view.version = memberVersion;
+        view.chatBinding = memberChatBinding;
+        view.menuBinding = memberMenuBinding;
         if (memberSession != 0) {
             view.message = DisplayText::copy(memberMessage, MenuMessages::MAX_MESSAGE_BYTES, true);
             view.canOpenChat = memberCanOpenChat;
@@ -1278,7 +1280,7 @@ namespace chim {
                 continue;
             }
             const auto* button = event->AsButtonEvent();
-            if (button && button->IsDown() && button->GetIDCode() == memberOwner.memberToggleKey) {
+            if (memberOwner.memberToggleKey != 0 && button && button->IsDown() && button->GetIDCode() == memberOwner.memberToggleKey) {
                 memberOwner.toggle();
                 break;
             }

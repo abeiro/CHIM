@@ -60,6 +60,12 @@ namespace chim {
         // only shows a short notice.
         void init(std::uint32_t argToggleKey);
 
+        // Plugin load only: copy local binding metadata without retaining connection settings.
+        void setControls(const PluginConfig& argConfig) {
+            memberChatBinding = argConfig.chatBinding;
+            memberMenuBinding = argConfig.menuBinding;
+        }
+
         // Plugin load only: process-lifetime dispatcher, configured independently of page/server messages.
         void setBrowserShortcut(BrowserShortcut* argBrowser) { memberBrowser = argBrowser; }
 
@@ -251,6 +257,8 @@ namespace chim {
 
         static MasterMenu* memberInstance;  // set once at plugin load, never cleared
 
+        ControlBinding memberChatBinding{66, 66};
+        ControlBinding memberMenuBinding{67, 67};
         GameState&   memberGameState;
         GameContext& memberContext;
         ChatPanel&   memberChatPanel;

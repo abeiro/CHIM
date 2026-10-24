@@ -187,6 +187,10 @@
         activationSave: document.getElementById('npc-activation-save'),
         activationRefresh: document.getElementById('npc-activation-refresh'),
         activationStatus: document.getElementById('npc-activation-status'),
+        controls: document.getElementById('menu-controls'),
+        controlsPage: document.getElementById('controls-page'),
+        controlsList: document.getElementById('controls-list'),
+        controlsBack: document.getElementById('controls-back'),
         settings: document.getElementById('menu-settings'),
         settingsPage: document.getElementById('settings-page'),
         settingsScope: document.getElementById('settings-scope'),
@@ -232,6 +236,7 @@
         message: '',
         canOpenChat: false,
         browser: 'unsupported',
+        controls: null,
         recent: [],
         recentTruncated: false,
         npc: emptyNpc(),
@@ -347,9 +352,33 @@
         return typeof value === 'string' && value.length <= MAX_RAW_STRING_CHARS;
     }
 
-    // Checks a parsed snapshot field by field and returns a clean copy, or
-    // null when anything is missing, mistyped or contradictory. A visible menu
-    // must belong to a real session; session 0 is the closed initial state.
+    // Accepts only validated startup codes and closed native reasons; omission is an older build.
+    // Reject contradictory metadata so unavailable state cannot look like a working shortcut.
+    function normalizeControls(value) {
+        if (value === undefined) { return null; }
+        if (!isObject(value) || Object.keys(value).length !== 2) { return false; }
+        var result = {};
+        var names = ['chat', 'menu'];
+        for (var i = 0; i < names.length; i++) {
+            var b = value[names[i]];
+            if (!isObject(b) || Object.keys(b).length !== 4 || ['ini', 'default'].indexOf(b.source) === -1
+                || ['bound', 'unbound', 'invalid', 'collision'].indexOf(b.reason) === -1
+                || !Number.isInteger(b.effective) || b.effective < 0 || b.effective > 255
+                || (b.configured !== null && (!Number.isInteger(b.configured) || b.configured < -1 || b.configured > 255))) { return false; }
+            if ((b.reason === 'invalid') !== (b.configured === null)
+                || (b.reason === 'bound' ? b.effective < 1 || b.effective !== b.configured : b.effective !== 0)
+                || (b.reason === 'unbound' && b.configured !== 0 && b.configured !== -1)
+                || (b.reason === 'collision' && (names[i] !== 'menu' || b.configured < 1))
+                || (b.source === 'default' && b.configured !== (i === 0 ? 66 : 67))) { return false; }
+            result[names[i]] = {configured: b.configured, effective: b.effective, source: b.source, reason: b.reason};
+        }
+        if (result.menu.reason === 'collision' && (result.chat.effective === 0 || result.chat.effective !== result.menu.configured)) { return false; }
+        if (result.chat.effective !== 0 && result.chat.effective === result.menu.effective) { return false; }
+        return result;
+    }
+
+    // Checks every snapshot field before replacing the visible state. A visible menu needs a real session.
+    // Keeps old native snapshots usable without inventing binding defaults.
     function normalizeSnapshot(data) {
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
             return null;
@@ -370,6 +399,8 @@
         if (['unsupported', 'not_configured', 'invalid_url', 'worker_unavailable', 'ready', 'opening', 'opened', 'open_failed'].indexOf(browser) === -1) {
             return null;
         }
+        var controls = normalizeControls(data.controls);
+        if (controls === false) { return null; }
         var recent = normalizeRecent(data.recent);
         if (!recent) {
             return null;
@@ -417,6 +448,7 @@
             message: cleanLine(data.message, MAX_STATUS_CHARS),
             canOpenChat: data.canOpenChat,
             browser: browser,
+            controls: controls,
             recent: recent,
             recentTruncated: data.recentTruncated === true,
             npc: npc,
@@ -1812,9 +1844,36 @@
         el.historyList.scrollTop = el.historyList.scrollHeight;
     }
 
+    // Shows fixed action names with startup metadata only; raw INI text never reaches the DOM.
+    function renderBindings() {
+        clearList(el.controlsList);
+        var rows = [['Prisma Chat', 'chat'], ['Voice Chat'], ['Halt AI Actions'], ['Master Menu', 'menu'],
+            ['Manual AI Activate'], ['Soulgaze'], ['Legacy Text Chat']];
+        var reasons = {bound: 'Bound', unbound: 'Unbound', invalid: 'Invalid value; action disabled',
+            collision: 'Disabled: same key as Prisma Chat'};
+        for (var i = 0; i < rows.length; i++) {
+            var label = document.createElement('dt');label.textContent = rows[i][0];
+            var value = document.createElement('dd');
+            var binding = state.controls && rows[i][1] ? state.controls[rows[i][1]] : null;
+            value.textContent = !rows[i][1] ? 'Unavailable in this client'
+                : !binding ? 'Unavailable: native binding details were not supplied'
+                : 'Configured: ' + (binding.configured === null ? 'Invalid' : binding.configured)
+                    + ' · Effective: ' + (binding.effective === 0 ? 'None' : binding.effective)
+                    + ' · ' + (binding.source === 'ini' ? 'INI' : 'Default') + ' · ' + reasons[binding.reason];
+            el.controlsList.appendChild(label);el.controlsList.appendChild(value);
+        }
+    }
+
+    // Returns focus to the local route without requesting server settings.
+    function controlsBack() {
+        if (!state.visible || state.session === 0) { return; }
+        showPage('main');updateControls();el.controls.focus();
+    }
+
     // Shows one page. Opening the recent subpage starts at the newest line.
     function showPage(name) {
         page = name;
+        el.controlsPage.hidden = page !== 'controls';
         el.main.hidden = page !== 'main';
         el.recentPage.hidden = page !== 'recent';
         el.npcPage.hidden = page !== 'npc';
@@ -2148,7 +2207,9 @@
             return;
         }
         var order;
-        if (page === 'recent') {
+        if (page === 'controls') {
+            order = [el.controlsBack, el.close];
+        } else if (page === 'recent') {
             order = [el.back, el.close];
         } else if (page === 'npc') {
             order = [el.npcBack, el.close];
@@ -2225,6 +2286,8 @@
             !npcReady() && !npcRetryUseless() && hasBridge();
         el.npcRetry.hidden = !retry;
         el.npcRetry.disabled = !(retry && session);
+        el.controls.disabled = !canNavigate();
+        el.controlsBack.disabled = !session;
         el.settings.disabled = !canNavigate();
         el.settingsBack.disabled = !session;
         var settingsRetry = page === 'settings' && !settingsPending && state.settings.state !== 'loading' &&
@@ -2310,6 +2373,7 @@
         state.message = snap.message;
         state.canOpenChat = snap.canOpenChat;
         state.browser = snap.browser;
+        state.controls = snap.controls;
         state.recent = snap.recent;
         state.recentTruncated = snap.recentTruncated;
         state.npc = snap.npc;
@@ -2359,6 +2423,7 @@
         if (!state.visible || newSession) {
             showPage('main');
         }
+        renderBindings();
         renderRecent();
         renderNpc();
         renderSettings();
@@ -2485,6 +2550,12 @@
     });
     el.activationSave.addEventListener('click', function () { activationCommand(true); });
     el.activationRefresh.addEventListener('click', function () { activationCommand(false); });
+    // Local navigation only: no native command, request, timer or write.
+    el.controls.addEventListener('click', function () {
+        if (!canNavigate()) { return; }
+        showPage('controls');renderBindings();updateControls();el.controlsBack.focus();
+    });
+    el.controlsBack.addEventListener('click', controlsBack);
     el.settings.addEventListener('click', openSettings);
     el.narrationMode.addEventListener('change', function () {
         if (!el.narrationMode.disabled && ['off', 'text_only', 'character_voice'].indexOf(el.narrationMode.value) !== -1) {
@@ -2527,7 +2598,9 @@
         }
         if (event.key === 'Escape') {
             event.preventDefault();
-            if (page === 'recent') {
+            if (page === 'controls') {
+                controlsBack();
+            } else if (page === 'recent') {
                 goBack();
             } else if (page === 'npc') {
                 npcBack();
