@@ -307,8 +307,8 @@ namespace chim {
         return codePoints > 0 && visible;
     }
 
-    // Parses a page command strictly: only the action, session and text members are allowed,
-    // the session must be a positive safe integer and only send may carry text. Anything else
+    // Parses page commands strictly: only send may carry text and only Open Mic intents carry stateGeneration.
+    // Session and state tokens must be positive safe integers. Anything else
     // returns a command with INVALID, which the caller ignores.
     ChatCommand parseChatCommand(std::string_view argJson) {
         ChatCommand command;
@@ -320,7 +320,7 @@ namespace chim {
             return command;
         }
         for (const auto& item : doc.items()) {
-            if (item.key() != "action" && item.key() != "session" && item.key() != "text") {
+            if (item.key() != "action" && item.key() != "session" && item.key() != "text" && item.key() != "stateGeneration") {
                 return command;
             }
         }
@@ -334,6 +334,17 @@ namespace chim {
             return command;
         }
         const auto text = doc.find("text");
+        const auto state = doc.find("stateGeneration");
+        if (*action == "open_mic_arm" || *action == "open_mic_mute" || *action == "open_mic_disarm") {
+            if (doc.size() != 3 || text != doc.end() || state == doc.end()) { return command; }
+            command.stateGeneration = positiveInteger(*state, MAX_CHAT_TOKEN);
+            if (command.stateGeneration == 0) { return ChatCommand{}; }
+            command.action = *action == "open_mic_arm" ? ChatAction::OPEN_MIC_ARM : ChatAction::OPEN_MIC_DISARM;
+            if (*action == "open_mic_mute") { command.action = ChatAction::OPEN_MIC_MUTE; }
+            command.session = token;
+            return command;
+        }
+        if (state != doc.end()) { return command; }
         if (*action == "send") {
             const auto* value = stringMember(doc, "text");
             if (!value || !validChatText(*value)) {
@@ -385,6 +396,11 @@ namespace chim {
             { "canSend", argView.canSend },
             { "canCancel", argView.canCancel },
             { "voiceInput", {{"busy", argView.voiceInput.busy}, {"state", argView.voiceInput.state}, {"reason", argView.voiceInput.reason}} },
+            { "openMic", {{"permitted", argView.openMic.permitted}, {"configured", argView.openMic.configured},
+                {"armed", argView.openMic.armed}, {"muted", argView.openMic.muted}, {"canArm", argView.openMic.canArm},
+                {"captureAutomatic", argView.openMic.captureAutomatic}, {"generation", argView.openMic.generation},
+                {"threshold", argView.openMic.threshold}, {"endDelayMs", argView.openMic.endDelayMs}, {"muteKey", argView.openMic.muteKey},
+                {"state", argView.openMic.state}, {"reason", argView.openMic.reason}} },
         });
     }
 

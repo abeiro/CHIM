@@ -107,6 +107,7 @@ namespace chim {
         bool busy = false;
         std::string state = "idle";
         std::string reason;
+        bool automatic = false;
     };
 
     class VoiceInput final {
@@ -134,6 +135,14 @@ namespace chim {
         void cancel();
         // An old AUTO mute/cleanup may cancel only the exact mode and generation it owned.
         bool cancelOwner(const TranscriptionRequest& argExpected);
+        // Discard only this AUTO slot after cleanup; late work cannot affect manual capture.
+        bool discardAutomatic(const TranscriptionRequest& argExpected);
+        // Reuses the watcher only while explicitly armed; OFF has no periodic wakeups.
+        void watchAutomatic(bool argArmed);
+        // False after foreground/task failure; returning focus never rearms it.
+        bool automaticWatchCurrent() const noexcept { return automaticWatch.load(); }
+        // Used before another listen; the worker also enforces these limits before every upload.
+        bool automaticQuotaExhausted(std::uint64_t argArm) const;
         // AUTO publication is fenced even when a newer output has already finished again.
         bool outputCurrent(const TranscriptionRequest& argRequest) const noexcept;
         // A bounded state copy, with no audio/transcript/endpoint fields.
@@ -171,8 +180,10 @@ namespace chim {
         std::string status = "idle";
         std::string reason;
         bool blocked = false;
+        bool discardJob = false;
         bool running = false;
         std::atomic<bool> stopping{false};
+        std::atomic<bool> automaticWatch{false};
         std::atomic<bool> released{false};
         std::atomic<std::int64_t> releaseNs{0};
         std::atomic<bool> cancelled{false};

@@ -8,6 +8,8 @@
 
 #include "chat.h"
 #include "context.h"
+#include "core/PluginConfig.h"
+#include "features/voiceinput/OpenMicSession.h"
 #include "features/chat/RecentConversation.h"
 #include "features/status/StatusModel.h"
 #include "features/voice/GameVoice.h"
@@ -59,6 +61,12 @@ namespace chim {
 
         // Plugin load: optional process-lifetime PTT owner and startup-only effective key.
         void setVoiceInput(VoiceInput* argInput, std::uint32_t argKey) { memberVoiceInput = argInput; memberVoiceKey = argKey; }
+
+        // Startup permission/tuning is separate from a runtime arm, which is always initially off.
+        void configureOpenMic(const PluginConfig& argConfig) {
+            memberOpenMic.configure(argConfig.openMicEnabled, argConfig.openMicThreshold, argConfig.openMicEndDelayMs);
+            memberOpenMicMuteKey = argConfig.openMicMuteBinding.effective;
+        }
 
         // Worker thread: queue one bounded game-thread focus/fence/result check, never engine calls here.
         bool onVoicePulse();
@@ -211,7 +219,7 @@ namespace chim {
         void refuse(const char* argMessage);
 
         // Game thread: sends the player's text for the panel's target.
-        void send(const std::string& argText, bool argFromVoice = false);
+        bool send(const std::string& argText, bool argFromVoice = false);
 
         // Game thread: cancels the panel's live turn at once.
         void cancel();
@@ -244,6 +252,31 @@ namespace chim {
             TranscriptionRequest request;
             ReferenceProvenance provenance;
         };
+        // Game thread: one current stored panel target, never a new crosshair/listener inference.
+        std::optional<VoiceTarget> panelVoiceTarget(VoiceInputMode argMode);
+        // Game thread: revalidate physical target and session, optionally its exact capture generation.
+        bool voiceTargetCurrent(const VoiceTarget& argTarget, bool argCapture);
+        // Game thread: the panel owns no accepted, cancelling, worker or playback turn.
+        bool voiceIdle();
+        // Game thread: fresh capture admission, including a held manual intent after old AUTO cleanup.
+        bool beginVoiceTarget(VoiceTarget argTarget);
+        // Game thread: AUTO-only cancellation cannot reset manual ownership or its held intent.
+        void cancelAutomaticInput();
+        // Game thread: invalidate the arm and close its automatic input; accepted chat stays independent.
+        void disarmOpenMic(const char* argReason);
+        // Game thread: explicit state-token commands, with no preference/provider/target fields from the page.
+        void openMicCommand(ChatAction argAction, std::uint64_t argExpected);
+        // Game thread: bounded resume after quiet output, while the original arm remains valid.
+        void stepOpenMic();
+        // Game thread: closed, bounded status for the local controls; no microphone data or endpoint.
+        OpenMicView openMicView();
+        OpenMicSession memberOpenMic;
+        OpenMicView memberRenderedOpenMic;
+        std::optional<VoiceTarget> memberAutoTarget;
+        std::optional<VoiceTarget> memberPendingManual;
+        std::chrono::steady_clock::time_point memberManualDeadline;
+        std::uint32_t memberOpenMicMuteKey = 0;
+        std::string memberOpenMicReason;
         VoiceInputView memberRenderedVoice;
         VoiceInput* memberVoiceInput = nullptr;
         std::uint32_t memberVoiceKey = 0;

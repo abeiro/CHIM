@@ -238,6 +238,7 @@ namespace chim {
             return false;
         }
         stopping = false;
+        automaticWatch = false;
         try {
             worker = std::thread([this]() { run(); });
             watcher = std::thread([this]() { watch(); });
@@ -285,6 +286,7 @@ namespace chim {
         released = false;
         releaseNs = 0;
         cancelled = false;
+        discardJob = false;
         status = "starting";
         reason.clear();
         job = std::move(request);
@@ -329,6 +331,40 @@ namespace chim {
         return true;
     }
 
+    // A draining job keeps the slot until the device/HTTP returned, then publishes no abandoned result.
+    // Result-only discards release immediately and cannot reach a subsequently admitted PTT slot.
+    bool VoiceInput::discardAutomatic(const TranscriptionRequest& expected) {
+        if (expected.mode != VoiceInputMode::AUTO) { return false; }
+        std::lock_guard lock(mutex);
+        if (job && sameOwner(expected, *job)) {
+            cancelled = true;
+            discardJob = true;
+            status = "cancelling";
+        } else if (result && sameOwner(expected, result->request)) {
+            result.reset();
+            status = blocked ? "error" : "idle";
+            reason = blocked ? "device_cleanup_failed" : std::string();
+        } else { return false; }
+        cv.notify_all();
+        return true;
+    }
+
+    // Only a deliberate valid session arm starts heartbeat checks without an active capture.
+    void VoiceInput::watchAutomatic(bool armed) {
+        automaticWatch = armed;
+        cv.notify_all();
+    }
+
+    // Reading a budget never creates work, clears a counter or contacts the server.
+    bool VoiceInput::automaticQuotaExhausted(std::uint64_t arm) const {
+        const auto now = clock.now();
+        std::lock_guard lock(mutex);
+        if (arm < uploadArm || (arm == uploadArm && armUploads >= 3)) { return true; }
+        unsigned recent = 0;
+        for (const auto time : automaticUploads) { if (now < time || now - time < std::chrono::seconds(60)) { ++recent; } }
+        return recent >= 3;
+    }
+
     // Matching admission and release under one lock prevents a stale key-up reaching a replacement slot.
     bool VoiceInput::releaseOwner(const TranscriptionRequest& expected) {
         std::lock_guard lock(mutex);
@@ -346,7 +382,8 @@ namespace chim {
     // No sensitive payloads are projected into render snapshots.
     VoiceInputView VoiceInput::view() const {
         std::lock_guard lock(mutex);
-        return {bool(job || result), status, reason};
+        const bool automatic = job ? job->mode == VoiceInputMode::AUTO : result && result->request.mode == VoiceInputMode::AUTO;
+        return {bool(job || result), status, reason, automatic};
     }
 
     // The result becomes unavailable before the panel makes any submission decision.
@@ -503,6 +540,7 @@ namespace chim {
                 request = *job;
             }
             auto completed = process(request);
+            bool abandoned = false;
             {
                 std::lock_guard lock(mutex);
                 if (cancelled || stopping || !outputCurrent(request)
@@ -511,11 +549,20 @@ namespace chim {
                     completed.reason = "cancelled";
                 }
                 job.reset();
-                status = completed.reason.empty() ? "idle" : "error";
-                reason = completed.reason;
-                result = std::move(completed);
+                abandoned = discardJob;
+                // Discarded text does not erase sticky driver quarantine from the visible state.
+                status = abandoned || completed.reason.empty() ? "idle" : "error";
+                reason = abandoned ? std::string() : completed.reason;
+                if (blocked) {
+                    status = "error";
+                    reason = "device_cleanup_failed";
+                }
+                if (!abandoned) { result = std::move(completed); }
+                discardJob = false;
                 cv.notify_all();
             }
+            // A pending held PTT intent can proceed once, even when disarm stopped the armed heartbeat.
+            if (abandoned && pulse) { try { pulse(); } catch (...) { /* Deferred game recovery remains available. */ } }
         }
     }
 
@@ -525,7 +572,7 @@ namespace chim {
             std::optional<TranscriptionRequest> watched;
             {
                 std::unique_lock lock(mutex);
-                cv.wait(lock, [this]() { return stopping || job || result; });
+                cv.wait(lock, [this]() { return stopping || job || result || automaticWatch.load(); });
                 if (stopping) {
                     return;
                 }
@@ -543,6 +590,7 @@ namespace chim {
                 // Missing game-task delivery cannot authorize voice publication.
             }
             if (!queued) {
+                automaticWatch = false;
                 if (watched) { cancelOwner(*watched); }
             }
             std::unique_lock lock(mutex);

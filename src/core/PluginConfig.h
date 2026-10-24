@@ -45,12 +45,17 @@ namespace chim {
         ControlBinding voiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
 
         ControlBinding manualActivationBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
+        bool openMicEnabled = false;
+        double openMicThreshold = 0; // unset disables AUTO, never an active sensitivity default
+        std::uint32_t openMicEndDelayMs = 0;
+        ControlBinding openMicMuteBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
 
         ControlBinding chatBinding{66, DEFAULT_CHAT_KEY};
         ControlBinding menuBinding{67, DEFAULT_MENU_KEY};
 
         // Reads Url, ApiUrl and optional EditorUrl from [Connection], and ToggleKey from the
-        // [Chat], [Menu], [Voice] and [ManualActivation] sections of the INI file at argPath. Only those keys are
+        // [Chat], [Menu], [Voice] and [ManualActivation] sections, plus local [OpenMic] permission/tuning/mute.
+        // Only those keys are
         // recognised; omitted keys keep defaults, explicit 0/-1 unbind, invalid values disable. A menu
         // key equal to the chat key disables the menu and keeps the chat key. The outcome
         // is written to argLog as config_loaded, config_default or config_ignored.

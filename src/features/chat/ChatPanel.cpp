@@ -84,6 +84,8 @@ namespace chim {
         ChatView           view;
         const auto input = memberVoiceInput ? memberVoiceInput->view() : VoiceInputView{};
         view.voiceInput = input;
+        view.openMic = openMicView();
+        memberRenderedOpenMic = view.openMic;
         memberRenderedVoice = input;
         ChatActivity       activity;
         std::exception_ptr activityError;
@@ -278,6 +280,7 @@ namespace chim {
     void ChatPanel::onContextChanged() {
         // GameContext has already invalidated its revision. Stop capture/HTTP even if game tasks cannot run yet.
         if (memberVoiceInput) {
+            memberVoiceInput->watchAutomatic(false);
             memberVoiceInput->cancel();
         }
         const auto* tasks = SKSE::GetTaskInterface();
@@ -503,13 +506,14 @@ namespace chim {
     // and target identity are checked again first, and the panel owns the turn before the
     // worker gets it, so an immediate acceptance finds it. Any refusal keeps the panel open
     // with an error message, and the page keeps the draft.
-    void ChatPanel::send(const std::string& argText, bool argFromVoice) {
+    bool ChatPanel::send(const std::string& argText, bool argFromVoice) {
         if (argFromVoice && !voiceFocus()) {
             refuse("Voice input lost focus. Press again for a new recording.");
-            return;
+            return false;
         }
         if (!argFromVoice && memberVoiceInput && memberVoiceInput->view().busy) {
-            return;
+            refuse("Finishing voice input. Send again when cleanup finishes.");
+            return false;
         }
         if (argFromVoice) {
             bool busy = false;
@@ -519,7 +523,7 @@ namespace chim {
             }
             if (busy) {
                 refuse("Voice transcription was not sent. Finish or cancel the current request first.");
-                return;
+                return false;
             }
         }
         std::uint32_t       rid = 0;
@@ -529,7 +533,7 @@ namespace chim {
             std::lock_guard lock(memberMutex);
             if (!memberChat.activeTurn.empty() || !memberChat.cancellingTurn.empty() || !memberChat.workerTurn.empty()) {
                 // Busy: the UI disables Send, so this is a stale or repeated command.
-                return;
+                return false;
             }
             rid = memberChat.rid;
             expected = memberChat.provenance;
@@ -538,22 +542,22 @@ namespace chim {
         const auto context = memberContext.snapshot();
         if (context.revision != opened || !context.ready) {
             close("context_changed");
-            return;
+            return false;
         }
         if (context.clientId.empty()) {
             refuse("CHIM is not connected to the server.");
-            return;
+            return false;
         }
         if (!memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
             refuse("The game is not ready.");
-            return;
+            return false;
         }
         auto*               form = RE::TESForm::LookupByID(rid);
         auto*               actor = form ? form->As<RE::Actor>() : nullptr;
         ReferenceProvenance current;
         if (targetFailure(actor, current) != nullptr || DisplayText::asciiLower(current.plugin) != DisplayText::asciiLower(expected.plugin) || current.localFormId != expected.localFormId) {
             refuse("This person is no longer available. Close the chat and open it again.");
-            return;
+            return false;
         }
         ChatSubmission submission;
         submission.turnId = std::string(CHAT_TURN_PREFIX) + randomHexId();
@@ -580,10 +584,11 @@ namespace chim {
                 memberChat.workerTurn.clear();
             }
             refuse("Please wait for the current request to finish.");
-            return;
+            return false;
         }
         memberLog.write("chat_submitted", "turn_id=" + turnId + " context_revision=" + std::to_string(context.revision));
         render();
+        return true;
     }
 
     // Game thread: cancels the panel's live turn at once. The worker is told to cancel it on
@@ -591,6 +596,8 @@ namespace chim {
     // The panel shows "Cancelling..." until the worker settles, or "Request cancelled." when
     // only the playback was left.
     void ChatPanel::cancel() {
+        disarmOpenMic("cancelled");
+        render();
         if (memberVoiceInput && memberVoiceInput->view().busy) {
             cancelVoiceInput();
             render();
@@ -638,7 +645,6 @@ namespace chim {
     // Game thread: one copied UI command. Deferred work runs first, so a
     // voice end that could not be queued settles before Send or Cancel.
     void ChatPanel::applyCommand(const std::string& argJson) {
-        memberRunDeferred();
         const auto    command = parseChatCommand(argJson);
         std::uint64_t session = 0;
         {
@@ -651,6 +657,24 @@ namespace chim {
         }
         if (session == 0 || command.session != session) {
             memberLog.write("chat_command_rejected", "reason=stale_session");
+            return;
+        }
+        // Stop intent precedes deferred AUTO result consumption; an older intent cannot reach another owner.
+        if (command.action == ChatAction::OPEN_MIC_MUTE || command.action == ChatAction::OPEN_MIC_DISARM) {
+            openMicCommand(command.action, command.stateGeneration);
+            memberRunDeferred();
+            render();
+            return;
+        }
+        if (command.action == ChatAction::SEND) { disarmOpenMic("manual_text"); }
+        memberRunDeferred();
+        {
+            std::lock_guard lock(memberMutex);
+            if (memberChat.session != command.session) { return; }
+        }
+        if (command.action == ChatAction::OPEN_MIC_ARM) {
+            openMicCommand(command.action, command.stateGeneration);
+            render();
             return;
         }
         switch (command.action) {
@@ -703,7 +727,13 @@ namespace chim {
     // Game thread: the page of this view finished loading. Only the current view
     // is marked ready, once.
     void ChatPanel::domReady(std::uint64_t argView) {
-        if (argView != memberView || memberDomReady) {
+        if (argView != memberView) {
+            return;
+        }
+        if (memberDomReady) {
+            // A reloaded page cannot inherit a previous page's microphone arm.
+            disarmOpenMic("interrupted");
+            render();
             return;
         }
         memberDomReady = true;
@@ -959,125 +989,252 @@ namespace chim {
         return memberPrisma && memberView && memberDomReady && memberPrisma->HasFocus(memberView);
     }
 
-    // Generation invalidation precedes the asynchronous stop/cancel request; a late result cannot regain ownership.
-    void ChatPanel::cancelVoiceInput() {
-        if (memberVoiceTarget && memberCaptureGeneration < MAX_CHAT_TOKEN) {
-            ++memberCaptureGeneration;
-        }
-        memberVoiceTarget.reset();
-        if (memberVoiceInput) {
-            memberVoiceInput->cancel();
-        }
+    // Game thread: panel idleness is distinct from global native output quiescence.
+    bool ChatPanel::voiceIdle() {
+        std::lock_guard lock(memberMutex);
+        return memberChat.session != 0 && memberChat.activeTurn.empty() && memberChat.workerTurn.empty()
+            && memberChat.cancellingTurn.empty() && memberChat.voiceTurn.empty();
     }
 
-    // One press owns one original panel target. Repeats and a delayed old key-up never create another request.
-    // Engine/provenance checks stay here; the worker receives plain copied values only.
-    void ChatPanel::voiceKey(bool down) {
-        if (!down) {
-            if (memberVoiceHeld && memberVoiceInput) {
-                memberVoiceInput->release();
-            }
-            memberVoiceHeld = false;
-            return;
-        }
-        if (memberVoiceHeld) {
-            return;
-        }
-        memberVoiceHeld = true;
-        memberRunDeferred();
-        if (!memberVoiceInput) {
-            RE::DebugNotification("CHIM voice input is unavailable. Check the server address.", nullptr, false);
-            return;
-        }
-        if (memberVoiceInput->view().busy || !memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
-            return;
-        }
-        DWORD process = 0;
-        const auto window = GetForegroundWindow();
-        if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId()) {
-            return;
-        }
-        if (!memberOpen.load()) {
-            openPanel();
-        }
-        if (!memberOpen.load() || !voiceFocus()) {
-            return;
-        }
+    // Game thread: copy only the stored panel target; no crosshair lookup or provider choice occurs here.
+    std::optional<ChatPanel::VoiceTarget> ChatPanel::panelVoiceTarget(VoiceInputMode mode) {
+        if (!voiceIdle() || memberCaptureGeneration >= MAX_CHAT_TOKEN) { return std::nullopt; }
         VoiceTarget target;
         {
             std::lock_guard lock(memberMutex);
-            if (!memberChat.activeTurn.empty() || !memberChat.workerTurn.empty() || !memberChat.cancellingTurn.empty()
-                || !memberChat.voiceTurn.empty() || memberCaptureGeneration >= MAX_CHAT_TOKEN) {
-                return;
-            }
             target.request.session = memberChat.session;
             target.request.targetRid = memberChat.rid;
             target.provenance = memberChat.provenance;
             target.request.context = memberContext.snapshot();
-            if (target.request.context.revision != memberChat.contextRevision) {
-                return;
-            }
-        }
-        auto* form = RE::TESForm::LookupByID(target.request.targetRid);
-        ReferenceProvenance current;
-        if (targetFailure(form ? form->As<RE::Actor>() : nullptr, current) != nullptr
-            || DisplayText::asciiLower(current.plugin) != DisplayText::asciiLower(target.provenance.plugin)
-            || current.localFormId != target.provenance.localFormId) {
-            refuse("This person is no longer available. Close the chat and open it again.");
-            return;
+            if (target.request.context.revision != memberChat.contextRevision) { return std::nullopt; }
         }
         target.request.id = "stt_" + randomHexId();
-        target.request.generation = ++memberCaptureGeneration;
-        memberVoiceTarget = target;
-        if (!memberVoiceInput->begin(target.request)) {
-            memberVoiceTarget.reset();
-            refuse("Voice input is unavailable. Finish or cancel the current request first.");
-        } else if (!memberContext.isCurrent(target.request.context.revision)) {
-            // A receive-thread context change can race admission; recheck after begin reset its local flags.
-            cancelVoiceInput();
+        target.request.mode = mode;
+        target.request.generation = memberCaptureGeneration + 1;
+        if (!voiceTargetCurrent(target, false)) { return std::nullopt; }
+        return target;
+    }
+
+    // Game thread: physical actor and original context/session must still match; captures also match generation.
+    // The original arm can survive several segments, but never a different panel, actor or load.
+    bool ChatPanel::voiceTargetCurrent(const VoiceTarget& target, bool capture) {
+        if (!memberOpen.load() || !memberGameState.gameLoaded() || GameState::blockingMenuOpen() || !voiceFocus()) { return false; }
+        auto* form = RE::TESForm::LookupByID(target.request.targetRid);
+        ReferenceProvenance provenance;
+        if (targetFailure(form ? form->As<RE::Actor>() : nullptr, provenance) != nullptr
+            || DisplayText::asciiLower(provenance.plugin) != DisplayText::asciiLower(target.provenance.plugin)
+            || provenance.localFormId != target.provenance.localFormId) { return false; }
+        auto observed = target.request;
+        observed.context = memberContext.snapshot();
+        {
+            std::lock_guard lock(memberMutex);
+            observed.session = memberChat.session;
+            observed.targetRid = memberChat.rid;
+            if (capture) { observed.generation = memberCaptureGeneration; }
         }
+        return VoiceInput::sameOwner(target.request, observed);
+    }
+
+    // Game thread: admission never waits for an older recorder, network exchange or game-thread task.
+    bool ChatPanel::beginVoiceTarget(VoiceTarget target) {
+        if (!memberVoiceInput || memberVoiceInput->view().busy || !voiceIdle() || !voiceTargetCurrent(target, true)) { return false; }
+        memberVoiceTarget = std::move(target);
+        if (!memberVoiceInput->begin(memberVoiceTarget->request)) { memberVoiceTarget.reset();return false; }
+        if (!voiceTargetCurrent(*memberVoiceTarget, true)) { cancelVoiceInput();return false; }
+        return true;
+    }
+
+    // Only AUTO is invalidated; a later PTT owner and its pending held intent are left intact.
+    void ChatPanel::cancelAutomaticInput() {
+        if (!memberVoiceTarget || memberVoiceTarget->request.mode != VoiceInputMode::AUTO) { return; }
+        if (memberCaptureGeneration < MAX_CHAT_TOKEN) { ++memberCaptureGeneration; }
+        if (memberVoiceInput) { memberVoiceInput->discardAutomatic(memberVoiceTarget->request); }
+        memberVoiceTarget.reset();
+        memberOpenMic.cooldown(std::chrono::steady_clock::now());
+    }
+
+    // Disarming does not cancel an already accepted chat turn or its playback.
+    void ChatPanel::disarmOpenMic(const char* reason) {
+        memberOpenMic.disarm();
+        memberOpenMicReason = reason;
+        memberAutoTarget.reset();
+        cancelAutomaticInput();
+        if (memberVoiceInput) { memberVoiceInput->watchAutomatic(false); }
+    }
+
+    // Generation invalidation precedes asynchronous cleanup; context/close cancellation affects both modes.
+    void ChatPanel::cancelVoiceInput() {
+        disarmOpenMic("interrupted");
+        memberPendingManual.reset();
+        if (memberVoiceTarget && memberCaptureGeneration < MAX_CHAT_TOKEN) { ++memberCaptureGeneration; }
+        memberVoiceTarget.reset();
+        if (memberVoiceInput) { memberVoiceInput->cancel(); }
+    }
+
+    // A state token is consumed by every accepted or refused Arm; an old UI intent cannot become a later arm.
+    // Muting/disarming applies only to automatic capture and never to an accepted chat turn.
+    void ChatPanel::openMicCommand(ChatAction action, std::uint64_t expected) {
+        if (expected != memberOpenMic.generation()) { return; }
+        if (action == ChatAction::OPEN_MIC_DISARM) { disarmOpenMic("cancelled");return; }
+        if (action == ChatAction::OPEN_MIC_MUTE) {
+            if (memberOpenMic.toggleMute(expected)) {
+                if (memberOpenMic.muted()) { cancelAutomaticInput(); }
+                memberOpenMicReason.clear();
+            }
+            return;
+        }
+        if (action != ChatAction::OPEN_MIC_ARM) { return; }
+        const auto target = panelVoiceTarget(VoiceInputMode::AUTO);
+        if (!memberVoiceInput || !memberWorker || memberVoiceInput->view().busy || memberVoiceHeld || memberPendingManual
+            || !memberVoice.captureOutputReliable() || !target || !memberOpenMic.configured()
+            || memberVoiceInput->automaticQuotaExhausted(memberOpenMic.generation() + 1)) {
+            disarmOpenMic("not_ready");
+            return;
+        }
+        if (!memberOpenMic.begin(expected, std::chrono::steady_clock::now())) { disarmOpenMic("not_ready");return; }
+        memberAutoTarget = *target;
+        memberAutoTarget->request.automatic = memberOpenMic.policy();
+        memberOpenMicReason.clear();
+        memberVoiceInput->watchAutomatic(true);
+        if (!voiceTargetCurrent(*memberAutoTarget, false)) { disarmOpenMic("interrupted"); }
+    }
+
+    // Resume is bounded to this explicit arm and a proven500ms output-quiet interval.
+    // Every failure/invalidation disarms; successful speech can pause the same still-valid session.
+    void ChatPanel::stepOpenMic() {
+        if (!memberOpenMic.armed()) { return; }
+        if (!memberVoiceInput || !memberVoiceInput->automaticWatchCurrent() || !memberAutoTarget
+            || !voiceTargetCurrent(*memberAutoTarget, false)) { disarmOpenMic("interrupted");return; }
+        const auto now = std::chrono::steady_clock::now();
+        if (memberOpenMic.expired(now)) { disarmOpenMic("arm_expired");return; }
+        if (!memberVoice.captureOutputReliable()) { disarmOpenMic("output_cleanup");return; }
+        if (memberVoiceTarget && memberVoiceTarget->request.mode == VoiceInputMode::AUTO
+            && !memberVoiceInput->outputCurrent(memberVoiceTarget->request)) {
+            cancelAutomaticInput();
+            memberOpenMic.pause();
+        }
+        const auto input = memberVoiceInput->view();
+        if (!input.busy && !memberVoiceTarget && memberVoiceInput->automaticQuotaExhausted(memberOpenMic.armId())) {
+            disarmOpenMic("upload_limit");return;
+        }
+        if (memberOpenMic.muted() || memberVoiceHeld || memberPendingManual || memberVoiceTarget || input.busy || !voiceIdle()) {
+            memberOpenMic.pause();return;
+        }
+        const auto quiet = memberVoice.captureQuietRevision();
+        if (!quiet) { memberOpenMic.pause();return; }
+        if (!memberOpenMic.canListen(now, *quiet)) { return; }
+        if (memberCaptureGeneration >= MAX_CHAT_TOKEN) { disarmOpenMic("upload_limit");return; }
+        auto target = *memberAutoTarget;
+        target.request.id = "stt_" + randomHexId();
+        target.request.generation = ++memberCaptureGeneration;
+        target.request.outputRevision = *quiet;
+        target.request.automatic = memberOpenMic.policy();
+        if (!beginVoiceTarget(std::move(target))) { disarmOpenMic("not_ready"); }
+    }
+
+    // The same bounded status reflects actual input ownership even while AUTO mute is draining its device.
+    OpenMicView ChatPanel::openMicView() {
+        OpenMicView view;
+        view.permitted = memberOpenMic.permitted();view.configured = memberOpenMic.configured();
+        view.armed = memberOpenMic.armed();view.muted = memberOpenMic.muted();view.generation = memberOpenMic.generation();
+        view.threshold = memberOpenMic.sensitivity();view.endDelayMs = memberOpenMic.endDelayMs();view.muteKey = memberOpenMicMuteKey;
+        const auto input = memberVoiceInput ? memberVoiceInput->view() : VoiceInputView{};
+        view.captureAutomatic = input.busy && input.automatic;
+        view.reason = memberOpenMicReason;
+        view.canArm = view.configured && !view.armed && memberVoiceInput && memberWorker && !input.busy && !memberVoiceHeld
+            && !memberPendingManual && memberVoice.captureOutputReliable() && voiceIdle() && voiceFocus()
+            && memberContext.ready() && memberOpenMic.generation() < MAX_CHAT_TOKEN
+            && !memberVoiceInput->automaticQuotaExhausted(memberOpenMic.generation() + 1) && input.reason != "device_cleanup_failed";
+        if (!view.permitted) { view.state = "off";view.reason = "disabled"; }
+        else if (!view.configured) { view.state = "unavailable";view.reason = "setup"; }
+        else if (!memberVoiceInput || !memberWorker) { view.state = "unavailable";view.reason = "not_ready"; }
+        else if (!memberVoice.captureOutputReliable()) { view.state = "unavailable";view.reason = "output_cleanup"; }
+        else if (input.reason == "device_cleanup_failed") { view.state = "unavailable";view.reason = "device_cleanup_failed"; }
+        else if (memberPendingManual) { view.state = "handoff"; }
+        else if (view.captureAutomatic) {
+            view.state = input.state == "cancelling" ? "cleanup" : input.state;
+            if (view.muted) { view.state = "muted"; }
+            else if (view.state == "idle") { view.state = "transcribing"; }
+        } else if (!view.armed) { view.state = "off"; }
+        else if (view.muted) { view.state = "muted"; }
+        else if (!voiceIdle() || memberVoiceHeld || input.busy || !memberVoice.captureQuietRevision()) { view.state = "paused"; }
+        else { view.state = "armed"; }
+        return view;
+    }
+
+    // A press during automatic capture discards it first, then holds one original manual intent for at most2s.
+    // No automatic PCM is reused, and a key-up before cleanup can never cause a delayed recording.
+    void ChatPanel::voiceKey(bool down) {
+        if (!down) {
+            if (memberVoiceHeld && memberVoiceInput && memberVoiceTarget && memberVoiceTarget->request.mode == VoiceInputMode::PTT) {
+                memberVoiceInput->releaseOwner(memberVoiceTarget->request);
+            }
+            memberVoiceHeld = false;
+            memberPendingManual.reset();
+            return;
+        }
+        if (memberVoiceHeld) { return; }
+        memberVoiceHeld = true;
+        const bool wasOpen = memberOpen.load();
+        cancelAutomaticInput();
+        memberOpenMic.pause();
+        memberRunDeferred();
+        if (wasOpen && !memberOpen.load()) { return; }
+        if (!memberVoiceInput || !memberWorker || !memberGameState.gameLoaded() || GameState::blockingMenuOpen()) { return; }
+        if (!memberOpen.load()) { openPanel(); }
+        if (memberVoiceInput->view().busy && !memberVoiceInput->view().automatic) { return; }
+        const auto target = panelVoiceTarget(VoiceInputMode::PTT);
+        if (!target) { return; }
+        ++memberCaptureGeneration;
+        if (memberVoiceInput->view().busy) {
+            // Only AUTO can have been preempted here; an existing manual slot is never queued behind.
+            if (memberVoiceInput->view().automatic) {
+                memberPendingManual = *target;
+                memberManualDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            }
+        } else if (!beginVoiceTarget(*target)) { refuse("Voice input is unavailable. Release and press again."); }
         render();
     }
 
-    // The original actor/provenance is looked up again; current crosshair and transcript never choose a listener.
+    // Consume exactly once and revalidate the original physical target before the existing chat submission.
+    // AUTO mute/expiry/output changes cannot publish text or affect a later PTT owner.
     void ChatPanel::checkVoiceInput() {
-        if (!memberVoiceInput) {
-            return;
-        }
-        bool current = false;
-        if (memberVoiceTarget && memberOpen.load() && memberGameState.gameLoaded() && !GameState::blockingMenuOpen() && voiceFocus()) {
-            const auto& target = *memberVoiceTarget;
-            const auto context = memberContext.snapshot();
-            auto* form = RE::TESForm::LookupByID(target.request.targetRid);
-            ReferenceProvenance provenance;
-            const bool actor = targetFailure(form ? form->As<RE::Actor>() : nullptr, provenance) == nullptr
-                && DisplayText::asciiLower(provenance.plugin) == DisplayText::asciiLower(target.provenance.plugin)
-                && provenance.localFormId == target.provenance.localFormId;
-            std::lock_guard lock(memberMutex);
-            auto observed = target.request;
-            observed.context = context;
-            observed.session = memberChat.session;
-            observed.targetRid = memberChat.rid;
-            observed.generation = memberCaptureGeneration;
-            current = actor && VoiceInput::sameOwner(target.request, observed);
-        }
-        if (!current) {
-            cancelVoiceInput();
-        }
+        if (!memberVoiceInput) { return; }
+        bool current = memberVoiceTarget && voiceTargetCurrent(*memberVoiceTarget, true);
+        if (memberVoiceTarget && !current) { cancelVoiceInput(); }
         auto result = memberVoiceInput->takeResult();
         if (result) {
             const bool owned = current && memberVoiceTarget && VoiceInput::sameOwner(memberVoiceTarget->request, result->request);
-            memberVoiceTarget.reset();
-            if (owned && result->reason.empty() && validChatText(result->text)) {
-                // Consumption above is the one-shot cut-off; existing send rechecks actor/context before ChatWorker admission.
-                send(result->text, true);
-                return;
+            const bool automatic = result->request.mode == VoiceInputMode::AUTO;
+            if (owned) { memberVoiceTarget.reset(); }
+            if (automatic) { memberOpenMic.cooldown(std::chrono::steady_clock::now()); }
+            const bool eligible = !automatic || (memberOpenMic.armed() && !memberOpenMic.muted()
+                && !memberOpenMic.expired(std::chrono::steady_clock::now()) && memberVoiceInput->outputCurrent(result->request)
+                && memberAutoTarget && voiceTargetCurrent(*memberAutoTarget, false));
+            if (owned && eligible && result->reason.empty() && validChatText(result->text)) {
+                if (!send(result->text, true) && automatic) { disarmOpenMic("transcription_failed"); }
+            } else if (automatic && memberOpenMic.armed() && !memberOpenMic.muted()) {
+                if (owned && !memberVoiceInput->outputCurrent(result->request)) { memberOpenMic.pause(); }
+                else { disarmOpenMic(result->reason.empty() ? "transcription_failed" : result->reason.c_str()); }
             }
         }
-        const auto view = memberVoiceInput->view();
-        if (view.busy != memberRenderedVoice.busy || view.state != memberRenderedVoice.state || view.reason != memberRenderedVoice.reason) {
-            render();
+        if (memberPendingManual) {
+            if (!memberVoiceHeld || !voiceTargetCurrent(*memberPendingManual, true)) { memberPendingManual.reset(); }
+            else if (std::chrono::steady_clock::now() >= memberManualDeadline) {
+                memberPendingManual.reset();
+                disarmOpenMic("manual_handoff_timeout");
+                refuse("Push-to-talk did not start during cleanup. Release and press again.");
+            } else if (!memberVoiceInput->view().busy) {
+                auto target = *memberPendingManual;
+                memberPendingManual.reset();
+                if (!beginVoiceTarget(std::move(target))) { refuse("Voice input is unavailable. Release and press again."); }
+            }
         }
+        stepOpenMic();
+        const auto input = memberVoiceInput->view();
+        const auto automatic = openMicView();
+        if (input.busy != memberRenderedVoice.busy || input.state != memberRenderedVoice.state || input.reason != memberRenderedVoice.reason
+            || input.automatic != memberRenderedVoice.automatic || !automatic.sameState(memberRenderedOpenMic)) { render(); }
     }
 
     // Game thread: only a keyboard key-down of the configured key toggles the panel.
@@ -1087,6 +1244,13 @@ namespace chim {
                 continue;
             }
             const auto* button = event->AsButtonEvent();
+            if (button && button->IsDown() && memberOwner.memberOpenMicMuteKey != 0
+                && button->GetIDCode() == memberOwner.memberOpenMicMuteKey) {
+                memberOwner.openMicCommand(ChatAction::OPEN_MIC_MUTE, memberOwner.memberOpenMic.generation());
+                memberOwner.memberRunDeferred();
+                memberOwner.render();
+                continue;
+            }
             // Release belongs to the latched capture even after a focus/menu/context change.
             if (button && memberOwner.memberVoiceKey != 0 && button->GetIDCode() == memberOwner.memberVoiceKey) {
                 if (button->IsUp()) {

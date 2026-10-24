@@ -45,16 +45,20 @@ namespace chim {
         INVALID,
         SEND,
         CANCEL,
-        CLOSE
+        CLOSE,
+        OPEN_MIC_ARM,
+        OPEN_MIC_MUTE,
+        OPEN_MIC_DISARM
     };
 
-    // One UI command: {"action":"send"|"cancel"|"close","session":N[,"text":"..."]}.
+    // Existing commands carry session/text; Open Mic intents additionally require the native state generation.
     // Anything else (unknown members, oversized input, invalid text for send,
     // non-integer session) is INVALID. The caller checks the session.
     struct ChatCommand {
         ChatAction    action = ChatAction::INVALID;
         std::uint64_t session = 0;
         std::string   text;
+        std::uint64_t stateGeneration = 0; // AUTO commands only, native-minted state token
     };
     // Parses one page command; anything malformed is returned as INVALID.
     ChatCommand parseChatCommand(std::string_view argJson);
@@ -67,6 +71,28 @@ namespace chim {
         std::string   text;
         std::vector<DisplaySegment> segments;
         bool fromVoice = false; // voice acceptance must never clear a typed draft
+    };
+
+    struct OpenMicView {
+        bool permitted = false;
+        bool configured = false;
+        bool armed = false;
+        bool muted = true;
+        bool canArm = false;
+        bool captureAutomatic = false;
+        std::uint64_t generation = 1;
+        double threshold = 0;
+        std::uint32_t endDelayMs = 0;
+        std::uint32_t muteKey = 0;
+        std::string state = "off";
+        std::string reason = "disabled";
+        // Avoid repeated unchanged snapshots while the armed watcher checks native fences.
+        bool sameState(const OpenMicView& other) const {
+            return permitted == other.permitted && configured == other.configured && armed == other.armed
+                && muted == other.muted && canArm == other.canArm && captureAutomatic == other.captureAutomatic
+                && generation == other.generation && threshold == other.threshold && endDelayMs == other.endDelayMs
+                && muteKey == other.muteKey && state == other.state && reason == other.reason;
+        }
     };
 
     // Complete snapshot sent to window.chim4ChatRender. status is one of
@@ -84,6 +110,7 @@ namespace chim {
         bool                 canSend = false;
         bool                 canCancel = false;
         VoiceInputView       voiceInput;
+        OpenMicView          openMic;
     };
     // Serializes the snapshot as the JSON the page's render function reads.
     std::string renderChatJson(const ChatView& argView);

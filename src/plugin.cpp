@@ -76,6 +76,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     static auto* statusBar = new chim::StatusBar(*gameState, *context, *log);
     static auto* miniHud = new chim::MiniHud(*gameState, *context, *log);
     static auto* chatPanel = new chim::ChatPanel(*gameState, *context, *gameVoice, *log, chim::GameEvents::runDeferredGameWork);
+    chatPanel->configureOpenMic(config);
     gameVoice->setTurnOwner(*chatPanel);
     chatPanel->setStatusBar(statusBar);
     static auto* masterMenu = new chim::MasterMenu(*gameState, *context, *chatPanel, *statusBar, *miniHud, *log, chim::GameEvents::runDeferredGameWork);

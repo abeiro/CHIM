@@ -40,6 +40,12 @@
         hint: document.getElementById('chat-hint'),
         count: document.getElementById('chat-count')
     };
+    el.openMic = document.getElementById('open-mic');
+    el.autoStatus = document.getElementById('open-mic-status');
+    el.autoSetup = document.getElementById('open-mic-setup');
+    el.autoArm = document.getElementById('open-mic-arm');
+    el.autoMute = document.getElementById('open-mic-mute');
+    el.autoDisarm = document.getElementById('open-mic-disarm');
 
     var state = {
         rendered: false,
@@ -61,6 +67,10 @@
     var submitting = false;      // short local guard against double submission
     var submitTimer = 0;
     var localNotice = '';        // shown until the next accepted native snapshot
+    var autoPending = null;
+    var autoTimer = 0;
+    var autoNotice = '';
+    var autoBlocked = false;
 
     // Display tags are checked independently; they never replace the dialogue projection.
     function normalizeNarration(segments, dialogue) {
@@ -217,18 +227,20 @@
     // Unknown status metadata is rejected rather than presented as an active recording.
     function normalizeVoiceInput(value) {
         if (value === undefined) return {busy: false, state: 'idle', reason: ''};
-        var states = ['idle', 'starting', 'recording', 'transcribing', 'cancelling', 'error'];
+        var states = ['idle', 'starting', 'listening', 'recording', 'transcribing', 'cancelling', 'error'];
         var reasons = ['', 'cancelled', 'not_ready', 'short_capture', 'silent_capture', 'recording_limit',
-            'device_unavailable', 'device_cleanup_failed', 'transcription_failed', 'voice_failed'];
+            'device_unavailable', 'device_cleanup_failed', 'transcription_failed', 'voice_failed',
+            'automatic_capture_unavailable', 'no_activity', 'arm_expired', 'upload_limit', 'invalid_audio'];
         if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 3
             || typeof value.busy !== 'boolean' || states.indexOf(value.state) === -1 || reasons.indexOf(value.reason) === -1
-            || (!value.busy && ['starting', 'recording', 'transcribing', 'cancelling'].indexOf(value.state) !== -1)) return null;
+            || (!value.busy && ['starting', 'listening', 'recording', 'transcribing', 'cancelling'].indexOf(value.state) !== -1)) return null;
         return {busy: value.busy, state: value.state, reason: value.reason};
     }
 
     // Display uses fixed copy only; transcript text never becomes a status or a command.
     function voiceText() {
         var voice = state.voiceInput;
+        if (state.openMic && state.openMic.captureAutomatic) { return ''; }
         var states = {starting: 'Preparing voice input for this target... Release to stop; Cancel discards.',
             recording: 'Recording for this target... Release to transcribe; Cancel discards.',
             transcribing: 'Transcribing for this target... Cancel discards.', cancelling: 'Cancelling voice input...'};
@@ -241,6 +253,78 @@
             transcription_failed: 'Transcription failed or expired. Press again for a new recording.',
             voice_failed: 'Voice input failed. Press again for a new recording.'};
         return states[voice.state] || reasons[voice.reason] || (voice.busy ? 'Finishing voice input...' : '');
+    }
+
+    // Only native state can arm capture; omission from an older DLL leaves these controls hidden.
+    function normalizeOpenMic(value) {
+        if (value === undefined) { return null; }
+        var states = ['off', 'unavailable', 'armed', 'muted', 'paused', 'handoff', 'starting', 'listening', 'recording', 'transcribing', 'cleanup', 'error'];
+        var reasons = ['', 'disabled', 'setup', 'not_ready', 'output_cleanup', 'cancelled', 'manual_text', 'interrupted',
+            'automatic_capture_unavailable', 'device_cleanup_failed', 'device_unavailable', 'recording_limit', 'no_activity',
+            'arm_expired', 'upload_limit', 'transcription_failed', 'voice_failed', 'invalid_audio', 'short_capture', 'silent_capture', 'manual_handoff_timeout'];
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 12
+            || ['permitted', 'configured', 'armed', 'muted', 'canArm', 'captureAutomatic'].some(function (key) { return typeof value[key] !== 'boolean'; })
+            || !Number.isSafeInteger(value.generation) || value.generation < 1
+            || typeof value.threshold !== 'number' || !Number.isFinite(value.threshold)
+            || (value.threshold !== 0 && (value.threshold < 0.01 || value.threshold > 0.25))
+            || !Number.isInteger(value.endDelayMs) || (value.endDelayMs !== 0 && (value.endDelayMs < 500 || value.endDelayMs > 2000))
+            || !Number.isInteger(value.muteKey) || value.muteKey < 0 || value.muteKey > 255
+            || states.indexOf(value.state) === -1 || reasons.indexOf(value.reason) === -1
+            || (value.configured && (!value.permitted || value.threshold === 0 || value.endDelayMs === 0))
+            || (value.armed && (!value.configured || value.state === 'off'))
+            || (!value.armed && !value.muted) || (value.canArm && (!value.configured || value.armed))) { return false; }
+        return value;
+    }
+
+    // Local fixed copy never treats a mute request or ticket completion as hardware silence.
+    function renderOpenMic() {
+        var auto = state.openMic;
+        el.openMic.hidden = !auto;
+        if (!auto) { return; }
+        var labels = {off: 'Automatic mode off.', unavailable: 'Open Mic is unavailable.', armed: 'Armed for this target. Waiting for a safe listen window.',
+            muted: 'Open Mic muted. Push-to-talk is still available.', paused: 'Open Mic paused for manual input or CHIM reply.',
+            handoff: 'Waiting for AUTO cleanup before fresh push-to-talk. Releasing the key drops this request.',
+            starting: 'Preparing Open Mic...', listening: 'Listening: microphone open for this target.', recording: 'Open Mic recording for this target.',
+            transcribing: 'Transcribing one automatic segment.', cleanup: 'Stopping AUTO input; device cleanup is pending.', error: 'Automatic input stopped.'};
+        var reasons = {disabled: 'Enable permission and set sensitivity/end delay in chim.ini while Skyrim is stopped, then restart.',
+            setup: 'Sensitivity or end delay is unset or invalid. Configure both before arming.', not_ready: 'Check the connection, recognition worker and current idle target.',
+            output_cleanup: 'Native output cleanup is uncertain. Restart Skyrim before arming.',
+            device_cleanup_failed: 'Input cleanup is uncertain. Restart Skyrim before recording again.', device_unavailable: 'Check Windows microphone access and format.',
+            no_activity: 'No activity detected before the listen limit. Arm again deliberately.', arm_expired: 'The two-minute arm expired.',
+            upload_limit: 'Automatic upload limit reached. Wait before a new deliberate arm.', recording_limit: 'The recording limit was reached; the segment was discarded.',
+            transcription_failed: 'Recognition failed or expired. No automatic retry.', voice_failed: 'Voice input failed. Arm again deliberately.',
+            invalid_audio: 'Invalid audio was discarded.', short_capture: 'The short segment was discarded.', silent_capture: 'Silent audio was discarded.',
+            interrupted: 'Arm again after selecting the current target.', manual_text: 'Automatic mode stopped for typed chat.',
+            manual_handoff_timeout: 'Push-to-talk did not start during cleanup. Release and press again.', automatic_capture_unavailable: 'Automatic capture is unavailable in this adapter.'};
+        var text = labels[auto.state];
+        if (reasons[auto.reason]) { text += ' ' + reasons[auto.reason]; }
+        if (auto.captureAutomatic && state.voiceInput.busy && ['cleanup', 'muted', 'unavailable', 'off', 'error'].indexOf(auto.state) !== -1) {
+            text += ' AUTO cleanup is pending; the microphone may still be open.';
+        }
+        el.autoStatus.textContent = autoNotice || text;
+        el.autoSetup.textContent = 'Windows mapped input · Threshold ' + (auto.threshold || 'unset') + ' · End delay '
+            + (auto.endDelayMs ? auto.endDelayMs + ' ms' : 'unset') + ' · Mute key ' + (auto.muteKey || 'none');
+        var usable = hasSession() && hasBridge() && !autoPending;
+        el.autoArm.disabled = !usable || !auto.canArm || autoBlocked;
+        el.autoMute.disabled = !usable || !auto.armed;
+        el.autoDisarm.disabled = !usable || !auto.armed;
+        el.autoMute.textContent = auto.armed && auto.muted ? 'Unmute Open Mic' : 'Mute Open Mic';
+    }
+
+    // Each click sends one session/state-token intent; snapshot replay and timeout never retry or arm.
+    function automaticCommand(action) {
+        var auto = state.openMic;
+        var button = action === 'open_mic_arm' ? el.autoArm : action === 'open_mic_mute' ? el.autoMute : el.autoDisarm;
+        if (!auto || button.disabled || !hasSession() || !hasBridge()) { return; }
+        autoPending = {session: state.session, generation: auto.generation};
+        autoNotice = '';
+        clearTimeout(autoTimer);
+        autoTimer = setTimeout(function () {
+            autoPending = null;autoBlocked = true;autoNotice = 'No update received. Close chat before arming again.';renderOpenMic();
+        }, SUBMIT_GUARD_MS);
+        renderOpenMic();
+        try { window.chim4ChatCommand(JSON.stringify({action: action, session: state.session, stateGeneration: auto.generation})); }
+        catch (e) { clearTimeout(autoTimer);autoPending = null;autoBlocked = true;autoNotice = 'CHIM did not confirm the command. Close chat before arming again.';renderOpenMic(); }
     }
 
     function normalizeSnapshot(data) {
@@ -268,7 +352,8 @@
 
         var messages = normalizeMessages(data.messages);
         var voiceInput = normalizeVoiceInput(data.voiceInput);
-        if (messages === null || voiceInput === null) { return null; }
+        var openMic = normalizeOpenMic(data.openMic);
+        if (messages === null || voiceInput === null || openMic === false || (openMic && openMic.captureAutomatic && !voiceInput.busy)) { return null; }
         return {
             revision: data.revision,
             session: data.session,
@@ -279,6 +364,7 @@
             messages: messages,
             canSend: supported && data.canSend === true,
             voiceInput: voiceInput,
+            openMic: openMic,
             canCancel: supported && data.canCancel === true
         };
     }
@@ -325,7 +411,8 @@
     }
 
     function canType() {
-        return hasSession() && hasBridge() && state.target !== null && !state.voiceInput.busy;
+        return hasSession() && hasBridge() && state.target !== null
+            && (!state.voiceInput.busy || (state.openMic && state.openMic.captureAutomatic));
     }
 
     function canSubmit(validation) {
@@ -398,6 +485,7 @@
     }
 
     function updateControls() {
+        renderOpenMic();
         var validation = validateDraft(el.input.value);
 
         el.input.disabled = !canType();
@@ -541,6 +629,10 @@
             return false;
         }
         var wasShown = isShown();
+        if (!snap.visible || snap.session !== state.session || !snap.openMic
+            || (state.openMic && snap.openMic.generation !== state.openMic.generation)) {
+            clearTimeout(autoTimer);autoPending = null;autoNotice = '';autoBlocked = false;
+        }
         if (state.rendered && snap.session !== state.session) {
             resetSession();
         }
@@ -561,6 +653,7 @@
         state.canSend = snap.canSend;
         state.canCancel = snap.canCancel;
         state.voiceInput = snap.voiceInput;
+        state.openMic = snap.openMic;
         if (el.voice) el.voice.textContent = voiceText();
         el.cancel.textContent = state.voiceInput.busy ? 'Cancel voice input' : 'Cancel reply';
 
@@ -659,6 +752,9 @@
     el.send.addEventListener('click', submitDraft);
     el.cancel.addEventListener('click', cancelReply);
     el.close.addEventListener('click', closeChat);
+    el.autoArm.addEventListener('click', function () { automaticCommand('open_mic_arm'); });
+    el.autoMute.addEventListener('click', function () { automaticCommand('open_mic_mute'); });
+    el.autoDisarm.addEventListener('click', function () { automaticCommand('open_mic_disarm'); });
 
     document.addEventListener('keydown', function (event) {
         if (event.key !== 'Escape' || !isShown() || !state.rendered || isComposing(event)) {

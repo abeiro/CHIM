@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <fstream>
 
 namespace chim {
@@ -34,7 +35,7 @@ namespace chim {
             }
             const auto equals = line.find('=');
             if ((section != "connection" && section != "chat" && section != "menu" && section != "voice"
-                && section != "manualactivation") || equals == std::string::npos) {
+                && section != "manualactivation" && section != "openmic") || equals == std::string::npos) {
                 continue;
             }
             const auto key = lower(trim(line.substr(0, equals)));
@@ -43,17 +44,41 @@ namespace chim {
                 config.editorUrl = value;
                 continue;
             }
-            if (value.empty() && key != "togglekey") {
+            if (value.empty() && key != "togglekey" && section != "openmic") {
                 continue;
             }
-            if (section == "chat" || section == "menu" || section == "voice" || section == "manualactivation") {
+            if (section == "chat" || section == "menu" || section == "voice" || section == "manualactivation" || section == "openmic") {
+                if (section == "openmic" && key == "enabled") {
+                    config.openMicEnabled = value == "1";
+                    if (value != "0" && value != "1") { argLog.write("config_ignored", "key=openmic.enabled reason=expected_0_or_1"); }
+                } else if (section == "openmic" && key == "threshold") {
+                    config.openMicThreshold = 0;
+                    if (value.size() <= 8 && !value.empty() && std::count(value.begin(), value.end(), '.') <= 1
+                        && std::all_of(value.begin(), value.end(), [](unsigned char c) { return (c >= '0' && c <= '9') || c == '.'; })) {
+                        try {
+                            std::size_t consumed = 0;
+                            const auto threshold = std::stod(value, &consumed);
+                            if (consumed == value.size() && std::isfinite(threshold) && threshold >= 0.01 && threshold <= 0.25) {
+                                config.openMicThreshold = threshold;
+                            }
+                        } catch (const std::exception&) { /* Malformed bounded tuning leaves AUTO unavailable. */ }
+                    }
+                    if (config.openMicThreshold == 0) { argLog.write("config_ignored", "key=openmic.threshold reason=invalid_auto_tuning"); }
+                } else if (section == "openmic" && key == "enddelayms") {
+                    config.openMicEndDelayMs = 0;
+                    if (!value.empty() && value.size() <= 4 && std::all_of(value.begin(), value.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+                        const auto delay = std::stoul(value);
+                        if (delay >= 500 && delay <= 2000) { config.openMicEndDelayMs = static_cast<std::uint32_t>(delay); }
+                    }
+                    if (config.openMicEndDelayMs == 0) { argLog.write("config_ignored", "key=openmic.enddelayms reason=invalid_auto_tuning"); }
+                }
                 if (section == "chat" && key == "progressivevoice") {
                     config.progressiveVoice = value == "1";
                     if (value != "0" && value != "1") {
                         argLog.write("config_ignored", "key=chat.progressivevoice reason=expected_0_or_1");
                     }
                 }
-                if (key == "togglekey") {
+                if ((key == "togglekey" && section != "openmic") || (key == "mutekey" && section == "openmic")) {
                     auto* selected = &config.voiceBinding;
                     if (section == "chat") {
                         selected = &config.chatBinding;
@@ -61,6 +86,8 @@ namespace chim {
                         selected = &config.menuBinding;
                     } else if (section == "manualactivation") {
                         selected = &config.manualActivationBinding;
+                    } else if (section == "openmic") {
+                        selected = &config.openMicMuteBinding;
                     }
                     auto& binding = *selected;
                     binding.fromIni = true;
@@ -70,7 +97,7 @@ namespace chim {
                     binding.reason = !binding.configured ? ControlBinding::Reason::INVALID
                         : binding.effective == 0 ? ControlBinding::Reason::UNBOUND : ControlBinding::Reason::BOUND;
                     if (!binding.configured) {
-                        argLog.write("config_ignored", "key=" + section + ".togglekey reason=invalid_key_code action=disabled");
+                        argLog.write("config_ignored", "key=" + section + "." + key + " reason=invalid_key_code action=disabled");
                     }
                 }
             } else if (key == "url") {
@@ -105,6 +132,14 @@ namespace chim {
             manual.effective = 0;
             manual.reason = ControlBinding::Reason::COLLISION;
             argLog.write("config_ignored", "key=manualactivation.togglekey reason=duplicate_control_key action=disabled");
+        }
+        // Mute affects AUTO only and never takes a key from an established gameplay control.
+        auto& mute = config.openMicMuteBinding;
+        if (mute.effective != 0 && (mute.effective == config.chatKey || mute.effective == config.menuKey
+            || mute.effective == config.voiceKey || mute.effective == manual.effective)) {
+            mute.effective = 0;
+            mute.reason = ControlBinding::Reason::COLLISION;
+            argLog.write("config_ignored", "key=openmic.mutekey reason=duplicate_control_key action=disabled");
         }
         if (urlSet) {
             argLog.write("config_loaded", "source=ini");

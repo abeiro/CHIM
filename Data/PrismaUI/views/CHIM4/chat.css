@@ -439,3 +439,26 @@ body {
 .chat-voice:empty {
     display: none;
 }
+
+/* The same panel scrolls when voice disclosure and controls need more height on a small screen. */
+.chat-panel {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.open-mic {
+    margin: 10px 14px 0;
+    padding: 8px 10px;
+    border: 1px solid #56504a;
+    border-radius: 4px;
+    font-size: 12px;
+    line-height: 1.4;
+    min-width: 0;
+}
+.open-mic legend { color: #f27c11; }
+.open-mic p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.open-mic-setup { color: #aaa; }
+.open-mic-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.open-mic-actions .btn { padding: 6px 10px; font-size: 12px; }
+.open-mic[hidden] { display: none; }

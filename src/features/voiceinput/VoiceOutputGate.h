@@ -79,6 +79,9 @@ namespace chim {
             return quiet && *quiet == argRevision;
         }
 
+        // Unknown cleanup cannot be repaired by an arm command or a timer.
+        bool reliable() const noexcept { return !state->uncertain.load(); }
+
     private:
         std::shared_ptr<VoiceOutputState> state;
     };

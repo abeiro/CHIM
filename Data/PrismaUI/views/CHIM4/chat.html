@@ -29,6 +29,17 @@
                 </div>
 
                 <p id="chat-voice" class="chat-voice" role="status" aria-live="polite"></p>
+                <fieldset id="open-mic" class="open-mic" hidden>
+                    <legend>Open Mic · current target only</legend>
+                    <p id="open-mic-status" role="status" aria-live="polite"></p>
+                    <p id="open-mic-disclosure">Arming opens the microphone while waiting and may automatically upload speech or noise to your configured recognizer. Open Mic mute leaves push-to-talk available.</p>
+                    <p id="open-mic-setup" class="open-mic-setup"></p>
+                    <div class="open-mic-actions">
+                        <button id="open-mic-arm" class="btn" type="button" aria-describedby="open-mic-disclosure" disabled>Arm Open Mic</button>
+                        <button id="open-mic-mute" class="btn" type="button" disabled>Mute Open Mic</button>
+                        <button id="open-mic-disarm" class="btn" type="button" disabled>Disarm</button>
+                    </div>
+                </fieldset>
                 <div class="chat-compose">
                     <label for="chat-input" class="sr-only">Message</label>
                     <input id="chat-input" class="chat-input" type="text" maxlength="1000" autocomplete="off" spellcheck="true"

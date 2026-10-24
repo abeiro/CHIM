@@ -61,6 +61,9 @@ namespace chim {
             return memberPlayer ? memberPlayer->outputGate().quietRevision() : std::nullopt;
         }
 
+        // Missing output lifecycle or uncertain cleanup keeps AUTO unavailable.
+        bool captureOutputReliable() const { return memberPlayer && memberPlayer->outputGate().reliable(); }
+
         // Game thread: one state check of the active voice. Never waits.
         void step();
 
