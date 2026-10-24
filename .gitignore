@@ -9,3 +9,5 @@ CMakeUserPresets.json
 *.lib
 *.obj
 *.log
+# Papyrus bytecode is generated; a reviewed authoritative plugin/CHIM.esp may be source.
+*.pex
