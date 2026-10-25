@@ -59,7 +59,7 @@ namespace chim {
 
     // No output is performed here: a coherent native presentation/receipt owner must explicitly consume this result.
     std::optional<ProgressiveNarrationView> readProgressiveNarration(std::string_view argJson, const ProgressiveNarrationView* argPrevious) {
-        if (argJson.size() > 16384 || (argPrevious && argPrevious->audio.size() != argPrevious->receipts.size())) { return std::nullopt; }
+        if (argJson.size() > MAX_TURN_RESPONSE_BYTES || (argPrevious && argPrevious->audio.size() != argPrevious->receipts.size())) { return std::nullopt; }
         const auto list = parseBoundedJson(std::string(argJson));
         const auto stringIs = [](const nlohmann::json& value, const char* key, std::string_view expected) {
             const auto it = value.find(key);

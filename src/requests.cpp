@@ -329,6 +329,30 @@ namespace chim {
             return "turn_id=" + argFences.turnId + " turn_revision=" + std::to_string(argFences.turnRevision) +
                    " context_revision=" + std::to_string(argFences.contextRevision);
         }
+
+        // The log field for a turn fetch that returned no usable 200 response.
+        std::string turnFailureField(const TurnResponse& argResponse) {
+            if (argResponse.tooLarge) {
+                return " error=response_too_large limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES);
+            }
+            if (argResponse.status != 0) {
+                return " http_status=" + std::to_string(argResponse.status);
+            }
+            return " error=" + httplib::to_string(argResponse.error);
+        }
+
+        // Appends a turn body up to MAX_TURN_RESPONSE_BYTES and flags anything larger. The library reports its own
+        // size refusal as the same read error as a dropped connection, so the size is counted here instead.
+        httplib::ContentReceiver boundedBody(std::string& argBody, bool& argOverflow) {
+            return [&argBody, &argOverflow](const char* argData, std::size_t argLength) {
+                if (argLength > MAX_TURN_RESPONSE_BYTES - argBody.size()) {
+                    argOverflow = true;
+                    return false;
+                }
+                argBody.append(argData, argLength);
+                return true;
+            };
+        }
     }
 
     // Builds an HTTP client for the configured API base with every wait bounded (see json_http.h).
@@ -342,6 +366,62 @@ namespace chim {
         client.set_keep_alive(false);
         client.set_follow_location(false);
         return client;
+    }
+
+    // This GET checks Content-Length and counts the received bytes itself (plain, chunked or unframed bodies
+    // alike). The library limit stays one receive buffer above the route limit, so it never refuses a body first.
+    TurnResponse getTurnResource(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout, const std::string& argPath) {
+        auto client = makeApiClient(argApiBase, argMaxTimeout);
+        client.set_payload_max_length(MAX_TURN_RESPONSE_BYTES + CPPHTTPLIB_RECV_BUFSIZ);
+        TurnResponse result;
+        int  status = 0;
+        bool overflow = false;
+        const auto response = client.Get(argPath,
+            [&](const httplib::Response& argResponse) {
+                status = argResponse.status;
+                if (argResponse.has_header("Content-Length") && argResponse.get_header_value_u64("Content-Length") > MAX_TURN_RESPONSE_BYTES) {
+                    overflow = true;
+                    return false;
+                }
+                return true;
+            },
+            boundedBody(result.body, overflow));
+        if (overflow && status == 200) {
+            // Only a successful status makes the size a definite refusal; any other oversized reply stays a retryable failure.
+            result.body.clear();
+            result.tooLarge = true;
+            return result;
+        }
+        if (!response) {
+            result.body.clear();
+            result.error = response.error();
+            return result;
+        }
+        result.status = response->status;
+        return result;
+    }
+
+    // The library's Post has no response handler, so an aborted body carries no status and any over-limit body
+    // is refused. The server's error bodies are a few hundred bytes, so a real 502/503/504 stays retryable.
+    TurnResponse postTurnRequest(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout, const std::string& argPath,
+        const std::string& argBody) {
+        auto client = makeApiClient(argApiBase, argMaxTimeout);
+        client.set_payload_max_length(MAX_TURN_RESPONSE_BYTES + CPPHTTPLIB_RECV_BUFSIZ);
+        TurnResponse result;
+        bool overflow = false;
+        const auto response = client.Post(argPath, httplib::Headers(), argBody, "application/json", boundedBody(result.body, overflow));
+        if (overflow) {
+            result.body.clear();
+            result.tooLarge = true;
+            return result;
+        }
+        if (!response) {
+            result.body.clear();
+            result.error = response.error();
+            return result;
+        }
+        result.status = response->status;
+        return result;
     }
 
     // Serializes JSON, replacing invalid UTF-8 from game strings instead of throwing.
@@ -976,13 +1056,12 @@ namespace chim {
         memberLog.write("turn_capture_ready", fields);
 
         const auto fetchStart = std::chrono::steady_clock::now();
-        auto       client = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
-        const auto response = client.Get("/api/v1/dialogue/turns/" + fences.turnId);
-        if (!response || response->status != 200) {
-            memberLog.write("turn_fetch_failed", fields + (response ? " http_status=" + std::to_string(response->status) : " error=" + httplib::to_string(response.error())));
+        const auto response = getTurnResource(memberApiBase, HTTP_MAX_TIMEOUT, "/api/v1/dialogue/turns/" + fences.turnId);
+        if (response.status != 200) {
+            memberLog.write("turn_fetch_failed", fields + turnFailureField(response));
             return;
         }
-        const auto doc = parseBoundedJson(response->body);
+        const auto doc = parseBoundedJson(response.body);
         const auto reject = [&](const std::string& argReason) {
             memberLog.write("turn_rejected", fields + " reason=" + argReason);
         };
@@ -1164,13 +1243,12 @@ namespace chim {
         }
 
         const auto fetchStart = std::chrono::steady_clock::now();
-        auto       client = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
-        const auto response = client.Get("/api/v1/dialogue/turns/" + fences.turnId);
-        if (!response || response->status != 200) {
-            memberLog.write("turn_fetch_failed", fields + (response ? " http_status=" + std::to_string(response->status) : " error=" + httplib::to_string(response.error())));
+        const auto response = getTurnResource(memberApiBase, HTTP_MAX_TIMEOUT, "/api/v1/dialogue/turns/" + fences.turnId);
+        if (response.status != 200) {
+            memberLog.write("turn_fetch_failed", fields + turnFailureField(response));
             return;
         }
-        const auto doc = parseBoundedJson(response->body);
+        const auto doc = parseBoundedJson(response.body);
         const auto reject = [&](const std::string& argReason) {
             memberLog.write("turn_reply_rejected", fields + " reason=" + argReason);
         };
@@ -1439,13 +1517,23 @@ namespace chim {
             return;
         }
         const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(sequence.deadline - fetchStart);
-        auto client = makeApiClient(memberApiBase, (std::max)(std::chrono::milliseconds(1), (std::min)(remaining, HTTP_MAX_TIMEOUT)));
+        const auto fetchTimeout = (std::max)(std::chrono::milliseconds(1), (std::min)(remaining, HTTP_MAX_TIMEOUT));
         const auto path = "/api/v1/dialogue/turns/" + fences.turnId;
-        const auto response = client.Get(path);
-        if (!response || transientStatus(response->status)) {
+        // An oversized body is a definite refusal: stop once with the existing failure reason; spoken receipts stay recorded.
+        const auto refuseTooLarge = [&](const char* argResource) {
+            memberLog.write("segments_response_too_large", fenceFields(fences) + " resource=" + argResource +
+                " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+            endSegments(false, "playback_failed");
+        };
+        const auto response = getTurnResource(memberApiBase, fetchTimeout, path);
+        if (response.tooLarge) {
+            refuseTooLarge("turn");
             return;
         }
-        auto turn = parseBoundedJson(response->body);
+        if (response.status == 0 || transientStatus(response.status)) {
+            return;
+        }
+        auto turn = parseBoundedJson(response.body);
         const auto matches = [&](const json& argTurn) {
             std::uint32_t generation = 0;
             return argTurn.is_object() && argTurn.value("schema", std::string()) == TURN_SCHEMA &&
@@ -1457,7 +1545,7 @@ namespace chim {
                 revisionMember(argTurn, "turn_revision") == fences.turnRevision &&
                 uint32Member(argTurn, "load_generation", generation) && generation == sequence.loadGeneration && generation == ctx.loadGeneration;
         };
-        if (response->status != 200 || !matches(turn)) {
+        if (response.status != 200 || !matches(turn)) {
             endSegments(false, "playback_failed");
             return;
         }
@@ -1469,12 +1557,16 @@ namespace chim {
             endSegments(false, "cancelled");
             return;
         }
-        const auto listResponse = client.Get(path + "/speeches");
-        if (!listResponse || transientStatus(listResponse->status)) {
+        const auto listResponse = getTurnResource(memberApiBase, fetchTimeout, path + "/speeches");
+        if (listResponse.tooLarge) {
+            refuseTooLarge("speeches");
             return;
         }
-        const auto list = parseBoundedJson(listResponse->body);
-        if (listResponse->status != 200 || !list.is_object() || !list.contains("turn") || !matches(list["turn"]) ||
+        if (listResponse.status == 0 || transientStatus(listResponse.status)) {
+            return;
+        }
+        const auto list = parseBoundedJson(listResponse.body);
+        if (listResponse.status != 200 || !list.is_object() || !list.contains("turn") || !matches(list["turn"]) ||
             !list.contains("generation_complete") || !list["generation_complete"].is_boolean() ||
             !list.contains("speeches") || !list["speeches"].is_array() || list["speeches"].size() > 8) {
             endSegments(false, "playback_failed");
@@ -1493,7 +1585,7 @@ namespace chim {
         });
         std::optional<ProgressiveNarrationView> roleView;
         if (tagged || invalidCapability || (roleFormat != turn.end() && *roleFormat != "plain")) {
-            roleView = readProgressiveNarration(listResponse->body, sequence.roles ? &*sequence.roles : nullptr);
+            roleView = readProgressiveNarration(listResponse.body, sequence.roles ? &*sequence.roles : nullptr);
             if (!roleView || !isChatTurn(fences.turnId)) {
                 endSegments(false, "invalid_audio");
                 return;
@@ -1652,9 +1744,12 @@ namespace chim {
                 }
                 if (!reported) {
                     // A lost POST acknowledgement permits one read of stored state, never another display or speech attempt.
-                    auto observer = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
-                    const auto response = observer.Get(path);
-                    const auto observed = response && response->status == 200 ? parseBoundedJson(response->body) : json();
+                    const auto stored = getTurnResource(memberApiBase, HTTP_MAX_TIMEOUT, path);
+                    if (stored.tooLarge) {
+                        refuseTooLarge("turn");
+                        return;
+                    }
+                    const auto observed = stored.status == 200 ? parseBoundedJson(stored.body) : json();
                     if (matches(observed) && observed.value("status", std::string()) == "ready") {
                         const auto confirmed = readProgressiveNarration(dumpJson(json{{"turn", observed}, {"generation_complete", true}, {"speeches", lines}}), &*roleView);
                         const auto display = observed.find("presentation");

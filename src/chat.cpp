@@ -859,18 +859,26 @@ namespace chim {
 
         // The same bytes are re-sent at most MAX_POSTS times on a transport
         // error or 502/503/504 (the server answers an identical retry with 200),
-        // but never after a local cancellation or while stopping.
+        // but never after a local cancellation or while stopping. An oversized
+        // acknowledgement (a retry can echo the whole progressed turn) is a
+        // definite refusal and ends the attempts.
         const auto              deadline = start + REQUEST_BUDGET;
         std::optional<TurnView> ack;
         bool                    ackMismatch = false;
+        bool                    ackTooLarge = false;
         for (int attempt = 1; attempt <= MAX_POSTS; ++attempt) {
             const auto requestStart = std::chrono::steady_clock::now();
-            auto       client = makeApiClient(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT));
             argProgress.posted = true;
-            const auto response = client.Post(argSubmission.narrator ? "/api/v1/dialogue/narrators/request" : REQUEST_PATH, serialized, "application/json");
+            const auto response = postTurnRequest(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT),
+                argSubmission.narrator ? "/api/v1/dialogue/narrators/request" : REQUEST_PATH, serialized);
             const auto attemptField = " attempt=" + std::to_string(attempt);
-            if (response && (response->status == 200 || response->status == 201)) {
-                const auto doc = parseBoundedJson(response->body);
+            if (response.tooLarge) {
+                ackTooLarge = true;
+                memberLog.write("chat_request_response_too_large", fields + attemptField + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+                break;
+            }
+            if (response.status == 200 || response.status == 201) {
+                const auto doc = parseBoundedJson(response.body);
                 const auto turn = doc.is_object() ? doc.find("turn") : doc.end();
                 if (turn != doc.end()) {
                     ack = readTurn(*turn, argSubmission, 0);
@@ -878,16 +886,16 @@ namespace chim {
                 if (ack) {
                     shorten(requestStart, *ack);
                     result.turnRevision = ack->revision;
-                    memberLog.write("chat_request_accepted", fields + attemptField + " http_status=" + std::to_string(response->status) +
+                    memberLog.write("chat_request_accepted", fields + attemptField + " http_status=" + std::to_string(response.status) +
                                                             " turn_revision=" + std::to_string(ack->revision) + " status=" + ack->status);
                 } else {
                     ackMismatch = true;
-                    memberLog.write("chat_request_ack_mismatch", fields + attemptField + " http_status=" + std::to_string(response->status));
+                    memberLog.write("chat_request_ack_mismatch", fields + attemptField + " http_status=" + std::to_string(response.status));
                 }
                 break;
             }
-            if (response && !transientStatus(response->status)) {
-                const auto doc = parseBoundedJson(response->body);
+            if (response.status != 0 && !transientStatus(response.status)) {
+                const auto doc = parseBoundedJson(response.body);
                 if (doc.is_object()) {
                     const auto error = doc.find("error");
                     if (error != doc.end() && error->is_object()) {
@@ -896,19 +904,19 @@ namespace chim {
                         result.detail = safeCode(stringMember(doc, "error"));
                     }
                 }
-                if (response->status == 429) {
+                if (response.status == 429) {
                     result.outcome = "refused_rate";
-                } else if (response->status == 409) {
+                } else if (response.status == 409) {
                     result.outcome = "refused_stale";
                 } else {
                     result.outcome = "refused";
                 }
-                memberLog.write("chat_request_refused", fields + attemptField + " http_status=" + std::to_string(response->status));
+                memberLog.write("chat_request_refused", fields + attemptField + " http_status=" + std::to_string(response.status));
                 settle();
                 return;
             }
             memberLog.write("chat_request_failed", fields + attemptField +
-                                                  (response ? " http_status=" + std::to_string(response->status) : " error=" + httplib::to_string(response.error())));
+                                                  (response.status != 0 ? " http_status=" + std::to_string(response.status) : " error=" + httplib::to_string(response.error)));
             if (attempt == MAX_POSTS || deadline - std::chrono::steady_clock::now() < POST_BACKOFF + std::chrono::milliseconds(200)) {
                 break;
             }
@@ -932,6 +940,9 @@ namespace chim {
             } else if (ackMismatch) {
                 result.outcome = "failed";
                 result.detail = "invalid_ack";
+            } else if (ackTooLarge) {
+                result.outcome = "failed";
+                result.detail = "response_too_large";
             } else {
                 result.outcome = "unreachable";
             }
@@ -958,7 +969,13 @@ namespace chim {
         bool narratorAttempted = false;
         bool pollFailureLogged = false;
         bool pollMismatchLogged = false;
+        bool responseTooLarge = false;
         std::optional<ProgressiveNarrationView> roleState;
+        // An oversized turn or line list is a definite refusal: polling stops once instead of retrying to the deadline.
+        const auto refuseTooLarge = [&](const char* argResource) {
+            responseTooLarge = true;
+            memberLog.write("chat_poll_response_too_large", fields + " resource=" + argResource + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+        };
         while (outcome.empty()) {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(turnDeadline - std::chrono::steady_clock::now());
             if (waitCancelled(id, (std::max)(std::chrono::milliseconds(0), (std::min)(POLL_INTERVAL, left)))) {
@@ -968,16 +985,19 @@ namespace chim {
                 break;
             }
             const auto pollStart = std::chrono::steady_clock::now();
-            auto       client = makeApiClient(memberApiBase, boundedTimeout(turnDeadline, POLL_TIMEOUT));
-            const auto response = client.Get("/api/v1/dialogue/turns/" + id);
-            if (!response || response->status != 200) {
+            const auto response = getTurnResource(memberApiBase, boundedTimeout(turnDeadline, POLL_TIMEOUT), "/api/v1/dialogue/turns/" + id);
+            if (response.tooLarge) {
+                refuseTooLarge("turn");
+                break;
+            }
+            if (response.status != 200) {
                 if (!pollFailureLogged) {
                     pollFailureLogged = true;
-                    memberLog.write("chat_poll_failed", fields + (response ? " http_status=" + std::to_string(response->status) : " error=" + httplib::to_string(response.error())));
+                    memberLog.write("chat_poll_failed", fields + (response.status != 0 ? " http_status=" + std::to_string(response.status) : " error=" + httplib::to_string(response.error)));
                 }
                 continue;
             }
-            auto view = readTurn(parseBoundedJson(response->body), argSubmission, result.turnRevision);
+            auto view = readTurn(parseBoundedJson(response.body), argSubmission, result.turnRevision);
             if (!view) {
                 if (!pollMismatchLogged) {
                     pollMismatchLogged = true;
@@ -986,11 +1006,15 @@ namespace chim {
                 continue;
             }
             if (view->progressive && (view->status == "ready" || (view->roleNarration && view->status == "generating"))) {
-                const auto linesResponse = client.Get("/api/v1/dialogue/turns/" + id + "/speeches");
-                if (!linesResponse || linesResponse->status != 200) {
+                const auto linesResponse = getTurnResource(memberApiBase, boundedTimeout(turnDeadline, POLL_TIMEOUT), "/api/v1/dialogue/turns/" + id + "/speeches");
+                if (linesResponse.tooLarge) {
+                    refuseTooLarge("speeches");
+                    break;
+                }
+                if (linesResponse.status != 200) {
                     continue;
                 }
-                const auto list = parseBoundedJson(linesResponse->body);
+                const auto list = parseBoundedJson(linesResponse.body);
                 if (!list.is_object() || !list.contains("turn") || !list.contains("speeches") ||
                     !list["speeches"].is_array() || list["speeches"].size() > 8 ||
                     !list.contains("generation_complete") || !list["generation_complete"].is_boolean()) {
@@ -1001,7 +1025,7 @@ namespace chim {
                     continue;
                 }
                 if (confirmed->roleNarration) {
-                    auto roles = readProgressiveNarration(linesResponse->body, roleState ? &*roleState : nullptr);
+                    auto roles = readProgressiveNarration(linesResponse.body, roleState ? &*roleState : nullptr);
                     if (!roles) { continue; }
                     roleState = std::move(roles);
                     *view = *confirmed;
@@ -1095,6 +1119,13 @@ namespace chim {
 
         if (cancelRequested(id) && outcome.empty()) {
             result.outcome = "cancelled";
+            if (!memberStopping) {
+                sendCancel(argSubmission);
+            }
+        } else if (responseTooLarge) {
+            // The server may still hold the turn, so it is cancelled best-effort like a timeout.
+            result.outcome = "failed";
+            result.detail = "response_too_large";
             if (!memberStopping) {
                 sendCancel(argSubmission);
             }

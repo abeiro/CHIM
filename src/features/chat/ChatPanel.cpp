@@ -938,6 +938,8 @@ namespace chim {
                         s.message = "Text-only narration cannot yet be combined with this action offer. No reply was generated.";
                     } else if (argResult.detail == "STRUCTURED_OUTPUT_UNSUPPORTED") {
                         s.message = "This provider endpoint does not support text-only narration. No reply was generated.";
+                    } else if (outcome == "failed" && argResult.detail == "response_too_large") {
+                        s.message = "The server reply was too large to process.";
                     } else if (outcome == "failed") {
                         s.message = "No reply was generated" + detail + ".";
                     } else if (outcome == "not_presented") {
