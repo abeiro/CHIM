@@ -252,7 +252,11 @@ namespace chim {
                 memberWorker->cancel(turn);
             }
             if (turnRevision != 0) {
-                memberContext.cancelTurn(turnRevision);
+                // Only the player's hotkey and close button count as a cancellation. A blocking
+                // menu (Main Menu included) may precede a context change, and a failed view is a loss.
+                const std::string_view reason(argReason);
+                const bool byPlayer = reason == "hotkey" || reason == "ui_close";
+                memberContext.cancelTurn(turnRevision, byPlayer);
             }
         }
         if (!voice.empty()) {
@@ -747,7 +751,7 @@ namespace chim {
         }
         memberWorker->cancel(turn);
         if (turnRevision != 0) {
-            memberContext.cancelTurn(turnRevision);
+            memberContext.cancelTurn(turnRevision, true);
         }
         if (voiced) {
             memberVoice.stopTurn(turn, "cancelled");

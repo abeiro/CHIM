@@ -1526,7 +1526,10 @@ namespace chim {
         if (!memberContext.isCurrent(fences.contextRevision) || ctx.clientId != item.clientId ||
             (!sequence.presented && memberContext.turnState(fences.turnRevision) != TurnState::ACTIVE) ||
             (sequence.presented && !memberContext.voiceCurrent(fences.contextRevision, fences.turnRevision))) {
-            endSegments(false, "context_changed");
+            // The panel's Cancel, hotkey or close button for this exact turn, in this unchanged context, is a
+            // cancellation; every other loss is a context change. The server cancel is still attempted.
+            const bool byPlayer = ctx.clientId == item.clientId && memberContext.playerCancelled(fences.contextRevision, fences.turnRevision);
+            endSegments(false, byPlayer ? "cancelled" : "context_changed");
             return;
         }
         const auto fetchStart = std::chrono::steady_clock::now();

@@ -80,8 +80,14 @@ namespace chim {
         // Starts a turn only if it is newer than every turn seen so far; it
         // becomes the single active turn.
         bool beginTurn(std::uint64_t argTurnRevision, std::uint64_t argExpectedContext = 0);
-        // Invalidates the turn (and any older active turn) immediately.
-        void cancelTurn(std::uint64_t argTurnRevision);
+        // Invalidates the turn (and any older active turn) immediately. With
+        // argByPlayer, the same locked step records that the player cancelled this
+        // exact turn in the current context revision (one slot, newest turn wins).
+        void cancelTurn(std::uint64_t argTurnRevision, bool argByPlayer = false);
+        // True only while connected, ready and still at exactly this revision, and
+        // the player cancelled exactly this turn in it. A later context change, or a
+        // record made in a later context, makes it false.
+        [[nodiscard]] bool playerCancelled(std::uint64_t argContextRevision, std::uint64_t argTurnRevision) const;
         // Whether this turn is still active, was superseded by a newer turn or was cancelled.
         [[nodiscard]] TurnState turnState(std::uint64_t argTurnRevision) const;
 
@@ -124,6 +130,8 @@ namespace chim {
         std::uint64_t              memberHighestTurn = 0;  // guarded by memberMutex
         std::atomic<std::uint64_t> memberActiveTurn{ 0 };
         std::uint64_t              memberVoiceTurn = 0;  // guarded by memberMutex
+        std::uint64_t              memberPlayerCancelContext = 0;  // guarded by memberMutex
+        std::uint64_t              memberPlayerCancelTurn = 0;     // guarded by memberMutex
         std::atomic<void (*)()>    memberListener{ nullptr };
 
         // Calls the change listener, if any; callers must not hold memberMutex.

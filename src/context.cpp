@@ -136,9 +136,16 @@ namespace chim {
     }
 
     // Cancels this turn and anything older: raises the highest seen revision and
-    // clears an active or voice turn at or below it.
-    void GameContext::cancelTurn(std::uint64_t argTurnRevision) {
+    // clears an active or voice turn at or below it. A player cancellation is
+    // recorded under the same lock, so no reader sees the invalidation without it.
+    // Turn revisions only grow, so a late cancel of an older turn keeps a newer
+    // turn's record; that older turn then ends as context_changed.
+    void GameContext::cancelTurn(std::uint64_t argTurnRevision, bool argByPlayer) {
         std::lock_guard lock(memberMutex);
+        if (argByPlayer && argTurnRevision != 0 && argTurnRevision >= memberPlayerCancelTurn) {
+            memberPlayerCancelContext = memberRevision.load();
+            memberPlayerCancelTurn = argTurnRevision;
+        }
         memberHighestTurn = (std::max)(memberHighestTurn, argTurnRevision);
         const auto active = memberActiveTurn.load();
         if (active != 0 && active <= argTurnRevision) {
@@ -147,6 +154,14 @@ namespace chim {
         if (memberVoiceTurn != 0 && memberVoiceTurn <= argTurnRevision) {
             memberVoiceTurn = 0;
         }
+    }
+
+    // True when the player cancelled exactly this turn in this still-current context.
+    // The record keeps the revision it was made in, so a real context change wins.
+    bool GameContext::playerCancelled(std::uint64_t argContextRevision, std::uint64_t argTurnRevision) const {
+        std::lock_guard lock(memberMutex);
+        return memberConnected.load() && memberReady.load() && memberRevision.load() == argContextRevision && argTurnRevision != 0 &&
+            memberPlayerCancelContext == argContextRevision && memberPlayerCancelTurn == argTurnRevision;
     }
 
     // Classifies a turn as active, superseded by a newer turn, or cancelled.
