@@ -926,6 +926,8 @@ namespace chim {
                         s.message = "This narrator's saved model/settings are unavailable. Check the character editor.";
                     } else if (argResult.detail == "narrator_changed" || argResult.detail == "narrator_unavailable") {
                         s.message = "The narrator changed or was archived. Refresh the narrator selection.";
+                    } else if (argResult.detail == "NARRATION_PROGRESSIVE_UNSUPPORTED") {
+                        s.message = "This server cannot combine narration with progressive speech. Update the server before sending again.";
                     } else if (outcome == "refused") {
                         s.message = "The server refused the message" + detail + ".";
                     } else if (outcome == "unreachable") {

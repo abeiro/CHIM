@@ -1,5 +1,13 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## S118 — 2026-10-25: paired request and confirmed failed ending
+
+Codex implemented the bounded request/acknowledgement and failed-ending correction under the campaign's authorized exhausted-Claude fallback; no Claude retry or pass is claimed. Existing ChatWorker/RequestHandler/VoicePlayer/context and panel ownership remains intact. The new private ending argument separates local stopping from a server cancel and is false at one narrowly validated durable-failure call site. It does not fabricate spoken success or globally override cancelled/stale results. Purpose comments, plain typed state, camelCase/four spaces/same-line braces and existing bounded loops are retained; no new single-use helper, framework, source move, SDK/asset change or product test file was added.
+
+Reviewed full-list/role/target/fence validation, ticket index/UUID/job correlation, previous spoken receipts, exact valid failure reason, deadline/current-context recheck and unchanged local ending/output release. Null receipts use only the existing bounded deadline; explicit cancellation, incomplete generation and invalid observations preserve conservative behavior. A specific old-server error message leaves existing unaccepted typed-draft rules unchanged.
+
+Validation includes full affected x64 DLL/CLI builds, normal source HTTP/capture/worker/registered WS/receipt/action-offer checks, nine focused failure/invalidation cases with fresh recovery, malformed/idempotency/quota probes, six actual-method/fake-Prisma checks and 24 shipped-asset browser checks with inspected desktop/narrow screenshots. Synthetic adapters and earlier source variants are recorded separately; existing 390x700 clipping, real provider HTTP/TLS and native device/game/heard acceptance remain open. Independent paired review/publication is separate; older findings below are not cleared.
+
 ## S115 — 2026-10-24: paired cumulative presentation and final receipt owner
 
 Codex implemented the coherent reader/request/game-thread adapter/panel/worker change under verified human campaign authority and the recorded exhausted-Claude UI fallback; no repeated Claude call or actual Claude pass is claimed. Existing owners and paths are retained, with purpose comments, typed plain worker state, explicit failure handling, camelCase/four spaces/same-line braces and no SDK call under the panel mutex. Cumulative transcript updates retain the row ID and immutable prefix/speaker; strict full-reply validation still requires dialogue. Existing context/view/target claims and voice-ending controls retain ownership. No UI asset/style, dependency, schema, SDK header, provider framework, file move or product test file.

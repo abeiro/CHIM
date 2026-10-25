@@ -178,6 +178,10 @@ namespace chim {
             }
             const auto format = argTurn.find("presentation_format");
             const auto requested = argTurn.find("requested_presentation_format");
+            // Segmented chat explicitly negotiated this capability; missing metadata cannot silently downgrade it.
+            if (view.progressive && (requested == argTurn.end() || !requested->is_string() || *requested != "narration_voice_v1")) {
+                return std::nullopt;
+            }
             view.roleNarration = view.progressive && format != argTurn.end() && format->is_string()
                 && (*format == "narration_text_v1" || *format == "narration_voice_v1");
             if (view.progressive && (requested != argTurn.end() || view.roleNarration)) {
@@ -838,6 +842,7 @@ namespace chim {
             request["expected_narrator_revision"] = argSubmission.narrator->revision;
         } else if (argSubmission.progressiveVoice) {
             request["speech_mode"] = "segments_v1";
+            request["presentation_format"] = "narration_voice_v1";
         } else {
             request["presentation_format"] = "narration_voice_v1";
         }

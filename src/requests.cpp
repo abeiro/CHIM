@@ -1390,7 +1390,7 @@ namespace chim {
     }
 
     // Stop audio first, then release the retained game/chat ownership. No additional receipt is invented.
-    void RequestHandler::endSegments(bool argSpoken, const std::string& argReason) {
+    void RequestHandler::endSegments(bool argSpoken, const std::string& argReason, bool argCancelServer) {
         if (!memberProgressive) {
             return;
         }
@@ -1404,8 +1404,8 @@ namespace chim {
             memberVoice->endSequence(*turn.lastJob, argSpoken, argReason, std::move(turn.outputHold));
         }
         memberLog.write("segments_ended", fenceFields(turn.item.fences) + " spoken=" + (argSpoken ? "1" : "0") + " reason=" + argReason);
-        if (!argSpoken) {
-            // Best effort with the original fences. A lost response never restarts the sequence.
+        if (!argSpoken && argCancelServer) {
+            // Best effort with the original fences. A durable final failure already prevents further delivery.
             auto client = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
             const auto response = client.Post("/api/v1/dialogue/cancel", dumpJson({
                 { "turn_id", turn.item.fences.turnId }, { "client_id", turn.item.clientId },
@@ -1592,7 +1592,27 @@ namespace chim {
                 return;
             }
             if (!sequence.ticket->spoken()) {
-                endSegments(false, sequence.ticket->reason());
+                const auto reason = sequence.ticket->reason();
+                const auto& job = sequence.ticket->job();
+                if (complete && sequence.completed < metadata.size() && job.speech.speechId == metadata[sequence.completed].speechId
+                    && job.fences.turnId == fences.turnId && job.fences.instanceId == fences.instanceId
+                    && job.fences.contextRevision == fences.contextRevision && job.fences.turnRevision == fences.turnRevision
+                    && job.clientId == item.clientId && job.loadGeneration == sequence.loadGeneration
+                    && memberContext.voiceCurrent(fences.contextRevision, fences.turnRevision)
+                    && std::chrono::steady_clock::now() < sequence.deadline
+                    && std::all_of(deliveries.begin(), deliveries.begin() + sequence.completed, [](const auto& value) { return value == "spoken"; })) {
+                    if (deliveries[sequence.completed].empty()) {
+                        return; // Use the existing receipt/deadline wait; never replay while its POST is still in flight.
+                    }
+                    const auto* recordedReason = stringMember(lines[sequence.completed]["delivery"], "reason");
+                    if (deliveries[sequence.completed] == "not_spoken" && recordedReason && validDeliveryReason(*recordedReason)
+                        && *recordedReason == reason) {
+                        // Preserve the real failed ending while its exact durable receipt settles the chat result.
+                        endSegments(false, reason, false);
+                        return;
+                    }
+                }
+                endSegments(false, reason);
                 return;
             }
             if (sequence.completed < metadata.size() && sequence.ticket->job().speech.speechId == metadata[sequence.completed].speechId) {
