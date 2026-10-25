@@ -1,5 +1,11 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## S114 — 2026-10-24: dormant role wire reader
+
+Codex implemented the bounded reader slice under the existing human campaign authority after the recorded Claude quota fallback; no Claude retry or UI pass is claimed. New typed plain state and reader stay in the existing NarrationDisplay owner. Shared role-prefix validation retains the whole-reply dialogue requirement. Strict field/type/bounds, immutable-prefix/final checks and exact receipt identity keep parsing separate from output authority. RequestHandler explicitly refuses combined playback; outbound negotiation, native display/input, server admission and all UI assets remain unchanged. No schema, provider framework, dependency, file move or product test file.
+
+Reviewed purpose comments, naming, explicit types, same-line braces/four spaces, bounded worker-local values, existing thread/output ownership and deliberate failure paths. External portable reader/real gateway corpus/native refusal checks, base/branch whole-role and existing ChatWorker receipt regressions plus full x64 Release builds are recorded separately. Native presentation/receipt settlement, DOM/screenshots and successful structured-provider worker acceptance remain pending dependent slices. Historical review findings below remain open.
+
 ## S108 — 2026-10-24: progressive failed delivery outcome
 
 Reviewed the bounded ChatWorker receipt-list change for existing identity/fence checks, whole-list validation, explicit missing versus malformed receipt handling, allowlisted failure reasons and duplicate-ID rejection before any terminal outcome. A validated not_spoken line now reports failed delivery; all-spoken still requires final generation and every line's matching receipt. No new function, helper, endpoint, schema, dependency, UI asset, polling, product test file or game-thread operation. The eight-line list bound and worker ownership remain unchanged. Codex implementation was explicitly authorized after the recorded Claude quota failure. Actual owned worker/relay/local synthetic model/TTS and injected output evidence is external under D:/build/chim4-campaign/s108; generated WAVs and synthetic completions do not prove native or heard playback. Historical findings below remain unchanged.

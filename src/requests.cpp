@@ -1481,6 +1481,19 @@ namespace chim {
             return;
         }
         turn = list["turn"];
+        // Dormant paired reader only: combined playback stays unavailable until one presentation/receipt owner exists.
+        const auto roleFormat = turn.find("presentation_format");
+        const auto& roleLines = list["speeches"];
+        const bool tagged = std::any_of(roleLines.begin(), roleLines.end(), [](const json& line) {
+            return line.is_object() && (line.contains("segments") || line.contains("display_start")
+                || (line.contains("content") && line["content"] == "ordered_segments"));
+        });
+        if (tagged || (roleFormat != turn.end() && *roleFormat != "plain")) {
+            const auto checked = readProgressiveNarration(listResponse->body);
+            memberLog.write(checked ? "segments_roles_unsupported" : "segments_roles_rejected", fenceFields(fences));
+            endSegments(false, "invalid_audio");
+            return;
+        }
         const bool complete = list["generation_complete"].get<bool>();
         if (turn.value("status", std::string()) != (complete ? "ready" : "generating")) {
             endSegments(false, "playback_failed");
