@@ -80,7 +80,7 @@ namespace chim {
     // clears the status activity, and it is told after the chat page. A failure of the
     // chat page's own snapshot still leaves render() as before, after the status bar was told.
     void ChatPanel::render() {
-        const bool         pageReady = memberPrisma && memberView && memberDomReady;
+        const bool         pageReady = memberPrisma && memberView && memberDomReady && memberPrisma->IsValid(memberView);
         ChatView           view;
         const auto input = memberVoiceInput ? memberVoiceInput->view() : VoiceInputView{};
         view.voiceInput = input;
@@ -177,7 +177,8 @@ namespace chim {
 
     // Game thread. Releases only the focus this plugin took.
     void ChatPanel::releaseFocus() {
-        if (!memberPrisma || !memberView) {
+        if (!memberPrisma || !memberView || !memberPrisma->IsValid(memberView)) {
+            memberFocused = false;
             return;
         }
         if (memberFocused) {
@@ -1031,13 +1032,32 @@ namespace chim {
     PresentOutcome ChatPanel::presentOwned(const TurnFences& argFences, const std::variant<std::uint32_t, NarratorTarget>& target,
         const std::string& argSpeaker, const std::string& argText, bool argVoiced, bool argContinuation, const std::vector<DisplaySegment>& argSegments) {
         PresentOutcome outcome;
+        // Check ownership on both sides of the SDK calls without holding our mutex across them.
+        const auto ownsPresentation = [&](const ChatState& state) {
+            const bool match = std::holds_alternative<NarratorTarget>(target)
+                ? state.narrator && *state.narrator == std::get<NarratorTarget>(target)
+                : !state.narratorSelector && state.rid == std::get<std::uint32_t>(target);
+            return match && state.session != 0 && state.activeTurn == argFences.turnId && state.contextRevision == argFences.contextRevision;
+        };
+        {
+            std::lock_guard lock(memberMutex);
+            if (!ownsPresentation(memberChat)) {
+                outcome.reason = "CANCELLED";
+                return outcome;
+            }
+        }
+        // A void InteropCall cannot acknowledge pixels; at least require a ready, visible view before claiming.
+        if (!memberPrisma || !memberView || !memberDomReady || !memberPrisma->IsValid(memberView) || memberPrisma->IsHidden(memberView)) {
+            // Presentation can race the acceptance callback, before activeRevision has reached the panel.
+            memberContext.cancelTurn(argFences.turnRevision);
+            close("view_unavailable");
+            outcome.reason = "CANCELLED";
+            return outcome;
+        }
         {
             std::lock_guard lock(memberMutex);
             auto&           s = memberChat;
-            const bool match = std::holds_alternative<NarratorTarget>(target)
-                ? s.narrator && *s.narrator == std::get<NarratorTarget>(target)
-                : !s.narratorSelector && s.rid == std::get<std::uint32_t>(target);
-            if (!match || s.session == 0 || s.activeTurn != argFences.turnId || s.contextRevision != argFences.contextRevision) {
+            if (!ownsPresentation(s)) {
                 outcome.reason = "CANCELLED";
                 return outcome;
             }
