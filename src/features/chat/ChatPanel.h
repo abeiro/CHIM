@@ -196,6 +196,8 @@ namespace chim {
             // keeps activeTurn (Cancel, no Send) until the local playback settled.
             std::string          voiceTurn;
             bool                 voiceSpeaking = false;  // playback of voiceTurn was observed
+            std::uint64_t roleLineId = 0; // Only the current turn may grow this one existing transcript row.
+            std::string roleSpeaker;
         };
 
         // Prisma thread: the page of argView finished loading.

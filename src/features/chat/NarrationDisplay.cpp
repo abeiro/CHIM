@@ -162,6 +162,7 @@ namespace chim {
                 || !reply->contains("text") || !(*reply)["text"].is_string()
                 || !reply->contains("speaker_name") || !(*reply)["speaker_name"].is_string()
                 || (*reply)["speaker_name"].get_ref<const std::string&>().empty() || (*reply)["speaker_name"].get_ref<const std::string&>().size() > 1024
+                || (*reply)["speaker_name"] != (*target)["name"]
                 || (reply->contains("speech") && !(*reply)["speech"].is_null())) { return std::nullopt; }
             auto final = readNarrationDisplay(dumpJson((*reply)["segments"]), (*reply)["text"].get<std::string>());
             if (!final || final->size() < view.audioRoleCount) { return std::nullopt; }

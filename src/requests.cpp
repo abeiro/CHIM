@@ -1481,7 +1481,7 @@ namespace chim {
             return;
         }
         turn = list["turn"];
-        // Dormant paired reader only: combined playback stays unavailable until one presentation/receipt owner exists.
+        // Paired roles retain one immutable reader state and one output owner through the final display observation.
         const auto roleFormat = turn.find("presentation_format");
         const auto capability = turn.find("requested_presentation_format");
         const bool invalidCapability = capability != turn.end() && (!capability->is_string()
@@ -1491,12 +1491,21 @@ namespace chim {
             return line.is_object() && (line.contains("segments") || line.contains("display_start")
                 || (line.contains("content") && line["content"] == "ordered_segments"));
         });
+        std::optional<ProgressiveNarrationView> roleView;
         if (tagged || invalidCapability || (roleFormat != turn.end() && *roleFormat != "plain")) {
-            const auto checked = readProgressiveNarration(listResponse->body);
-            memberLog.write(checked ? "segments_roles_unsupported" : "segments_roles_rejected", fenceFields(fences));
+            roleView = readProgressiveNarration(listResponse->body, sequence.roles ? &*sequence.roles : nullptr);
+            if (!roleView || !isChatTurn(fences.turnId)) {
+                endSegments(false, "invalid_audio");
+                return;
+            }
+        }
+        const auto effectiveFormat = roleView ? roleView->format : std::string("plain");
+        if (!sequence.format.empty() && sequence.format != effectiveFormat) {
             endSegments(false, "invalid_audio");
             return;
         }
+        sequence.format = effectiveFormat;
+        sequence.roles = roleView;
         const bool complete = list["generation_complete"].get<bool>();
         if (turn.value("status", std::string()) != (complete ? "ready" : "generating")) {
             endSegments(false, "playback_failed");
@@ -1519,7 +1528,7 @@ namespace chim {
             const auto text = line["text"].get<std::string>();
             textBytes += text.size();
             textCharacters += static_cast<std::size_t>(std::count_if(text.begin(), text.end(), [](unsigned char c) { return (c & 0xC0) != 0x80; }));
-            if (!readSpeechMeta(audio, meta) || !validChatText(text) || textBytes > 1600 || textCharacters > 400 ||
+            if (!readSpeechMeta(audio, meta, roleView.has_value()) || !validChatText(text) || textBytes > 1600 || textCharacters > 400 ||
                 std::any_of(metadata.begin(), metadata.end(), [&](const SpeechMeta& argMeta) { return argMeta.speechId == meta.speechId; })) {
                 endSegments(false, "invalid_audio");
                 return;
@@ -1549,6 +1558,35 @@ namespace chim {
             return;
         }
         sequence.lines = std::move(descriptions);
+        const auto target = turn.find("target");
+        const auto* ridText = stringMember(turn, "target_rid");
+        const auto* plugin = target != turn.end() && target->is_object() ? stringMember(*target, "plugin") : nullptr;
+        const auto* local = plugin ? stringMember(*target, "local_form_id") : nullptr;
+        const auto* speaker = plugin ? stringMember(*target, "name") : nullptr;
+        std::uint32_t rid = 0;
+        if (!ridText || !parseRid(*ridText, rid) || !plugin || plugin->empty() || !local || local->size() != 6 ||
+            !std::all_of(local->begin(), local->end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'); }) ||
+            !speaker || speaker->empty() || speaker->size() > MAX_NAME_BYTES) {
+            endSegments(false, "target_unavailable");
+            return;
+        }
+        const auto identity = dumpJson(json{ { "rid", *ridText }, { "target", *target } });
+        if (!sequence.target.empty() && sequence.target != identity) {
+            endSegments(false, "target_unavailable");
+            return;
+        }
+        sequence.target = identity;
+        // Both incremental and final displays use a full prefix containing dialogue, never an aside-only reply.
+        const auto dialogueProjection = [](const std::vector<DisplaySegment>& roles) {
+            std::string result;
+            for (const auto& role : roles) {
+                if (role.kind == "dialogue") {
+                    if (!result.empty()) { result += ' '; }
+                    result += role.text;
+                }
+            }
+            return result;
+        };
         if (sequence.ticket) {
             if (!sequence.ticket->ended()) {
                 return;
@@ -1575,6 +1613,41 @@ namespace chim {
             }
         }
         if (complete && sequence.completed == lines.size()) {
+            if (roleView && roleView->needsPresentation) {
+                // Keep the output reservation until the exact final unvoiced display path and its bounded report settle.
+                const ReferenceProvenance expected{*plugin, static_cast<std::uint32_t>(std::stoul(*local, nullptr, 16))};
+                const auto shown = memberDialogue.presentProgressiveNarration(fences, rid, expected, *speaker,
+                    dialogueProjection(roleView->segments), roleView->segments, true, sequence.deadline, CAPTURE_WAIT);
+                if (shown.unknown) {
+                    finishReply(fences, Presentation::UNKNOWN, {});
+                    endSegments(false, "playback_failed");
+                    return;
+                }
+                std::string reason;
+                if (!shown.presented) { reason = shown.reason.empty() ? "INTERNAL_ERROR" : shown.reason; }
+                bool reported = finishReply(fences, shown.presented ? Presentation::PRESENTED : Presentation::NOT_PRESENTED, reason);
+                if (!shown.presented) {
+                    endSegments(false, "playback_failed");
+                    return;
+                }
+                if (!reported) {
+                    // A lost POST acknowledgement permits one read of stored state, never another display or speech attempt.
+                    auto observer = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
+                    const auto response = observer.Get(path);
+                    const auto observed = response && response->status == 200 ? parseBoundedJson(response->body) : json();
+                    if (matches(observed) && observed.value("status", std::string()) == "ready") {
+                        const auto confirmed = readProgressiveNarration(dumpJson(json{{"turn", observed}, {"generation_complete", true}, {"speeches", lines}}), &*roleView);
+                        const auto display = observed.find("presentation");
+                        reported = confirmed && display != observed.end() && display->is_object()
+                            && display->value("outcome", std::string()) == "presented" && display->contains("reason") && (*display)["reason"].is_null()
+                            && display->contains("at") && (*display)["at"].is_string() && !(*display)["at"].get_ref<const std::string&>().empty();
+                    }
+                }
+                if (!reported || !memberContext.voiceCurrent(fences.contextRevision, fences.turnRevision)) {
+                    endSegments(false, "playback_failed");
+                    return;
+                }
+            }
             endSegments(true, {});
             return;
         }
@@ -1595,24 +1668,6 @@ namespace chim {
                 return;
             }
         }
-        const auto target = turn.find("target");
-        const auto* ridText = stringMember(turn, "target_rid");
-        const auto* plugin = target != turn.end() && target->is_object() ? stringMember(*target, "plugin") : nullptr;
-        const auto* local = plugin ? stringMember(*target, "local_form_id") : nullptr;
-        const auto* speaker = plugin ? stringMember(*target, "name") : nullptr;
-        std::uint32_t rid = 0;
-        if (!ridText || !parseRid(*ridText, rid) || !plugin || plugin->empty() || !local || local->size() != 6 ||
-            !std::all_of(local->begin(), local->end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'); }) ||
-            !speaker || speaker->empty() || speaker->size() > MAX_NAME_BYTES) {
-            endSegments(false, "target_unavailable");
-            return;
-        }
-        const auto identity = dumpJson(json{ { "rid", *ridText }, { "target", *target } });
-        if (!sequence.target.empty() && sequence.target != identity) {
-            endSegments(false, "target_unavailable");
-            return;
-        }
-        sequence.target = identity;
         VoiceJob job;
         job.fences = fences;
         job.clientId = item.clientId;
@@ -1628,9 +1683,25 @@ namespace chim {
         }
         const auto text = lines[sequence.completed]["text"].get<std::string>();
         sequence.lastJob = std::make_shared<VoiceJob>(job);
-        const auto outcome = sequence.presented
-            ? memberDialogue.presentSegment(fences, rid, job.provenance, *speaker, text, sequence.deadline, CAPTURE_WAIT)
-            : memberDialogue.presentVoicedTurn(fences, rid, job.provenance, *speaker, text, sequence.deadline, CAPTURE_WAIT);
+        PresentOutcome outcome;
+        if (roleView) {
+            const auto& line = lines[sequence.completed];
+            const auto end = line["display_start"].get<std::size_t>() + line["segments"].size();
+            const std::vector<DisplaySegment> prefix(roleView->segments.begin(), roleView->segments.begin() + end);
+            outcome = memberDialogue.presentProgressiveNarration(fences, rid, job.provenance, *speaker,
+                dialogueProjection(prefix), prefix, sequence.presented, sequence.deadline, CAPTURE_WAIT);
+            if (outcome.unknown) {
+                // This real audio unit was never dispatched; earlier spoken observations remain untouched.
+                memberVoice->refuse(job, "playback_failed");
+                finishReply(fences, Presentation::UNKNOWN, {});
+                endSegments(false, "playback_failed");
+                return;
+            }
+        } else if (sequence.presented) {
+            outcome = memberDialogue.presentSegment(fences, rid, job.provenance, *speaker, text, sequence.deadline, CAPTURE_WAIT);
+        } else {
+            outcome = memberDialogue.presentVoicedTurn(fences, rid, job.provenance, *speaker, text, sequence.deadline, CAPTURE_WAIT);
+        }
         if (!outcome.presented && !outcome.unknown) {
             memberVoice->refuse(job, voiceRefusalReason(outcome.reason));
             endSegments(false, voiceRefusalReason(outcome.reason));
@@ -1645,7 +1716,7 @@ namespace chim {
 
     // Posts a presented or not_presented outcome within its own report budget,
     // independent of the turn deadline.
-    void RequestHandler::reportPresentation(const TurnFences& argFences, bool argPresented, const std::string& argReason) {
+    bool RequestHandler::reportPresentation(const TurnFences& argFences, bool argPresented, const std::string& argReason) {
         json body = {
             { "game_instance_id", argFences.instanceId },
             { "context_revision", argFences.contextRevision },
@@ -1658,9 +1729,9 @@ namespace chim {
         const auto summary = fenceFields(argFences) + " outcome=" + (argPresented ? "presented" : "not_presented") + (argPresented ? "" : " reason=" + argReason);
         const auto serialized = dumpJson(body);
         const auto submitted = parseBoundedJson(serialized);
-        postWithRetry("/api/v1/game/dialogue/turns/" + argFences.turnId + "/presentation", serialized,
+        return postWithRetry("/api/v1/game/dialogue/turns/" + argFences.turnId + "/presentation", serialized,
             std::chrono::steady_clock::now() + PRESENTATION_REPORT_BUDGET, "turn_presentation", summary,
-            [&](const json& argAck) { return acknowledgesPresentation(argAck, argFences, submitted); });
+            [&](const json& argAck) { return acknowledgesPresentation(argAck, argFences, submitted); }).acknowledged;
     }
 
     // After a context revision change, clears the ledger and raises the floor to the newest
@@ -1685,15 +1756,16 @@ namespace chim {
 
     // Records the outcome in the bounded ledger, raising the floor when an entry is evicted,
     // and reports it unless the outcome is unknown.
-    void RequestHandler::finishReply(const TurnFences& argFences, Presentation argOutcome, const std::string& argReason) {
+    bool RequestHandler::finishReply(const TurnFences& argFences, Presentation argOutcome, const std::string& argReason) {
         memberLedger.push_back({ argFences, argOutcome, argReason });
         if (memberLedger.size() > LEDGER_ENTRIES) {
             memberLedgerFloor = (std::max)(memberLedgerFloor, memberLedger.front().fences.turnRevision);
             memberLedger.pop_front();
         }
         if (argOutcome != Presentation::UNKNOWN) {
-            reportPresentation(argFences, argOutcome == Presentation::PRESENTED, argReason);
+            return reportPresentation(argFences, argOutcome == Presentation::PRESENTED, argReason);
         }
+        return false;
     }
 
     // ----- S37: native actions -----

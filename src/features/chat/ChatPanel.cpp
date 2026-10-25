@@ -1033,11 +1033,14 @@ namespace chim {
         const std::string& argSpeaker, const std::string& argText, bool argVoiced, bool argContinuation, const std::vector<DisplaySegment>& argSegments) {
         PresentOutcome outcome;
         // Check ownership on both sides of the SDK calls without holding our mutex across them.
+        const auto nativeContext = memberContext.snapshot();
         const auto ownsPresentation = [&](const ChatState& state) {
             const bool match = std::holds_alternative<NarratorTarget>(target)
                 ? state.narrator && *state.narrator == std::get<NarratorTarget>(target)
                 : !state.narratorSelector && state.rid == std::get<std::uint32_t>(target);
-            return match && state.session != 0 && state.activeTurn == argFences.turnId && state.contextRevision == argFences.contextRevision;
+            return match && state.session != 0 && state.activeTurn == argFences.turnId && state.contextRevision == argFences.contextRevision
+                && nativeContext.instanceId == argFences.instanceId && state.fence.instanceId == nativeContext.instanceId
+                && state.fence.loadGeneration == nativeContext.loadGeneration;
         };
         {
             std::lock_guard lock(memberMutex);
@@ -1061,6 +1064,30 @@ namespace chim {
                 outcome.reason = "CANCELLED";
                 return outcome;
             }
+            // Full cumulative prefixes always include dialogue; an aside-only delta never relaxes the full-reply reader.
+            auto roleLine = s.lines.end();
+            if (!argSegments.empty()) {
+                if (!readNarrationDisplay(narrationDisplayJson(argSegments), argText)) {
+                    outcome.reason = "INTERNAL_ERROR";
+                    return outcome;
+                }
+                if (argContinuation) {
+                    roleLine = std::find_if(s.lines.begin(), s.lines.end(), [&](const ChatLine& line) { return line.id == s.roleLineId; });
+                    if (!argVoiced || s.activeRevision != argFences.turnRevision || s.voiceTurn != argFences.turnId
+                        || roleLine == s.lines.end() || !roleLine->npc || s.roleSpeaker != argSpeaker
+                        || argSegments.size() < roleLine->segments.size()
+                        || !std::equal(roleLine->segments.begin(), roleLine->segments.end(), argSegments.begin(), [](const DisplaySegment& a, const DisplaySegment& b) {
+                            return a.kind == b.kind && a.text == b.text;
+                        })) {
+                        outcome.reason = "CANCELLED";
+                        return outcome;
+                    }
+                }
+            } else if (argContinuation && s.roleLineId != 0) {
+                outcome.reason = "CANCELLED";
+                return outcome;
+            }
+            const bool updateRoleLine = roleLine != s.lines.end();
             const auto claim = argVoiced ? memberContext.claimVoicedPresentation(argFences.contextRevision, argFences.turnRevision, argContinuation)
                                          : memberContext.claimPresentation(argFences.contextRevision, argFences.turnRevision);
             switch (claim) {
@@ -1076,12 +1103,20 @@ namespace chim {
                 outcome.reason = "CANCELLED";
                 return outcome;
             }
-            if (s.activeRevision == 0) {
+            if (!updateRoleLine && s.activeRevision == 0) {
                 // The reply arrived before the acceptance result.
                 addLine(s, false, s.playerName, s.activeText, s.activeFromVoice);
             }
-            addLine(s, true, argSpeaker, argText);
-            s.lines.back().segments = argSegments;
+            if (updateRoleLine) {
+                // Keep the stable row ID; the page's existing keyed renderer updates inert tagged spans once.
+                roleLine->text = DisplayText::copy(argText, MAX_CHAT_LINE_BYTES, true);
+                roleLine->segments = argSegments;
+            } else {
+                addLine(s, true, argSpeaker, argText);
+                s.lines.back().segments = argSegments;
+                s.roleLineId = argSegments.empty() ? 0 : s.lines.back().id;
+                s.roleSpeaker = argSegments.empty() ? std::string() : argSpeaker;
+            }
             if (argVoiced) {
                 // The panel keeps owning the turn (Cancel stays available, Send
                 // stays off) until the local playback settles.

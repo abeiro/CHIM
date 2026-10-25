@@ -1,5 +1,11 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## S115 — 2026-10-24: paired cumulative presentation and final receipt owner
+
+Codex implemented the coherent reader/request/game-thread adapter/panel/worker change under verified human campaign authority and the recorded exhausted-Claude UI fallback; no repeated Claude call or actual Claude pass is claimed. Existing owners and paths are retained, with purpose comments, typed plain worker state, explicit failure handling, camelCase/four spaces/same-line braces and no SDK call under the panel mutex. Cumulative transcript updates retain the row ID and immutable prefix/speaker; strict full-reply validation still requires dialogue. Existing context/view/target claims and voice-ending controls retain ownership. No UI asset/style, dependency, schema, SDK header, provider framework, file move or product test file.
+
+Reviewed ordered audio/receipt state, exact target/speaker attribution, final unvoiced display/acknowledgement, unknown-outcome non-replay and turn-specific cleanup. External production-class/real-gateway probes use explicit manual admission/publication and synthetic output; actual-method fake-Prisma and unchanged-asset DOM/screenshots remain separate from native pixels/input/heard proof. Full exact-source builds and proportional legacy checks are recorded in campaign receipts. Outbound negotiation/server admission stay off; successful concrete structured-provider qualification remains open. Historical review findings below are not cleared.
+
 ## S114 — 2026-10-24: dormant role wire reader
 
 Codex implemented the bounded reader slice under the existing human campaign authority after the recorded Claude quota fallback; no Claude retry or UI pass is claimed. New typed plain state and reader stay in the existing NarrationDisplay owner. Shared role-prefix validation retains the whole-reply dialogue requirement. Strict field/type/bounds, immutable-prefix/final checks and exact receipt identity keep parsing separate from output authority. RequestHandler explicitly refuses combined playback; outbound negotiation, native display/input, server admission and all UI assets remain unchanged. No schema, provider framework, dependency, file move or product test file.

@@ -78,6 +78,11 @@ namespace chim {
             const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argLocalDeadline,
             std::chrono::milliseconds argWait) override;
 
+        // Request worker: one cumulative tagged transcript under the original retained voice claim.
+        PresentOutcome presentProgressiveNarration(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
+            const std::string& argSpeaker, const std::string& argText, const std::vector<DisplaySegment>& argSegments, bool argContinuation,
+            std::chrono::steady_clock::time_point argLocalDeadline, std::chrono::milliseconds argWait) override;
+
     private:
         // Game thread: whether the turn is still the active turn of the unchanged
         // ready context. Returns an allowlisted reason, or nullptr when it is.

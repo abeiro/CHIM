@@ -119,6 +119,8 @@ namespace chim {
             std::string               errorCode;
             bool                      voiced = false;  // reply.speech is present
             bool                      progressive = false;
+            bool roleNarration = false;
+            bool needsFinalDisplay = false;
             std::string               speechStatus;    // empty until speech_delivery, then spoken or not_spoken
             std::string               speechReason;
             std::string narratorSpeaker;
@@ -174,6 +176,19 @@ namespace chim {
             if (!knownTurnStatus(view.status)) {
                 return std::nullopt;
             }
+            const auto format = argTurn.find("presentation_format");
+            const auto requested = argTurn.find("requested_presentation_format");
+            view.roleNarration = view.progressive && format != argTurn.end() && format->is_string()
+                && (*format == "narration_text_v1" || *format == "narration_voice_v1");
+            if (view.progressive && (requested != argTurn.end() || view.roleNarration)) {
+                if (requested == argTurn.end() || !requested->is_string()
+                    || (*requested != "narration_text_v1" && *requested != "narration_voice_v1")
+                    || (view.roleNarration && *format == "narration_voice_v1" && *requested != "narration_voice_v1")
+                    || ((view.status == "generating" || view.status == "ready")
+                        && (format == argTurn.end() || !format->is_string() || (*format != "plain" && !view.roleNarration)))) {
+                    return std::nullopt;
+                }
+            }
             view.expiresIn = std::chrono::milliseconds((std::min)(expiresIn, static_cast<std::uint64_t>(TURN_TTL.count())));
             const auto presentation = argTurn.find("presentation");
             if (presentation != argTurn.end() && !presentation->is_null()) {
@@ -182,6 +197,20 @@ namespace chim {
                 }
                 view.presentation = safeCode(stringMember(*presentation, "outcome"));
                 view.presentationReason = safeCode(stringMember(*presentation, "reason"));
+                if (view.roleNarration) {
+                    // A final display outcome belongs to this validated turn; missing/unknown observations never imply success.
+                    const auto at = presentation->find("at");
+                    const auto reason = presentation->find("reason");
+                    constexpr std::string_view reasons[] = {"CONTEXT_CHANGED", "TURN_SUPERSEDED", "CANCELLED", "EXPIRED", "TARGET_CHANGED",
+                        "TARGET_UNAVAILABLE", "GAME_NOT_READY", "PRESENT_TIMEOUT", "PRESENT_BUSY", "NOT_IN_GAME", "INTERNAL_ERROR"};
+                    if (at == presentation->end() || !at->is_string() || at->get_ref<const std::string&>().empty() || reason == presentation->end()
+                        || (view.presentation != "presented" && view.presentation != "not_presented")
+                        || (view.presentation == "presented" && !reason->is_null())
+                        || (view.presentation == "not_presented" && (!reason->is_string()
+                            || std::find(std::begin(reasons), std::end(reasons), view.presentationReason) == std::end(reasons)))) {
+                        return std::nullopt;
+                    }
+                }
             }
             const auto error = argTurn.find("error");
             if (error != argTurn.end() && error->is_object()) {
@@ -190,6 +219,18 @@ namespace chim {
             // A voiced reply settles only with a speech_delivery for this exact speech.
             const auto reply = argTurn.find("reply");
             if (reply != argTurn.end() && reply->is_object()) {
+                if (view.progressive && reply->contains("segments") != view.roleNarration) { return std::nullopt; }
+                if (view.roleNarration) {
+                    const auto* text = stringMember(*reply, "text");
+                    const auto* speaker = stringMember(*reply, "speaker_name");
+                    const auto* targetName = target != argTurn.end() && target->is_object() ? stringMember(*target, "name") : nullptr;
+                    if (!text || !speaker || !targetName || *speaker != *targetName || speaker->empty() || speaker->size() > 1024
+                        || !reply->contains("segments") || (reply->contains("speech") && !(*reply)["speech"].is_null())) { return std::nullopt; }
+                    const auto roles = readNarrationDisplay(dumpJson((*reply)["segments"]), *text);
+                    if (!roles) { return std::nullopt; }
+                    view.needsFinalDisplay = *format == "narration_text_v1" && std::any_of(roles->begin(), roles->end(),
+                        [](const DisplaySegment& role) { return role.kind == "narration"; });
+                }
                 if (argSubmission.narrator) {
                     const auto* speaker = stringMember(*reply, "speaker_name");
                     const auto* text = stringMember(*reply, "text");
@@ -235,6 +276,13 @@ namespace chim {
                     // whatever its text presentation (none, lost, presented or not).
                     if (argView.speechStatus.empty()) {
                         return {};
+                    }
+                    if (argView.speechStatus == "spoken" && argView.needsFinalDisplay) {
+                        if (argView.presentation == "not_presented") {
+                            argDetail = argView.presentationReason;
+                            return "not_presented";
+                        }
+                        if (argView.presentation != "presented") { return {}; }
                     }
                     argDetail = argView.speechReason;
                     return argView.speechStatus;
@@ -905,6 +953,7 @@ namespace chim {
         bool narratorAttempted = false;
         bool pollFailureLogged = false;
         bool pollMismatchLogged = false;
+        std::optional<ProgressiveNarrationView> roleState;
         while (outcome.empty()) {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(turnDeadline - std::chrono::steady_clock::now());
             if (waitCancelled(id, (std::max)(std::chrono::milliseconds(0), (std::min)(POLL_INTERVAL, left)))) {
@@ -931,21 +980,31 @@ namespace chim {
                 }
                 continue;
             }
-            if (view->progressive && view->status == "ready") {
+            if (view->progressive && (view->status == "ready" || (view->roleNarration && view->status == "generating"))) {
                 const auto linesResponse = client.Get("/api/v1/dialogue/turns/" + id + "/speeches");
                 if (!linesResponse || linesResponse->status != 200) {
                     continue;
                 }
                 const auto list = parseBoundedJson(linesResponse->body);
                 if (!list.is_object() || !list.contains("turn") || !list.contains("speeches") ||
-                    !list["speeches"].is_array() || list["speeches"].empty() || list["speeches"].size() > 8 ||
-                    !list.contains("generation_complete") || list["generation_complete"] != true) {
+                    !list["speeches"].is_array() || list["speeches"].size() > 8 ||
+                    !list.contains("generation_complete") || !list["generation_complete"].is_boolean()) {
                     continue;
                 }
                 const auto confirmed = readTurn(list["turn"], argSubmission, result.turnRevision);
-                if (!confirmed || !confirmed->progressive || confirmed->status != "ready") {
+                if (!confirmed || !confirmed->progressive) {
                     continue;
                 }
+                if (confirmed->roleNarration) {
+                    auto roles = readProgressiveNarration(linesResponse->body, roleState ? &*roleState : nullptr);
+                    if (!roles) { continue; }
+                    roleState = std::move(roles);
+                    *view = *confirmed;
+                    if (!roleState->complete) { continue; }
+                } else if (roleState) {
+                    continue; // A role-aware turn cannot downgrade to untagged plain speech.
+                }
+                if (confirmed->status != "ready" || list["generation_complete"] != true || list["speeches"].empty()) { continue; }
                 bool allSpoken = true;
                 bool validReceipts = true;
                 std::string failedReason;

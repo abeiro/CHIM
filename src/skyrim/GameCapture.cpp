@@ -156,6 +156,16 @@ namespace chim {
         return present(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argWait, true, true);
     }
 
+    // Paired narration stays in its owning chat; cumulative roles retain the existing voice claim and task guards.
+    PresentOutcome GameDialogueSource::presentProgressiveNarration(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
+        const std::string& argSpeaker, const std::string& argText, const std::vector<DisplaySegment>& argSegments, bool argContinuation,
+        std::chrono::steady_clock::time_point argLocalDeadline, std::chrono::milliseconds argWait) {
+        if (!isChatTurn(argFences.turnId) || !readNarrationDisplay(narrationDisplayJson(argSegments), argText)) {
+            return {false, false, "INTERNAL_ERROR"};
+        }
+        return present(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argWait, true, argContinuation, argSegments);
+    }
+
     // Loaded game and no blocking Main Menu or loading screen, then the context
     // revision, then the turn revision.
     const char* GameDialogueSource::turnFenceFailure(const TurnFences& argFences) const {

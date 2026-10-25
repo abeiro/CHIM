@@ -176,6 +176,12 @@ namespace chim {
             const std::string&, const std::string&, std::chrono::steady_clock::time_point, std::chrono::milliseconds) {
             return { false, false, "INTERNAL_ERROR" };
         }
+        // Cumulative paired role display under one retained voice claim; unsupported adapters never use plain text.
+        virtual PresentOutcome presentProgressiveNarration(const TurnFences&, std::uint32_t, const ReferenceProvenance&,
+            const std::string&, const std::string&, const std::vector<DisplaySegment>&, bool,
+            std::chrono::steady_clock::time_point, std::chrono::milliseconds) {
+            return { false, false, "INTERNAL_ERROR" };
+        }
     };
 
     class VoicePlayer;
@@ -279,6 +285,8 @@ namespace chim {
             bool presented = false;
             std::uint32_t loadGeneration = 0;
             std::string target;
+            std::string format; // Frozen on the first accepted list, even before its first audio is published.
+            std::optional<ProgressiveNarrationView> roles;
             std::chrono::steady_clock::time_point deadline;
         };
         // Starts following an explicitly segmented turn once; repeated hints cannot restart it.
@@ -326,9 +334,9 @@ namespace chim {
         // Reply phase: fetch and validate the reply, present it once, then record and report the outcome.
         void handleTurnReply(const WorkItem& argItem);
         // Posts a presented or not_presented outcome with bounded retries.
-        void reportPresentation(const TurnFences& argFences, bool argPresented, const std::string& argReason);
+        bool reportPresentation(const TurnFences& argFences, bool argPresented, const std::string& argReason);
         // Records the outcome in the ledger, then reports it (UNKNOWN is only recorded).
-        void finishReply(const TurnFences& argFences, Presentation argOutcome, const std::string& argReason);
+        bool finishReply(const TurnFences& argFences, Presentation argOutcome, const std::string& argReason);
         // Clears the ledger after a context revision change.
         void ledgerSync();
         // The ledger entry for a turn ID, or nullptr.
