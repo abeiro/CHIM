@@ -281,6 +281,11 @@
     var customTimer = 0;
     var customSentAfter = 0;
     var customLastResult = 0;
+    // Back, Esc or Close that would lose a Custom draft first only warns. discardAction is the
+    // warned action; discardReleased is false until a key held at the warning is let go.
+    var discardAction = '';
+    var discardReleased = false;
+    var heldKey = '';
     var activationDraft = null;
     var activationDraftKey = '';
     var activationShownAfter = -1;
@@ -1184,6 +1189,7 @@
         var key = state.visible && d ? JSON.stringify([state.session, state.npc.request, d.plugin, d.localFormId]) : '';
         if (key !== customKey) {
             customKey = key;
+            discardAction = '';
             if (customTimer) { clearTimeout(customTimer); customTimer = 0; }
             customPending = false; customBlocked = false; customNotice = ''; customLastResult = 0;
             el.customEdit.value = d && key ? d.custom : '';
@@ -1196,7 +1202,7 @@
                 if (customTimer) { clearTimeout(customTimer); customTimer = 0; }
                 customPending = false;
                 if (result.state === 'ready' && d) {
-                    el.customEdit.value = d.custom; customBaseline = el.customEdit.value;
+                    el.customEdit.value = d.custom; customBaseline = el.customEdit.value; discardAction = '';
                     customNotice = d.custom === '' ? 'Custom cleared.' : 'Custom saved.';
                 } else {
                     customBlocked = true;
@@ -1241,6 +1247,32 @@
             customNotice = 'Save not confirmed. Reload and reconcile before saving again.';
         }
         renderCustom();
+    }
+
+    // Returns true when an intentional Back, Esc or Close must stay to protect the exact-session
+    // Custom draft, as Reload does. The first press warns; only a separate later press of the same
+    // action discards. Repeats, double clicks and a still-held key never count as that press.
+    function keepCustomDraft(action, repeat) {
+        var draft = customKey !== '' && (customBlocked || el.customEdit.value !== customBaseline);
+        if ((page !== 'npc' && page !== 'learned') || !draft) {
+            discardAction = '';
+            return false;
+        }
+        if (discardAction === action && discardReleased && !repeat) {
+            discardAction = '';
+            return false;
+        }
+        if (discardAction !== action) {
+            discardAction = action;
+            discardReleased = heldKey === '';
+        }
+        updateControls();
+        return true;
+    }
+
+    // Edits and explicit Save, Clear or Reload end the warning, so a later Back, Esc or Close warns again.
+    function endDiscardWarning() {
+        if (discardAction) { discardAction = ''; updateControls(); }
     }
 
     // Only a newer answer to this explicit view request is shown; personal prose stays inert text.
@@ -1889,6 +1921,7 @@
     // Shows one page. Opening the recent subpage starts at the newest line.
     function showPage(name) {
         page = name;
+        discardAction = '';
         el.controlsPage.hidden = page !== 'controls';
         el.main.hidden = page !== 'main';
         el.recentPage.hidden = page !== 'recent';
@@ -2150,6 +2183,23 @@
 
     // Chooses the short footer message, from the most to the least urgent.
     function statusText() {
+        // Save is offered only while it is enabled; a sent save cannot be undone by leaving.
+        // Kept to two footer lines at the narrowest supported width.
+        if (discardAction) {
+            var press = { back: 'Back', escape: 'Esc', close: 'Close' }[discardAction] + ' again to discard it.';
+            var warning;
+            if (page === 'learned') {
+                warning = 'Unsaved Custom in NPC Details. Press ' + press;
+            } else if (!el.customSave.disabled) {
+                warning = 'Unsaved Custom draft. Save it, or press ' + press;
+            } else {
+                warning = 'Unsaved Custom draft. Press ' + press;
+            }
+            if (customPending || customBlocked) {
+                warning += ' A sent save may still finish.';
+            }
+            return warning;
+        }
         if (localNotice) {
             return localNotice;
         }
@@ -2179,7 +2229,7 @@
         if (!hasBridge() || !state.rendered) {
             return 'offline';
         }
-        if (localNotice) {
+        if (localNotice || discardAction) {
             return 'error';
         }
         if (pendingAction) {
@@ -2521,14 +2571,17 @@
     el.chat.addEventListener('click', function () {
         sendCommand('open_chat');
     });
-    el.close.addEventListener('click', function () {
+    el.close.addEventListener('click', function (event) {
+        if (keepCustomDraft('close', event.detail > 1)) { return; }
         sendCommand('close');
     });
     el.recent.addEventListener('click', openRecent);
     el.back.addEventListener('click', goBack);
     el.npc.addEventListener('click', openNpc);
     el.npcRetry.addEventListener('click', requestDetails);
-    el.npcBack.addEventListener('click', npcBack);
+    el.npcBack.addEventListener('click', function (event) {
+        if (!keepCustomDraft('back', event.detail > 1)) { npcBack(); }
+    });
     el.activationPreference.addEventListener('change', function () {
         activationDraft = el.activationPreference.value;
         activationNotice = '';
@@ -2563,11 +2616,12 @@
         showPage('main');el.diaryEntry.textContent = '';updateControls();el.diary.focus();
     }
     el.diaryBack.addEventListener('click', diaryBack);
-    el.customEdit.addEventListener('input', renderCustom);
-    el.customSave.addEventListener('click', function () { saveCustom(false); });
-    el.customClear.addEventListener('click', function () { saveCustom(true); });
+    el.customEdit.addEventListener('input', function () { endDiscardWarning(); renderCustom(); });
+    el.customSave.addEventListener('click', function () { endDiscardWarning(); saveCustom(false); });
+    el.customClear.addEventListener('click', function () { endDiscardWarning(); saveCustom(true); });
     el.customReload.addEventListener('click', function () {
         if (el.customReload.disabled) { return; }
+        endDiscardWarning();
         if ((customBlocked || el.customEdit.value !== customBaseline)
             && !window.confirm('Reload saved Custom and discard this draft? Copy any text you want to keep first.')) { return; }
         requestDetails();
@@ -2617,6 +2671,9 @@
     // inside the menu, and a held Enter does not repeat. A single Enter
     // activates the focused button as normal.
     document.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === 'Escape') {
+            heldKey = event.key;
+        }
         if (!isShown() || isComposing(event)) {
             return;
         }
@@ -2627,7 +2684,7 @@
             } else if (page === 'recent') {
                 goBack();
             } else if (page === 'npc') {
-                npcBack();
+                if (!keepCustomDraft('escape', event.repeat)) { npcBack(); }
             } else if (page === 'settings') {
                 settingsBack();
             } else if (page === 'learned') {
@@ -2646,9 +2703,15 @@
         }
     });
 
+    // A key held when a Custom draft warning appeared counts again only after it is released.
+    document.addEventListener('keyup', function (event) {
+        if (event.key === heldKey) { heldKey = ''; discardReleased = true; }
+    });
+
     // The native bridge may be injected after load; re-check when the view
-    // regains attention instead of polling.
+    // regains attention instead of polling. Losing focus also ends any held key.
     window.addEventListener('focus', updateControls);
+    window.addEventListener('blur', function () { heldKey = ''; discardReleased = true; });
     document.addEventListener('visibilitychange', function () {
         if (!document.hidden) {
             updateControls();

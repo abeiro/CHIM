@@ -429,7 +429,9 @@ body {
         grid-template-columns: 1fr;
     }
 
+    /* The stacked status and version can exceed min-height; scroll the page instead. */
     .menu-footer {
+        flex: none;
         flex-direction: column;
         gap: 4px;
         padding: 10px 14px;
