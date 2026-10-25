@@ -1483,12 +1483,15 @@ namespace chim {
         turn = list["turn"];
         // Dormant paired reader only: combined playback stays unavailable until one presentation/receipt owner exists.
         const auto roleFormat = turn.find("presentation_format");
+        const auto capability = turn.find("requested_presentation_format");
+        const bool invalidCapability = capability != turn.end() && (!capability->is_string()
+            || (*capability != "narration_text_v1" && *capability != "narration_voice_v1") || roleFormat == turn.end());
         const auto& roleLines = list["speeches"];
         const bool tagged = std::any_of(roleLines.begin(), roleLines.end(), [](const json& line) {
             return line.is_object() && (line.contains("segments") || line.contains("display_start")
                 || (line.contains("content") && line["content"] == "ordered_segments"));
         });
-        if (tagged || (roleFormat != turn.end() && *roleFormat != "plain")) {
+        if (tagged || invalidCapability || (roleFormat != turn.end() && *roleFormat != "plain")) {
             const auto checked = readProgressiveNarration(listResponse->body);
             memberLog.write(checked ? "segments_roles_unsupported" : "segments_roles_rejected", fenceFields(fences));
             endSegments(false, "invalid_audio");
