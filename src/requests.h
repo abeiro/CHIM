@@ -293,6 +293,8 @@ namespace chim {
         void beginSegments(const WorkItem& argItem);
         // One bounded poll. Playback and receipts run on the separate voice worker.
         void pollSegments();
+        // Worker-loop poll boundary: a throw ends the sequence and logs segments_error with its turn ID.
+        void pollSegmentsOrEnd();
         // Releases local output; an already-confirmed final failure needs no second server cancellation.
         void endSegments(bool argSpoken, const std::string& argReason, bool argCancelServer = true);
 

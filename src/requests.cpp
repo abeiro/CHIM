@@ -603,13 +603,7 @@ namespace chim {
                 }
                 if (memberQueue.empty()) {
                     lock.unlock();
-                    try {
-                        pollSegments();
-                    } catch (...) {
-                        endSegments(false, "playback_failed");
-                        memberLog.writeFailure("segments_error", {}, {}, std::current_exception());
-                    }
-                    memberNextSegmentPoll = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+                    pollSegmentsOrEnd();
                     continue;
                 }
                 // Query and dialogue work first, in arrival order; action work only when none is waiting.
@@ -624,15 +618,33 @@ namespace chim {
             }
             try {
                 process(item);
-                if (memberProgressive && std::chrono::steady_clock::now() >= memberNextSegmentPoll) {
-                    pollSegments();
-                    memberNextSegmentPoll = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
-                }
             } catch (...) {
                 endSegments(false, "playback_failed");
                 memberLog.writeFailure("request_handler_error", "id=", item.id, std::current_exception());
             }
+            // A due poll after the item has its own boundary, so its failure is not logged against this item.
+            if (memberProgressive && std::chrono::steady_clock::now() >= memberNextSegmentPoll) {
+                pollSegmentsOrEnd();
+            }
         }
+    }
+
+    // Runs one poll and schedules the next. A throw ends the sequence fail closed and is logged as
+    // segments_error with the turn it belonged to. The turn ID is copied before the poll, because the
+    // poll or endSegments may reset the sequence; if that copy fails, the line is written without it.
+    void RequestHandler::pollSegmentsOrEnd() {
+        std::string turnId;
+        try {
+            if (memberProgressive) {
+                turnId = memberProgressive->item.fences.turnId;
+            }
+            pollSegments();
+        } catch (...) {
+            const auto error = std::current_exception();
+            endSegments(false, "playback_failed");
+            memberLog.writeFailure("segments_error", turnId.empty() ? std::string_view() : std::string_view("turn_id="), turnId, error);
+        }
+        memberNextSegmentPoll = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
     }
 
     // Recovery after the worker loop ended with an exception. Under the queue mutex it sets
