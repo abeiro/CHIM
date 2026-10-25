@@ -1,5 +1,7 @@
 # Source ownership and staging packages
 
+Follow-up: [S101 compiler and Wait qualification](s101-papyrus-wait-qualification.md) records the later successful isolated scratch compilation, required assembler and remaining alias/authoring gate. Inventory and validation statements below describe S100.
+
 ## Authoring inventory — 24 October 2026
 
 At the start of S100, CHIM_4 had C++ in `src/` and maintained Prisma assets plus the intentional `chim.ini` template in `Data/`, with no authored `.psc`, compiled `.pex`, ESP, compiler wrapper, or package target. The workflow below now stages the current client. No empty ESP or example gameplay script is introduced to manufacture a pipeline demonstration.

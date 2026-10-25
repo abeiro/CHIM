@@ -1,5 +1,9 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## S101 — 2026-10-24: compiler and Wait qualification documentation
+
+Documentation-only review checked supported API names against pinned imports/CommonLib, clear distinction between source declarations, proposed ownership sequence and engine-unverified behavior, typed epoch/generation bounds, game-thread/VM callback ownership, error/quarantine handling and preservation of current source layout. No C++/Papyrus gameplay source, new functions, UI or test files were added. External bounded vendor compiler probes pass after including the installed assembler in a new sandbox; first failure retained. Installed tool/archive and prior inventory hashes are checked separately. Scoped diff/whitespace and publication checks apply; native/browser/backend builds are not needed for these docs. Wait remains unavailable pending actual authored records and alias lifecycle proof. Historical review findings are unchanged.
+
 > **Guidance clarification:** The user has selected the supplied standards. New first-party code must follow them; no further naming/style decision is required. Recommendations below to seek a standards decision are superseded by root AGENTS.md. Existing-code migrations remain separate from this documentation and review pass. Mechanical counts and complexity thresholds are audit heuristics, not additional coding rules.
 
 - **Date:** 2026-10-19
