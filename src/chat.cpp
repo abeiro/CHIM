@@ -947,26 +947,51 @@ namespace chim {
                     continue;
                 }
                 bool allSpoken = true;
+                bool validReceipts = true;
+                std::string failedReason;
                 std::vector<std::string> ids;
                 for (const auto& line : list["speeches"]) {
                     const auto* speechId = line.is_object() ? stringMember(line, "speech_id") : nullptr;
                     const auto receipt = line.is_object() ? line.find("delivery") : line.end();
                     if (!speechId || !validSpeechId(*speechId) || std::find(ids.begin(), ids.end(), *speechId) != ids.end() ||
-                        receipt == line.end() || !receipt->is_object()) {
+                        receipt == line.end()) {
+                        validReceipts = false;
+                        break;
+                    }
+                    ids.push_back(*speechId);
+                    if (receipt->is_null()) {
                         allSpoken = false;
+                        continue;
+                    }
+                    if (!receipt->is_object()) {
+                        validReceipts = false;
                         break;
                     }
                     const auto* deliveredId = stringMember(*receipt, "speech_id");
                     const auto* deliveredTurn = stringMember(*receipt, "turn_id");
                     const auto* deliveredStatus = stringMember(*receipt, "status");
                     if (!deliveredId || *deliveredId != *speechId || !deliveredTurn || *deliveredTurn != id ||
-                        !deliveredStatus || *deliveredStatus != "spoken") {
-                        allSpoken = false;
+                        !deliveredStatus || (*deliveredStatus != "spoken" && *deliveredStatus != "not_spoken")) {
+                        validReceipts = false;
                         break;
                     }
-                    ids.push_back(*speechId);
+                    if (*deliveredStatus == "not_spoken") {
+                        const auto* reason = stringMember(*receipt, "reason");
+                        if (!reason || !validDeliveryReason(*reason)) {
+                            validReceipts = false;
+                            break;
+                        }
+                        allSpoken = false;
+                        if (failedReason.empty()) {
+                            failedReason = *reason;
+                        }
+                    }
                 }
-                if (allSpoken) {
+                // A correlated failed line is terminal; missing receipts remain pending and malformed lists confer no outcome.
+                if (validReceipts && !failedReason.empty()) {
+                    view->speechStatus = "not_spoken";
+                    view->speechReason = failedReason;
+                } else if (validReceipts && allSpoken) {
                     view->speechStatus = "spoken";
                 }
             }
