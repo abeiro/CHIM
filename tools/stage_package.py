@@ -164,13 +164,16 @@ class Package:
         if offset + 24 > len(data) or data[offset:offset + 4] != b"PE\0\0" or struct.unpack_from("<H", data, offset + 4)[0] != 0x8664 or not struct.unpack_from("<H", data, offset + 22)[0] & 0x2000:
             raise ValueError("chim.dll must be an x64 PE DLL")
 
-    def verified_file(self, row):
+    def verified_file(self, row, label="artifact"):
         """Match explicit isolated artifact/tool/import bytes to a reviewed receipt without executing tools."""
         if not isinstance(row, dict) or not all(key in row for key in ["file", "sha256"]):
-            raise ValueError("artifact/compiler/import hash declaration is missing")
-        data = self.build_file(row["file"]).read_bytes()
+            raise ValueError(label + " hash declaration is missing")
+        try:
+            data = self.build_file(row["file"]).read_bytes()
+        except (ValueError, OSError) as error:
+            raise ValueError(label + " file is missing or outside the isolated build tree") from error
         if not data or self.digest(data) != row["sha256"]:
-            raise ValueError("artifact/compiler/import bytes do not match their receipt")
+            raise ValueError(label + " bytes do not match their receipt")
         return data
 
     def optional(self, spec, args):
@@ -195,11 +198,14 @@ class Package:
             compiler = papyrus.get("compiler", {})
             if not re.fullmatch(r"\d+(?:\.\d+){1,3}", compiler.get("version", "")):
                 raise ValueError("requested scripts require a pinned compiler version")
-            self.verified_file(compiler)
+            self.verified_file(compiler, "Papyrus compiler")
             if not papyrus.get("compiler_dependencies") or not papyrus.get("imports") or not papyrus.get("flags"):
                 raise ValueError("requested scripts require compiler dependencies, flags and ordered import files")
-            for row in [*papyrus["compiler_dependencies"], papyrus["flags"], *papyrus["imports"]]:
-                self.verified_file(row)
+            for row in papyrus["compiler_dependencies"]:
+                self.verified_file(row, "Papyrus compiler dependency")
+            self.verified_file(papyrus["flags"], "Papyrus flags")
+            for row in papyrus["imports"]:
+                self.verified_file(row, "Papyrus import")
             if not spec["scripts"] or {row["source"] for row in papyrus.get("outputs", [])} != set(spec["scripts"]):
                 raise ValueError("requested scripts require the exact declared authored PSC/output set; none is currently authored")
             for row in papyrus["outputs"]:
@@ -225,8 +231,8 @@ class Package:
             tool = plugin.get("tool", {})
             if not re.fullmatch(r"\d+(?:\.\d+){1,3}", tool.get("version", "")):
                 raise ValueError("plugin requires a pinned authoring tool/version and explicit record-review evidence")
-            self.verified_file(tool)
-            self.verified_file(plugin.get("record_review", {}))
+            self.verified_file(tool, "plugin authoring tool")
+            self.verified_file(plugin.get("record_review", {}), "plugin record review")
             if self.digest(data) != plugin.get("sha256") or plugin.get("review_scope") != "authored_records_and_masters":
                 raise ValueError("plugin source hash or declared record/master review is missing")
             payloads.append(("Data/CHIM.esp", data, "reviewed-authoritative-plugin", False))
@@ -252,6 +258,8 @@ class Package:
             raise ValueError("DLL receipt is stale or belongs to a different exact source; run build first")
         if not isinstance(receipt["dll"], dict) or set(receipt["dll"]) != {"file", "bytes", "sha256"} or receipt["dll"]["file"] != "Release/chim.dll":
             raise ValueError("DLL receipt must identify only the actual Release/chim.dll")
+        if not isinstance(receipt["toolchain"], dict):
+            raise ValueError("DLL toolchain metadata must be an object")
         dll = self.verified_file(receipt["dll"])
         if len(dll) != receipt["dll"].get("bytes"):
             raise ValueError("DLL size changed")
