@@ -2188,16 +2188,19 @@
         return 'ready';
     }
 
-    // Enabled, shown controls of the current page in tab order; used for the
-    // default focus and Tab cycling. The line list is focusable for scrolling.
+    // Enabled controls of the current page in document order, skipping any
+    // inside a hidden section; used for Tab cycling. The line list is
+    // focusable for scrolling.
     function focusableButtons() {
         var controls;
-        if (page === 'recent') {
+        if (page === 'controls') {
+            controls = [el.close, el.controlsList, el.controlsBack];
+        } else if (page === 'recent') {
             controls = [el.close, el.recentList, el.back];
         } else if (page === 'npc') {
-            controls = [el.close, el.customEdit, el.customSave, el.customClear, el.customReload, el.activationPreference, el.activationSave, el.activationRefresh, el.npcBody, el.npcRetry, el.learned, el.npcBack];
+            controls = [el.close, el.activationPreference, el.activationSave, el.activationRefresh, el.npcBody, el.customEdit, el.customSave, el.customClear, el.customReload, el.npcRetry, el.learned, el.npcBack];
         } else if (page === 'settings') {
-            controls = [el.close, el.narrationMode, el.narrationSave, el.narrationRefresh, el.settingsScroll, el.settingsRetry, el.settingsBack];
+            controls = [el.close, el.settingsScroll, el.narrationMode, el.narrationSave, el.narrationRefresh, el.settingsRetry, el.settingsBack];
         } else if (page === 'learned') {
             controls = [el.close, el.learnedBody, el.learnedNewest, el.learnedOlder, el.learnedRefresh, el.learnedBack];
         } else if (page === 'diary') {
@@ -2205,11 +2208,9 @@
         } else if (page === 'history') {
             controls = [el.close, el.historyList, el.historyOlder, el.historyNewest, el.historyRetry, el.historyBack];
         } else {
-            controls = [el.close, el.chat, el.narrators, el.recent, el.npc, el.settings, el.browser, el.history, el.diary, el.statusBar, el.miniHud, el.miniHudRefresh];
+            controls = [el.close, el.chat, el.narrators, el.recent, el.npc, el.controls, el.settings, el.browser, el.diary, el.history, el.statusBar, el.miniHud, el.miniHudRefresh];
         }
-        return controls.filter(function (control) {
-            return control.disabled !== true && !control.hidden;
-        });
+        return controls.filter(isReachable);
     }
 
     function isReachable(element) {
@@ -2231,6 +2232,10 @@
             order = state.activationEntry ? [el.activationPreference, el.activationRefresh, el.npcBack, el.close] : [el.npcBack, el.close];
         } else if (page === 'settings') {
             order = [el.settingsBack, el.close];
+        } else if (page === 'learned') {
+            order = [el.learnedBack, el.close];
+        } else if (page === 'diary') {
+            order = [el.diaryBack, el.close];
         } else if (page === 'history') {
             // The paging button pressed for a running request keeps the focus.
             var held = historyHeld === 'older' ? el.historyOlder : (historyHeld === 'newest' ? el.historyNewest : (historyHeld === 'retry' ? el.historyRetry : null));
