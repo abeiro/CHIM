@@ -18,14 +18,16 @@ namespace chim {
     // in total, 16 KiB response, no keep-alive, no redirects. Defined in requests.cpp.
     httplib::Client makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout);
 
-    // Largest accepted body of GET /api/v1/dialogue/turns/{id}, GET .../speeches and the dialogue request POST
-    // acknowledgement. Every free-text code point counts as 6 bytes (the server escapes U+2028/U+2029). With
-    // every bounded field at its maximum and every optional field present, the turn is at most 41,238 bytes:
+    // Largest accepted body of GET /api/v1/dialogue/turns/{id}, GET .../speeches and every POST acknowledgement
+    // that echoes the whole turn (dialogue request, turn snapshot, turn presentation and cancel). Every
+    // free-text code point counts as 6 bytes (the server escapes U+2028/U+2029). With every bounded field at its maximum and every optional field present, the turn is at most 41,238 bytes:
     // eight 256-character names, 500-character player text, the 400-character reply as text and as segments,
     // a 256-character error message and a 16,530-byte notification (an 8 KiB relay error doubled by
     // re-encoding). Eight speech lines add 9,505 bytes (the reply again as line text and line segments, plus
     // IDs, hashes and receipts), so speeches is at most 50,792 bytes. The acknowledgement adds its own
-    // notification and replaced IDs to the turn, at most 58,358 bytes. 64 KiB stays above all three.
+    // notification and replaced IDs to the turn, at most 58,358 bytes. The snapshot and presentation
+    // acknowledgements add two flags to the turn, and cancel adds its own notification and four small fields
+    // without replaced IDs, so none is larger than the request acknowledgement. 64 KiB stays above them all.
     constexpr std::size_t MAX_TURN_RESPONSE_BYTES = 65536;
 
     // One bounded turn, speeches or request exchange. status is 0 when no complete response arrived (a
@@ -43,8 +45,9 @@ namespace chim {
     // Defined in requests.cpp.
     TurnResponse getTurnResource(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout, const std::string& argPath);
 
-    // POSTs one dialogue request body with makeApiClient's waits and counts the acknowledgement bytes the same
-    // way. A body above the limit is tooLarge whatever its status. Defined in requests.cpp.
+    // POSTs one body whose acknowledgement echoes the whole turn, with makeApiClient's waits, and counts the
+    // acknowledgement bytes the same way. A body above the limit is tooLarge whatever its status. Callers choose
+    // this per route; every other POST keeps makeApiClient's general limit. Defined in requests.cpp.
     TurnResponse postTurnRequest(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout, const std::string& argPath,
         const std::string& argBody);
 

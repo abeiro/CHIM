@@ -843,7 +843,8 @@ namespace chim {
     // between attempts and never starts an attempt that cannot finish before argDeadline.
     template <class AckCheck>
     RequestHandler::PostOutcome RequestHandler::postWithRetry(const std::string& argPath, const std::string& argSerialized,
-        std::chrono::steady_clock::time_point argDeadline, const std::string& argEvent, const std::string& argSummary, AckCheck argAcknowledges) {
+        std::chrono::steady_clock::time_point argDeadline, const std::string& argEvent, const std::string& argSummary, AckCheck argAcknowledges,
+        bool argEchoesTurn) {
         // Serialized once by the caller. A retry re-sends these exact bytes and
         // never captures or presents again; the server stores the first and
         // answers an identical repeat as a duplicate.
@@ -853,23 +854,40 @@ namespace chim {
             }
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(argDeadline - std::chrono::steady_clock::now());
             // A zero max timeout would mean unbounded in cpp-httplib, so at least 1 ms.
-            auto       client = makeApiClient(memberApiBase, (std::max)(std::chrono::milliseconds(1), (std::min)(std::chrono::milliseconds(HTTP_MAX_TIMEOUT), left)));
-            const auto response = client.Post(argPath, argSerialized, "application/json");
+            const auto timeout = (std::max)(std::chrono::milliseconds(1), (std::min)(std::chrono::milliseconds(HTTP_MAX_TIMEOUT), left));
+            // An acknowledgement that echoes the whole turn is read with the turn limit; every other route keeps the general one.
+            TurnResponse response;
+            if (argEchoesTurn) {
+                response = postTurnRequest(memberApiBase, timeout, argPath, argSerialized);
+            } else {
+                auto       client = makeApiClient(memberApiBase, timeout);
+                const auto result = client.Post(argPath, argSerialized, "application/json");
+                if (result) {
+                    response.status = result->status;
+                    response.body = result->body;
+                } else {
+                    response.error = result.error();
+                }
+            }
             const auto attemptField = " attempt=" + std::to_string(attempt);
             bool       retry = false;
-            if (!response) {
+            if (response.tooLarge) {
+                // A definite refusal: the same bytes would only bring back the same oversized answer.
+                memberLog.write(argEvent + "_response_too_large", argSummary + attemptField + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+                return { false, 0 };
+            } else if (response.status == 0) {
                 // Includes a lost acknowledgement: the server may already have stored it.
-                memberLog.write(argEvent + "_post_failed", argSummary + attemptField + " error=" + httplib::to_string(response.error()));
+                memberLog.write(argEvent + "_post_failed", argSummary + attemptField + " error=" + httplib::to_string(response.error));
                 retry = true;
-            } else if (response->status == 200) {
-                const bool matched = argAcknowledges(parseBoundedJson(response->body));
+            } else if (response.status == 200) {
+                const bool matched = argAcknowledges(parseBoundedJson(response.body));
                 memberLog.write(argEvent + (matched ? "_posted" : "_ack_mismatch"), argSummary + attemptField + " http_status=200");
                 return { matched, 200 };
             } else {
-                memberLog.write(argEvent + "_refused", argSummary + attemptField + " http_status=" + std::to_string(response->status));
-                retry = transientStatus(response->status);
+                memberLog.write(argEvent + "_refused", argSummary + attemptField + " http_status=" + std::to_string(response.status));
+                retry = transientStatus(response.status);
                 if (!retry) {
-                    return { false, response->status };
+                    return { false, response.status };
                 }
             }
             if (attempt >= MAX_RESULT_POSTS || argDeadline - std::chrono::steady_clock::now() < RESULT_POST_BACKOFF + MIN_POST_ATTEMPT) {
@@ -1187,7 +1205,7 @@ namespace chim {
         const auto serialized = dumpJson(body);
         const auto submitted = parseBoundedJson(serialized);
         postWithRetry("/api/v1/game/dialogue/turns/" + fences.turnId + "/snapshot", serialized, localDeadline, "turn_snapshot", summary,
-            [&](const json& argAck) { return acknowledgesSnapshot(argAck, fences, submitted); });
+            [&](const json& argAck) { return acknowledgesSnapshot(argAck, fences, submitted); }, true);
         // Follow from capture as well as notification, so a missed line-ready hint cannot stall playback.
         const auto* mode = stringMember(doc, "speech_mode");
         if (mode && *mode == "segments_v1" && outcome.errorCode.empty()) {
@@ -1484,14 +1502,14 @@ namespace chim {
         memberLog.write("segments_ended", fenceFields(turn.item.fences) + " spoken=" + (argSpoken ? "1" : "0") + " reason=" + argReason);
         if (!argSpoken && argCancelServer) {
             // Best effort with the original fences. A durable final failure already prevents further delivery.
-            auto client = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
-            const auto response = client.Post("/api/v1/dialogue/cancel", dumpJson({
+            // The acknowledgement echoes the whole turn, so it is read with the turn limit.
+            const auto response = postTurnRequest(memberApiBase, HTTP_MAX_TIMEOUT, "/api/v1/dialogue/cancel", dumpJson({
                 { "turn_id", turn.item.fences.turnId }, { "client_id", turn.item.clientId },
                 { "game_instance_id", turn.item.fences.instanceId }, { "context_revision", turn.item.fences.contextRevision },
                 { "load_generation", turn.loadGeneration }
-            }), "application/json");
-            memberLog.write("segments_cancel_attempted", "turn_id=" + turn.item.fences.turnId + " http_status=" +
-                std::to_string(response ? response->status : 0));
+            }));
+            memberLog.write("segments_cancel_attempted", "turn_id=" + turn.item.fences.turnId + " http_status=" + std::to_string(response.status) +
+                (response.tooLarge ? " error=response_too_large limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES) : std::string()));
         }
     }
 
@@ -1846,7 +1864,7 @@ namespace chim {
         const auto submitted = parseBoundedJson(serialized);
         return postWithRetry("/api/v1/game/dialogue/turns/" + argFences.turnId + "/presentation", serialized,
             std::chrono::steady_clock::now() + PRESENTATION_REPORT_BUDGET, "turn_presentation", summary,
-            [&](const json& argAck) { return acknowledgesPresentation(argAck, argFences, submitted); }).acknowledged;
+            [&](const json& argAck) { return acknowledgesPresentation(argAck, argFences, submitted); }, true).acknowledged;
     }
 
     // After a context revision change, clears the ledger and raises the floor to the newest

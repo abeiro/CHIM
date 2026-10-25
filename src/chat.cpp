@@ -1096,10 +1096,15 @@ namespace chim {
                     if (!shown.presented) { report["reason"] = shown.reason; }
                     const auto body = dumpJson(report);
                     for (int attempt = 0; attempt < MAX_POSTS && !memberStopping; ++attempt) {
-                        auto reporter = makeApiClient(memberApiBase, std::chrono::milliseconds(1000));
-                        const auto receipt = reporter.Post("/api/v1/game/dialogue/turns/" + id + "/presentation", body, "application/json");
-                        if (receipt && receipt->status == 200) {
-                            const auto doc = parseBoundedJson(receipt->body);
+                        // The receipt echoes the whole turn; an oversized one ends the reports and the poll reads the stored turn.
+                        const auto receipt = postTurnRequest(memberApiBase, std::chrono::milliseconds(1000),
+                            "/api/v1/game/dialogue/turns/" + id + "/presentation", body);
+                        if (receipt.tooLarge) {
+                            memberLog.write("chat_presentation_response_too_large", fields + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+                            break;
+                        }
+                        if (receipt.status == 200) {
+                            const auto doc = parseBoundedJson(receipt.body);
                             const auto echoed = doc.is_object() ? doc.find("turn") : doc.end();
                             if (echoed != doc.end()) {
                                 const auto confirmed = readTurn(*echoed, argSubmission, result.turnRevision);
@@ -1109,7 +1114,7 @@ namespace chim {
                                 }
                             }
                         }
-                        if (receipt && !transientStatus(receipt->status)) { break; }
+                        if (receipt.status != 0 && !transientStatus(receipt.status)) { break; }
                     }
                 }
             }
@@ -1156,12 +1161,17 @@ namespace chim {
         });
         const auto deadline = std::chrono::steady_clock::now() + CANCEL_BUDGET;
         for (int attempt = 1; attempt <= MAX_POSTS; ++attempt) {
-            auto       client = makeApiClient(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT));
-            const auto response = client.Post(CANCEL_PATH, serialized, "application/json");
+            // The acknowledgement echoes the whole turn, so it is read with the turn limit.
+            const auto response = postTurnRequest(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT), CANCEL_PATH, serialized);
             const auto attemptField = " attempt=" + std::to_string(attempt);
-            if (response && !transientStatus(response->status)) {
-                const auto doc = parseBoundedJson(response->body);
-                if (response->status == 200) {
+            if (response.tooLarge) {
+                // A definite refusal of the receipt, not a confirmation; the same bytes would bring back the same answer.
+                memberLog.write("chat_cancel_response_too_large", fields + attemptField + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+                return;
+            }
+            if (response.status != 0 && !transientStatus(response.status)) {
+                const auto doc = parseBoundedJson(response.body);
+                if (response.status == 200) {
                     // Logged as cancelled only when the server confirms this exact turn.
                     const auto  confirmed = doc.is_object() ? doc.find("cancelled") : doc.end();
                     const auto  turn = doc.is_object() ? doc.find("turn") : doc.end();
@@ -1172,12 +1182,12 @@ namespace chim {
                         fields + attemptField + " http_status=200" + (previous.empty() ? std::string() : " previous_status=" + previous));
                 } else {
                     const auto code = doc.is_object() ? safeCode(stringMember(doc, "error")) : std::string();
-                    memberLog.write("chat_cancel_refused", fields + attemptField + " http_status=" + std::to_string(response->status) + (code.empty() ? std::string() : " error=" + code));
+                    memberLog.write("chat_cancel_refused", fields + attemptField + " http_status=" + std::to_string(response.status) + (code.empty() ? std::string() : " error=" + code));
                 }
                 return;
             }
             memberLog.write("chat_cancel_failed", fields + attemptField +
-                                                 (response ? " http_status=" + std::to_string(response->status) : " error=" + httplib::to_string(response.error())));
+                                                 (response.status != 0 ? " http_status=" + std::to_string(response.status) : " error=" + httplib::to_string(response.error)));
             if (attempt == MAX_POSTS || deadline - std::chrono::steady_clock::now() < POST_BACKOFF + std::chrono::milliseconds(200)) {
                 return;
             }

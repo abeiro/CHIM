@@ -361,10 +361,12 @@ namespace chim {
 
         // Posts the same serialized body at most 3 times (transport error or
         // 502/503/504) within argDeadline. Logs <argEvent>_posted, _ack_mismatch,
-        // _refused, _post_failed and _unacknowledged with argSummary.
+        // _refused, _post_failed and _unacknowledged with argSummary. argEchoesTurn
+        // reads an acknowledgement that echoes the whole turn up to MAX_TURN_RESPONSE_BYTES;
+        // a larger one logs _response_too_large and is never retried.
         template <class AckCheck>
         PostOutcome postWithRetry(const std::string& argPath, const std::string& argSerialized, std::chrono::steady_clock::time_point argDeadline,
-            const std::string& argEvent, const std::string& argSummary, AckCheck argAcknowledges);
+            const std::string& argEvent, const std::string& argSummary, AckCheck argAcknowledges, bool argEchoesTurn = false);
 
         std::string             memberApiBase;
         Log&                    memberLog;
