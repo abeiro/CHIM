@@ -5,9 +5,27 @@
 #include "voice.h"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace chim {
     namespace {
+        // Turn fence bounds shared with the paired list reader and the server contract.
+        constexpr std::uint64_t MAX_TURN_REVISION = 9007199254740991ULL;
+        constexpr std::uint64_t MAX_TURN_LOAD_GENERATION = 4294967295ULL;
+
+        // True for a signed or unsigned JSON integer in [argMin, argMax]; floats, bools and other types fail.
+        bool integerInRange(const nlohmann::json& argValue, std::uint64_t argMin, std::uint64_t argMax) {
+            if (argValue.is_number_unsigned()) {
+                const auto value = argValue.get<std::uint64_t>();
+                return value >= argMin && value <= argMax;
+            }
+            if (argValue.is_number_integer()) {
+                const auto value = argValue.get<std::int64_t>();
+                return value >= 0 && static_cast<std::uint64_t>(value) >= argMin && static_cast<std::uint64_t>(value) <= argMax;
+            }
+            return false;
+        }
+
         // Prefixes may contain only asides; complete replies still require dialogue in their existing public reader.
         std::optional<std::vector<DisplaySegment>> readRolePrefix(const nlohmann::json& values) {
             if (!values.is_array() || values.empty() || values.size() > 8) {
@@ -90,7 +108,10 @@ namespace chim {
         }
         if (!validRequestId(turn["turn_id"].get_ref<const std::string&>())) { return std::nullopt; }
         for (const auto* key : { "context_revision", "turn_revision", "load_generation" }) {
-            if (!turn.contains(key) || !turn[key].is_number_integer() || turn[key] <= 0 || turn[key] > 2147483647) { return std::nullopt; }
+            const bool generation = std::string_view(key) == "load_generation";
+            if (!turn.contains(key) || !integerInRange(turn[key], generation ? 0 : 1, generation ? MAX_TURN_LOAD_GENERATION : MAX_TURN_REVISION)) {
+                return std::nullopt;
+            }
             identity[key] = turn[key];
         }
         const auto target = turn.find("target");
