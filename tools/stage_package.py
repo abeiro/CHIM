@@ -109,7 +109,7 @@ class Package:
 
         A local trusted build/receipt is evidence of declared provenance, not a signed supply-chain attestation.
         """
-        if self.git("status", "--porcelain", "--untracked-files=no").strip():
+        if self.git("status", "--porcelain").strip():
             raise ValueError("commit tracked changes before building a source-bound package")
         cache = self.cache()
         dependencies = {}
@@ -119,7 +119,7 @@ class Package:
                 directory = str(self.build / "_deps" / (name + "-src"))
             dependency = self.ordinary(Path(directory).absolute())
             head = subprocess.check_output(["git", "-C", str(dependency), "rev-parse", "HEAD"], text=True).strip()
-            dirty = subprocess.check_output(["git", "-C", str(dependency), "status", "--porcelain", "--untracked-files=no"])
+            dirty = subprocess.check_output(["git", "-C", str(dependency), "status", "--porcelain"])
             if head != expected or dirty.strip():
                 raise ValueError("dependency pin or tracked dependency source changed: " + name)
             dependencies[name] = head
@@ -137,7 +137,7 @@ class Package:
         compiler_path = self.ordinary(Path(compiler.pop("compiler")))
         compiler["sha256"] = self.digest(compiler_path.read_bytes())
         subprocess.run([cmake, "--build", str(self.build), "--config", "Release", "--target", "chim", "--parallel", "4"], check=True)
-        if self.git("rev-parse", "HEAD").decode().strip() != self.commit or self.git("status", "--porcelain", "--untracked-files=no").strip():
+        if self.git("rev-parse", "HEAD").decode().strip() != self.commit or self.git("status", "--porcelain").strip():
             raise ValueError("source changed during build; no receipt written")
         dll = self.build_file("Release/chim.dll").read_bytes()
         self.check_dll(dll)
@@ -161,8 +161,8 @@ class Package:
         if len(data) < 64 or data[:2] != b"MZ":
             raise ValueError("chim.dll is not a PE artifact")
         offset = struct.unpack_from("<I", data, 0x3c)[0]
-        if offset + 24 > len(data) or data[offset:offset + 4] != b"PE\0\0" or struct.unpack_from("<H", data, offset + 4)[0] != 0x8664:
-            raise ValueError("chim.dll must be x64 PE")
+        if offset + 24 > len(data) or data[offset:offset + 4] != b"PE\0\0" or struct.unpack_from("<H", data, offset + 4)[0] != 0x8664 or not struct.unpack_from("<H", data, offset + 22)[0] & 0x2000:
+            raise ValueError("chim.dll must be an x64 PE DLL")
 
     def verified_file(self, row):
         """Match explicit isolated artifact/tool/import bytes to a reviewed receipt without executing tools."""
@@ -187,7 +187,7 @@ class Package:
             raise ValueError("requested scripts/plugin require a reviewed receipt; scripts also require pinned compiler version/dependencies, flags and ordered imports")
         receipt_data = self.build_file(args.optional_receipt).read_bytes()
         receipt = json.loads(receipt_data)
-        if receipt.get("schema") != "chim.optional_artifacts/1" or receipt.get("source_commit") != self.commit:
+        if not isinstance(receipt, dict) or receipt.get("schema") != "chim.optional_artifacts/1" or receipt.get("source_commit") != self.commit:
             raise ValueError("optional artifact receipt has wrong schema or source commit")
         provenance["receipt_sha256"] = self.digest(receipt_data)
         if args.with_scripts:
@@ -246,8 +246,12 @@ class Package:
         if os.path.lexists(output):
             raise ValueError("output already exists; choose a new package directory (nothing overwritten)")
         receipt = json.loads(self.build_file("chim-build-receipt.json").read_text(encoding="utf-8"))
+        if not isinstance(receipt, dict) or set(receipt) != {"schema", "source_commit", "source_tree", "dll", "toolchain"}:
+            raise ValueError("DLL receipt has unknown/missing metadata fields; private fields cannot enter the package")
         if receipt.get("schema") != "chim.dll_build/1" or receipt.get("source_commit") != self.commit or receipt.get("source_tree") != self.tree:
             raise ValueError("DLL receipt is stale or belongs to a different exact source; run build first")
+        if not isinstance(receipt["dll"], dict) or set(receipt["dll"]) != {"file", "bytes", "sha256"} or receipt["dll"]["file"] != "Release/chim.dll":
+            raise ValueError("DLL receipt must identify only the actual Release/chim.dll")
         dll = self.verified_file(receipt["dll"])
         if len(dll) != receipt["dll"].get("bytes"):
             raise ValueError("DLL size changed")
@@ -255,13 +259,20 @@ class Package:
         if receipt.get("toolchain", {}).get("configuration") != "Release" or receipt["toolchain"].get("triplet") != "x64-windows-static-md":
             raise ValueError("unsupported or incomplete DLL toolchain receipt")
         toolchain = receipt["toolchain"]
+        if set(toolchain) != {"configuration", "triplet", "generator", "compiler", "dependencies", "vcpkg_manifest_sha256",
+            "cmake_cache_sha256", "vcpkg_status_sha256", "working_build_inputs_sha256", "cmake_version"}:
+            raise ValueError("DLL toolchain has unknown/missing metadata fields")
         compiler = toolchain.get("compiler", {})
-        if toolchain.get("dependencies") != self.PINS or compiler.get("id") != "MSVC" or not compiler.get("version") or not compiler.get("sha256"):
+        if not isinstance(compiler, dict) or set(compiler) != {"id", "version", "sha256"} or toolchain.get("dependencies") != self.PINS or compiler.get("id") != "MSVC" or not re.fullmatch(r"\d+(?:\.\d+){1,3}", compiler.get("version", "")):
             raise ValueError("DLL dependency/compiler identity and version pins are missing")
-        if toolchain.get("vcpkg_manifest_sha256") != self.digest(self.blob("vcpkg.json")) or not toolchain.get("working_build_inputs_sha256") or not toolchain.get("cmake_cache_sha256"):
+        if not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in [compiler["sha256"], toolchain["vcpkg_manifest_sha256"], toolchain["vcpkg_status_sha256"], toolchain["working_build_inputs_sha256"], toolchain["cmake_cache_sha256"]]):
+            raise ValueError("DLL source/toolchain hashes must be SHA256 values")
+        if toolchain["generator"] != "Visual Studio 17 2022" or not re.fullmatch(r"cmake version [0-9A-Za-z.+_-]{1,48}", toolchain["cmake_version"]):
+            raise ValueError("DLL generator/CMake version metadata is unsupported")
+        if toolchain.get("vcpkg_manifest_sha256") != self.digest(self.blob("vcpkg.json")):
             raise ValueError("DLL source/toolchain input hashes are missing or changed")
         spec = json.loads(self.blob("packaging/assets.json"))
-        if set(spec) != {"schema", "assets", "scripts", "plugin"} or spec["schema"] != "chim.package_assets/1":
+        if not isinstance(spec, dict) or set(spec) != {"schema", "assets", "scripts", "plugin"} or spec["schema"] != "chim.package_assets/1":
             raise ValueError("unsupported package asset declaration")
         if not isinstance(spec["assets"], list) or not isinstance(spec["scripts"], list) or spec["plugin"] not in {None, "plugin/CHIM.esp"}:
             raise ValueError("asset/script lists and authoritative plugin declaration are malformed")

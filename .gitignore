@@ -11,3 +11,4 @@ CMakeUserPresets.json
 *.log
 # Papyrus bytecode is generated; a reviewed authoritative plugin/CHIM.esp may be source.
 *.pex
+__pycache__/
