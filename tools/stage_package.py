@@ -113,6 +113,7 @@ class Package:
             raise ValueError("commit tracked changes before building a source-bound package")
         cache = self.cache()
         dependencies = {}
+        dependency_paths = {}
         for name, expected in self.PINS.items():
             directory = cache.get("FETCHCONTENT_SOURCE_DIR_" + name.upper()) or cache.get(name + "_SOURCE_DIR")
             if not directory:
@@ -123,6 +124,7 @@ class Package:
             if head != expected or dirty.strip():
                 raise ValueError("dependency pin or tracked dependency source changed: " + name)
             dependencies[name] = head
+            dependency_paths[name] = dependency
         compiler_files = list((self.build / "CMakeFiles").glob("*/CMakeCXXCompiler.cmake"))
         if len(compiler_files) != 1:
             raise ValueError("expected one configured compiler metadata file")
@@ -139,6 +141,11 @@ class Package:
         subprocess.run([cmake, "--build", str(self.build), "--config", "Release", "--target", "chim", "--parallel", "4"], check=True)
         if self.git("rev-parse", "HEAD").decode().strip() != self.commit or self.git("status", "--porcelain").strip():
             raise ValueError("source changed during build; no receipt written")
+        for name, dependency in dependency_paths.items():
+            head = subprocess.check_output(["git", "-C", str(dependency), "rev-parse", "HEAD"], text=True).strip()
+            dirty = subprocess.check_output(["git", "-C", str(dependency), "status", "--porcelain"])
+            if head != self.PINS[name] or dirty.strip():
+                raise ValueError("dependency changed during build; no receipt written: " + name)
         dll = self.build_file("Release/chim.dll").read_bytes()
         self.check_dll(dll)
         receipt = {"schema": "chim.dll_build/1", "source_commit": self.commit, "source_tree": self.tree,

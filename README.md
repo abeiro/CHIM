@@ -59,6 +59,13 @@ cmake -S . -B ../build-chim-probe -DCHIM_BUILD_PLUGIN=OFF
 cmake --build ../build-chim-probe --config Release
 ```
 
+## Staging packages
+
+For a source-bound DLL plus canonical Data staging tree, use the Python/Git/CMake
+[package workflow](docs/s100-source-package.md). It records hashes/toolchain provenance,
+supports a write-free dry-run, excludes private/runtime files, and refuses existing outputs.
+This stages files only; installation and native authoring remain separate gates.
+
 ## Install layout (Skyrim / MO2 mod)
 
 ```
