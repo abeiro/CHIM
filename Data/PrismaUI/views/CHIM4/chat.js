@@ -464,7 +464,14 @@
             return 'Chat is not active.';
         }
         if (state.target === null) {
-            return 'No NPC selected. Close this panel, look at a nearby NPC, and press F8.';
+            // Narrator mode offers its own list; ordinary chat needs the player to retarget an NPC.
+            if (state.narratorSelector && state.narrators.length > 0) {
+                return 'No narrator selected. Select a narrator from the list.';
+            }
+            if (state.narratorSelector) {
+                return 'No narrators are listed. Use Refresh narrators to check again.';
+            }
+            return 'No NPC selected. Close this panel, look at a nearby NPC, and open Prisma Chat again.';
         }
         if (state.status === 'sending') {
             return 'Waiting for reply...';
