@@ -2569,7 +2569,7 @@
         var browserMessages = {
             unsupported: 'Browser shortcut is unavailable with this client.',
             not_configured: 'Browser shortcut is not configured.',
-            invalid_url: 'Editor address is invalid. Only local HTTP editors are supported.',
+            invalid_url: 'Server address is not usable. Check Url in chim.ini.',
             worker_unavailable: 'Browser shortcut could not start. Restart the game to try again.',
             ready: 'Opens the character editor in your desktop browser.',
             opening: 'Browser open request is in progress. Windows may take time to respond.',

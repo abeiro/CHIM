@@ -1,5 +1,5 @@
-// Plugin settings read from chim.ini: the notification WebSocket URL, the optional
-// HTTP API base, the chat/menu keys, an optional unbound push-to-talk key and closed local appearance settings. It has no CommonLibSSE or game
+// Plugin settings read from chim.ini: the one server address in [Connection] and the endpoints
+// resolved from it, the chat/menu keys, an optional unbound push-to-talk key and closed local appearance settings. It has no CommonLibSSE or game
 // dependency, so the same reader can be checked outside Skyrim.
 
 #pragma once
@@ -26,7 +26,8 @@ namespace chim {
     public:
         // Relative to the Skyrim folder, which is the game's working directory.
         static constexpr auto DEFAULT_INI_PATH = "Data/SKSE/Plugins/chim.ini";
-        static constexpr auto DEFAULT_URL = "ws://127.0.0.1/ws";
+        // Used only when Url is absent. An explicit Url that is blank or cannot be used disables the connection instead.
+        static constexpr auto DEFAULT_URL = "http://127.0.0.1/";
         // F8. The chat panel toggles on this DirectInput key code.
         static constexpr std::uint32_t DEFAULT_CHAT_KEY = 66;
         // F9. The master menu toggles on this DirectInput key code.
@@ -45,9 +46,11 @@ namespace chim {
         // Closed presentation metadata shared by all four existing Prisma views.
         std::string appearanceJson() const;
 
-        std::string   url = DEFAULT_URL;
-        std::string   apiUrl;  // empty: derived from url
-        std::string   editorUrl; // empty: Browser unavailable; never derived from transport URLs
+        // Endpoints resolved once by load() from [Connection]. They are all set or all empty; empty means the
+        // connection was refused and nothing falls back to another address. None of them is ever written to a log.
+        std::string   webSocketUrl;
+        std::string   apiBase;   // no trailing slash; "/api/v1/..." routes are joined below it
+        std::string   editorUrl; // full Browser destination, "<base>/editor/"
         bool          progressiveVoice = false; // enable only with the S40 server/migration installed
         std::uint32_t chatKey = DEFAULT_CHAT_KEY;
         std::uint32_t menuKey = DEFAULT_MENU_KEY;  // MENU_KEY_DISABLED when it equals chatKey
@@ -64,7 +67,7 @@ namespace chim {
         ControlBinding chatBinding{66, DEFAULT_CHAT_KEY};
         ControlBinding menuBinding{67, DEFAULT_MENU_KEY};
 
-        // Reads Url, ApiUrl and optional EditorUrl from [Connection], and ToggleKey from the
+        // Reads Url and the older ApiUrl/EditorUrl from [Connection] (see resolveConnection), and ToggleKey from the
         // [Chat], [Menu], [Voice] and [ManualActivation] sections, plus local [OpenMic] permission/tuning/mute.
         // [Appearance] accepts only a closed Theme and bounded SurfaceOpacity; explicit invalid values use defaults independently.
         // Only those keys are
@@ -74,6 +77,23 @@ namespace chim {
         static PluginConfig load(const std::filesystem::path& argPath, Log& argLog);
 
     private:
+        // The raw [Connection] values, kept only until they are resolved. A missing Url is nullopt and a blank
+        // one is an empty string; a blank ApiUrl or EditorUrl counts as absent.
+        struct ConnectionInput {
+            std::optional<std::string> url;
+            std::string                apiUrl;
+            std::string                editorUrl;
+        };
+
+        // Turns the [Connection] values into the three endpoints, or clears all of them. Url is the one
+        // authoritative base; an older ApiUrl or EditorUrl must name the same base or the connection is refused.
+        // Logs carry fixed reason codes, never addresses.
+        void resolveConnection(const ConnectionInput& argInput, Log& argLog);
+
+        // True when argLegacy names the same base as argBase: an http base for ApiUrl, or for EditorUrl a base
+        // optionally followed by the old "/characters" page or "/editor". Sets argProblem for a malformed value.
+        static bool sameBase(const std::string& argLegacy, const std::string& argBase, bool argEditor, std::string& argProblem);
+
         // Strict decimal keyboard code 1..255, 0/-1 unbound, or no value for invalid input.
         static std::optional<std::int32_t> keyCode(const std::string& argValue);
 

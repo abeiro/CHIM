@@ -193,7 +193,7 @@ namespace chim {
             valid = false;
         }
         if (!valid) {
-            memberLog.write("ws_config_invalid", "url=" + escapeControls(memberUrl) + " reason=only_plain_ws_urls_are_supported");
+            memberLog.write("ws_config_invalid", "reason=only_plain_ws_urls_are_supported");
             return false;
         }
 
@@ -214,7 +214,7 @@ namespace chim {
             memberLog.write("ws_worker_start_failed", "code=" + std::to_string(e.code().value()));
             return false;
         }
-        memberLog.write("ws_worker_started", "url=" + escapeControls(memberUrl));
+        memberLog.write("ws_worker_started");
         return true;
     }
 

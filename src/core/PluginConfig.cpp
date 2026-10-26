@@ -3,6 +3,8 @@
 
 #include "core/PluginConfig.h"
 
+#include "core/ServerUrl.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -28,11 +30,13 @@ namespace chim {
         std::ifstream file(argPath);
         if (!file) {
             argLog.write("config_default", "reason=ini_not_found");
+            config.resolveConnection({}, argLog);
             return config;
         }
 
-        bool        urlSet = false;
-        std::string section;
+        bool            urlSet = false;
+        ConnectionInput connection;
+        std::string     section;
         std::string line;
         while (std::getline(file, line)) {
             line = trim(line);
@@ -70,8 +74,16 @@ namespace chim {
                 }
                 continue;
             }
-            if (section == "connection" && key == "editorurl") {
-                config.editorUrl = value;
+            // Read before blank values are skipped, because a blank Url must disable the connection, not select the default.
+            if (section == "connection" && (key == "url" || key == "apiurl" || key == "editorurl")) {
+                if (key == "url") {
+                    connection.url = value;
+                    urlSet = true;
+                } else if (key == "apiurl") {
+                    connection.apiUrl = value;
+                } else {
+                    connection.editorUrl = value;
+                }
                 continue;
             }
             if (value.empty() && key != "togglekey" && section != "openmic") {
@@ -130,11 +142,6 @@ namespace chim {
                         argLog.write("config_ignored", "key=" + section + "." + key + " reason=invalid_key_code action=disabled");
                     }
                 }
-            } else if (key == "url") {
-                config.url = value;
-                urlSet = true;
-            } else if (key == "apiurl") {
-                config.apiUrl = value;
             }
         }
         // Checked once after the whole file, so the order of the sections does not matter
@@ -171,12 +178,102 @@ namespace chim {
             mute.reason = ControlBinding::Reason::COLLISION;
             argLog.write("config_ignored", "key=openmic.mutekey reason=duplicate_control_key action=disabled");
         }
+        config.resolveConnection(connection, argLog);
         if (urlSet) {
             argLog.write("config_loaded", "source=ini");
         } else {
             argLog.write("config_default", "reason=url_not_set");
         }
         return config;
+    }
+
+    // Resolves in order: parse Url (or the default when it is missing), refuse a form this build cannot open or that
+    // would need a guess, then check that any older ApiUrl or EditorUrl names the same base. Every refusal clears all
+    // three endpoints and logs one fixed reason, so a broken setting never reaches the default or another host.
+    void PluginConfig::resolveConnection(const ConnectionInput& argInput, Log& argLog) {
+        webSocketUrl.clear();
+        apiBase.clear();
+        editorUrl.clear();
+        auto refuse = [&argLog](const char* argKey, const std::string& argReason, const char* argMigrate) {
+            argLog.write("config_ignored", std::string("key=connection.") + argKey + " reason=" + argReason + " connection=disabled"
+                + (argMigrate ? std::string(" migrate=") + argMigrate : std::string()));
+        };
+
+        ServerUrl::Problem problem = ServerUrl::Problem::NONE;
+        const auto         url = ServerUrl::parse(argInput.url.value_or(DEFAULT_URL), &problem);
+        if (!url) {
+            refuse("url", ServerUrl::problemCode(problem), nullptr);
+            return;
+        }
+        // cpp-httplib is built without a TLS backend; a secure address is refused rather than downgraded.
+        if (url->isSecure()) {
+            refuse("url", "secure_transport_not_built", nullptr);
+            return;
+        }
+        // An older ws:// Url names a base only through its final /ws route; any other path, such as the direct
+        // backend form ws://host:8080/, says nothing about where the API and editor are.
+        if (url->isWebSocket() && !url->endsWithWebSocketRoute()) {
+            refuse("url", "websocket_path_not_recognized", "set_url_to_http_base");
+            return;
+        }
+        // An http:// base that already ends in the WebSocket route would give ".../ws/ws".
+        if (!url->isWebSocket() && url->endsWithWebSocketRoute()) {
+            refuse("url", "websocket_route_in_base", "remove_final_ws");
+            return;
+        }
+
+        const auto  base = url->httpBase();
+        std::string reason;
+        if (!argInput.apiUrl.empty()) {
+            if (!sameBase(argInput.apiUrl, base, false, reason)) {
+                refuse("apiurl", reason, "remove_apiurl");
+                return;
+            }
+            argLog.write("config_ignored", "key=connection.apiurl reason=same_as_url migrate=remove_apiurl");
+        }
+        if (!argInput.editorUrl.empty()) {
+            if (!sameBase(argInput.editorUrl, base, true, reason)) {
+                refuse("editorurl", reason, "remove_editorurl");
+                return;
+            }
+            argLog.write("config_ignored", "key=connection.editorurl reason=same_as_url migrate=remove_editorurl");
+        }
+
+        webSocketUrl = url->webSocketUrl();
+        apiBase = base;
+        editorUrl = url->route("/editor/");
+        argLog.write("connection_config", std::string("source=") + (argInput.url ? "ini" : "default") + " " + url->logFields()
+            + (url->isWebSocket() ? " mode=legacy_websocket migrate=set_url_to_http_base" : " mode=base"));
+    }
+
+    // Host and scheme case are already normalized by the parser; the path prefix must match exactly, including case.
+    // An older EditorUrl was a base the plugin opened at "/characters", so that page and "/editor" are allowed after it.
+    // The unstripped base is compared first, so a Url whose own prefix ends in "/editor" still matches itself.
+    bool PluginConfig::sameBase(const std::string& argLegacy, const std::string& argBase, bool argEditor, std::string& argProblem) {
+        ServerUrl::Problem problem = ServerUrl::Problem::NONE;
+        const auto         url = ServerUrl::parse(argLegacy, &problem);
+        if (!url) {
+            argProblem = ServerUrl::problemCode(problem);
+            return false;
+        }
+        argProblem = "conflicts_with_url";
+        if (url->isWebSocket()) {
+            return false;
+        }
+        if (url->httpBase() == argBase) {
+            return true;
+        }
+        if (!argEditor) {
+            return false;
+        }
+        std::string path = url->path();
+        for (const std::string page : { "/characters", "/editor" }) {
+            if (path.size() >= page.size() && path.compare(path.size() - page.size(), page.size(), page) == 0) {
+                path.resize(path.size() - page.size());
+                break;
+            }
+        }
+        return url->httpOrigin() + path == argBase;
     }
 
     // Bounds length before conversion; no signs except the exact legacy unbound alias,

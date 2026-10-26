@@ -192,10 +192,12 @@ namespace chim {
     // Request IDs are 1-64 characters of A-Z a-z 0-9 _ - (the server's pattern).
     bool validRequestId(std::string_view argId);
 
-    // "ws://host[:port]/path" -> "http://host[:port]"; empty if not a plain ws:// URL.
+    // chim_probe only: "ws://host[:port][/prefix]/ws" -> "http://host[:port][/prefix]"; another path gives
+    // "http://host[:port]". Empty unless it is a valid plain ws:// URL (see core/ServerUrl.h).
     std::string apiBaseFromWsUrl(std::string_view argWsUrl);
 
-    // Validates an explicit "http://host[:port]" (optional trailing "/"); empty if invalid.
+    // Validates an explicit "http://host[:port][/prefix]" (optional trailing "/"), returned without the slash;
+    // empty if invalid. Only plain HTTP is built, so https:// is refused here.
     std::string validateApiBase(std::string_view argApiUrl);
 
     // Handles server notifications. The receive thread calls onConnection()

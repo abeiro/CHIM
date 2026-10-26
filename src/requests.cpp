@@ -8,6 +8,7 @@
 
 #include "features/actions/ActionSource.h"
 #include "chat.h"
+#include "core/ServerUrl.h"
 #include "json_http.h"
 #include "voice.h"
 
@@ -96,17 +97,6 @@ namespace chim {
             ActionLedger& memberLedger;
             std::string   memberActionId;
         };
-
-        // A URL authority (host and optional port) limited to the characters a host name or IP literal uses.
-        bool validAuthority(std::string_view argAuthority) {
-            if (argAuthority.empty() || argAuthority.size() > 255) {
-                return false;
-            }
-            return std::all_of(argAuthority.begin(), argAuthority.end(), [](char c) {
-                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                       c == '.' || c == '-' || c == ':' || c == '[' || c == ']';
-            });
-        }
 
         // Returns a string member, or nullptr when it is missing or not a string.
         const std::string* stringMember(const json& argObject, const char* argKey) {
@@ -355,17 +345,31 @@ namespace chim {
         }
     }
 
-    // Builds an HTTP client for the configured API base with every wait bounded (see json_http.h).
-    httplib::Client makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout) {
-        httplib::Client client(argApiBase);
-        client.set_connection_timeout(HTTP_CONNECT_TIMEOUT);
-        client.set_read_timeout(HTTP_IO_TIMEOUT);
-        client.set_write_timeout(HTTP_IO_TIMEOUT);
-        client.set_max_timeout(argMaxTimeout);
-        client.set_payload_max_length(MAX_RESPONSE_BYTES);
-        client.set_keep_alive(false);
-        client.set_follow_location(false);
-        return client;
+    // Applies the bounded waits once to every API client; the prefix is joined in front of each route.
+    ApiClient::ApiClient(const std::string& argOrigin, std::string argPrefix, std::chrono::milliseconds argMaxTimeout) :
+        memberPrefix(std::move(argPrefix)) {
+        if (argOrigin.empty()) {
+            return;
+        }
+        memberClient = std::make_unique<httplib::Client>(argOrigin);
+        memberClient->set_connection_timeout(HTTP_CONNECT_TIMEOUT);
+        memberClient->set_read_timeout(HTTP_IO_TIMEOUT);
+        memberClient->set_write_timeout(HTTP_IO_TIMEOUT);
+        memberClient->set_max_timeout(argMaxTimeout);
+        memberClient->set_payload_max_length(MAX_RESPONSE_BYTES);
+        memberClient->set_keep_alive(false);
+        memberClient->set_follow_location(false);
+    }
+
+    // Builds an HTTP client for the configured API base with every wait bounded (see json_http.h). The base was
+    // validated at startup; anything other than a plain http:// base gets a client that never connects, so the
+    // text is never handed to the library and no request can reach another address or drop to plain text.
+    ApiClient makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout) {
+        const auto url = ServerUrl::parse(argApiBase);
+        if (!url || url->scheme() != ServerUrl::Scheme::HTTP) {
+            return ApiClient(std::string(), std::string(), argMaxTimeout);
+        }
+        return ApiClient(url->httpOrigin(), url->path(), argMaxTimeout);
     }
 
     // This GET checks Content-Length and counts the received bytes itself (plain, chunked or unframed bodies
@@ -449,28 +453,21 @@ namespace chim {
         });
     }
 
-    // Derives the HTTP API base from the WebSocket URL's host and port; empty unless it is a plain ws:// URL.
+    // chim_probe only: derives the HTTP API base from a plain ws:// URL typed on its command line. A final "/ws"
+    // route keeps the prefix in front of it; any other path keeps the probe's documented host-and-port form
+    // (ws://127.0.0.1:8080/ -> http://127.0.0.1:8080). The plugin refuses that form in PluginConfig instead.
     std::string apiBaseFromWsUrl(std::string_view argWsUrl) {
-        constexpr std::string_view scheme = "ws://";
-        if (argWsUrl.substr(0, scheme.size()) != scheme) {
+        const auto url = ServerUrl::parse(argWsUrl);
+        if (!url || url->scheme() != ServerUrl::Scheme::WS) {
             return {};
         }
-        const auto rest = argWsUrl.substr(scheme.size());
-        const auto authority = rest.substr(0, rest.find('/'));
-        return validAuthority(authority) ? "http://" + std::string(authority) : std::string();
+        return url->endsWithWebSocketRoute() ? url->httpBase() : url->httpOrigin();
     }
 
-    // Accepts only "http://host[:port]" with an optional trailing slash, returned without the slash.
+    // Accepts a plain http:// base with an optional path prefix and trailing slash, returned without the slash.
     std::string validateApiBase(std::string_view argApiUrl) {
-        constexpr std::string_view scheme = "http://";
-        if (argApiUrl.substr(0, scheme.size()) != scheme) {
-            return {};
-        }
-        auto authority = argApiUrl.substr(scheme.size());
-        if (!authority.empty() && authority.back() == '/') {
-            authority.remove_suffix(1);
-        }
-        return validAuthority(authority) ? "http://" + std::string(authority) : std::string();
+        const auto url = ServerUrl::parse(argApiUrl);
+        return url && url->scheme() == ServerUrl::Scheme::HTTP ? url->httpBase() : std::string();
     }
 
     // Stores the settings and game interfaces; start() launches the worker.

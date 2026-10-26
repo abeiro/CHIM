@@ -86,21 +86,54 @@ needed or shipped.
 
 ```ini
 [Connection]
-Url=ws://127.0.0.1/ws
-;ApiUrl=http://127.0.0.1:18079
+Url=http://172.16.1.111/ChimServer/
 ```
 
-The default `ws://127.0.0.1/ws` goes through the local Apache `/ws` proxy to
-the server's WebSocket on loopback port 8080. A missing file or key falls back
-to that default. Only `ws://` is compiled in; `wss://` URLs are rejected and
-logged as `ws_config_invalid`.
+`Url` is the single server address. Every endpoint uses its host, port and path
+prefix, exactly as written (prefix case is kept):
 
-`ApiUrl` is the HTTP base for S5a request fetches, `http://host[:port]` with no
-path. When unset it is `http://` plus the host and port of `Url`
-(`ws://127.0.0.1:18079/ws` gives `http://127.0.0.1:18079`). Set it when `Url`
-points straight at the backend WebSocket port. An invalid value disables
-request handling (`requests_disabled`) but not notification receipt. URLs in
-server messages are never used.
+| Endpoint | From `http://172.16.1.111/ChimServer/` |
+| --- | --- |
+| WebSocket | `ws://172.16.1.111/ChimServer/ws` |
+| API | `http://172.16.1.111/ChimServer/api/v1/...` |
+| Browser editor | `http://172.16.1.111/ChimServer/editor/` |
+
+Without `Url` the default is `http://127.0.0.1/`. Host names, IPv4, bracketed
+IPv6 (`http://[fd00::20]:8080`), a port and a trailing slash are accepted.
+IPv6 must be written in its RFC 5952 form (`[::1]`, `[fd00::20]`), the form
+browsers and the server send in `Host`; `[0:0:0:0:0:0:0:1]`, `[fd00::0020]`,
+an embedded IPv4 tail and any IPv4-mapped address in `::ffff:0:0/96` (such as
+`[::ffff:7f00:1]`) are refused with `reason=invalid_host`. Each prefix
+segment is letters, digits, `_` and `-` only, the same grammar as the server's
+public base address and the gateway's `CHIM4_PREFIX`.
+A prefix other than the root needs a ChimServer that serves `/api/v1`, `/ws`
+and `/editor/` below it. That is the paired server change (P1b); this client
+change (P1a) and P1b are published together, not the client first.
+
+A blank or invalid `Url` turns off WebSocket, API and Browser together and
+logs `config_ignored key=connection.url reason=<code> connection=disabled`. It
+never falls back to `127.0.0.1` or another host. The shared parser
+(`src/core/ServerUrl.cpp`) refuses credentials, query, fragment, `%` escapes,
+backslashes, spaces/control characters, `.`/`..`/empty path segments, `.` or
+`~` inside a segment, non-canonical, IPv4-tailed or IPv4-mapped IPv6, bad ports, unbracketed IPv6, shortened or octal/hex IPv4, other schemes and a path
+ending in `/ws`. This build has no TLS, so `https://` and `wss://` are refused
+(`reason=secure_transport_not_built`) and never downgraded to plain HTTP.
+
+Older settings:
+
+- `Url=ws://host[/prefix]/ws` is read as the base `http://host[/prefix]`
+  (`connection_config ... mode=legacy_websocket migrate=set_url_to_http_base`).
+  Any other `ws://` path, including the old direct-backend
+  `ws://127.0.0.1:8080/`, is refused with
+  `reason=websocket_path_not_recognized migrate=set_url_to_http_base`.
+- `ApiUrl` and `EditorUrl` are no longer needed. If set, they must name the same
+  base (`EditorUrl` may end in `/characters` or `/editor`); a match is logged as
+  `reason=same_as_url`, and anything else, such as a different port, turns the
+  connection off with `reason=conflicts_with_url`. A blank one counts as unset.
+
+`chim.log` never contains these addresses; `connection_config` records only
+the scheme, host kind, whether a port and prefix were given, and the mode. URLs
+in server messages are never used.
 
 ## Logs
 
@@ -109,13 +142,15 @@ The plugin writes `chim.log` in the normal SKSE log directory
 Each line is `<UTC ISO 8601 with milliseconds> event=<name> <fields>` and is
 flushed immediately. Events:
 
-- `plugin_loaded`, `config_loaded` / `config_default`, `ws_worker_started`
+- `plugin_loaded`, `config_loaded` / `config_default`, `connection_config`,
+  `config_ignored key=connection.*`, `ws_worker_started`
 - `ws_connecting`, `ws_connected`, `ws_connect_failed`, `ws_disconnected`,
   `ws_retry_wait` (1 s doubling to 10 s)
 - `dll_received` for every text frame: `probe_id=` and `client_id=` when found,
   `bytes=`, then `frame=` with the raw frame (control bytes shown as `\xNN`)
 - `ws_binary_ignored` for binary frames
-- S5a: `requests_enabled api_base=` / `requests_disabled reason=`,
+- S5a: `requests_enabled` / `requests_disabled reason=` (`connection_url_refused`
+  when `Url` was refused),
   `game_load_started`, `game_loaded`, `game_new` (with `load_generation=`),
   `request_ready`, `request_duplicate_ignored`, `request_fetch_failed`,
   `request_rejected reason=`, `request_handler_error`, `result_received`,

@@ -48,6 +48,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 add_library(
 	chim_transport STATIC
 	src/transport.cpp src/transport.h
+	src/core/ServerUrl.cpp src/core/ServerUrl.h
 	src/requests.cpp src/requests.h
 	src/context.cpp src/context.h
 	src/chat.cpp src/chat.h
