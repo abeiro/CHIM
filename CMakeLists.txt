@@ -162,9 +162,15 @@ if(CHIM_BUILD_PLUGIN)
 	# The deploy target builds chim.dll and assembles a ready-to-install mod
 	# folder from it, the repository's Data folder and the top-level files listed
 	# in cmake/Deploy.cmake. Run it with: cmake --build <dir> --config Release --target deploy
+	# With CHIM_DEPLOY_ON_BUILD the mod folder is refreshed by every normal build.
 	set(CHIM_DEPLOY_DIR "${CMAKE_BINARY_DIR}/deploy" CACHE PATH "Folder the deploy target fills with the CHIM mod layout.")
+	option(CHIM_DEPLOY_ON_BUILD "Assemble the mod folder on every build, not only with --target deploy." OFF)
+	set(deployInDefaultBuild "")
+	if(CHIM_DEPLOY_ON_BUILD)
+		set(deployInDefaultBuild ALL)
+	endif()
 	add_custom_target(
-		deploy
+		deploy ${deployInDefaultBuild}
 		COMMAND "${CMAKE_COMMAND}"
 			"-DCHIM_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
 			"-DCHIM_BINARY_DIR=${CMAKE_BINARY_DIR}"

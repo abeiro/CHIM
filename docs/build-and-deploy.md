@@ -51,6 +51,8 @@ SKSE/
 - Files kept in the repository root are listed in `CHIM_DEPLOY_ROOT_FILES` at the top of `cmake/Deploy.cmake`. Missing ones are skipped with a message, so the list can name files that do not exist yet.
 - The default deploy folder is cleared before every run, so files removed from the repository do not linger.
 
+To refresh the mod folder on every normal build instead, configure with `-DCHIM_DEPLOY_ON_BUILD=ON`. The `x64-Debug-Deploy` and `x64-RelWithDebInfo-Deploy` configurations in `CMakeSettings.json` do this for Visual Studio; their mod folder is `build-vs\<configuration>\deploy`.
+
 To deploy somewhere else, for example straight into an MO2 mod folder, reconfigure with `-DCHIM_DEPLOY_DIR=<path>`. A folder outside the build folder is only overwritten, never cleared, so files removed from the repository must be deleted there by hand.
 
 ## Standalone probe only
