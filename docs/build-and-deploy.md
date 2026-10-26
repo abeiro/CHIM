@@ -35,22 +35,20 @@ Outputs `..\build\Release\chim.dll` and `..\build\Release\chim_probe.exe`. After
 cmake --build ..\build --config Release --target deploy
 ```
 
-This builds `chim.dll` if needed and fills `..\build\deploy` with the mod layout:
+This builds `chim.dll` if needed and fills `..\build\deploy` with the mod layout. The folder mirrors Skyrim's `Data` folder, as an MO2 mod does, so it has no `Data` folder of its own:
 
 ```
-CHIM.esp                      copied when present in the repository root
-LICENSE                       copied when present in the repository root
-Data/
-  PrismaUI/views/CHIM4/...    UI files from the repository's Data folder
-  SKSE/
-    Plugins/
-      chim.dll                from this build
-      chim.ini                from the repository's Data folder
+CHIM.esp                    from the repository root or its Data folder
+LICENSE                     from the repository root
+PrismaUI/views/CHIM4/...    UI files from the repository's Data folder
+SKSE/
+  Plugins/
+    chim.dll                from this build
+    chim.ini                from the repository's Data folder
 ```
 
-- Everything under the repository's `Data` folder is copied as is. New game files such as ESPs or compiled Papyrus scripts only need to be placed there.
-- Top-level files are listed in `CHIM_DEPLOY_ROOT_FILES` at the top of `cmake/Deploy.cmake`. Missing ones are skipped with a message, so the list can name files that do not exist yet.
-- Skyrim only loads ESPs from inside `Data`. An ESP meant to load in game belongs in the repository's `Data` folder, not the repository root.
+- The contents of the repository's `Data` folder are copied as is to the top of the deploy folder. New game files such as ESPs or compiled Papyrus scripts only need to be placed there.
+- Files kept in the repository root are listed in `CHIM_DEPLOY_ROOT_FILES` at the top of `cmake/Deploy.cmake`. Missing ones are skipped with a message, so the list can name files that do not exist yet.
 - The default deploy folder is cleared before every run, so files removed from the repository do not linger.
 
 To deploy somewhere else, for example straight into an MO2 mod folder, reconfigure with `-DCHIM_DEPLOY_DIR=<path>`. A folder outside the build folder is only overwritten, never cleared, so files removed from the repository must be deleted there by hand.

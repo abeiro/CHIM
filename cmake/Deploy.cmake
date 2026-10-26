@@ -1,12 +1,13 @@
-# Copies everything that makes up an installable CHIM mod into one folder:
+# Copies everything that makes up an installable CHIM mod into one folder. The
+# folder mirrors Skyrim's Data folder, as MO2 mods do:
 #
-#   CHIM.esp, LICENSE           top-level files, copied when they exist
-#   Data/...                    the repository's Data folder, as is
-#   Data/SKSE/Plugins/chim.dll  the plugin from this build
+#   CHIM.esp, LICENSE      top-level files from the repository root, when they exist
+#   PrismaUI/, SKSE/, ...  the contents of the repository's Data folder, as is
+#   SKSE/Plugins/chim.dll  the plugin from this build
 #
 # New game files (ESP, Papyrus scripts, ...) placed under the repository's Data
-# folder are picked up automatically. New top-level files are added to
-# CHIM_DEPLOY_ROOT_FILES below.
+# folder are picked up automatically. Files kept in the repository root are
+# added to CHIM_DEPLOY_ROOT_FILES below.
 #
 # The "deploy" target runs this script in CMake script mode (cmake -P) and
 # passes CHIM_SOURCE_DIR, CHIM_BINARY_DIR, CHIM_DEPLOY_DIR and CHIM_PLUGIN_FILE.
@@ -32,12 +33,13 @@ file(MAKE_DIRECTORY "${CHIM_DEPLOY_DIR}")
 foreach(rootFile IN LISTS CHIM_DEPLOY_ROOT_FILES)
 	if(EXISTS "${CHIM_SOURCE_DIR}/${rootFile}")
 		file(COPY "${CHIM_SOURCE_DIR}/${rootFile}" DESTINATION "${CHIM_DEPLOY_DIR}")
-	else()
+	elseif(NOT EXISTS "${CHIM_SOURCE_DIR}/Data/${rootFile}")
 		message(STATUS "Deploy: ${rootFile} is not in the repository yet, skipped.")
 	endif()
 endforeach()
 
-file(COPY "${CHIM_SOURCE_DIR}/Data" DESTINATION "${CHIM_DEPLOY_DIR}")
-file(COPY "${CHIM_PLUGIN_FILE}" DESTINATION "${CHIM_DEPLOY_DIR}/Data/SKSE/Plugins")
+# The trailing slash copies the contents of Data, not the Data folder itself.
+file(COPY "${CHIM_SOURCE_DIR}/Data/" DESTINATION "${CHIM_DEPLOY_DIR}")
+file(COPY "${CHIM_PLUGIN_FILE}" DESTINATION "${CHIM_DEPLOY_DIR}/SKSE/Plugins")
 
 message(STATUS "Deploy: mod folder ready in ${CHIM_DEPLOY_DIR}")
