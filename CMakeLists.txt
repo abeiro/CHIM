@@ -155,4 +155,21 @@ if(CHIM_BUILD_PLUGIN)
 	target_link_libraries(chim PRIVATE chim_transport shell32 ole32)
 	target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 	set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
+
+	# The deploy target builds chim.dll and assembles a ready-to-install mod
+	# folder from it, the repository's Data folder and the top-level files listed
+	# in cmake/Deploy.cmake. Run it with: cmake --build <dir> --config Release --target deploy
+	set(CHIM_DEPLOY_DIR "${CMAKE_BINARY_DIR}/deploy" CACHE PATH "Folder the deploy target fills with the CHIM mod layout.")
+	add_custom_target(
+		deploy
+		COMMAND "${CMAKE_COMMAND}"
+			"-DCHIM_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+			"-DCHIM_BINARY_DIR=${CMAKE_BINARY_DIR}"
+			"-DCHIM_DEPLOY_DIR=${CHIM_DEPLOY_DIR}"
+			"-DCHIM_PLUGIN_FILE=$<TARGET_FILE:chim>"
+			-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
+		COMMENT "Assembling the CHIM mod folder in ${CHIM_DEPLOY_DIR}"
+		VERBATIM
+	)
+	add_dependencies(deploy chim)
 endif()
