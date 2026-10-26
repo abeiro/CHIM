@@ -488,16 +488,30 @@ namespace chim {
     }
 
     // Game thread: only native-held identity/revision can accompany the page's explicit text.
+    // A command for another view, a duplicate or a blocked state is dropped without a result, so it
+    // can never answer a different pending save. A refusal for this exact ready view is answered with
+    // a new result token and a not_sent_* or not_submitted reason: nothing reached the server.
     void MasterMenu::requestCustom(const MenuCommand& argCommand) {
         const auto context = memberContext.snapshot();
         if (memberSession == 0 || context.revision != memberContextRevision || !context.ready
             || memberGameState.loadGeneration() != memberLoadGeneration) { close("context_changed"); return; }
         if (memberNpc.customState == NpcDetailsState::LOADING || memberNpc.customState == NpcDetailsState::STALE
             || memberNpc.customState == NpcDetailsState::UNAVAILABLE || memberNpc.customState == NpcDetailsState::OFFLINE
-            || argCommand.detailsRequest != memberNpc.request || memberNpc.state != NpcDetailsState::READY || !memberNpc.details) { return; }
+            || argCommand.detailsRequest != memberNpc.request || memberNpc.state != NpcDetailsState::READY || !memberNpc.details) {
+            memberLog.write("npc_custom_rejected", "details_request=" + std::to_string(argCommand.detailsRequest) +
+                                                   " reason=view_not_ready_or_busy");
+            return;
+        }
         const auto& details = *memberNpc.details;
-        if (!memberCustomWorker || details.profileRevision == 0 || !activationTargetCurrent()
-            || std::find(details.truncated.begin(), details.truncated.end(), "profile.custom") != details.truncated.end()) { return; }
+        std::string refusal;
+        if (!memberCustomWorker) {
+            refusal = "not_sent_no_worker";
+        } else if (details.profileRevision == 0
+            || std::find(details.truncated.begin(), details.truncated.end(), "profile.custom") != details.truncated.end()) {
+            refusal = "not_sent_read_only";
+        } else if (!activationTargetCurrent()) {
+            refusal = "not_sent_target";
+        }
         NpcDetailsRequest request;
         request.instanceId = context.instanceId;
         request.clientId = context.clientId;
@@ -513,16 +527,22 @@ namespace chim {
         request.requestGeneration = memberCustomGeneration;
         memberNpc.customRequest = memberCustomGeneration;
         memberCustomDetailsRequest = memberNpc.request;
-        const bool submitted = memberCustomWorker->submit(request);
-        memberNpc.customState = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
-        memberNpc.customReason = submitted ? "" : "not_submitted";
+        if (refusal.empty() && !memberCustomWorker->submit(request)) { refusal = "not_submitted"; }
         // Accepted by the worker only: it may never have been sent, or may commit after a timeout.
-        if (submitted) {
+        if (refusal.empty()) {
+            memberNpc.customState = NpcDetailsState::LOADING;
+            memberNpc.customReason.clear();
             const auto records = memberCustomUncertainty.recordAttempt(NpcCustomUncertainty::scopeOf(request, request.characterId),
                 request.expectedRevision, request.requestGeneration);
             memberLog.write("npc_custom_queued", "request_generation=" + std::to_string(request.requestGeneration) +
                                                  " expected_revision=" + std::to_string(request.expectedRevision) +
                                                  " server_outcome=unknown unknown_revisions=" + std::to_string(records));
+        } else {
+            // Definitely not sent: no unknown-save record; earlier records and their report stay as they are.
+            memberNpc.customState = refusal == "not_sent_target" ? NpcDetailsState::STALE : NpcDetailsState::UNAVAILABLE;
+            memberNpc.customReason = refusal;
+            memberLog.write("npc_custom_not_sent", "request_generation=" + std::to_string(request.requestGeneration) +
+                                                   " reason=" + refusal);
         }
         render();
     }

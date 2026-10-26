@@ -66,6 +66,13 @@
     var MAX_NPC_TRUNCATED = 64;
     var NPC_TARGETS = ['none', 'not_allowed', 'dynamic', 'unsupported', 'ok'];
     var NPC_STATES = ['idle', 'loading', 'ready', 'unavailable', 'stale', 'offline', 'unknown'];
+    // Custom Save or Clear reasons for an attempt native refused before sending, with its recovery.
+    var CUSTOM_NOT_SENT = {
+        not_submitted: 'The save could not start. Reload, then try again.',
+        not_sent_no_worker: 'Custom saving is unavailable in this game session.',
+        not_sent_read_only: 'This Custom is read-only now. Reload to read the current saved text.',
+        not_sent_target: 'This NPC is no longer the menu target. Reopen the menu on them to try again.'
+    };
     var GOAL_STATUSES = ['active', 'completed', 'abandoned'];
     var VOICE_TEXT = {
         assigned: 'Own voice assigned',
@@ -305,6 +312,7 @@
     var customSettled = false;     // this view ended that report at a higher saved revision
     var customReloadFocus = false; // Reload was pressed; focus follows its answer
     var customDropped = false;     // a confirmed discard during a sent Save or Clear: the editor text is no draft
+    var customUnsent = false;      // native refused the last Save or Clear before sending it
     // Back, Esc or Close that would lose a Custom draft first only warns. discardAction is the
     // warned action; discardReleased is false until a key held at the warning is let go.
     var discardAction = '';
@@ -1239,7 +1247,7 @@
             discardAction = '';
             if (customTimer) { clearTimeout(customTimer); customTimer = 0; }
             customPending = false; customBlocked = false; customNotice = ''; customLastResult = 0;
-            customAwaiting = false; customSettled = false; customDropped = false;
+            customAwaiting = false; customSettled = false; customDropped = false; customUnsent = false;
             el.customEdit.value = d && key ? d.custom : '';
             customBaseline = el.customEdit.value;
             var kept = bind !== '' && !!customStash && customStash.bind === bind;
@@ -1268,6 +1276,14 @@
                     el.customEdit.value = d.custom; customBaseline = el.customEdit.value; discardAction = '';
                     customBlocked = false; customRestored = false; customDropped = false;
                     customNotice = (d.custom === '' ? 'Custom cleared' : 'Custom saved') + (late ? ' after a delay.' : '.');
+                } else if (CUSTOM_NOT_SENT.hasOwnProperty(result.reason)) {
+                    // Nothing reached the server, so this attempt leaves no unknown save and the editor stays open.
+                    // A draft discarded while it was sent stays discarded; new typing is a draft again.
+                    // Only editor text that still differs from the saved text is reported as a kept draft.
+                    customBlocked = false; customUnsent = true;
+                    var unsentNote = dropCustomText() && el.customEdit.value !== customBaseline ? ' Your draft is kept.' : '';
+                    customNotice = 'Not sent: this attempt was not saved.' + unsentNote + ' ' + CUSTOM_NOT_SENT[result.reason];
+                    customDropped = false;
                 } else {
                     customBlocked = true;
                     var keptNote = dropCustomText();
@@ -1290,8 +1306,9 @@
         var text = el.customEdit.value;
         var dirty = key !== '' && text !== customBaseline;
         var valid = Array.from(text).length <= 4000 && text.indexOf('\0') === -1 && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
-        el.customSave.disabled = !enabled || customPending || customBlocked || !valid || text === customBaseline;
-        el.customClear.disabled = !enabled || customPending || customBlocked || !d || d.custom === '';
+        // After a refusal before sending, this view's saved state is stale, so Save and Clear wait for Reload or a new view.
+        el.customSave.disabled = !enabled || customPending || customBlocked || customUnsent || !valid || text === customBaseline;
+        el.customClear.disabled = !enabled || customPending || customBlocked || customUnsent || !d || d.custom === '';
         el.customReload.disabled = !state.visible || !hasBridge() || detailsPending || customPending || (result && result.state === 'loading');
         el.customDiscard.hidden = !(dirty && !customPending && state.visible);
         el.customDiscard.disabled = el.customDiscard.hidden;
@@ -1308,7 +1325,7 @@
             : !supported ? 'Custom editing is unavailable with this client.'
             : customPending ? 'Saving Custom…' : customNotice ? customNotice + (doubt && !customBlocked ? ' An earlier save may still finish.' : '') : message;
         // An unconfirmed or conflicting save is a warning; draft, validation and read-only notes stay plain.
-        el.customStatus.setAttribute('data-kind', !absent && !truncated && supported && !customPending && (customBlocked || doubt) ? 'warning' : 'info');
+        el.customStatus.setAttribute('data-kind', !absent && !truncated && supported && !customPending && (customBlocked || customUnsent || doubt) ? 'warning' : 'info');
         // The latest draft of this scope replaces the kept one; returning to the saved text drops it.
         if (bind) {
             if (dirty && !customDropped) {
@@ -1365,7 +1382,7 @@
         var payload = JSON.stringify({action: 'npc_custom_save', session: state.session, detailsRequest: state.npc.request,
             custom: clear ? '' : el.customEdit.value});
         customPending = true; customSentAfter = state.npc.customEdit ? state.npc.customEdit.request : 0;
-        customNotice = ''; customAwaiting = false;
+        customNotice = ''; customAwaiting = false; customUnsent = false;
         customTimer = setTimeout(function () {
             customTimer = 0; customPending = false; customBlocked = true; customAwaiting = true;
             var keptNote = dropCustomText();
