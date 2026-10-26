@@ -1,15 +1,18 @@
-# S31 — Read-only Prisma Settings (client)
+# S31 — Prisma Settings (client)
 
-Status: implemented and checked offline: native probe with mock HTTP, a native integration run against the disposable
-local fixture on 127.0.0.1:18643, real headless Chrome with a mock bridge fed real fixture answers, and an x64 Release
-build. Not deployed, not run inside Skyrim or PrismaUI, and not run against a live ChimServer.
+The original S31 read path was implemented and checked offline: native probe with mock HTTP, a native integration
+run against the disposable local fixture on 127.0.0.1:18643, real headless Chrome with a mock bridge fed real fixture
+answers, and an x64 Release
+build. The current page also offers a guarded global inline-narration edit when the server supplies that capability.
+The original checks below do not validate that later write path. Neither path was verified in Skyrim or installed PrismaUI.
 
-The wire format is the server's S31 `POST /api/v1/game/settings/read` (`docs/s31-prisma-settings.md` in the
-ChimServer worktree `chimserver-npc-profiles`). No fields were invented and no server change is requested.
+The read wire is `POST /api/v1/game/settings/read`; the later closed write uses
+`PATCH /api/v1/game/settings/inline-narration`. Current client and ChimServer source, rather than the historical
+`chimserver-npc-profiles` worktree, define these additive fields and the write rules.
 
 ## What the player sees
 
-The Master Menu has a fourth button, **Settings**, styled like the other 3.0 buttons. It opens a read-only subpage:
+The Master Menu has a **Settings** button. It opens a subpage whose model, task and speech rows are read-only:
 
 - A note that the page describes how models and speech are configured on the CHIM server, and that a model assigned
   to a planned task is stored only; that task does not run yet.
@@ -28,9 +31,14 @@ The Master Menu has a fourth button, **Settings**, styled like the other 3.0 but
   note.
 - **Speech**: on/off, speech model, language, speed and temperature (*Not set* when absent), each with its source, and
   the voice status in words (the S30 wording).
+- **Saved inline narration** and **Native availability**: the saved global mode and whether this client can present
+  it with the current speech mode and voice. An unavailable native mode does not silently change the saved value.
 
-Nothing can be edited. No endpoint, connection ID, credential, API key, voice ID, character ID or raw settings is
-received or shown.
+Only the global inline-narration mode can be explicitly edited when the read answer includes `narration_edit` and a
+write worker is available. Save offers **Off**, **Show as text only** and **Read dialogue and narration in character
+voice**. A saved default-narrator mode is shown as unavailable; it stays saved until the player chooses and saves a
+supported replacement. The page never offers edits to the other Settings rows. It does not show endpoint, connection
+ID, credential, API key, voice ID, character ID, raw settings or the global compare-and-set revision.
 
 Request states: requesting (the command waits for native), loading, ready, unavailable (route-missing, no-worker,
 refused-reference and generic wording), stale, offline, and the two answered-but-empty states *not set up yet*
@@ -66,34 +74,46 @@ subpage, and Close, Chat, Recent Conversation, NPC Details and Settings on the m
    `settings.status` must have empty lists and `speech: null`. Anything else is `unavailable/invalid_response`.
    404/405 → `route_missing`; 409 stale/no/not-ready context → `stale`; 400 `identity_rejected`/`invalid_target` →
    `identity_rejected`; 403 → `refused`; 503 → `server_unavailable`; unreachable → `offline`. The character ID is
-   checked for shape and dropped.
+   checked for shape and dropped. Current reads may also carry saved global `narration` and a validated
+   `narration_edit` capability with its revision; invalid present values refuse the view, while omission by an older
+   server is treated as unavailable rather than guessed to mean Off. Native adds `nativeSpeechMode` from its local
+   capability when projecting the page. The global revision stays native and is not exposed in the page snapshot.
 6. The notifier only queues one game-thread task (`memberSettingsQueued`); if that fails, `memberSettingsOwed` is set
    and the existing recovery step (`applyDeferredRender()`) applies it later.
 7. `applySettingsResult()` shows a result only for an open session, in state `loading`, with the same request
    generation, while the menu's context revision and load generation still hold.
+8. A deliberate **Save** sends only `narration_save` with this menu session, Settings request and one allowed mode.
+   Native supplies the held game/context fences and expected global revision to the dedicated write worker. It accepts
+   a success only after a matching 200 acknowledgement with a newer revision. A refusal, uncertain result or UI
+   timeout keeps the draft but blocks another Save until **Refresh** obtains a fresh read; no write is replayed
+   automatically. Refresh is disabled while Save is pending. Back or Close can stop showing a result, but cannot undo
+   a write already sent to the server.
 
 Close, load, reconnect and session change close the menu, which cancels the request and clears the page state. Back
-is local navigation, as in S30: it sends no command and the page does not show the later answer. Reopening sends a new
-request; the page only shows an answer whose generation is newer than the one seen when it opened.
+sends `settings_back` with this session and Settings request; native clears the matching Settings answer so a late
+result cannot publish into the hidden view. An already-sent narration write may still commit on the server. Reopening
+sends a new read; the page only shows an answer whose generation is newer than the one seen when it opened.
 
 ## Snapshot size
 
-The menu snapshot already carries the recent conversation and the NPC Details answer (worst case measured in S30:
-126070 bytes, against the page's `MAX_RENDER_JSON` of 131072). Settings do not add to that:
+The original S31 measurements below cover the read-only fields at that time. They are historical fixtures, not a
+current worst-case proof after the additive narration fields. The menu carries bounded Recent and at most one fetched
+answer:
 
 - **One fetched answer at a time.** Requesting Settings clears the NPC Details answer (state back to idle, its
   request cancelled) and requesting NPC Details clears the Settings answer. Each subpage always asks again when it
   opens, so nothing the player could see is lost, and the S29/S30 retry and stale behaviour is unchanged. The NPC
   target stays in the snapshot.
-- **Measured bound.** With every Settings list and string at its cap and filled with `"` (escaped to two bytes), a
+- **Original measured cases.** With every Settings list and string at its cap and filled with `"` (escaped to two bytes), a
   32 KiB quote-filled recent conversation (50 lines), a 256-byte quoted target name and maximal tokens, the snapshot is
   **108683 bytes** (Settings part 39519 bytes). With every connection label instead at 64 four-byte emoji (256 raw
   bytes each; the page JSON keeps UTF-8 unescaped), the snapshot is **112395 bytes** (Settings part 43231 bytes,
   server answer 43388 bytes against the 64 KiB response cap). Control characters are refused natively, so no string
   can escape to six bytes per character.
-- **Native enforcement.** `MenuMessages::MAX_RENDER_BYTES` (131072, equal to `MAX_RENDER_JSON`) is checked in
-  `MasterMenu::render()`. A longer snapshot is not sent: both answers are dropped as `unavailable/too_large` and the
-  snapshot is rebuilt; if it is still too long nothing is sent. The page's own length guard is unchanged.
+- **Native enforcement.** `MenuMessages::MAX_RENDER_BYTES` is 131072 bytes and is checked in
+  `MasterMenu::render()`. An oversized filled Settings answer becomes `unavailable/too_large` before publication;
+  if the rebuilt snapshot is still too long, nothing is sent. The page also checks its JavaScript string length,
+  which is not the same as native's UTF-8 byte count. The later History-only deferred-Recent retry is described in S32.
 
 ## Files
 
@@ -143,3 +163,6 @@ Evidence is in `D:\build\chim4-s31\fix\` (earlier failing logs kept in `fix\prev
 - Opening Settings drops a shown NPC Details answer and the reverse; with the page's always-refetch rule this is not
   visible, but a native log reader will see the cancelled request.
 - The measured bound depends on today's caps; raising a recent, NPC or Settings cap needs a recheck.
+- The original S31 probe and fixture results are dated read-path evidence. Current narration edit behavior above is
+  grounded in current source; no installed PrismaUI, live server write or game acceptance is established by this
+  document.

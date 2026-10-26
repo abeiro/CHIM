@@ -1,8 +1,10 @@
 # S32 — Read-only Conversation History (client)
 
-Status: implemented and checked offline. That covers a native probe with mock HTTP, real headless Chrome with a mock
-bridge fed page JSON written by the native code, and an x64 Release build of `chim` and `chim_probe`. Not deployed.
-Not run inside Skyrim or PrismaUI. Not run against a live ChimServer or the S32 server branch.
+The original S32 read path was implemented and checked offline with a native mock-HTTP probe, headless browser mock
+bridge, disposable PHP/PostgreSQL integration fixture and x64 Release build. Later source adds optional inline
+narration segments and the overflow-only deferred-Recent snapshot described below. The current changes were built
+and checked with synthetic server projection and shipped-page browser probes. No installed Skyrim/PrismaUI or live
+gameplay acceptance is established here.
 
 The wire format is the server's S32 `POST /api/v1/game/conversation/history`, from the backend worker's contract
 (`D:/build/chim4-s32/history-contract.md`) and the server's `Core/DialogueManager/ConversationHistory.php`. No fields
@@ -18,9 +20,12 @@ subpage:
 - A position line: *Newest N exchanges with Name (plugin · local form ID).* or *Older page K: N exchanges with ...*.
 - One page of up to ten exchanges, oldest first. A page can hold fewer than ten, or none, and still have an older
   page. Each exchange shows *You:* and the player's text. Below that is the
-  reply label (the server's speaker name, or *Someone*), the reply text and a tag. The tag is **Spoken** when the reply
-  was heard (`delivery: "spoken"`) and **Shown as text** when it was only displayed (`delivery: "presented"`). The
-  list opens scrolled to the bottom: the newest exchange of the page, next to the page that follows it.
+  reply label (the server's stored `speaker_name` when valid, or *Someone*), the reply text and a tag. A reply may
+  carry checked `segments`: dialogue remains the reply text and narration asides are shown separately with a
+  *Narration:* label. Without segments the tag is **Spoken** or **Shown as text**; with segments it is **Dialogue
+  spoken** or **Dialogue shown as text**. `delivery` still reports `spoken` or `presented` for the confirmed reply,
+  not proof that every aside was heard. The list opens scrolled to the bottom: the newest exchange of the page,
+  next to the page that follows it.
 - **Older** replaces the page with the next older page. Pages are never added together. Older is disabled when the
   server says there is nothing older.
 - **Newest** reloads the newest page at any time. That is the refresh.
@@ -45,9 +50,10 @@ second request or loses the focus. When the last page arrives and Older becomes 
 Tab cycles Close, the scrollable list, Older, Newest, Try again and Back. Escape goes back to the main page, where the
 focus is on the History button. All untrusted text is set with `textContent`.
 
-Recent Conversation (S29) is unchanged and stays separate (its own button and note). It is the text of the latest
-chat, captured when the menu opens. History is the server's confirmed record. The History note no longer repeats
-this, to keep it short.
+Recent Conversation (S29) stays on its own subpage. It is the text of the latest chat, captured when the menu opens;
+History is the server's confirmed record. A rare oversized History snapshot may defer sending Recent again, while
+the page keeps the copy already accepted in that visible session for local Back navigation. The History note does not
+repeat this distinction.
 
 ## Ownership
 
@@ -117,7 +123,12 @@ The client accepts a 200 only when all of the following hold:
 - `player.label` is exactly `You`. `player.text` has 1–500 code points, `npc.text` has 1–400 and `npc.label` has
   1–256. None of them may contain a C0 control character (U+0000–U+001F) or DEL (U+007F), exactly the server's
   `[^\x00-\x1F\x7F]` rule. C1 characters (U+0080–U+009F) are allowed, so a valid stored text cannot make the whole page
-  invalid. `delivery` is `spoken` or `presented`.
+  invalid on those plain text fields alone. `delivery` is `spoken` or `presented`. A segmented reply has the additional
+  checks below; acceptance of a plain string does not guarantee acceptance as a segment.
+- `npc.segments` is optional. When present it is 1–8 exact `{kind, text}` entries with `dialogue` or `narration` kinds,
+  a 400-code-point combined bound and a dialogue projection equal to `npc.text`. Malformed or unrecognized segments
+  refuse the page. The server projects them only for a checked narration-format confirmed turn; the client renders
+  them as inert text, not as an audio receipt.
 - `page.before_turn_revision` echoes the request's cursor exactly: `null` for the newest page.
 - `has_more` is a boolean. When it is false, `next_before_turn_revision` is `null`. When it is true, the cursor is an
   integer that is no newer than the oldest turn shown and strictly below the request's cursor. Paging therefore always
@@ -137,8 +148,8 @@ Any other 200 is `unavailable/invalid_response`, and the page offers Try again a
 | no HTTP response | offline |
 
 The page checks the snapshot again with the same rules (status and turn count, `hasMore` only for `has_turns` or
-`empty`, C0 and DEL refused, C1 allowed). It counts code points with `Array.from` and rejects anything over the limits
-instead of cutting it.
+`empty`, C0 and DEL refused, C1 allowed), including segment shape and dialogue projection. It counts code points with
+`Array.from` and rejects anything over the limits instead of cutting it.
 
 ## Settled backend rules
 
@@ -149,11 +160,15 @@ The first version listed five questions for the backend. The server code and the
 2. **Status of a page with no visible turns.** The server sends `empty` whenever `turns` is empty, with `has_more`
    when older rows exist; `has_turns` always has turns. The first client version had this backwards (it accepted
    `has_turns` with no turns and refused `empty` with `has_more`); this correction fixes it.
-3. **Control characters.** The server refuses only C0 and DEL. The first client version also refused C1, so a valid
-   stored text with for example U+0085 would have made the whole page invalid; this correction allows C1.
-4. **Exact members.** Additive server fields still make the client reject the page, so that excluded data is noticed.
-   A future schema change needs a new `schema` value or a client update.
-5. **Whitespace-only text** passes both sides (1+ code points) and is shown as is.
+3. **Control characters in plain stored/display text.** The server's stored-text rule refuses C0 and DEL. The first
+   client version also refused C1, so a valid plain stored text with for example U+0085 would have made the whole page
+   invalid; this correction allows C1 in those fields. Checked segments also pass through InlineNarration and
+   ResponseParser validation; do not infer segment acceptance from this plain-text rule.
+4. **Exact members.** Unknown server fields still make the client reject the page; the explicitly supported optional
+   `npc.segments` is the narrow later exception. A future schema change needs a new `schema` value or client update.
+5. **Whitespace-only plain text** passes the stored/display field checks (1+ code points) and is shown as is. A
+   checked narration segment must survive ResponseParser sanitization unchanged, so whitespace-only or altered
+   segment text is rejected; this does not relax History validation.
 
 ## Checks run
 
@@ -198,12 +213,12 @@ Correction pass (2026-10-20). Copies of the files before it are in `D:/build/chi
 
 The older wide regression harness was not run again; only the S32 driver above.
 
-## Not verified
+## Limits of the original correction pass (before integration)
 
 - Not run in Skyrim or PrismaUI. Game-thread scheduling, the Ultralight rendering engine and real focus behaviour are
   untested.
-- Not run against the S32 server. The client was checked only against the contract text, a reading of the server source and
-  offline fixtures.
+- At that pass, not run against the S32 server. The client was checked only against the contract text, a reading of
+  server source and offline fixtures. The later disposable integration run below added HTTP fixture evidence.
 - `MasterMenu` paging, the one-answer rule, the fence drops and the new retry rules (newest after `invalid_cursor`,
   refusal after `bad_request` and `identity_rejected`) were reviewed and built but have no offline test. They need
   CommonLibSSE and SKSE. The browser checks cover the page side of the retry rules.
