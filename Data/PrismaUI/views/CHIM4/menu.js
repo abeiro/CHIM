@@ -1748,7 +1748,7 @@
     }
 
     // Local draft is replaced only by a new read or a confirmed save for this same view.
-    function renderNarration(s) {
+    function renderNarrationEdit(s) {
         var capability = s && s.narrationEdit;
         el.narrationEdit.hidden = !capability;
         if (!capability) { return; }
@@ -1808,7 +1808,7 @@
         var answered = settingsAnswered();
         var s = answered ? state.settings.settings : null;
         el.settingsScroll.hidden = !answered;
-        if (page === 'settings') { renderNarration(s); }
+        if (page === 'settings') { renderNarrationEdit(s); }
         var ready = !!s && s.status === 'resolved';
         var text = ready ? '' : settingsStateText();
         var scope = settingsScopeText();
