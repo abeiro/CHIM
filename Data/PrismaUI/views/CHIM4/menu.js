@@ -1221,7 +1221,7 @@
         var valid = Array.from(text).length <= 4000 && text.indexOf('\0') === -1 && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
         el.customSave.disabled = !enabled || customPending || customBlocked || !valid || text === customBaseline;
         el.customClear.disabled = !enabled || customPending || customBlocked || !d || d.custom === '';
-        el.customReload.disabled = !state.visible || !hasBridge() || detailsPending || (result && result.state === 'loading');
+        el.customReload.disabled = !state.visible || !hasBridge() || detailsPending || customPending || (result && result.state === 'loading');
         el.customStatus.textContent = absent ? 'Read-only: this NPC has no saved authored profile.'
             : truncated ? 'Read-only: these notes were shortened for display. Edit the full text in the web editor.'
             : !supported ? 'Custom editing is unavailable with this client.'
@@ -2619,11 +2619,15 @@
     el.customEdit.addEventListener('input', function () { endDiscardWarning(); renderCustom(); });
     el.customSave.addEventListener('click', function () { endDiscardWarning(); saveCustom(false); });
     el.customClear.addEventListener('click', function () { endDiscardWarning(); saveCustom(true); });
+    // Reload waits while a sent Save or Clear is pending. After an unconfirmed send it warns that the
+    // save may still finish; Reload does not cancel it.
     el.customReload.addEventListener('click', function () {
-        if (el.customReload.disabled) { return; }
+        if (el.customReload.disabled || customPending) { return; }
         endDiscardWarning();
-        if ((customBlocked || el.customEdit.value !== customBaseline)
-            && !window.confirm('Reload saved Custom and discard this draft? Copy any text you want to keep first.')) { return; }
+        var prompt = customBlocked
+            ? 'The save was not confirmed and may still finish. Reload the saved text and discard this local draft? Copy anything you want to keep first.'
+            : 'Reload saved Custom and discard this draft? Copy any text you want to keep first.';
+        if ((customBlocked || el.customEdit.value !== customBaseline) && !window.confirm(prompt)) { return; }
         requestDetails();
     });
     el.activationSave.addEventListener('click', function () { activationCommand(true); });
