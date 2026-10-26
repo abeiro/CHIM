@@ -595,6 +595,9 @@ body {
 /* Full learned notes and literal original excerpts wrap inside the retained modal. */
 #learned-body { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 7em; }
 
+/* A focused but unavailable Learned or Diaries paging button looks like a disabled one; its focus ring stays. */
+#learned-page .menu-btn[aria-disabled="true"], #diary-page .menu-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+
 /* Global narration shares the Settings scroll area, including its keyboard controls. */
 #narration-edit { margin-bottom: 12px; }
 #narration-edit[hidden] { display: none; }

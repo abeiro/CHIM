@@ -267,6 +267,11 @@
     var diaryPending = false;
     var diaryTimer = 0;
     var diaryNotice = '';
+    // The Learned or Diaries paging button pressed while it had focus. As historyHeld, it stays
+    // focusable but inert (aria-disabled) while its read runs, and still when that read leaves it
+    // unavailable, until focus moves elsewhere; a second Enter then cannot fall through to Back.
+    var learnedHeld = null;
+    var diaryHeld = null;
     var page = 'main';           // 'main', 'recent', 'npc', 'settings' or 'history'; local navigation only
     var recentKey = null;        // the recent lines the list was built from
 
@@ -1423,15 +1428,31 @@
         el.diaryStatus.textContent = message;
         var allowed = page === 'diary' && state.visible && state.session > 0 && hasBridge() && !pendingAction && !diaryPending
             && (d.state !== 'loading' || diaryNotice !== '');
-        el.diaryNewest.disabled = !allowed;el.diaryRefresh.disabled = !allowed;
-        el.diaryOlder.disabled = !(allowed && a && a.hasMore);
+        setPagerButton(el.diaryNewest, allowed, diaryHeld);setPagerButton(el.diaryRefresh, allowed, diaryHeld);
+        setPagerButton(el.diaryOlder, !!(allowed && a && a.hasMore), diaryHeld);
         el.diaryBack.disabled = !state.visible || !hasBridge();
+    }
+
+    // Applies one Learned or Diaries paging button. An unavailable button is disabled, except the
+    // held one, which stays focusable and is marked unavailable through aria-disabled only.
+    function setPagerButton(button, available, held) {
+        button.disabled = !available && button !== held;
+        button.setAttribute('aria-disabled', available ? 'false' : 'true');
+    }
+
+    // A Diaries paging button press. An inert (aria-disabled) button still dispatches clicks, so
+    // its current eligibility is checked again here; the button keeps the focus it was pressed with.
+    function pressDiary(button, action) {
+        renderDiary();
+        if (button.disabled || button.getAttribute('aria-disabled') !== 'false') { return; }
+        diaryHeld = document.activeElement === button ? button : null;
+        requestDiary(action);
     }
 
     // Manual read navigation only; no per-render polling, generation or settings action.
     function requestDiary(action) {
         if (diaryPending || !state.visible || !hasBridge() || page !== 'diary') { return; }
-        if (action === 'diary_older' && el.diaryOlder.disabled) { return; }
+        if (action === 'diary_older' && (el.diaryOlder.disabled || el.diaryOlder.getAttribute('aria-disabled') === 'true')) { return; }
         diaryShownAfter = state.diary.request;diaryPending = true;diaryNotice = '';
         diaryTimer = setTimeout(function () {
             diaryTimer = 0;diaryPending = false;diaryNotice = 'No response. Use Refresh to read the current diary.';renderDiary();
@@ -1463,14 +1484,23 @@
         el.learnedStatus.textContent = message;
         var allowed = page === 'learned' && state.visible && state.session > 0 && hasBridge() && state.npc.request === learnedParent
             && !pendingAction && !learnedPending && (d.state !== 'loading' || learnedNotice !== '');
-        el.learnedNewest.disabled = !allowed;el.learnedRefresh.disabled = !allowed;el.learnedOlder.disabled = !(allowed && a && a.hasMore);
+        setPagerButton(el.learnedNewest, allowed, learnedHeld);setPagerButton(el.learnedRefresh, allowed, learnedHeld);
+        setPagerButton(el.learnedOlder, !!(allowed && a && a.hasMore), learnedHeld);
         el.learnedBack.disabled = !state.visible || !hasBridge();
+    }
+
+    // A Learned paging button press, guarded and holding focus as pressDiary().
+    function pressLearned(button, action) {
+        renderLearned();
+        if (button.disabled || button.getAttribute('aria-disabled') !== 'false') { return; }
+        learnedHeld = document.activeElement === button ? button : null;
+        requestLearned(action);
     }
 
     // Manual read navigation; the page holds only a parent-view token, never a source or paging identity.
     function requestLearned(action) {
         if (learnedPending || !state.visible || !hasBridge() || page !== 'learned' || state.npc.request !== learnedParent) { return; }
-        if (action === 'learned_older' && el.learnedOlder.disabled) { return; }
+        if (action === 'learned_older' && (el.learnedOlder.disabled || el.learnedOlder.getAttribute('aria-disabled') === 'true')) { return; }
         learnedShownAfter = state.learned.request;learnedPending = true;learnedNotice = '';
         learnedTimer = setTimeout(function () {
             learnedTimer = 0;learnedPending = false;learnedNotice = 'No response. Use Refresh to read the current notes.';renderLearned();
@@ -2061,12 +2091,12 @@
         el.historyPage.hidden = page !== 'history';
         el.learnedPage.hidden = page !== 'learned';
         if (page !== 'learned') {
-            learnedShownAfter = -1; learnedPending = false; learnedNotice = '';
+            learnedShownAfter = -1; learnedPending = false; learnedNotice = ''; learnedHeld = null;
             if (learnedTimer) { clearTimeout(learnedTimer); learnedTimer = 0; }
         }
         el.diaryPage.hidden = page !== 'diary';
         if (page !== 'diary') {
-            diaryShownAfter = -1; diaryPending = false; diaryNotice = '';
+            diaryShownAfter = -1; diaryPending = false; diaryNotice = ''; diaryHeld = null;
             if (diaryTimer) { clearTimeout(diaryTimer); diaryTimer = 0; }
         }
         // Learned notes retain the exact parent Details answer and its draft.
@@ -2742,9 +2772,9 @@
         if (state.learned.reason !== 'unsupported' || state.learned.request !== 0) { requestLearned('learned_newest'); }
         renderLearned();updateControls();el.learnedBack.focus();
     });
-    el.learnedNewest.addEventListener('click', function () { requestLearned('learned_newest'); });
-    el.learnedOlder.addEventListener('click', function () { requestLearned('learned_older'); });
-    el.learnedRefresh.addEventListener('click', function () { requestLearned('learned_refresh'); });
+    el.learnedNewest.addEventListener('click', function () { pressLearned(el.learnedNewest, 'learned_newest'); });
+    el.learnedOlder.addEventListener('click', function () { pressLearned(el.learnedOlder, 'learned_older'); });
+    el.learnedRefresh.addEventListener('click', function () { pressLearned(el.learnedRefresh, 'learned_refresh'); });
     // Retained parent Details needs no extra read or model/settings request on Back.
     function learnedBack() {
         if (hasBridge() && state.visible) { window.chim4MenuCommand(JSON.stringify({action: 'learned_back', session: state.session, detailsRequest: learnedParent})); }
@@ -2756,9 +2786,9 @@
         if (state.diary.reason !== 'unsupported' || state.diary.request !== 0) { requestDiary('diary_newest'); }
         renderDiary();updateControls();el.diaryBack.focus();
     });
-    el.diaryNewest.addEventListener('click', function () { requestDiary('diary_newest'); });
-    el.diaryOlder.addEventListener('click', function () { requestDiary('diary_older'); });
-    el.diaryRefresh.addEventListener('click', function () { requestDiary('diary_refresh'); });
+    el.diaryNewest.addEventListener('click', function () { pressDiary(el.diaryNewest, 'diary_newest'); });
+    el.diaryOlder.addEventListener('click', function () { pressDiary(el.diaryOlder, 'diary_older'); });
+    el.diaryRefresh.addEventListener('click', function () { pressDiary(el.diaryRefresh, 'diary_refresh'); });
     // Back cancels the native result slot as well as hiding local prose.
     function diaryBack() {
         if (hasBridge() && state.visible) { window.chim4MenuCommand(JSON.stringify({action: 'diary_back', session: state.session})); }
@@ -2884,6 +2914,13 @@
     // A key held when a Custom draft warning appeared counts again only after it is released.
     document.addEventListener('keyup', function (event) {
         if (event.key === heldKey) { heldKey = ''; discardReleased = true; }
+    });
+
+    // Focus the player moves elsewhere (Tab, a click) releases a held paging button, which may then
+    // become disabled. The held button itself is never focused again by script.
+    document.addEventListener('focusin', function (event) {
+        if (learnedHeld && event.target !== learnedHeld) { learnedHeld = null; renderLearned(); }
+        if (diaryHeld && event.target !== diaryHeld) { diaryHeld = null; renderDiary(); }
     });
 
     // The native bridge may be injected after load; re-check when the view
