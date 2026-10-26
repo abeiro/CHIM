@@ -15,6 +15,7 @@
 #include "core/PluginConfig.h"
 #include "features/actions/ActionBridge.h"
 #include "features/chat/ChatPanel.h"
+#include "features/voiceinput/WinMmCapture.h"
 #include "features/menu/MasterMenu.h"
 #include "features/minihud/MiniHud.h"
 #include "features/status/StatusBar.h"
@@ -75,9 +76,14 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     static auto* statusBar = new chim::StatusBar(*gameState, *context, *log);
     static auto* miniHud = new chim::MiniHud(*gameState, *context, *log);
     static auto* chatPanel = new chim::ChatPanel(*gameState, *context, *gameVoice, *log, chim::GameEvents::runDeferredGameWork);
+    chatPanel->configureOpenMic(config);
     gameVoice->setTurnOwner(*chatPanel);
     chatPanel->setStatusBar(statusBar);
     static auto* masterMenu = new chim::MasterMenu(*gameState, *context, *chatPanel, *statusBar, *miniHud, *log, chim::GameEvents::runDeferredGameWork);
+    chatPanel->configureAppearance(config);
+    masterMenu->configureAppearance(config);
+    statusBar->configureAppearance(config);
+    miniHud->configureAppearance(config);
     // This feature owns one process-lifetime thread, matching the other plugin workers.
     // No destructor/join runs under the DLL loader lock; a blocked OS association is ended by process exit.
     static auto* browserShortcut = new chim::BrowserShortcut(config.editorUrl, [](const std::string& destination) {
@@ -97,6 +103,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     }, []() { masterMenu->onBrowserResult(); });
     browserShortcut->start();
     masterMenu->setControls(config);
+    chatPanel->setVoiceInput(nullptr, config.voiceKey);
     masterMenu->setBrowserShortcut(browserShortcut);
     static auto* gameEvents = new chim::GameEvents(*gameState, *context, *chatPanel, *masterMenu, *gameVoice, *statusBar, *miniHud, *log, config.chatKey,
         config.menuKey);
@@ -144,8 +151,25 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
             publisher->start();
             auto* chat = new chim::ChatWorker(apiBase, *log, [](const chim::ChatResult& argResult) { chatPanel->onWorkerResult(argResult); });
             chat->setProgressiveVoice(config.progressiveVoice);
+            chat->setNarratorPresenter(dialogue);
             if (chat->start()) {
                 chatPanel->setWorker(chat);
+            }
+            // No device is opened at startup. The deliberate configured Voice press owns all later work.
+            auto* capture = new chim::WinMmCapture();
+            auto* transcription = new chim::TranscriptionHttp(apiBase);
+            auto* voiceClock = new chim::VoiceClock();
+            auto* voiceInput = new chim::VoiceInput(*capture, *transcription, *voiceClock,
+                []() { return chatPanel->onVoicePulse(); }, []() {
+                    // OS-only watcher guard; it works even if the background game stops executing SKSE tasks.
+                    DWORD process = 0;
+                    const auto window = GetForegroundWindow();
+                    return window && GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId();
+                }, &voice->outputGate());
+            if (voiceInput->start()) {
+                chatPanel->setVoiceInput(voiceInput, config.voiceKey);
+            } else {
+                log->write("voice_input_unavailable", "reason=worker_start_failed");
             }
             // Process lifetime like the other workers; its notifier only queues a game-thread task.
             auto* details = new chim::NpcDetailsWorker(apiBase, *log, []() { masterMenu->onDetailsResult(); });

@@ -8,6 +8,8 @@
 
 #include "chat.h"
 #include "context.h"
+#include "core/PluginConfig.h"
+#include "features/voiceinput/OpenMicSession.h"
 #include "features/chat/RecentConversation.h"
 #include "features/status/StatusModel.h"
 #include "features/voice/GameVoice.h"
@@ -23,6 +25,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace PRISMA_UI_API {
     class IVPrismaUI1;
@@ -44,6 +47,9 @@ namespace chim {
     // changes to onContextChanged().
     class ChatPanel final : public ChatTurnPresenter, public VoiceTurnOwner {
     public:
+        // Startup-only, immutable before views are created; no new command or settings writer.
+        void configureAppearance(const PluginConfig& argConfig) { memberAppearance = argConfig.appearanceJson(); }
+
         // Keeps references to the process-lifetime load state, context, game voice and log.
         // argRunDeferred applies all game-thread work whose own task could not be queued
         // (the plugin's recovery step); the chat key and page commands call it first.
@@ -56,6 +62,21 @@ namespace chim {
         // Plugin load: the running chat worker, or null when chat requests are unavailable.
         // Set once, after the worker started and before the game can open the panel.
         void setWorker(ChatWorker* argWorker) { memberWorker = argWorker; }
+
+        // Plugin load: optional process-lifetime PTT owner and startup-only effective key.
+        void setVoiceInput(VoiceInput* argInput, std::uint32_t argKey) { memberVoiceInput = argInput; memberVoiceKey = argKey; }
+
+        // Startup permission/tuning is separate from a runtime arm, which is always initially off.
+        void configureOpenMic(const PluginConfig& argConfig) {
+            memberOpenMic.configure(argConfig.openMicEnabled, argConfig.openMicThreshold, argConfig.openMicEndDelayMs);
+            memberOpenMicMuteKey = argConfig.openMicMuteBinding.effective;
+        }
+
+        // Worker thread: queue one bounded game-thread focus/fence/result check, never engine calls here.
+        bool onVoicePulse();
+
+        // Game thread recovery for a queue failure; never waits for audio or HTTP.
+        void applyDeferredVoice();
 
         // Plugin load: the status bar told about every rendered panel state. Set once,
         // before the game can open the panel.
@@ -79,6 +100,14 @@ namespace chim {
         // crosshair, like the chat key, but only while the context is still exactly
         // argContextRevision. It never closes an open panel.
         void requestOpen(std::uint64_t argContextRevision);
+
+        // Existing master-menu action opens the actor-independent selector; no new hotkey or provider call.
+        void requestNarrators(std::uint64_t argContextRevision);
+
+        // Game thread: explicit narrator ownership/presentation; the actor-based interface remains unchanged.
+        bool ownsNarratorTurn(const std::string& argTurnId, const NarratorTarget& argTarget) override;
+        PresentOutcome presentNarrator(const TurnFences& argFences, const NarratorTarget& argTarget,
+            const std::string& argSpeaker, const std::string& argText) override;
 
         // Any thread: true while a chat panel session is open.
         [[nodiscard]] bool isOpen() const { return memberOpen.load(); }
@@ -124,6 +153,7 @@ namespace chim {
         void voiceEnded(const std::string& argTurnId, bool argSpoken, const std::string& argReason) override;
 
     private:
+        std::string memberAppearance; // Copied bounded startup metadata; read on the game thread only.
         // Toggles the chat panel on the configured key.
         class KeySink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
@@ -145,6 +175,9 @@ namespace chim {
             RecentFence          fence;                // the game and load the panel was opened in
             std::uint32_t        rid = 0;
             ReferenceProvenance  provenance;
+            bool narratorSelector = false;
+            std::optional<NarratorTarget> narrator;
+            std::vector<std::pair<NarratorTarget, std::string>> narrators;
             std::string          name;
             std::string          playerName;
             std::string          status = "idle";
@@ -155,6 +188,7 @@ namespace chim {
             // The single live turn this panel owns; presentation requires an exact match.
             std::string          activeTurn;
             std::string          activeText;
+            bool                 activeFromVoice = false;
             std::uint64_t        activeRevision = 0;  // 0 until the server accepted it
             std::string          cancellingTurn;      // cancelled in this session, not yet settled
             std::string          workerTurn;          // still held by the worker, from any session
@@ -162,6 +196,8 @@ namespace chim {
             // keeps activeTurn (Cancel, no Send) until the local playback settled.
             std::string          voiceTurn;
             bool                 voiceSpeaking = false;  // playback of voiceTurn was observed
+            std::uint64_t roleLineId = 0; // Only the current turn may grow this one existing transcript row.
+            std::string roleSpeaker;
         };
 
         // Prisma thread: the page of argView finished loading.
@@ -171,7 +207,7 @@ namespace chim {
         static void commandCallback(const char* argArgument);
 
         // Appends a display-safe line to the panel history. The caller holds memberMutex.
-        static void addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText);
+        static void addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText, bool argFromVoice = false);
 
         // Game thread: a user-facing reason why argActor cannot be the chat target, or nullptr.
         static const char* targetFailure(RE::Actor* argActor, ReferenceProvenance& argProvenance);
@@ -192,7 +228,16 @@ namespace chim {
         void close(const char* argReason);
 
         // Game thread: opens the panel for the actor under the crosshair.
-        void openPanel();
+        void openPanel(bool argNarratorSelector = false);
+
+        // Native-held catalog rows are selected by UUID only after session-correlated validation.
+        void refreshNarrators();
+        void selectNarrator(const std::string& argId);
+
+        // Shared text presentation keeps one claim/session path for a closed physical-or-narrator target type.
+        PresentOutcome presentOwned(const TurnFences& argFences, const std::variant<std::uint32_t, NarratorTarget>& argTarget,
+            const std::string& argSpeaker, const std::string& argText, bool argVoiced, bool argContinuation,
+            const std::vector<DisplaySegment>& argSegments);
 
         // Game thread, from the chat key: closes an open panel or opens a closed one.
         void toggle();
@@ -201,7 +246,7 @@ namespace chim {
         void refuse(const char* argMessage);
 
         // Game thread: sends the player's text for the panel's target.
-        void send(const std::string& argText);
+        bool send(const std::string& argText, bool argFromVoice = false);
 
         // Game thread: cancels the panel's live turn at once.
         void cancel();
@@ -217,6 +262,56 @@ namespace chim {
 
         // Prisma thread: queues domReady(), or keeps the view for the recovery step.
         void onDomReady(std::uint64_t argView);
+
+        // Game thread: preserves the owned key-up even when focus/menu changed after key-down.
+        void voiceKey(bool argDown);
+
+        // Game thread: revalidates the frozen actor/session/load and consumes a transcript once.
+        void checkVoiceInput();
+
+        // Game thread: invalidate generation before signalling device/server cleanup.
+        void cancelVoiceInput();
+
+        // Game thread: foreground process and this exact Prisma view must own interaction.
+        bool voiceFocus() const;
+
+        struct VoiceTarget {
+            TranscriptionRequest request;
+            ReferenceProvenance provenance;
+        };
+        // Game thread: one current stored panel target, never a new crosshair/listener inference.
+        std::optional<VoiceTarget> panelVoiceTarget(VoiceInputMode argMode);
+        // Game thread: revalidate physical target and session, optionally its exact capture generation.
+        bool voiceTargetCurrent(const VoiceTarget& argTarget, bool argCapture);
+        // Game thread: the panel owns no accepted, cancelling, worker or playback turn.
+        bool voiceIdle();
+        // Game thread: fresh capture admission, including a held manual intent after old AUTO cleanup.
+        bool beginVoiceTarget(VoiceTarget argTarget);
+        // Game thread: AUTO-only cancellation cannot reset manual ownership or its held intent.
+        void cancelAutomaticInput();
+        // Game thread: invalidate the arm and close its automatic input; accepted chat stays independent.
+        void disarmOpenMic(const char* argReason);
+        // Game thread: explicit state-token commands, with no preference/provider/target fields from the page.
+        void openMicCommand(ChatAction argAction, std::uint64_t argExpected);
+        // Game thread: bounded resume after quiet output, while the original arm remains valid.
+        void stepOpenMic();
+        // Game thread: closed, bounded status for the local controls; no microphone data or endpoint.
+        OpenMicView openMicView();
+        OpenMicSession memberOpenMic;
+        OpenMicView memberRenderedOpenMic;
+        std::optional<VoiceTarget> memberAutoTarget;
+        std::optional<VoiceTarget> memberPendingManual;
+        std::chrono::steady_clock::time_point memberManualDeadline;
+        std::uint32_t memberOpenMicMuteKey = 0;
+        std::string memberOpenMicReason;
+        VoiceInputView memberRenderedVoice;
+        VoiceInput* memberVoiceInput = nullptr;
+        std::uint32_t memberVoiceKey = 0;
+        std::uint64_t memberCaptureGeneration = 0;
+        bool memberVoiceHeld = false;
+        std::optional<VoiceTarget> memberVoiceTarget;
+        std::atomic<bool> memberVoiceCheckQueued{false};
+        std::atomic<bool> memberVoiceCheckOwed{false};
 
         static ChatPanel* memberInstance;  // set once at plugin load, never cleared
 

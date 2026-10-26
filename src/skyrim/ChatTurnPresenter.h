@@ -16,6 +16,13 @@ namespace chim {
     public:
         virtual ~ChatTurnPresenter() = default;
 
+        // Actor-free ownership is explicit; an older adapter cannot present it as an NPC or HUD line.
+        virtual bool ownsNarratorTurn(const std::string&, const NarratorTarget&) { return false; }
+        // An adapter must opt in to narrator presentation; refusal never invokes the physical target path.
+        virtual PresentOutcome presentNarrator(const TurnFences&, const NarratorTarget&, const std::string&, const std::string&) {
+            return {false, false, "CANCELLED"};
+        }
+
         // True while the open panel owns this exact turn for this target.
         virtual bool ownsTurn(const std::string& argTurnId, std::uint32_t argRid) = 0;
 

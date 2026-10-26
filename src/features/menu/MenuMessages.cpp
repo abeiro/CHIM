@@ -97,6 +97,8 @@ namespace chim {
         }
         if (name == "open_chat") {
             command.action = MenuAction::OPEN_CHAT;
+        } else if (name == "open_narrators") {
+            command.action = MenuAction::OPEN_NARRATORS;
         } else if (name == "open_browser") {
             command.action = MenuAction::OPEN_BROWSER;
         } else if (name == "close") {
@@ -137,7 +139,8 @@ namespace chim {
 
     // The caller bounds the text fields; dumpJson keeps invalid UTF-8 from throwing.
     // Recent lines carry only their role, speaker and text; npc is written by npcPageJson
-    // settings by settingsPageJson and history by historyPageJson.
+    // settings by settingsPageJson and history by historyPageJson. recentDeferred is added only
+    // when set, so every other snapshot keeps exactly its earlier members and bytes.
     std::string MenuMessages::renderJson(const MenuView& argView) {
         nlohmann::json recent = nlohmann::json::array();
         for (const auto& line : argView.recent) {
@@ -158,7 +161,7 @@ namespace chim {
             return nlohmann::json{{"configured", binding.configured ? nlohmann::json(*binding.configured) : nlohmann::json(nullptr)},
                 {"effective", binding.effective}, {"source", binding.fromIni ? "ini" : "default"}, {"reason", reason}};
         };
-        return dumpJson({
+        nlohmann::json snapshot = {
             { "revision", argView.revision },
             { "session", argView.session },
             { "visible", argView.visible },
@@ -167,6 +170,9 @@ namespace chim {
             { "canOpenChat", argView.canOpenChat },
             { "browser", argView.browser },
             { "controls", {{"chat", bindingJson(argView.chatBinding)}, {"menu", bindingJson(argView.menuBinding)}} },
+            { "voiceControl", bindingJson(argView.voiceBinding) },
+            { "manualActivationControl", bindingJson(argView.manualActivationBinding) },
+            { "activationEntry", argView.activationEntry },
             { "recent", recent },
             { "recentTruncated", argView.recentTruncated },
             { "npc", npcPageJson(argView.npc) },
@@ -176,6 +182,10 @@ namespace chim {
             { "learned", learnedPageJson(argView.learned) },
             { "statusBar", { { "available", argView.statusBarAvailable }, { "enabled", argView.statusBarEnabled } } },
             { "miniHud", { { "available", argView.miniHudAvailable }, { "enabled", argView.miniHudEnabled } } },
-        });
+        };
+        if (argView.recentDeferred) {
+            snapshot["recentDeferred"] = true;
+        }
+        return dumpJson(snapshot);
     }
 }

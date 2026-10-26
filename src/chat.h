@@ -5,6 +5,8 @@
 #pragma once
 
 #include "context.h"
+#include "requests.h"
+#include "features/voiceinput/VoiceInput.h"
 #include "features/chat/NarrationDisplay.h"
 #include "transport.h"
 
@@ -18,6 +20,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace chim {
     // Native-owned chat turn IDs are generated as "chat_" + 32 hex characters.
@@ -44,16 +48,23 @@ namespace chim {
         INVALID,
         SEND,
         CANCEL,
-        CLOSE
+        CLOSE,
+        SELECT_NARRATOR,
+        REFRESH_NARRATORS,
+        OPEN_MIC_ARM,
+        OPEN_MIC_MUTE,
+        OPEN_MIC_DISARM
     };
 
-    // One UI command: {"action":"send"|"cancel"|"close","session":N[,"text":"..."]}.
+    // Existing commands carry session/text; Open Mic intents additionally require the native state generation.
     // Anything else (unknown members, oversized input, invalid text for send,
     // non-integer session) is INVALID. The caller checks the session.
     struct ChatCommand {
         ChatAction    action = ChatAction::INVALID;
         std::uint64_t session = 0;
         std::string   text;
+        std::string narratorId;
+        std::uint64_t stateGeneration = 0; // AUTO commands only, native-minted state token
     };
     // Parses one page command; anything malformed is returned as INVALID.
     ChatCommand parseChatCommand(std::string_view argJson);
@@ -65,6 +76,29 @@ namespace chim {
         std::string   speaker;
         std::string   text;
         std::vector<DisplaySegment> segments;
+        bool fromVoice = false; // voice acceptance must never clear a typed draft
+    };
+
+    struct OpenMicView {
+        bool permitted = false;
+        bool configured = false;
+        bool armed = false;
+        bool muted = true;
+        bool canArm = false;
+        bool captureAutomatic = false;
+        std::uint64_t generation = 1;
+        double threshold = 0;
+        std::uint32_t endDelayMs = 0;
+        std::uint32_t muteKey = 0;
+        std::string state = "off";
+        std::string reason = "disabled";
+        // Avoid repeated unchanged snapshots while the armed watcher checks native fences.
+        bool sameState(const OpenMicView& other) const {
+            return permitted == other.permitted && configured == other.configured && armed == other.armed
+                && muted == other.muted && canArm == other.canArm && captureAutomatic == other.captureAutomatic
+                && generation == other.generation && threshold == other.threshold && endDelayMs == other.endDelayMs
+                && muteKey == other.muteKey && state == other.state && reason == other.reason;
+        }
     };
 
     // Complete snapshot sent to window.chim4ChatRender. status is one of
@@ -81,6 +115,11 @@ namespace chim {
         std::deque<ChatLine> lines;
         bool                 canSend = false;
         bool                 canCancel = false;
+        VoiceInputView       voiceInput;
+        OpenMicView          openMic;
+        std::optional<NarratorTarget> narrator;
+        bool narratorSelector = false;
+        std::vector<std::pair<NarratorTarget, std::string>> narrators;
     };
     // Serializes the snapshot as the JSON the page's render function reads.
     std::string renderChatJson(const ChatView& argView);
@@ -92,6 +131,7 @@ namespace chim {
         std::uint32_t   targetRid = 0;
         std::string     text;
         bool            progressiveVoice = false; // set by ChatWorker from its startup setting
+        std::optional<NarratorTarget> narrator; // explicit actor-free branch; targetRid is not used or serialized
     };
 
     // Reported by the worker. ACCEPTED is sent once when the server created
@@ -139,6 +179,13 @@ namespace chim {
         // Before start: request S40 segmented speech instead of the legacy single-file reply.
         void setProgressiveVoice(bool argEnabled) { memberProgressiveVoice = argEnabled; }
 
+        // Before start: process-lifetime adapter for the existing game-thread presentation task boundary.
+        void setNarratorPresenter(DialogueSource* argPresenter) { memberNarratorPresenter = argPresenter; }
+
+        // Uses the same bounded worker slot as turns; a response is correlated with its original UI session/context.
+        bool requestNarrators(ContextSnapshot argContext, std::uint64_t argSession,
+            std::function<void(ContextSnapshot, std::uint64_t, std::vector<std::pair<NarratorTarget, std::string>>, std::string)> argNotify);
+
         // Starts the worker; false, with a log line, when the thread cannot be created.
         bool start();
         // Bounded by the HTTP exchange in progress. Not under the loader lock.
@@ -151,6 +198,15 @@ namespace chim {
         void cancel(const std::string& argTurnId);
 
     private:
+        struct CatalogJob {
+            ContextSnapshot context;
+            std::uint64_t session = 0;
+            std::function<void(ContextSnapshot, std::uint64_t, std::vector<std::pair<NarratorTarget, std::string>>, std::string)> notify;
+        };
+        // Worker-only catalog fetch; no game/Prisma calls or provider access.
+        void fetchNarrators(const CatalogJob& argJob);
+        std::optional<CatalogJob> memberCatalog;
+        DialogueSource* memberNarratorPresenter = nullptr;
         bool memberProgressiveVoice = false; // immutable once started
         struct Job {
             ChatSubmission submission;

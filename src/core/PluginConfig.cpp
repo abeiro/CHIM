@@ -5,9 +5,20 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <fstream>
 
 namespace chim {
+    // Only fixed theme names, bounded numeric opacity and fixed provenance leave the INI parser.
+    // The plugin has no JSON/HTTP dependency: this serializes only fixed ASCII labels and a bounded integer, never raw INI text.
+    std::string PluginConfig::appearanceJson() const {
+        return std::string("{\"schema\":\"chim.appearance/1\",\"theme\":\"")
+            + (appearanceTheme == "skyui_inspired" ? "skyui_inspired" : "chim")
+            + "\",\"surfaceOpacity\":" + std::to_string(surfaceOpacity >= 85 && surfaceOpacity <= 100 ? surfaceOpacity : 100)
+            + ",\"themeSource\":\"" + (appearanceThemeInvalid ? "invalid_default" : appearanceThemeConfigured ? "ini" : "default")
+            + "\",\"opacitySource\":\"" + (appearanceOpacityInvalid ? "invalid_default" : appearanceOpacityConfigured ? "ini" : "default") + "\"}";
+    }
+
     // Reads the file line by line, tracking the current section. Comments, unknown
     // sections and unknown keys are skipped; an explicit invalid ToggleKey disables only
     // that action. No input value is written back or copied into diagnostics. A menu
@@ -33,27 +44,82 @@ namespace chim {
                 continue;
             }
             const auto equals = line.find('=');
-            if ((section != "connection" && section != "chat" && section != "menu") || equals == std::string::npos) {
+            if ((section != "connection" && section != "chat" && section != "menu" && section != "voice"
+                && section != "manualactivation" && section != "openmic" && section != "appearance") || equals == std::string::npos) {
                 continue;
             }
             const auto key = lower(trim(line.substr(0, equals)));
             const auto value = trim(line.substr(equals + 1));
+            if (section == "appearance") {
+                if (key == "theme") {
+                    config.appearanceThemeConfigured = true;
+                    config.appearanceThemeInvalid = value != "chim" && value != "skyui_inspired";
+                    config.appearanceTheme = config.appearanceThemeInvalid ? "chim" : value;
+                } else if (key == "surfaceopacity") {
+                    config.appearanceOpacityConfigured = true;
+                    config.appearanceOpacityInvalid = true;
+                    config.surfaceOpacity = 100;
+                    if (value.size() >= 2 && value.size() <= 3
+                        && std::all_of(value.begin(), value.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+                        const auto opacity = std::stoul(value);
+                        if (opacity >= 85 && opacity <= 100 && value.front() != '0') {
+                            config.surfaceOpacity = static_cast<std::uint32_t>(opacity);
+                            config.appearanceOpacityInvalid = false;
+                        }
+                    }
+                }
+                continue;
+            }
             if (section == "connection" && key == "editorurl") {
                 config.editorUrl = value;
                 continue;
             }
-            if (value.empty() && key != "togglekey") {
+            if (value.empty() && key != "togglekey" && section != "openmic") {
                 continue;
             }
-            if (section == "chat" || section == "menu") {
+            if (section == "chat" || section == "menu" || section == "voice" || section == "manualactivation" || section == "openmic") {
+                if (section == "openmic" && key == "enabled") {
+                    config.openMicEnabled = value == "1";
+                    if (value != "0" && value != "1") { argLog.write("config_ignored", "key=openmic.enabled reason=expected_0_or_1"); }
+                } else if (section == "openmic" && key == "threshold") {
+                    config.openMicThreshold = 0;
+                    if (value.size() <= 8 && !value.empty() && std::count(value.begin(), value.end(), '.') <= 1
+                        && std::all_of(value.begin(), value.end(), [](unsigned char c) { return (c >= '0' && c <= '9') || c == '.'; })) {
+                        try {
+                            std::size_t consumed = 0;
+                            const auto threshold = std::stod(value, &consumed);
+                            if (consumed == value.size() && std::isfinite(threshold) && threshold >= 0.01 && threshold <= 0.25) {
+                                config.openMicThreshold = threshold;
+                            }
+                        } catch (const std::exception&) { /* Malformed bounded tuning leaves AUTO unavailable. */ }
+                    }
+                    if (config.openMicThreshold == 0) { argLog.write("config_ignored", "key=openmic.threshold reason=invalid_auto_tuning"); }
+                } else if (section == "openmic" && key == "enddelayms") {
+                    config.openMicEndDelayMs = 0;
+                    if (!value.empty() && value.size() <= 4 && std::all_of(value.begin(), value.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+                        const auto delay = std::stoul(value);
+                        if (delay >= 500 && delay <= 2000) { config.openMicEndDelayMs = static_cast<std::uint32_t>(delay); }
+                    }
+                    if (config.openMicEndDelayMs == 0) { argLog.write("config_ignored", "key=openmic.enddelayms reason=invalid_auto_tuning"); }
+                }
                 if (section == "chat" && key == "progressivevoice") {
                     config.progressiveVoice = value == "1";
                     if (value != "0" && value != "1") {
                         argLog.write("config_ignored", "key=chat.progressivevoice reason=expected_0_or_1");
                     }
                 }
-                if (key == "togglekey") {
-                    auto& binding = section == "chat" ? config.chatBinding : config.menuBinding;
+                if ((key == "togglekey" && section != "openmic") || (key == "mutekey" && section == "openmic")) {
+                    auto* selected = &config.voiceBinding;
+                    if (section == "chat") {
+                        selected = &config.chatBinding;
+                    } else if (section == "menu") {
+                        selected = &config.menuBinding;
+                    } else if (section == "manualactivation") {
+                        selected = &config.manualActivationBinding;
+                    } else if (section == "openmic") {
+                        selected = &config.openMicMuteBinding;
+                    }
+                    auto& binding = *selected;
                     binding.fromIni = true;
                     binding.configured = keyCode(value);
                     binding.effective = binding.configured && *binding.configured > 0
@@ -61,7 +127,7 @@ namespace chim {
                     binding.reason = !binding.configured ? ControlBinding::Reason::INVALID
                         : binding.effective == 0 ? ControlBinding::Reason::UNBOUND : ControlBinding::Reason::BOUND;
                     if (!binding.configured) {
-                        argLog.write("config_ignored", "key=" + section + ".togglekey reason=invalid_key_code action=disabled");
+                        argLog.write("config_ignored", "key=" + section + "." + key + " reason=invalid_key_code action=disabled");
                     }
                 }
             } else if (key == "url") {
@@ -80,6 +146,30 @@ namespace chim {
             config.menuBinding.reason = ControlBinding::Reason::COLLISION;
             config.menuKey = MENU_KEY_DISABLED;
             argLog.write("config_ignored", "key=menu.togglekey reason=duplicate_chat_key menu=disabled");
+        }
+        config.voiceKey = config.voiceBinding.effective;
+        // Chat/Menu keep their established priority; a conflicting Voice choice disables Voice only.
+        if (config.voiceKey != 0 && (config.voiceKey == config.chatKey || config.voiceKey == config.menuKey)) {
+            config.voiceKey = 0;
+            config.voiceBinding.effective = 0;
+            config.voiceBinding.reason = ControlBinding::Reason::COLLISION;
+            argLog.write("config_ignored", "key=voice.togglekey reason=duplicate_chat_menu_key voice=disabled");
+        }
+        // Existing controls keep precedence over the optional activation navigation key.
+        auto& manual = config.manualActivationBinding;
+        if (manual.effective != 0 && (manual.effective == config.chatKey || manual.effective == config.menuKey
+            || manual.effective == config.voiceKey)) {
+            manual.effective = 0;
+            manual.reason = ControlBinding::Reason::COLLISION;
+            argLog.write("config_ignored", "key=manualactivation.togglekey reason=duplicate_control_key action=disabled");
+        }
+        // Mute affects AUTO only and never takes a key from an established gameplay control.
+        auto& mute = config.openMicMuteBinding;
+        if (mute.effective != 0 && (mute.effective == config.chatKey || mute.effective == config.menuKey
+            || mute.effective == config.voiceKey || mute.effective == manual.effective)) {
+            mute.effective = 0;
+            mute.reason = ControlBinding::Reason::COLLISION;
+            argLog.write("config_ignored", "key=openmic.mutekey reason=duplicate_control_key action=disabled");
         }
         if (urlSet) {
             argLog.write("config_loaded", "source=ini");

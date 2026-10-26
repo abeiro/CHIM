@@ -62,7 +62,7 @@ namespace chim {
     // Only one fetched answer is ever filled (requesting one feature clears the others),
     // which keeps the snapshot below MAX_RENDER_BYTES; should it still be longer, the
     // answers are dropped as unavailable/too_large instead of sending a snapshot the page
-    // would refuse.
+    // would refuse. A ready History page is first retried with Recent deferred (see below).
     void MasterMenu::render() {
         if (!memberPrisma || !memberView || !memberDomReady) {
             return;
@@ -75,6 +75,9 @@ namespace chim {
         view.version = memberVersion;
         view.chatBinding = memberChatBinding;
         view.menuBinding = memberMenuBinding;
+        view.voiceBinding = memberVoiceBinding;
+        view.manualActivationBinding = memberManualActivationBinding;
+        view.activationEntry = memberSession != 0 && memberActivationEntry;
         if (memberSession != 0) {
             view.message = DisplayText::copy(memberMessage, MenuMessages::MAX_MESSAGE_BYTES, true);
             view.canOpenChat = memberCanOpenChat;
@@ -86,6 +89,9 @@ namespace chim {
             }
             view.recent = memberRecent.lines;
             view.recentTruncated = memberRecent.truncated;
+            // Only the shown ready view of exactly the same scope reports an earlier unknown save.
+            const bool scoped = memberNpc.state == NpcDetailsState::READY && memberNpc.details && !memberNpc.customScope.empty();
+            memberNpc.customUncertainRevision = scoped ? memberCustomUncertainty.highestUnknown(memberDetailsScope) : 0;
             view.npc = memberNpc;
             view.settings = memberSettings;
             view.history = memberHistory;
@@ -102,9 +108,29 @@ namespace chim {
             view.miniHudEnabled = view.miniHudAvailable && memberMiniHud.isEnabled();
         }
         auto json = MenuMessages::renderJson(view);
+        // A valid History page and the hidden Recent can each fit yet overflow together. Recent
+        // cannot change while the menu is open, so the page can reuse an earlier copy from this
+        // session when it exists. The marker also lets a page without that copy report it missing.
+        if (json.size() > MenuMessages::MAX_RENDER_BYTES && memberHistory.state == NpcDetailsState::READY && memberHistory.page
+            && !view.recent.empty()) {
+            const auto fullBytes = json.size();
+            view.recent.clear();
+            view.recentTruncated = false;
+            view.recentDeferred = true;
+            json = MenuMessages::renderJson(view);
+            if (json.size() <= MenuMessages::MAX_RENDER_BYTES) {
+                memberLog.write("menu_render_recent_deferred", "bytes=" + std::to_string(fullBytes) + " sent=" + std::to_string(json.size()));
+            }
+        }
         if (json.size() > MenuMessages::MAX_RENDER_BYTES) {
             memberLog.write("menu_render_oversized", "bytes=" + std::to_string(json.size()));
             dropOversizedAnswers();
+            // The dropped History answer no longer needs the room, so Recent is sent normally again.
+            if (view.recentDeferred) {
+                view.recent = memberRecent.lines;
+                view.recentTruncated = memberRecent.truncated;
+                view.recentDeferred = false;
+            }
             view.npc = memberNpc;
             view.settings = memberSettings;
             view.history = memberHistory;
@@ -128,6 +154,7 @@ namespace chim {
             close("diary_view_stale");
             return;
         }
+        if (!memberAppearance.empty()) { memberPrisma->InteropCall(memberView, "chim4AppearanceRender", memberAppearance.c_str()); }
         memberPrisma->InteropCall(memberView, MENU_RENDER_FUNCTION, json.c_str());
     }
 
@@ -244,7 +271,11 @@ namespace chim {
     // a ready game and no blocking menu, open chat panel or other focused view; otherwise it
     // stays closed. A context change that races the opening closes the menu again before
     // it is shown or takes focus.
-    void MasterMenu::openMenu() {
+    void MasterMenu::openMenu(bool argActivation) {
+        // Never replace an open selection or discard an explicit preference draft.
+        if (memberOpen.load()) {
+            return;
+        }
         if (!memberPrisma || !memberView) {
             if (!memberMissingLogged) {
                 memberMissingLogged = true;
@@ -270,7 +301,10 @@ namespace chim {
             return;
         }
         const auto context = memberContext.snapshot();
-        if (!context.ready) {
+        if (!context.ready || (argActivation && context.clientId.empty())) {
+            if (argActivation) {
+                RE::DebugNotification("CHIM activation controls need a ready server connection.", nullptr, false);
+            }
             return;
         }
         // The chat panel is closed here, so its recent conversation cannot change while
@@ -288,6 +322,7 @@ namespace chim {
         memberHistoryBefore.reset();
         memberSessionCounter = memberSessionCounter >= MenuMessages::MAX_TOKEN ? 1 : memberSessionCounter + 1;
         memberSession = memberSessionCounter;
+        memberActivationEntry = argActivation;
         memberContextRevision = context.revision;
         memberLoadGeneration = memberGameState.loadGeneration();
         describeChat(context);
@@ -306,6 +341,13 @@ namespace chim {
             return;
         }
         memberFocused = true;
+        if (argActivation) {
+            // Status is read-only: no Details fetch, discovery or preference save on the shortcut.
+            requestActivation();
+            if (memberSession == 0) {
+                return;
+            }
+        }
         memberLog.write("menu_opened", "session=" + std::to_string(memberSession) + " context_revision=" + std::to_string(context.revision) +
                                        " chat=" + (memberCanOpenChat ? "1" : "0") + " recent_lines=" + std::to_string(memberRecent.lines.size()) +
                                        " npc_target=" + NpcDetailsMessages::targetName(memberNpc.target.status));
@@ -353,6 +395,7 @@ namespace chim {
         memberNpc.request = memberDetailsGeneration;
         memberNpc.details.reset();
         memberNpc.reason.clear();
+        memberDetailsScopeRequest = 0;
         if (memberNpc.target.status != NpcTargetStatus::OK) {
             memberNpc.state = NpcDetailsState::IDLE;
         } else if (!memberDetailsWorker) {
@@ -373,6 +416,10 @@ namespace chim {
             const bool submitted = memberDetailsWorker->submit(request);
             memberNpc.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
             memberNpc.reason = submitted ? "" : "not_submitted";
+            if (submitted) {
+                memberDetailsScope = NpcCustomUncertainty::scopeOf(request, 0);
+                memberDetailsScopeRequest = memberNpc.request;
+            }
         }
         memberLog.write("npc_details_requested", "session=" + std::to_string(memberSession) + " request_generation=" + std::to_string(memberNpc.request) +
                                                      " state=" + NpcDetailsMessages::stateName(memberNpc.state));
@@ -406,14 +453,32 @@ namespace chim {
         if (!result) {
             return;
         }
+        // The worker checked this answer against the stored request, so it is server evidence for that
+        // request's scope even when the view below drops it. Only a higher profile revision settles.
+        std::size_t settled = 0;
+        if (result->requestGeneration == memberDetailsScopeRequest && result->state == NpcDetailsState::READY && result->details) {
+            memberDetailsScope.characterId = result->details->characterId;
+            settled = memberCustomUncertainty.settleBelow(memberDetailsScope, result->details->profileRevision);
+            if (settled != 0) {
+                memberLog.write("npc_custom_unknown_settled", "evidence=details_revision request_generation=" + std::to_string(result->requestGeneration) +
+                                                              " profile_revision=" + std::to_string(result->details->profileRevision) +
+                                                              " settled=" + std::to_string(settled));
+            }
+        }
         if (memberSession == 0 || memberNpc.state != NpcDetailsState::LOADING || result->requestGeneration != memberNpc.request ||
             !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) {
             memberLog.write("npc_details_discarded", "request_generation=" + std::to_string(result->requestGeneration));
+            if (settled != 0 && memberSession != 0) {
+                render();
+            }
             return;
         }
         memberNpc.state = result->state;
         memberNpc.reason = result->reason;
         memberNpc.details = std::move(result->details);
+        if (memberNpc.state == NpcDetailsState::READY && memberNpc.details && memberDetailsScopeRequest == memberNpc.request) {
+            memberNpc.customScope = NpcCustomUncertainty::scopeKey(memberDetailsScope);
+        }
         render();
     }
 
@@ -428,6 +493,9 @@ namespace chim {
         memberNpc.customState = NpcDetailsState::IDLE;
         memberNpc.customReason.clear();
         memberNpc.customRequest = 0;
+        // The unknown-save records stay; only this view's link to them is dropped.
+        memberNpc.customScope.clear();
+        memberNpc.customUncertainRevision = 0;
         memberNpc.state = NpcDetailsState::IDLE;
         memberNpc.reason.clear();
         memberNpc.details.reset();
@@ -440,16 +508,30 @@ namespace chim {
     }
 
     // Game thread: only native-held identity/revision can accompany the page's explicit text.
+    // A command for another view, a duplicate or a blocked state is dropped without a result, so it
+    // can never answer a different pending save. A refusal for this exact ready view is answered with
+    // a new result token and a not_sent_* or not_submitted reason: nothing reached the server.
     void MasterMenu::requestCustom(const MenuCommand& argCommand) {
         const auto context = memberContext.snapshot();
         if (memberSession == 0 || context.revision != memberContextRevision || !context.ready
             || memberGameState.loadGeneration() != memberLoadGeneration) { close("context_changed"); return; }
         if (memberNpc.customState == NpcDetailsState::LOADING || memberNpc.customState == NpcDetailsState::STALE
             || memberNpc.customState == NpcDetailsState::UNAVAILABLE || memberNpc.customState == NpcDetailsState::OFFLINE
-            || argCommand.detailsRequest != memberNpc.request || memberNpc.state != NpcDetailsState::READY || !memberNpc.details) { return; }
+            || argCommand.detailsRequest != memberNpc.request || memberNpc.state != NpcDetailsState::READY || !memberNpc.details) {
+            memberLog.write("npc_custom_rejected", "details_request=" + std::to_string(argCommand.detailsRequest) +
+                                                   " reason=view_not_ready_or_busy");
+            return;
+        }
         const auto& details = *memberNpc.details;
-        if (!memberCustomWorker || details.profileRevision == 0 || !activationTargetCurrent()
-            || std::find(details.truncated.begin(), details.truncated.end(), "profile.custom") != details.truncated.end()) { return; }
+        std::string refusal;
+        if (!memberCustomWorker) {
+            refusal = "not_sent_no_worker";
+        } else if (details.profileRevision == 0
+            || std::find(details.truncated.begin(), details.truncated.end(), "profile.custom") != details.truncated.end()) {
+            refusal = "not_sent_read_only";
+        } else if (!activationTargetCurrent()) {
+            refusal = "not_sent_target";
+        }
         NpcDetailsRequest request;
         request.instanceId = context.instanceId;
         request.clientId = context.clientId;
@@ -465,19 +547,44 @@ namespace chim {
         request.requestGeneration = memberCustomGeneration;
         memberNpc.customRequest = memberCustomGeneration;
         memberCustomDetailsRequest = memberNpc.request;
-        const bool submitted = memberCustomWorker->submit(request);
-        memberNpc.customState = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
-        memberNpc.customReason = submitted ? "" : "not_submitted";
+        if (refusal.empty() && !memberCustomWorker->submit(request)) { refusal = "not_submitted"; }
+        // Accepted by the worker only: it may never have been sent, or may commit after a timeout.
+        if (refusal.empty()) {
+            memberNpc.customState = NpcDetailsState::LOADING;
+            memberNpc.customReason.clear();
+            const auto records = memberCustomUncertainty.recordAttempt(NpcCustomUncertainty::scopeOf(request, request.characterId),
+                request.expectedRevision, request.requestGeneration);
+            memberLog.write("npc_custom_queued", "request_generation=" + std::to_string(request.requestGeneration) +
+                                                 " expected_revision=" + std::to_string(request.expectedRevision) +
+                                                 " server_outcome=unknown unknown_revisions=" + std::to_string(records));
+        } else {
+            // Definitely not sent: no unknown-save record; earlier records and their report stay as they are.
+            memberNpc.customState = refusal == "not_sent_target" ? NpcDetailsState::STALE : NpcDetailsState::UNAVAILABLE;
+            memberNpc.customReason = refusal;
+            memberLog.write("npc_custom_not_sent", "request_generation=" + std::to_string(request.requestGeneration) +
+                                                   " reason=" + refusal);
+        }
         render();
     }
 
     // Game thread: stale sessions/loads/views drop results; a dispatched save may already have committed.
+    // The record is settled first through its own stored request, so a valid late result still counts.
     void MasterMenu::applyCustomResult() {
         if (!memberCustomWorker) { return; }
         auto result = memberCustomWorker->takeResult();
-        if (!result || memberSession == 0 || memberNpc.customState != NpcDetailsState::LOADING
+        if (!result) { return; }
+        const auto settled = memberCustomUncertainty.applyResult(*result);
+        if (settled != 0) {
+            memberLog.write("npc_custom_unknown_settled", std::string("evidence=") + (result->state == NpcDetailsState::READY ? "saved_revision" : "revision_conflict") +
+                                                          " request_generation=" + std::to_string(result->requestGeneration) +
+                                                          " settled=" + std::to_string(settled));
+        }
+        if (memberSession == 0 || memberNpc.customState != NpcDetailsState::LOADING
             || result->requestGeneration != memberNpc.customRequest || memberCustomDetailsRequest != memberNpc.request
-            || !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) { return; }
+            || !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) {
+            if (settled != 0 && memberSession != 0) { render(); }
+            return;
+        }
         if (!activationTargetCurrent()) {
             memberNpc.customState = NpcDetailsState::STALE;
             memberNpc.customReason = "target_unavailable";
@@ -598,6 +705,8 @@ namespace chim {
             memberNpc.state = NpcDetailsState::UNAVAILABLE;
             memberNpc.reason = "too_large";
             memberNpc.details.reset();
+            memberNpc.customScope.clear();
+            memberNpc.customUncertainRevision = 0;
         }
         if (memberSettings.settings) {
             memberSettings.state = NpcDetailsState::UNAVAILABLE;
@@ -1106,7 +1215,7 @@ namespace chim {
     // refusal keeps the menu open with the reason and the Chat button off. Otherwise the
     // menu releases its focus and closes first, and a later game-thread task asks the chat
     // panel to open for the actor under the crosshair, fenced to the same context.
-    void MasterMenu::openChat() {
+    void MasterMenu::openChat(bool argNarrators) {
         const auto context = memberContext.snapshot();
         if (context.revision != memberContextRevision || !context.ready || memberGameState.loadGeneration() != memberLoadGeneration) {
             close("context_changed");
@@ -1116,8 +1225,8 @@ namespace chim {
             close("menu");
             return;
         }
-        describeChat(context);
-        if (!memberCanOpenChat) {
+        if (!argNarrators) { describeChat(context); }
+        if ((!argNarrators && !memberCanOpenChat) || (argNarrators && !memberChatPanel.hasWorker())) {
             memberLog.write("menu_open_chat_refused", "session=" + std::to_string(memberSession));
             render();
             return;
@@ -1129,7 +1238,10 @@ namespace chim {
         bool        queued = false;
         if (tasks) {
             try {
-                tasks->AddTask([this, expectedContext]() { memberChatPanel.requestOpen(expectedContext); });
+                tasks->AddTask([this, expectedContext, argNarrators]() {
+                    if (argNarrators) { memberChatPanel.requestNarrators(expectedContext); }
+                    else { memberChatPanel.requestOpen(expectedContext); }
+                });
                 queued = true;
             } catch (...) {
                 SkseTasks::reportEnqueueFailure("menu_open_chat");
@@ -1178,6 +1290,8 @@ namespace chim {
             render();
         } else if (command.action == MenuAction::OPEN_CHAT) {
             openChat();
+        } else if (command.action == MenuAction::OPEN_NARRATORS) {
+            openChat(true);
         } else if (command.action == MenuAction::NPC_DETAILS) {
             requestDetails();
         } else if (command.action == MenuAction::NPC_ACTIVATION_REFRESH) {
@@ -1280,6 +1394,15 @@ namespace chim {
                 continue;
             }
             const auto* button = event->AsButtonEvent();
+            if (memberOwner.memberManualActivationBinding.effective != 0 && button && button->IsDown()
+                && button->GetIDCode() == memberOwner.memberManualActivationBinding.effective) {
+                const bool open = memberOwner.memberOpen.load();
+                memberOwner.memberRunDeferred();
+                if (!open) {
+                    memberOwner.openMenu(true);
+                }
+                break;
+            }
             if (memberOwner.memberToggleKey != 0 && button && button->IsDown() && button->GetIDCode() == memberOwner.memberToggleKey) {
                 memberOwner.toggle();
                 break;
@@ -1288,11 +1411,11 @@ namespace chim {
         return RE::BSEventNotifyControl::kContinue;
     }
 
-    // Game thread, at DataLoaded. A disabled key registers nothing and creates no view.
-    // Otherwise the key sink is registered even without PrismaUI, so the menu key can
+    // Game thread, at DataLoaded. Two disabled keys register nothing and create no view.
+    // Otherwise one key sink is registered even without PrismaUI, so either key can
     // explain why the menu is unavailable.
     void MasterMenu::init(std::uint32_t argToggleKey) {
-        if (argToggleKey == 0) {
+        if (argToggleKey == 0 && memberManualActivationBinding.effective == 0) {
             memberLog.write("menu_disabled", "reason=no_key");
             return;
         }

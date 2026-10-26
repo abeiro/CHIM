@@ -156,6 +156,16 @@ namespace chim {
         return present(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argWait, true, true);
     }
 
+    // Paired narration stays in its owning chat; cumulative roles retain the existing voice claim and task guards.
+    PresentOutcome GameDialogueSource::presentProgressiveNarration(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
+        const std::string& argSpeaker, const std::string& argText, const std::vector<DisplaySegment>& argSegments, bool argContinuation,
+        std::chrono::steady_clock::time_point argLocalDeadline, std::chrono::milliseconds argWait) {
+        if (!isChatTurn(argFences.turnId) || !readNarrationDisplay(narrationDisplayJson(argSegments), argText)) {
+            return {false, false, "INTERNAL_ERROR"};
+        }
+        return present(argFences, argRid, argExpected, argSpeaker, argText, argLocalDeadline, argWait, true, argContinuation, argSegments);
+    }
+
     // Loaded game and no blocking Main Menu or loading screen, then the context
     // revision, then the turn revision.
     const char* GameDialogueSource::turnFenceFailure(const TurnFences& argFences) const {
@@ -365,6 +375,30 @@ namespace chim {
         RE::DebugNotification(notification.c_str(), nullptr, false);
         outcome.presented = true;
         return outcome;
+    }
+
+    // Actor-free text claims the original current-load turn only in its exact owning panel.
+    // The task owns every argument and cannot fall back to actor targeting or HUD output.
+    PresentOutcome GameDialogueSource::presentNarratorTurn(const TurnFences& fences, const NarratorTarget& target,
+        const std::string& speaker, const std::string& text, std::chrono::steady_clock::time_point deadline, std::chrono::milliseconds wait) {
+        PresentOutcome outcome;
+        const auto status = memberTasks.run([this, fences, target, speaker, text, deadline]() -> PresentOutcome {
+            if (memberContext.snapshot().instanceId != fences.instanceId) { return {false, false, "CONTEXT_CHANGED"}; }
+            if (!memberState.gameLoaded() || GameState::blockingMenuOpen() || !memberContext.isCurrent(fences.contextRevision)) {
+                return {false, false, "CONTEXT_CHANGED"};
+            }
+            if (std::chrono::steady_clock::now() >= deadline) { return {false, false, "EXPIRED"}; }
+            if (!memberChat.ownsNarratorTurn(fences.turnId, target)) { return {false, false, "CANCELLED"}; }
+            if (!memberContext.beginTurn(fences.turnRevision, fences.contextRevision)) { return {false, false, "TURN_SUPERSEDED"}; }
+            return memberChat.presentNarrator(fences, target, speaker, text);
+        }, wait, outcome);
+        switch (status) {
+        case GameTaskStatus::DONE: return outcome;
+        case GameTaskStatus::NOT_RUN: return {false, false, "PRESENT_TIMEOUT"};
+        case GameTaskStatus::BUSY: return {false, false, "PRESENT_BUSY"};
+        case GameTaskStatus::SCHEDULE_FAILED: return {false, false, "INTERNAL_ERROR"};
+        default: return {false, true, {}};
+        }
     }
 
     // The task copies every argument, so an abandoned task never reads the worker's

@@ -291,7 +291,14 @@ namespace chim {
                             fields += "bytes=" + std::to_string(frame.size()) + " frame=" + escapeControls(frame);
                             memberLog.write(memberReceivedEvent, fields);
 
-                            if (type == "welcome") {
+                            if (type == "welcome" && !connectionClientId.empty()) {
+                                // The server sends one welcome per connection. A later
+                                // one is a protocol error: keep the established identity
+                                // so the cleanup below clears it once, and end this
+                                // connection so the retry starts a fresh one.
+                                memberLog.write("ws_protocol_error", "reason=repeated_welcome");
+                                open = false;
+                            } else if (type == "welcome") {
                                 connectionClientId = validClientId(clientId) ? clientId : std::string();
                                 if (memberRequests && !connectionClientId.empty()) {
                                     memberRequests->onConnection(connectionClientId);

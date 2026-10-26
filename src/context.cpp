@@ -120,8 +120,11 @@ namespace chim {
     }
 
     // Makes this turn the single active turn if it is newer than any turn seen; older or repeated revisions are refused.
-    bool GameContext::beginTurn(std::uint64_t argTurnRevision) {
+    bool GameContext::beginTurn(std::uint64_t argTurnRevision, std::uint64_t argExpectedContext) {
         std::lock_guard lock(memberMutex);
+        if (argExpectedContext != 0 && (!memberConnected || !memberReady || memberRevision != argExpectedContext)) {
+            return false;
+        }
         if (argTurnRevision == 0 || argTurnRevision <= memberHighestTurn) {
             return false;
         }
@@ -133,9 +136,16 @@ namespace chim {
     }
 
     // Cancels this turn and anything older: raises the highest seen revision and
-    // clears an active or voice turn at or below it.
-    void GameContext::cancelTurn(std::uint64_t argTurnRevision) {
+    // clears an active or voice turn at or below it. A player cancellation is
+    // recorded under the same lock, so no reader sees the invalidation without it.
+    // Turn revisions only grow, so a late cancel of an older turn keeps a newer
+    // turn's record; that older turn then ends as context_changed.
+    void GameContext::cancelTurn(std::uint64_t argTurnRevision, bool argByPlayer) {
         std::lock_guard lock(memberMutex);
+        if (argByPlayer && argTurnRevision != 0 && argTurnRevision >= memberPlayerCancelTurn) {
+            memberPlayerCancelContext = memberRevision.load();
+            memberPlayerCancelTurn = argTurnRevision;
+        }
         memberHighestTurn = (std::max)(memberHighestTurn, argTurnRevision);
         const auto active = memberActiveTurn.load();
         if (active != 0 && active <= argTurnRevision) {
@@ -144,6 +154,14 @@ namespace chim {
         if (memberVoiceTurn != 0 && memberVoiceTurn <= argTurnRevision) {
             memberVoiceTurn = 0;
         }
+    }
+
+    // True when the player cancelled exactly this turn in this still-current context.
+    // The record keeps the revision it was made in, so a real context change wins.
+    bool GameContext::playerCancelled(std::uint64_t argContextRevision, std::uint64_t argTurnRevision) const {
+        std::lock_guard lock(memberMutex);
+        return memberConnected.load() && memberReady.load() && memberRevision.load() == argContextRevision && argTurnRevision != 0 &&
+            memberPlayerCancelContext == argContextRevision && memberPlayerCancelTurn == argTurnRevision;
     }
 
     // Classifies a turn as active, superseded by a newer turn, or cancelled.
@@ -262,7 +280,7 @@ namespace chim {
 
     // Polls the local context and posts each new revision once it differs
     // from the last one the server accepted (or finally refused). Transport
-    // errors and 502/503/504 retry the newest revision with capped backoff.
+    // errors, invalid acknowledgements and 502/503/504 retry the newest revision with capped backoff.
     void ContextPublisher::run() {
         std::uint64_t published = 0;
         auto          retryDelay = PUBLISH_RETRY_INITIAL;
@@ -300,18 +318,27 @@ namespace chim {
                         memberLog.write("context_publish_failed", fields + " error=" + httplib::to_string(response.error()) + " failures=" + std::to_string(failures));
                     }
                 } else if (response->status == 200) {
-                    const auto ack = parseBoundedJson(response->body);
-                    const bool duplicate = ack.is_object() && ack.contains("duplicate") && ack["duplicate"] == true;
-                    const auto staled = ack.is_object() && ack.contains("staled_turns") && ack["staled_turns"].is_number_unsigned()
-                                            ? ack["staled_turns"].get<std::uint64_t>()
-                                            : 0;
-                    memberLog.write("context_published", fields + (duplicate ? " duplicate=1" : " duplicate=0") + " staled_turns=" + std::to_string(staled));
-                    published = snap.revision;
-                    failing = false;
-                    failures = 0;
-                    retryDelay = PUBLISH_RETRY_INITIAL;
-                    notifyPublished(snap, response->body);
-                    continue;
+                    bool duplicate = false;
+                    std::uint64_t staled = 0;
+                    if (!acknowledge(snap, response->body, duplicate, staled)) {
+                        if (++failures % 16 == 1) {
+                            memberLog.write("context_publish_failed", fields + " error=invalid_ack failures=" + std::to_string(failures));
+                        }
+                    } else if (memberStopping || memberContext.revision() != snap.revision) {
+                        // A late accepted response cannot publish or register work for an older local context.
+                        failing = false;
+                        failures = 0;
+                        retryDelay = PUBLISH_RETRY_INITIAL;
+                        continue;
+                    } else {
+                        memberLog.write("context_published", fields + (duplicate ? " duplicate=1" : " duplicate=0") + " staled_turns=" + std::to_string(staled));
+                        published = snap.revision;
+                        failing = false;
+                        failures = 0;
+                        retryDelay = PUBLISH_RETRY_INITIAL;
+                        notifyPublished(snap);
+                        continue;
+                    }
                 } else if (!transientStatus(response->status)) {
                     // Permanent refusal (for example a newer revision is stored): do not loop on it.
                     memberLog.write("context_publish_refused", fields + " http_status=" + std::to_string(response->status));
@@ -336,25 +363,50 @@ namespace chim {
         }
     }
 
-    // Calls the listener only when the acknowledgement echoes exactly the ready context that
-    // was sent, so work tied to a context (action registration) never starts for a revision
-    // the server did not store as current. Without a listener nothing is parsed. A listener
-    // failure is logged and not retried; the publish itself already succeeded.
-    void ContextPublisher::notifyPublished(const ContextSnapshot& argSnapshot, const std::string& argAckBody) {
-        if (!memberPublishedListener || !argSnapshot.ready) {
+    // The paired updateContext response has four root fields and the complete chim.context/1 view.
+    // Validate both ready and not_ready replies even when no dependent listener is installed.
+    bool ContextPublisher::acknowledge(const ContextSnapshot& argSnapshot, const std::string& argBody, bool& argDuplicate, std::uint64_t& argStaled) {
+        const auto ack = parseBoundedJson(argBody);
+        if (!ack.is_object() || ack.size() != 4 || !ack.contains("applied") || !ack["applied"].is_boolean()
+            || !ack.contains("duplicate") || !ack["duplicate"].is_boolean()
+            || ack["applied"] == ack["duplicate"] || !ack.contains("staled_turns") || !ack["staled_turns"].is_number_unsigned()
+            || !ack.contains("context") || !ack["context"].is_object()) {
+            return false;
+        }
+        const auto& echo = ack["context"];
+        for (const auto* key : {"schema", "game_instance_id", "client_id", "context_revision", "load_generation", "state", "reason", "turn_revision", "active_turn_id", "updated_at"}) {
+            if (!echo.contains(key)) { return false; }
+        }
+        if (echo.size() != 10 || echo["schema"] != "chim.context/1" || echo["game_instance_id"] != argSnapshot.instanceId
+            || echo["client_id"] != argSnapshot.clientId || !echo["context_revision"].is_number_unsigned()
+            || echo["context_revision"] != argSnapshot.revision || !echo["load_generation"].is_number_unsigned()
+            || echo["load_generation"] != argSnapshot.loadGeneration || echo["state"] != (argSnapshot.ready ? "ready" : "not_ready")
+            || echo["reason"] != argSnapshot.reason || !echo["turn_revision"].is_number_unsigned()
+            || echo["turn_revision"].get<std::uint64_t>() > 9007199254740991ULL || !echo["updated_at"].is_string()) {
+            return false;
+        }
+        const auto& updated = echo["updated_at"].get_ref<const std::string&>();
+        if (updated.empty() || updated.size() > 64 || std::any_of(updated.begin(), updated.end(), [](unsigned char c) { return c < 0x20 || c == 0x7F; })) {
+            return false;
+        }
+        if (!echo["active_turn_id"].is_null()) {
+            if (!echo["active_turn_id"].is_string()) { return false; }
+            const auto& turn = echo["active_turn_id"].get_ref<const std::string&>();
+            if (turn.empty() || turn.size() > 64 || !std::all_of(turn.begin(), turn.end(), [](unsigned char c) {
+                return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+            })) { return false; }
+        }
+        argDuplicate = ack["duplicate"].get<bool>();
+        argStaled = ack["staled_turns"].get<std::uint64_t>();
+        return !argDuplicate || argStaled == 0;
+    }
+
+    // A listener failure is logged without repeating an already accepted context or callback.
+    void ContextPublisher::notifyPublished(const ContextSnapshot& argSnapshot) {
+        if (!memberPublishedListener || !argSnapshot.ready || !memberContext.isCurrent(argSnapshot.revision)) {
             return;
         }
         try {
-            const auto ack = parseBoundedJson(argAckBody);
-            const auto echo = ack.is_object() ? ack.find("context") : ack.end();
-            const bool exact = echo != ack.end() && echo->is_object() && echo->value("game_instance_id", nlohmann::json()) == argSnapshot.instanceId &&
-                               echo->value("client_id", nlohmann::json()) == argSnapshot.clientId &&
-                               echo->value("context_revision", nlohmann::json()) == argSnapshot.revision &&
-                               echo->value("load_generation", nlohmann::json()) == argSnapshot.loadGeneration && echo->value("state", nlohmann::json()) == "ready";
-            if (!exact) {
-                memberLog.write("context_listener_skipped", "context_revision=" + std::to_string(argSnapshot.revision) + " reason=echo_mismatch");
-                return;
-            }
             memberPublishedListener(argSnapshot);
         } catch (...) {
             memberLog.writeFailure("context_listener_failed", "context_revision=", std::to_string(argSnapshot.revision), std::current_exception());

@@ -9,6 +9,10 @@ See [S28: Prisma chat and Master Menu](docs/s28-prisma-shell.md) for the current
 scope, controls, verification and remaining in-game checks. Older milestone
 sections below describe the transport and request foundation.
 
+[S83: optional push to talk](docs/s83-push-to-talk.md) adds a default-unbound
+Voice key through the existing Prisma target. It has offline synthetic validation
+only; microphone, device, game and real-recognition qualification remain open.
+
 The repository also builds `chim_probe`, a small standalone program that runs
 the same connection code outside Skyrim.
 
@@ -54,6 +58,13 @@ Standalone CLI only (no vcpkg or CommonLibSSE-NG, any platform):
 cmake -S . -B ../build-chim-probe -DCHIM_BUILD_PLUGIN=OFF
 cmake --build ../build-chim-probe --config Release
 ```
+
+## Staging packages
+
+For a source-bound DLL plus canonical Data staging tree, use the Python/Git/CMake
+[package workflow](docs/s100-source-package.md). It records hashes/toolchain provenance,
+supports a write-free dry-run, excludes private/runtime files, and refuses existing outputs.
+This stages files only; installation and native authoring remain separate gates.
 
 ## Install layout (Skyrim / MO2 mod)
 

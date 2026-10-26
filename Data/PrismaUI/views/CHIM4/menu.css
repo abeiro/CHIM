@@ -40,7 +40,7 @@ body {
     max-height: calc(100vh - 24px);
     display: flex;
     flex-direction: column;
-    background: rgba(28, 28, 32, 0.98);
+    background: rgba(28, 28, 32, var(--chim-menu-alpha, 0.98));
     border: 2px solid rgba(242, 124, 17, 0.4);
     border-radius: 8px;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8);
@@ -429,7 +429,9 @@ body {
         grid-template-columns: 1fr;
     }
 
+    /* The stacked status and version can exceed min-height; scroll the page instead. */
     .menu-footer {
+        flex: none;
         flex-direction: column;
         gap: 4px;
         padding: 10px 14px;
@@ -567,18 +569,34 @@ body {
 }
 
 /* The selected profile's manual notes keep wrapping and keyboard focus inside the details pane. */
-#npc-custom-edit { display: block; box-sizing: border-box; width: 100%; min-height: 7em; margin-top: 0.4rem;
+#npc-custom-edit, #npc-draft-text { display: block; box-sizing: border-box; width: 100%; min-height: 7em; margin-top: 0.4rem;
     padding: 0.6rem; color: inherit; background: #141820; border: 1px solid #69717c; border-radius: 4px;
     font: inherit; resize: vertical; white-space: pre-wrap; }
-#npc-custom-edit:focus-visible { outline: 2px solid #d9b76f; outline-offset: 2px; }
+#npc-custom-edit:focus-visible, #npc-draft-text:focus-visible { outline: 2px solid #d9b76f; outline-offset: 2px; }
 .custom-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
 .custom-actions .menu-btn { flex: 1 1 10rem; }
+.custom-actions [hidden], .npc-draft[hidden], .npc-custom-saved[hidden] { display: none; }
+#npc-custom-discard, #npc-draft-discard { flex: 0 1 12rem; min-height: 44px; padding: 10px 14px; }
+
+/* A kept local draft is copyable read-only text, shown apart from saved details that could not be read. */
+.npc-draft { margin: 0 0 8px; padding: 8px 10px; border: 1px dashed #69717c; border-radius: 4px; }
+#npc-draft-text { min-height: 4.5em; max-height: 9em; background: #10131a; }
+.npc-draft .recent-note { margin-top: 6px; }
+.npc-custom-saved { margin: 0 0 8px; }
+
+/* Custom save status leads the section, so an unconfirmed or conflicting save is read before Save. */
+#npc-custom-status:not(:empty) { margin: 0 0 8px; }
+#npc-custom-status[data-kind="warning"] { padding: 8px 10px; color: #e8a070; font-style: normal;
+    background: rgba(232, 160, 112, 0.08); border-left: 3px solid #e8a070; border-radius: 4px; }
 
 /* Saved diary prose is complete inert text, scrollable within the existing modal. */
 #diary-entry { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 7em; }
 
 /* Full learned notes and literal original excerpts wrap inside the retained modal. */
 #learned-body { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 7em; }
+
+/* A focused but unavailable Learned or Diaries paging button looks like a disabled one; its focus ring stays. */
+#learned-page .menu-btn[aria-disabled="true"], #diary-page .menu-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 
 /* Global narration shares the Settings scroll area, including its keyboard controls. */
 #narration-edit { margin-bottom: 12px; }

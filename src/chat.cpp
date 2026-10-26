@@ -119,8 +119,12 @@ namespace chim {
             std::string               errorCode;
             bool                      voiced = false;  // reply.speech is present
             bool                      progressive = false;
+            bool roleNarration = false;
+            bool needsFinalDisplay = false;
             std::string               speechStatus;    // empty until speech_delivery, then spoken or not_spoken
             std::string               speechReason;
+            std::string narratorSpeaker;
+            std::string narratorText;
         };
 
         // The turn body only if its schema, turn ID, game instance, client, context
@@ -138,11 +142,19 @@ namespace chim {
             const auto*   clientId = stringMember(argTurn, "client_id");
             const auto*   targetRid = stringMember(argTurn, "target_rid");
             const auto*   playerText = stringMember(argTurn, "player_text");
+            const auto target = argTurn.find("target");
+            bool targetMatches = targetRid && *targetRid == ridHex(argSubmission.targetRid);
+            if (argSubmission.narrator) {
+                targetMatches = !argTurn.contains("target_rid") && target != argTurn.end() && target->is_object() && target->size() == 3
+                    && stringMember(*target, "kind") && *stringMember(*target, "kind") == "narrator"
+                    && stringMember(*target, "narrator_id") && *stringMember(*target, "narrator_id") == argSubmission.narrator->id
+                    && revisionMember(*target, "revision") == argSubmission.narrator->revision;
+            }
             std::uint64_t contextRevision = 0;
             std::uint64_t loadGeneration = 0;
             std::uint64_t expiresIn = 0;
-            if (!schema || *schema != TURN_SCHEMA || !turnId || *turnId != argSubmission.turnId || !instanceId || *instanceId != ctx.instanceId ||
-                !clientId || *clientId != ctx.clientId || !targetRid || *targetRid != ridHex(argSubmission.targetRid) ||
+            if (!schema || *schema != (argSubmission.narrator ? "chim.narrator_turn/1" : TURN_SCHEMA) || !turnId || *turnId != argSubmission.turnId || !instanceId || *instanceId != ctx.instanceId ||
+                !clientId || *clientId != ctx.clientId || !targetMatches ||
                 !playerText || *playerText != argSubmission.text ||
                 !unsignedMember(argTurn, "context_revision", MAX_REVISION, contextRevision) || contextRevision != ctx.revision ||
                 !unsignedMember(argTurn, "load_generation", MAX_LOAD_GENERATION, loadGeneration) || loadGeneration != ctx.loadGeneration ||
@@ -164,6 +176,23 @@ namespace chim {
             if (!knownTurnStatus(view.status)) {
                 return std::nullopt;
             }
+            const auto format = argTurn.find("presentation_format");
+            const auto requested = argTurn.find("requested_presentation_format");
+            // Segmented chat explicitly negotiated this capability; missing metadata cannot silently downgrade it.
+            if (view.progressive && (requested == argTurn.end() || !requested->is_string() || *requested != "narration_voice_v1")) {
+                return std::nullopt;
+            }
+            view.roleNarration = view.progressive && format != argTurn.end() && format->is_string()
+                && (*format == "narration_text_v1" || *format == "narration_voice_v1");
+            if (view.progressive && (requested != argTurn.end() || view.roleNarration)) {
+                if (requested == argTurn.end() || !requested->is_string()
+                    || (*requested != "narration_text_v1" && *requested != "narration_voice_v1")
+                    || (view.roleNarration && *format == "narration_voice_v1" && *requested != "narration_voice_v1")
+                    || ((view.status == "generating" || view.status == "ready")
+                        && (format == argTurn.end() || !format->is_string() || (*format != "plain" && !view.roleNarration)))) {
+                    return std::nullopt;
+                }
+            }
             view.expiresIn = std::chrono::milliseconds((std::min)(expiresIn, static_cast<std::uint64_t>(TURN_TTL.count())));
             const auto presentation = argTurn.find("presentation");
             if (presentation != argTurn.end() && !presentation->is_null()) {
@@ -172,6 +201,20 @@ namespace chim {
                 }
                 view.presentation = safeCode(stringMember(*presentation, "outcome"));
                 view.presentationReason = safeCode(stringMember(*presentation, "reason"));
+                if (view.roleNarration) {
+                    // A final display outcome belongs to this validated turn; missing/unknown observations never imply success.
+                    const auto at = presentation->find("at");
+                    const auto reason = presentation->find("reason");
+                    constexpr std::string_view reasons[] = {"CONTEXT_CHANGED", "TURN_SUPERSEDED", "CANCELLED", "EXPIRED", "TARGET_CHANGED",
+                        "TARGET_UNAVAILABLE", "GAME_NOT_READY", "PRESENT_TIMEOUT", "PRESENT_BUSY", "NOT_IN_GAME", "INTERNAL_ERROR"};
+                    if (at == presentation->end() || !at->is_string() || at->get_ref<const std::string&>().empty() || reason == presentation->end()
+                        || (view.presentation != "presented" && view.presentation != "not_presented")
+                        || (view.presentation == "presented" && !reason->is_null())
+                        || (view.presentation == "not_presented" && (!reason->is_string()
+                            || std::find(std::begin(reasons), std::end(reasons), view.presentationReason) == std::end(reasons)))) {
+                        return std::nullopt;
+                    }
+                }
             }
             const auto error = argTurn.find("error");
             if (error != argTurn.end() && error->is_object()) {
@@ -180,6 +223,27 @@ namespace chim {
             // A voiced reply settles only with a speech_delivery for this exact speech.
             const auto reply = argTurn.find("reply");
             if (reply != argTurn.end() && reply->is_object()) {
+                if (view.progressive && reply->contains("segments") != view.roleNarration) { return std::nullopt; }
+                if (view.roleNarration) {
+                    const auto* text = stringMember(*reply, "text");
+                    const auto* speaker = stringMember(*reply, "speaker_name");
+                    const auto* targetName = target != argTurn.end() && target->is_object() ? stringMember(*target, "name") : nullptr;
+                    if (!text || !speaker || !targetName || *speaker != *targetName || speaker->empty() || speaker->size() > 1024
+                        || !reply->contains("segments") || (reply->contains("speech") && !(*reply)["speech"].is_null())) { return std::nullopt; }
+                    const auto roles = readNarrationDisplay(dumpJson((*reply)["segments"]), *text);
+                    if (!roles) { return std::nullopt; }
+                    view.needsFinalDisplay = *format == "narration_text_v1" && std::any_of(roles->begin(), roles->end(),
+                        [](const DisplaySegment& role) { return role.kind == "narration"; });
+                }
+                if (argSubmission.narrator) {
+                    const auto* speaker = stringMember(*reply, "speaker_name");
+                    const auto* text = stringMember(*reply, "text");
+                    if (reply->size() != 2 || !speaker || speaker->empty() || speaker->size() > 1024 || !text || text->empty() || text->size() > 16384) {
+                        return std::nullopt;
+                    }
+                    view.narratorSpeaker = *speaker;
+                    view.narratorText = *text;
+                }
                 const auto speech = reply->find("speech");
                 if (speech != reply->end() && !speech->is_null()) {
                     const auto* speechId = speech->is_object() ? stringMember(*speech, "speech_id") : nullptr;
@@ -216,6 +280,13 @@ namespace chim {
                     // whatever its text presentation (none, lost, presented or not).
                     if (argView.speechStatus.empty()) {
                         return {};
+                    }
+                    if (argView.speechStatus == "spoken" && argView.needsFinalDisplay) {
+                        if (argView.presentation == "not_presented") {
+                            argDetail = argView.presentationReason;
+                            return "not_presented";
+                        }
+                        if (argView.presentation != "presented") { return {}; }
                     }
                     argDetail = argView.speechReason;
                     return argView.speechStatus;
@@ -307,8 +378,8 @@ namespace chim {
         return codePoints > 0 && visible;
     }
 
-    // Parses a page command strictly: only the action, session and text members are allowed,
-    // the session must be a positive safe integer and only send may carry text. Anything else
+    // Parses page commands strictly: only send may carry text and only Open Mic intents carry stateGeneration.
+    // Session and state tokens must be positive safe integers. Anything else
     // returns a command with INVALID, which the caller ignores.
     ChatCommand parseChatCommand(std::string_view argJson) {
         ChatCommand command;
@@ -320,7 +391,7 @@ namespace chim {
             return command;
         }
         for (const auto& item : doc.items()) {
-            if (item.key() != "action" && item.key() != "session" && item.key() != "text") {
+            if (item.key() != "action" && item.key() != "session" && item.key() != "text" && item.key() != "stateGeneration" && item.key() != "narratorId") {
                 return command;
             }
         }
@@ -333,7 +404,28 @@ namespace chim {
         if (token == 0) {
             return command;
         }
+        if (*action == "select_narrator") {
+            const auto* id = stringMember(doc, "narratorId");
+            if (doc.size() != 3 || !id || !validNarratorId(*id)) { return command; }
+            command.action = ChatAction::SELECT_NARRATOR;command.session = token;command.narratorId = *id;return command;
+        }
+        if (*action == "refresh_narrators") {
+            if (doc.size() != 2) { return command; }
+            command.action = ChatAction::REFRESH_NARRATORS;command.session = token;return command;
+        }
+        if (doc.contains("narratorId")) { return command; }
         const auto text = doc.find("text");
+        const auto state = doc.find("stateGeneration");
+        if (*action == "open_mic_arm" || *action == "open_mic_mute" || *action == "open_mic_disarm") {
+            if (doc.size() != 3 || text != doc.end() || state == doc.end()) { return command; }
+            command.stateGeneration = positiveInteger(*state, MAX_CHAT_TOKEN);
+            if (command.stateGeneration == 0) { return ChatCommand{}; }
+            command.action = *action == "open_mic_arm" ? ChatAction::OPEN_MIC_ARM : ChatAction::OPEN_MIC_DISARM;
+            if (*action == "open_mic_mute") { command.action = ChatAction::OPEN_MIC_MUTE; }
+            command.session = token;
+            return command;
+        }
+        if (state != doc.end()) { return command; }
         if (*action == "send") {
             const auto* value = stringMember(doc, "text");
             if (!value || !validChatText(*value)) {
@@ -363,15 +455,19 @@ namespace chim {
                 { "speaker", line.speaker },
                 { "text", line.text },
             });
+            if (!line.npc && line.fromVoice) {
+                messages.back()["input"] = "voice";
+            }
             if (!line.segments.empty()) {
                 messages.back()["segments"] = json::parse(narrationDisplayJson(line.segments));
             }
         }
         json target = nullptr;
         if (argView.hasTarget) {
-            target = { { "rid", ridHex(argView.targetRid) }, { "name", argView.targetName } };
+            target = argView.narrator ? json{{"kind", "narrator"}, {"narratorId", argView.narrator->id}, {"controlRevision", argView.narrator->revision}, {"name", argView.targetName}}
+                : json{{"rid", ridHex(argView.targetRid)}, {"name", argView.targetName}};
         }
-        return dumpJson({
+        json snapshot = {
             { "session", argView.session },
             { "revision", argView.revision },
             { "visible", argView.visible },
@@ -381,7 +477,108 @@ namespace chim {
             { "messages", messages },
             { "canSend", argView.canSend },
             { "canCancel", argView.canCancel },
-        });
+            { "voiceInput", {{"busy", argView.voiceInput.busy}, {"state", argView.voiceInput.state}, {"reason", argView.voiceInput.reason}} },
+            { "openMic", {{"permitted", argView.openMic.permitted}, {"configured", argView.openMic.configured},
+                {"armed", argView.openMic.armed}, {"muted", argView.openMic.muted}, {"canArm", argView.openMic.canArm},
+                {"captureAutomatic", argView.openMic.captureAutomatic}, {"generation", argView.openMic.generation},
+                {"threshold", argView.openMic.threshold}, {"endDelayMs", argView.openMic.endDelayMs}, {"muteKey", argView.openMic.muteKey},
+                {"state", argView.openMic.state}, {"reason", argView.openMic.reason}} },
+        };
+        if (argView.narratorSelector) {
+            snapshot["narratorSelector"] = true;
+            snapshot["narrators"] = json::array();
+            for (const auto& option : argView.narrators) {
+                snapshot["narrators"].push_back({{"narratorId", option.first.id}, {"revision", option.first.revision}, {"name", option.second}});
+            }
+        }
+        return dumpJson(snapshot);
+    }
+
+    // Only canonical server-generated UUIDv4 identities are admitted to the nonphysical target branch.
+    // The parser is shared by native commands and catalog rows, before any target is stored.
+    bool validNarratorId(std::string_view id) {
+        if (id.size() != 36 || id[14] != '4' || std::string_view("89ab").find(id[19]) == std::string_view::npos) {
+            return false;
+        }
+        for (std::size_t i = 0; i < id.size(); ++i) {
+            if (i == 8 || i == 13 || i == 18 || i == 23) {
+                if (id[i] != '-') {
+                    return false;
+                }
+            } else if (!((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Catalog reads and sends share one worker slot, so no extra thread or unbounded request queue is introduced.
+    bool ChatWorker::requestNarrators(ContextSnapshot context, std::uint64_t session,
+                                 std::function<void(ContextSnapshot, std::uint64_t, std::vector<std::pair<NarratorTarget, std::string>>, std::string)> notify) {
+        std::lock_guard lock(memberMutex);
+        if (memberJob || memberCatalog || memberStopping || !memberWorker.joinable()) {
+            return false;
+        }
+        memberCatalog = CatalogJob{std::move(context), session, std::move(notify)};
+        memberCv.notify_all();
+        return true;
+    }
+
+    // Read only identity/control metadata; correlation and every row are checked before the native owner receives it.
+    // Release the worker slot before notifying; a late callback still carries its original panel session.
+    void ChatWorker::fetchNarrators(const CatalogJob& job) {
+        std::vector<std::pair<NarratorTarget, std::string>> options;
+        std::string error = "NARRATORS_UNAVAILABLE";
+        try {
+            const auto& ctx = job.context;
+            auto client = makeApiClient(memberApiBase, std::chrono::milliseconds(3000));
+            const auto response = client.Post("/api/v1/game/narrators/list",
+                                              dumpJson({{"capability", "prisma_narrator_text_v1"},
+                                                        {"client_id", ctx.clientId},
+                                                        {"game_instance_id", ctx.instanceId},
+                                                        {"context_revision", ctx.revision},
+                                                        {"load_generation", ctx.loadGeneration}}),
+                                              "application/json");
+            if (response && response->status == 200) {
+                const auto doc = parseBoundedJson(response->body);
+                const auto c = doc.find("context");
+                const auto list = doc.find("narrators");
+                std::uint64_t load = 0;
+                if (doc.is_object() && doc.value("schema", "") == "chim.native_narrators/1" && doc.value("capability", "") == "prisma_narrator_text_v1" &&
+                    c != doc.end() && c->is_object() && c->value("client_id", "") == ctx.clientId && c->value("game_instance_id", "") == ctx.instanceId &&
+                    revisionMember(*c, "context_revision") == ctx.revision && unsignedMember(*c, "load_generation", MAX_LOAD_GENERATION, load) &&
+                    load == ctx.loadGeneration && c->value("state", "") == "ready" && list != doc.end() && list->is_array() && list->size() <= 128) {
+                    error.clear();
+                    for (const auto& row : *list) {
+                        const auto* id = row.is_object() ? stringMember(row, "narrator_id") : nullptr;
+                        const auto* name = row.is_object() ? stringMember(row, "display_name") : nullptr;
+                        const auto revision = revisionMember(row, "revision");
+                        if (!row.is_object() || row.size() != 3 || !id || !validNarratorId(*id) || !name || name->empty() || name->size() > 320 ||
+                            revision == 0 || std::any_of(options.begin(), options.end(), [&](const auto& old) { return old.first.id == *id; })) {
+                            error = "INVALID_NARRATOR_CATALOG";
+                            break;
+                        }
+                        options.push_back({NarratorTarget{*id, revision}, *name});
+                    }
+                }
+            }
+        } catch (...) {
+            error = "NARRATORS_UNAVAILABLE";
+        }
+        if (!error.empty()) {
+            options.clear();
+        }
+        {
+            std::lock_guard lock(memberMutex);
+            memberCatalog.reset();
+        }
+        if (!memberStopping) {
+            try {
+                job.notify(job.context, job.session, std::move(options), std::move(error));
+            } catch (...) {
+                memberLog.write("narrator_catalog_callback_failed");
+            }
+        }
     }
 
     // Stores the settings and the result callback; start() launches the worker.
@@ -430,6 +627,7 @@ namespace chim {
         {
             std::lock_guard lock(memberMutex);
             memberStopping = true;
+            memberCatalog.reset(); // A stopped selector read is never replayed after a later start.
         }
         memberCv.notify_all();
         memberWorker.join();
@@ -438,10 +636,10 @@ namespace chim {
 
     // Accepts a new submission only when no other one is in progress and the worker is running.
     bool ChatWorker::submit(ChatSubmission argSubmission) {
-        argSubmission.progressiveVoice = memberProgressiveVoice;
+        argSubmission.progressiveVoice = !argSubmission.narrator && memberProgressiveVoice;
         {
             std::lock_guard lock(memberMutex);
-            if (memberJob || memberStopping || !memberWorker.joinable()) {
+            if (memberJob || memberCatalog || memberStopping || !memberWorker.joinable()) {
                 return false;
             }
             memberJob = Job{ std::move(argSubmission), false };
@@ -508,13 +706,19 @@ namespace chim {
     void ChatWorker::run() {
         while (true) {
             ChatSubmission submission;
+            std::optional<CatalogJob> catalog;
             {
                 std::unique_lock lock(memberMutex);
-                memberCv.wait(lock, [this]() { return memberStopping.load() || memberJob.has_value(); });
+                memberCv.wait(lock, [this]() { return memberStopping.load() || memberJob.has_value() || memberCatalog.has_value(); });
                 if (memberStopping) {
                     return;
                 }
-                submission = memberJob->submission;
+                if (memberCatalog) { catalog = memberCatalog; }
+                else { submission = memberJob->submission; }
+            }
+            if (catalog) {
+                fetchNarrators(*catalog);
+                continue;
             }
             Progress           progress;
             std::exception_ptr error;
@@ -631,8 +835,14 @@ namespace chim {
              { "target_rid", ridHex(argSubmission.targetRid) },
              { "text", argSubmission.text },
         };
-        if (argSubmission.progressiveVoice) {
+        if (argSubmission.narrator) {
+            request.erase("target_rid");
+            request["capability"] = "prisma_narrator_text_v1";
+            request["narrator_id"] = argSubmission.narrator->id;
+            request["expected_narrator_revision"] = argSubmission.narrator->revision;
+        } else if (argSubmission.progressiveVoice) {
             request["speech_mode"] = "segments_v1";
+            request["presentation_format"] = "narration_voice_v1";
         } else {
             request["presentation_format"] = "narration_voice_v1";
         }
@@ -649,18 +859,26 @@ namespace chim {
 
         // The same bytes are re-sent at most MAX_POSTS times on a transport
         // error or 502/503/504 (the server answers an identical retry with 200),
-        // but never after a local cancellation or while stopping.
+        // but never after a local cancellation or while stopping. An oversized
+        // acknowledgement (a retry can echo the whole progressed turn) is a
+        // definite refusal and ends the attempts.
         const auto              deadline = start + REQUEST_BUDGET;
         std::optional<TurnView> ack;
         bool                    ackMismatch = false;
+        bool                    ackTooLarge = false;
         for (int attempt = 1; attempt <= MAX_POSTS; ++attempt) {
             const auto requestStart = std::chrono::steady_clock::now();
-            auto       client = makeApiClient(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT));
             argProgress.posted = true;
-            const auto response = client.Post(REQUEST_PATH, serialized, "application/json");
+            const auto response = postTurnRequest(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT),
+                argSubmission.narrator ? "/api/v1/dialogue/narrators/request" : REQUEST_PATH, serialized);
             const auto attemptField = " attempt=" + std::to_string(attempt);
-            if (response && (response->status == 200 || response->status == 201)) {
-                const auto doc = parseBoundedJson(response->body);
+            if (response.tooLarge) {
+                ackTooLarge = true;
+                memberLog.write("chat_request_response_too_large", fields + attemptField + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+                break;
+            }
+            if (response.status == 200 || response.status == 201) {
+                const auto doc = parseBoundedJson(response.body);
                 const auto turn = doc.is_object() ? doc.find("turn") : doc.end();
                 if (turn != doc.end()) {
                     ack = readTurn(*turn, argSubmission, 0);
@@ -668,16 +886,16 @@ namespace chim {
                 if (ack) {
                     shorten(requestStart, *ack);
                     result.turnRevision = ack->revision;
-                    memberLog.write("chat_request_accepted", fields + attemptField + " http_status=" + std::to_string(response->status) +
+                    memberLog.write("chat_request_accepted", fields + attemptField + " http_status=" + std::to_string(response.status) +
                                                             " turn_revision=" + std::to_string(ack->revision) + " status=" + ack->status);
                 } else {
                     ackMismatch = true;
-                    memberLog.write("chat_request_ack_mismatch", fields + attemptField + " http_status=" + std::to_string(response->status));
+                    memberLog.write("chat_request_ack_mismatch", fields + attemptField + " http_status=" + std::to_string(response.status));
                 }
                 break;
             }
-            if (response && !transientStatus(response->status)) {
-                const auto doc = parseBoundedJson(response->body);
+            if (response.status != 0 && !transientStatus(response.status)) {
+                const auto doc = parseBoundedJson(response.body);
                 if (doc.is_object()) {
                     const auto error = doc.find("error");
                     if (error != doc.end() && error->is_object()) {
@@ -686,19 +904,19 @@ namespace chim {
                         result.detail = safeCode(stringMember(doc, "error"));
                     }
                 }
-                if (response->status == 429) {
+                if (response.status == 429) {
                     result.outcome = "refused_rate";
-                } else if (response->status == 409) {
+                } else if (response.status == 409) {
                     result.outcome = "refused_stale";
                 } else {
                     result.outcome = "refused";
                 }
-                memberLog.write("chat_request_refused", fields + attemptField + " http_status=" + std::to_string(response->status));
+                memberLog.write("chat_request_refused", fields + attemptField + " http_status=" + std::to_string(response.status));
                 settle();
                 return;
             }
             memberLog.write("chat_request_failed", fields + attemptField +
-                                                  (response ? " http_status=" + std::to_string(response->status) : " error=" + httplib::to_string(response.error())));
+                                                  (response.status != 0 ? " http_status=" + std::to_string(response.status) : " error=" + httplib::to_string(response.error)));
             if (attempt == MAX_POSTS || deadline - std::chrono::steady_clock::now() < POST_BACKOFF + std::chrono::milliseconds(200)) {
                 break;
             }
@@ -722,6 +940,9 @@ namespace chim {
             } else if (ackMismatch) {
                 result.outcome = "failed";
                 result.detail = "invalid_ack";
+            } else if (ackTooLarge) {
+                result.outcome = "failed";
+                result.detail = "response_too_large";
             } else {
                 result.outcome = "unreachable";
             }
@@ -745,8 +966,16 @@ namespace chim {
         if (!cancelled(id)) {
             outcome = terminalOutcome(*ack, detail);
         }
+        bool narratorAttempted = false;
         bool pollFailureLogged = false;
         bool pollMismatchLogged = false;
+        bool responseTooLarge = false;
+        std::optional<ProgressiveNarrationView> roleState;
+        // An oversized turn or line list is a definite refusal: polling stops once instead of retrying to the deadline.
+        const auto refuseTooLarge = [&](const char* argResource) {
+            responseTooLarge = true;
+            memberLog.write("chat_poll_response_too_large", fields + " resource=" + argResource + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+        };
         while (outcome.empty()) {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(turnDeadline - std::chrono::steady_clock::now());
             if (waitCancelled(id, (std::max)(std::chrono::milliseconds(0), (std::min)(POLL_INTERVAL, left)))) {
@@ -756,16 +985,19 @@ namespace chim {
                 break;
             }
             const auto pollStart = std::chrono::steady_clock::now();
-            auto       client = makeApiClient(memberApiBase, boundedTimeout(turnDeadline, POLL_TIMEOUT));
-            const auto response = client.Get("/api/v1/dialogue/turns/" + id);
-            if (!response || response->status != 200) {
+            const auto response = getTurnResource(memberApiBase, boundedTimeout(turnDeadline, POLL_TIMEOUT), "/api/v1/dialogue/turns/" + id);
+            if (response.tooLarge) {
+                refuseTooLarge("turn");
+                break;
+            }
+            if (response.status != 200) {
                 if (!pollFailureLogged) {
                     pollFailureLogged = true;
-                    memberLog.write("chat_poll_failed", fields + (response ? " http_status=" + std::to_string(response->status) : " error=" + httplib::to_string(response.error())));
+                    memberLog.write("chat_poll_failed", fields + (response.status != 0 ? " http_status=" + std::to_string(response.status) : " error=" + httplib::to_string(response.error)));
                 }
                 continue;
             }
-            auto view = readTurn(parseBoundedJson(response->body), argSubmission, result.turnRevision);
+            auto view = readTurn(parseBoundedJson(response.body), argSubmission, result.turnRevision);
             if (!view) {
                 if (!pollMismatchLogged) {
                     pollMismatchLogged = true;
@@ -773,43 +1005,117 @@ namespace chim {
                 }
                 continue;
             }
-            if (view->progressive && view->status == "ready") {
-                const auto linesResponse = client.Get("/api/v1/dialogue/turns/" + id + "/speeches");
-                if (!linesResponse || linesResponse->status != 200) {
+            if (view->progressive && (view->status == "ready" || (view->roleNarration && view->status == "generating"))) {
+                const auto linesResponse = getTurnResource(memberApiBase, boundedTimeout(turnDeadline, POLL_TIMEOUT), "/api/v1/dialogue/turns/" + id + "/speeches");
+                if (linesResponse.tooLarge) {
+                    refuseTooLarge("speeches");
+                    break;
+                }
+                if (linesResponse.status != 200) {
                     continue;
                 }
-                const auto list = parseBoundedJson(linesResponse->body);
+                const auto list = parseBoundedJson(linesResponse.body);
                 if (!list.is_object() || !list.contains("turn") || !list.contains("speeches") ||
-                    !list["speeches"].is_array() || list["speeches"].empty() || list["speeches"].size() > 8 ||
-                    !list.contains("generation_complete") || list["generation_complete"] != true) {
+                    !list["speeches"].is_array() || list["speeches"].size() > 8 ||
+                    !list.contains("generation_complete") || !list["generation_complete"].is_boolean()) {
                     continue;
                 }
                 const auto confirmed = readTurn(list["turn"], argSubmission, result.turnRevision);
-                if (!confirmed || !confirmed->progressive || confirmed->status != "ready") {
+                if (!confirmed || !confirmed->progressive) {
                     continue;
                 }
+                if (confirmed->roleNarration) {
+                    auto roles = readProgressiveNarration(linesResponse.body, roleState ? &*roleState : nullptr);
+                    if (!roles) { continue; }
+                    roleState = std::move(roles);
+                    *view = *confirmed;
+                    if (!roleState->complete) { continue; }
+                } else if (roleState) {
+                    continue; // A role-aware turn cannot downgrade to untagged plain speech.
+                }
+                if (confirmed->status != "ready" || list["generation_complete"] != true || list["speeches"].empty()) { continue; }
                 bool allSpoken = true;
+                bool validReceipts = true;
+                std::string failedReason;
                 std::vector<std::string> ids;
                 for (const auto& line : list["speeches"]) {
                     const auto* speechId = line.is_object() ? stringMember(line, "speech_id") : nullptr;
                     const auto receipt = line.is_object() ? line.find("delivery") : line.end();
                     if (!speechId || !validSpeechId(*speechId) || std::find(ids.begin(), ids.end(), *speechId) != ids.end() ||
-                        receipt == line.end() || !receipt->is_object()) {
+                        receipt == line.end()) {
+                        validReceipts = false;
+                        break;
+                    }
+                    ids.push_back(*speechId);
+                    if (receipt->is_null()) {
                         allSpoken = false;
+                        continue;
+                    }
+                    if (!receipt->is_object()) {
+                        validReceipts = false;
                         break;
                     }
                     const auto* deliveredId = stringMember(*receipt, "speech_id");
                     const auto* deliveredTurn = stringMember(*receipt, "turn_id");
                     const auto* deliveredStatus = stringMember(*receipt, "status");
                     if (!deliveredId || *deliveredId != *speechId || !deliveredTurn || *deliveredTurn != id ||
-                        !deliveredStatus || *deliveredStatus != "spoken") {
-                        allSpoken = false;
+                        !deliveredStatus || (*deliveredStatus != "spoken" && *deliveredStatus != "not_spoken")) {
+                        validReceipts = false;
                         break;
                     }
-                    ids.push_back(*speechId);
+                    if (*deliveredStatus == "not_spoken") {
+                        const auto* reason = stringMember(*receipt, "reason");
+                        if (!reason || !validDeliveryReason(*reason)) {
+                            validReceipts = false;
+                            break;
+                        }
+                        allSpoken = false;
+                        if (failedReason.empty()) {
+                            failedReason = *reason;
+                        }
+                    }
                 }
-                if (allSpoken) {
+                // A correlated failed line is terminal; missing receipts remain pending and malformed lists confer no outcome.
+                if (validReceipts && !failedReason.empty()) {
+                    view->speechStatus = "not_spoken";
+                    view->speechReason = failedReason;
+                } else if (validReceipts && allSpoken) {
                     view->speechStatus = "spoken";
+                }
+            }
+            if (argSubmission.narrator && !narratorAttempted && view->status == "ready" && view->presentation.empty()
+                && !view->narratorText.empty() && !cancelled(id)) {
+                narratorAttempted = true; // Never submit the text twice, even if the presentation receipt is lost.
+                const TurnFences fences{id, ctx.instanceId, ctx.revision, result.turnRevision};
+                const auto shown = memberNarratorPresenter ? memberNarratorPresenter->presentNarratorTurn(fences, *argSubmission.narrator,
+                    view->narratorSpeaker, view->narratorText, turnDeadline, std::chrono::milliseconds(1000))
+                    : PresentOutcome{false, false, "INTERNAL_ERROR"};
+                if (!shown.unknown) {
+                    json report = {{"game_instance_id", ctx.instanceId}, {"context_revision", ctx.revision},
+                        {"turn_revision", result.turnRevision}, {"outcome", shown.presented ? "presented" : "not_presented"}};
+                    if (!shown.presented) { report["reason"] = shown.reason; }
+                    const auto body = dumpJson(report);
+                    for (int attempt = 0; attempt < MAX_POSTS && !memberStopping; ++attempt) {
+                        // The receipt echoes the whole turn; an oversized one ends the reports and the poll reads the stored turn.
+                        const auto receipt = postTurnRequest(memberApiBase, std::chrono::milliseconds(1000),
+                            "/api/v1/game/dialogue/turns/" + id + "/presentation", body);
+                        if (receipt.tooLarge) {
+                            memberLog.write("chat_presentation_response_too_large", fields + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+                            break;
+                        }
+                        if (receipt.status == 200) {
+                            const auto doc = parseBoundedJson(receipt.body);
+                            const auto echoed = doc.is_object() ? doc.find("turn") : doc.end();
+                            if (echoed != doc.end()) {
+                                const auto confirmed = readTurn(*echoed, argSubmission, result.turnRevision);
+                                if (confirmed && confirmed->presentation == (shown.presented ? "presented" : "not_presented")
+                                    && (shown.presented || confirmed->presentationReason == shown.reason)) {
+                                    *view = *confirmed;break;
+                                }
+                            }
+                        }
+                        if (receipt.status != 0 && !transientStatus(receipt.status)) { break; }
+                    }
                 }
             }
             shorten(pollStart, *view);
@@ -818,6 +1124,13 @@ namespace chim {
 
         if (cancelRequested(id) && outcome.empty()) {
             result.outcome = "cancelled";
+            if (!memberStopping) {
+                sendCancel(argSubmission);
+            }
+        } else if (responseTooLarge) {
+            // The server may still hold the turn, so it is cancelled best-effort like a timeout.
+            result.outcome = "failed";
+            result.detail = "response_too_large";
             if (!memberStopping) {
                 sendCancel(argSubmission);
             }
@@ -848,12 +1161,17 @@ namespace chim {
         });
         const auto deadline = std::chrono::steady_clock::now() + CANCEL_BUDGET;
         for (int attempt = 1; attempt <= MAX_POSTS; ++attempt) {
-            auto       client = makeApiClient(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT));
-            const auto response = client.Post(CANCEL_PATH, serialized, "application/json");
+            // The acknowledgement echoes the whole turn, so it is read with the turn limit.
+            const auto response = postTurnRequest(memberApiBase, boundedTimeout(deadline, HTTP_MAX_TIMEOUT), CANCEL_PATH, serialized);
             const auto attemptField = " attempt=" + std::to_string(attempt);
-            if (response && !transientStatus(response->status)) {
-                const auto doc = parseBoundedJson(response->body);
-                if (response->status == 200) {
+            if (response.tooLarge) {
+                // A definite refusal of the receipt, not a confirmation; the same bytes would bring back the same answer.
+                memberLog.write("chat_cancel_response_too_large", fields + attemptField + " limit_bytes=" + std::to_string(MAX_TURN_RESPONSE_BYTES));
+                return;
+            }
+            if (response.status != 0 && !transientStatus(response.status)) {
+                const auto doc = parseBoundedJson(response.body);
+                if (response.status == 200) {
                     // Logged as cancelled only when the server confirms this exact turn.
                     const auto  confirmed = doc.is_object() ? doc.find("cancelled") : doc.end();
                     const auto  turn = doc.is_object() ? doc.find("turn") : doc.end();
@@ -864,12 +1182,12 @@ namespace chim {
                         fields + attemptField + " http_status=200" + (previous.empty() ? std::string() : " previous_status=" + previous));
                 } else {
                     const auto code = doc.is_object() ? safeCode(stringMember(doc, "error")) : std::string();
-                    memberLog.write("chat_cancel_refused", fields + attemptField + " http_status=" + std::to_string(response->status) + (code.empty() ? std::string() : " error=" + code));
+                    memberLog.write("chat_cancel_refused", fields + attemptField + " http_status=" + std::to_string(response.status) + (code.empty() ? std::string() : " error=" + code));
                 }
                 return;
             }
             memberLog.write("chat_cancel_failed", fields + attemptField +
-                                                 (response ? " http_status=" + std::to_string(response->status) : " error=" + httplib::to_string(response.error())));
+                                                 (response.status != 0 ? " http_status=" + std::to_string(response.status) : " error=" + httplib::to_string(response.error)));
             if (attempt == MAX_POSTS || deadline - std::chrono::steady_clock::now() < POST_BACKOFF + std::chrono::milliseconds(200)) {
                 return;
             }

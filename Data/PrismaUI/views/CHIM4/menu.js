@@ -4,6 +4,8 @@
  * Native -> web: window.chim4MenuRender(json) with a complete snapshot
  *   { revision, session, visible, version, message, canOpenChat,
  *     recent: [{ role: "npc" | "player", speaker, text }], recentTruncated,
+ *     recentDeferred (optional, only true: this session's Recent was left out so
+ *                     a ready History page fits; keep the Recent already shown),
  *     npc: { target: { status, name, plugin, localFormId },
  *            state, reason, request, details | null },
  *     settings: { state, reason, request, scope: "global" | "npc",
@@ -25,6 +27,9 @@
  * opened on and what the server answered for them. This view only shows that
  * state and asks native to act. It never talks to the network, stores data,
  * names a target. Explicit npc_custom_save adds only Custom text and the current detailsRequest token.
+ * Additive npc.customEdit.scope (an opaque key of a ready view's exact server scope) and uncertainRevision
+ * (an earlier save of that scope whose outcome is unknown) stay native-owned; the page uses scope only to
+ * keep the latest local Custom draft while this page exists.
  * Identity and saved profile revision stay native-owned. The subpages are
  * local navigation: a new menu session always starts on the main page.
  * NPC Details are requested each time the subpage opens or Try again is
@@ -63,6 +68,13 @@
     var MAX_NPC_TRUNCATED = 64;
     var NPC_TARGETS = ['none', 'not_allowed', 'dynamic', 'unsupported', 'ok'];
     var NPC_STATES = ['idle', 'loading', 'ready', 'unavailable', 'stale', 'offline', 'unknown'];
+    // Custom Save or Clear reasons for an attempt native refused before sending, with its recovery.
+    var CUSTOM_NOT_SENT = {
+        not_submitted: 'The save could not start. Reload, then try again.',
+        not_sent_no_worker: 'Custom saving is unavailable in this game session.',
+        not_sent_read_only: 'This Custom is read-only now. Reload to read the current saved text.',
+        not_sent_target: 'This NPC is no longer the menu target. Reopen the menu on them to try again.'
+    };
     var GOAL_STATUSES = ['active', 'completed', 'abandoned'];
     var VOICE_TEXT = {
         assigned: 'Own voice assigned',
@@ -132,6 +144,7 @@
         menu: document.getElementById('menu'),
         close: document.getElementById('menu-close'),
         chat: document.getElementById('menu-chat'),
+        narrators: document.getElementById('menu-narrators'),
         recent: document.getElementById('menu-recent'),
         main: document.getElementById('menu-main'),
         recentPage: document.getElementById('recent-page'),
@@ -177,6 +190,12 @@
         customClear: document.getElementById('npc-custom-clear'),
         customReload: document.getElementById('npc-custom-reload'),
         customStatus: document.getElementById('npc-custom-status'),
+        customSaved: document.getElementById('npc-custom-saved'),
+        customDiscard: document.getElementById('npc-custom-discard'),
+        draft: document.getElementById('npc-draft'),
+        draftText: document.getElementById('npc-draft-text'),
+        draftHelp: document.getElementById('npc-draft-help'),
+        draftDiscard: document.getElementById('npc-draft-discard'),
         npcPreset: document.getElementById('npc-preset'),
         npcVoice: document.getElementById('npc-voice'),
         npcRetry: document.getElementById('npc-retry'),
@@ -257,8 +276,18 @@
     var diaryPending = false;
     var diaryTimer = 0;
     var diaryNotice = '';
+    // The Learned or Diaries paging button pressed while it had focus. As historyHeld, it stays
+    // focusable but inert (aria-disabled) while its read runs, and still when that read leaves it
+    // unavailable, until focus moves elsewhere; a second Enter then cannot fall through to Back.
+    var learnedHeld = null;
+    var diaryHeld = null;
     var page = 'main';           // 'main', 'recent', 'npc', 'settings' or 'history'; local navigation only
     var recentKey = null;        // the recent lines the list was built from
+    // The visible session whose full Recent was last accepted (0 for none). A recentDeferred
+    // snapshot keeps state.recent only for that session; otherwise Recent is shown as missing.
+    var recentSession = 0;
+    var recentMissing = false;
+    var recentEmptyText = null;  // the page's own empty Recent text, restored after a missing state
 
     var pendingAction = '';      // action sent and not yet answered by native
     var pendingTimer = 0;
@@ -280,6 +309,22 @@
     var customTimer = 0;
     var customSentAfter = 0;
     var customLastResult = 0;
+    // The latest local Custom draft, kept across Reload, failed reads and menu close/reopen while this page
+    // exists: {bind, plugin, localFormId, text}. bind is native's scope with the persistent reference, so
+    // the draft returns to the editor only in exactly that scope; any other view leaves it dormant.
+    var customStash = null;
+    var customRestored = false;    // the editor shows the kept draft, not the saved text
+    var customAwaiting = false;    // the page stopped waiting, but the last send's result may still arrive
+    var customDoubt = null;        // {bind, revision}: the latest unknown save native reported for a ready view
+    var customSettled = false;     // this view ended that report at a higher saved revision
+    var customReloadFocus = false; // Reload was pressed; focus follows its answer
+    var customDropped = false;     // a confirmed discard during a sent Save or Clear: the editor text is no draft
+    var customUnsent = false;      // native refused the last Save or Clear before sending it
+    // Back, Esc or Close that would lose a Custom draft first only warns. discardAction is the
+    // warned action; discardReleased is false until a key held at the warning is let go.
+    var discardAction = '';
+    var discardReleased = false;
+    var heldKey = '';
     var activationDraft = null;
     var activationDraftKey = '';
     var activationShownAfter = -1;
@@ -354,13 +399,17 @@
 
     // Accepts only validated startup codes and closed native reasons; omission is an older build.
     // Reject contradictory metadata so unavailable state cannot look like a working shortcut.
-    function normalizeControls(value) {
+    function normalizeControls(value, voiceValue, manualValue) {
         if (value === undefined) { return null; }
         if (!isObject(value) || Object.keys(value).length !== 2) { return false; }
+        if (Object.keys(value).some(function (key) { return ['chat', 'menu'].indexOf(key) === -1; })) { return false; }
         var result = {};
-        var names = ['chat', 'menu'];
+        var names = voiceValue === undefined ? ['chat', 'menu'] : ['chat', 'menu', 'voice'];
+        if (manualValue !== undefined) { names.push('manual'); }
         for (var i = 0; i < names.length; i++) {
             var b = value[names[i]];
+            if (names[i] === 'voice') { b = voiceValue; }
+            else if (names[i] === 'manual') { b = manualValue; }
             if (!isObject(b) || Object.keys(b).length !== 4 || ['ini', 'default'].indexOf(b.source) === -1
                 || ['bound', 'unbound', 'invalid', 'collision'].indexOf(b.reason) === -1
                 || !Number.isInteger(b.effective) || b.effective < 0 || b.effective > 255
@@ -368,12 +417,19 @@
             if ((b.reason === 'invalid') !== (b.configured === null)
                 || (b.reason === 'bound' ? b.effective < 1 || b.effective !== b.configured : b.effective !== 0)
                 || (b.reason === 'unbound' && b.configured !== 0 && b.configured !== -1)
-                || (b.reason === 'collision' && (names[i] !== 'menu' || b.configured < 1))
-                || (b.source === 'default' && b.configured !== (i === 0 ? 66 : 67))) { return false; }
+                || (b.reason === 'collision' && (names[i] === 'chat' || b.configured < 1))
+                || (b.source === 'default' && b.configured !== ({chat: 66, menu: 67, voice: 0, manual: 0}[names[i]]))) { return false; }
             result[names[i]] = {configured: b.configured, effective: b.effective, source: b.source, reason: b.reason};
         }
         if (result.menu.reason === 'collision' && (result.chat.effective === 0 || result.chat.effective !== result.menu.configured)) { return false; }
         if (result.chat.effective !== 0 && result.chat.effective === result.menu.effective) { return false; }
+        if (result.voice && ((result.voice.reason === 'collision' && result.voice.configured !== result.chat.effective && result.voice.configured !== result.menu.effective)
+            || (result.voice.effective !== 0 && (result.voice.effective === result.chat.effective || result.voice.effective === result.menu.effective)))) { return false; }
+        if (result.manual) {
+            var higher = [result.chat.effective, result.menu.effective, result.voice ? result.voice.effective : 0];
+            if ((result.manual.reason === 'collision' && higher.indexOf(result.manual.configured) === -1)
+                || (result.manual.effective !== 0 && higher.indexOf(result.manual.effective) !== -1)) { return false; }
+        }
         return result;
     }
 
@@ -399,8 +455,9 @@
         if (['unsupported', 'not_configured', 'invalid_url', 'worker_unavailable', 'ready', 'opening', 'opened', 'open_failed'].indexOf(browser) === -1) {
             return null;
         }
-        var controls = normalizeControls(data.controls);
+        var controls = normalizeControls(data.controls, data.voiceControl, data.manualActivationControl);
         if (controls === false) { return null; }
+        if (data.activationEntry !== undefined && typeof data.activationEntry !== 'boolean') { return null; }
         var recent = normalizeRecent(data.recent);
         if (!recent) {
             return null;
@@ -422,6 +479,12 @@
         if (!diary) { return null; }
         var history = normalizeHistoryPage(data.history);
         if (!history) {
+            return null;
+        }
+        // Native defers Recent only for a visible session showing a ready History page, and then
+        // sends no lines; any other use of the marker is malformed. Absent keeps full snapshots.
+        if (data.recentDeferred !== undefined && (data.recentDeferred !== true || !data.visible || recent.length !== 0
+                || data.recentTruncated === true || history.state !== 'ready')) {
             return null;
         }
         // An older native without the field has no status bar.
@@ -449,8 +512,10 @@
             canOpenChat: data.canOpenChat,
             browser: browser,
             controls: controls,
+            activationEntry: data.activationEntry === true,
             recent: recent,
             recentTruncated: data.recentTruncated === true,
+            recentDeferred: data.recentDeferred === true,
             npc: npc,
             settings: settings,
             history: history,
@@ -625,6 +690,16 @@
         var customEdit = npc.customEdit;
         if (customEdit === undefined) { customEdit = { state: 'unavailable', reason: 'unsupported', request: 0 }; }
         if (!isObject(customEdit) || NPC_STATES.indexOf(customEdit.state) === -1 || !isText(customEdit.reason, 64) || !isCount(customEdit.request)) { return null; }
+        // An older native sends neither additive field; a newer one sends both. Scope is '' or 32 lower-case
+        // hex characters, and only a ready, scoped view can report an unknown save. A scope is used only
+        // with ready details.
+        if ((customEdit.scope === undefined) !== (customEdit.uncertainRevision === undefined)) { return null; }
+        var customScope = customEdit.scope === undefined ? '' : customEdit.scope;
+        var uncertainRevision = customEdit.uncertainRevision === undefined ? 0 : customEdit.uncertainRevision;
+        if (typeof customScope !== 'string' || (customScope !== '' && !/^[0-9a-f]{32}$/.test(customScope)) || !isCount(uncertainRevision) ||
+                (uncertainRevision > 0 && (customScope === '' || npc.state !== 'ready'))) { return null; }
+        customEdit = { state: customEdit.state, reason: customEdit.reason, request: customEdit.request,
+            scope: npc.state === 'ready' ? customScope : '', uncertainRevision: uncertainRevision };
         var activation = npc.activation;
         if (activation === undefined) {
             activation = { state: 'unavailable', reason: 'unsupported', request: 0, value: null };
@@ -990,7 +1065,7 @@
     // Rebuilds the line list only when its lines changed, so a repeated
     // snapshot keeps the scroll position. Text is set with textContent only.
     function renderRecent() {
-        var key = JSON.stringify([state.recent, state.recentTruncated]);
+        var key = JSON.stringify([state.recent, state.recentTruncated, recentMissing]);
         if (key === recentKey) {
             return;
         }
@@ -1017,6 +1092,13 @@
         var empty = state.recent.length === 0;
         el.recentList.hidden = empty;
         el.recentEmpty.hidden = !empty;
+        // Deferred Recent this page never received is not the same as no recent conversation.
+        if (recentEmptyText === null) {
+            recentEmptyText = el.recentEmpty.textContent;
+        }
+        el.recentEmpty.textContent = recentMissing
+            ? 'Recent conversation could not be shown with this History page. Close and reopen the menu to see it.'
+            : recentEmptyText;
         el.recentTruncated.hidden = empty || !state.recentTruncated;
         el.recentList.scrollTop = scroll;
     }
@@ -1164,31 +1246,76 @@
 
     // Rebuilds the NPC Details subpage only when what it shows changed, so a
     // repeated snapshot keeps the scroll position. Text uses textContent only.
+    // Native's scope of this ready view with the captured persistent reference, or '' when there is none
+    // (no ready details, or an older native that sends no scope).
+    function customBind() {
+        var d = state.npc.details, result = state.npc.customEdit, t = state.npc.target;
+        return state.visible && d && result && result.scope ? JSON.stringify([result.scope, t.plugin, t.localFormId]) : '';
+    }
+
     // Keeps a draft only for the exact session and details view. Failed saves never advance its revision.
+    // The latest local draft is also kept for native's exact scope: a later view of that scope (Reload,
+    // reopening the menu) puts it back in the editor beside the current saved text, and other views never
+    // receive it. An unknown earlier save is native's report; equal text or revision never ends it here.
     function renderCustom() {
         var d = state.npc.details;
+        var result = state.npc.customEdit;
+        var t = state.npc.target;
         var key = state.visible && d ? JSON.stringify([state.session, state.npc.request, d.plugin, d.localFormId]) : '';
+        var bind = customBind();
         if (key !== customKey) {
             customKey = key;
+            discardAction = '';
             if (customTimer) { clearTimeout(customTimer); customTimer = 0; }
             customPending = false; customBlocked = false; customNotice = ''; customLastResult = 0;
+            customAwaiting = false; customSettled = false; customDropped = false; customUnsent = false;
             el.customEdit.value = d && key ? d.custom : '';
             customBaseline = el.customEdit.value;
+            var kept = bind !== '' && !!customStash && customStash.bind === bind;
+            customRestored = kept && customStash.text !== customBaseline;
+            if (kept && !customRestored) { customStash = null; }
+            if (customRestored) { el.customEdit.value = customStash.text; }
         }
-        var result = state.npc.customEdit;
+        // Only a ready view of the same scope at a higher saved revision shows that the reported save ended.
+        if (bind) {
+            if (result.uncertainRevision > 0) {
+                customDoubt = { bind: bind, revision: result.uncertainRevision };
+            } else if (customDoubt && customDoubt.bind === bind) {
+                if (d.profileRevision > customDoubt.revision) { customSettled = true; }
+                customDoubt = null;
+            }
+        }
+        var doubt = bind !== '' && result.uncertainRevision > 0;
         if (result && result.request > customLastResult && result.state !== 'loading') {
             customLastResult = result.request;
-            if (customPending && result.request > customSentAfter) {
+            // A result that arrives after the page stopped waiting still answers that one send.
+            if ((customPending || customAwaiting) && result.request > customSentAfter) {
                 if (customTimer) { clearTimeout(customTimer); customTimer = 0; }
-                customPending = false;
+                var late = customAwaiting;
+                customPending = false; customAwaiting = false;
                 if (result.state === 'ready' && d) {
-                    el.customEdit.value = d.custom; customBaseline = el.customEdit.value;
-                    customNotice = d.custom === '' ? 'Custom cleared.' : 'Custom saved.';
+                    el.customEdit.value = d.custom; customBaseline = el.customEdit.value; discardAction = '';
+                    customBlocked = false; customRestored = false; customDropped = false;
+                    customNotice = (d.custom === '' ? 'Custom cleared' : 'Custom saved') + (late ? ' after a delay.' : '.');
+                } else if (CUSTOM_NOT_SENT.hasOwnProperty(result.reason)) {
+                    // Nothing reached the server, so this attempt leaves no unknown save and the editor stays open.
+                    // A draft discarded while it was sent stays discarded; new typing is a draft again.
+                    // Only editor text that still differs from the saved text is reported as a kept draft.
+                    customBlocked = false; customUnsent = true;
+                    var unsentNote = dropCustomText() && el.customEdit.value !== customBaseline ? ' Your draft is kept.' : '';
+                    customNotice = 'Not sent: this attempt was not saved.' + unsentNote + ' ' + CUSTOM_NOT_SENT[result.reason];
+                    customDropped = false;
                 } else {
                     customBlocked = true;
-                    customNotice = result.reason === 'revision_conflict'
-                        ? 'Changed elsewhere. Your draft is kept. Copy it before reloading and reconciling.'
-                        : 'Save not confirmed. Your draft is kept. Reload and reconcile before saving again.';
+                    var keptNote = dropCustomText();
+                    if (result.reason === 'revision_conflict') {
+                        customNotice = bind ? 'Not saved: the saved text changed first.' + keptNote + ' Reload to read the current saved text.'
+                            : keptNote ? 'Changed elsewhere. Your draft is kept. Copy it before reloading and reconciling.'
+                                : 'Changed elsewhere. Reload and reconcile before saving again.';
+                    } else {
+                        customNotice = bind ? 'Save not confirmed and may still finish.' + keptNote + ' Reload to compare before saving again.'
+                            : 'Save not confirmed.' + keptNote + ' Reload and reconcile before saving again.';
+                    }
                 }
             }
         }
@@ -1198,15 +1325,75 @@
         var enabled = page === 'npc' && !pendingAction && npcReady() && !absent && !truncated && supported && hasBridge() && state.visible;
         el.customEdit.readOnly = !enabled || customPending || customBlocked;
         var text = el.customEdit.value;
+        var dirty = key !== '' && text !== customBaseline;
         var valid = Array.from(text).length <= 4000 && text.indexOf('\0') === -1 && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
-        el.customSave.disabled = !enabled || customPending || customBlocked || !valid || text === customBaseline;
-        el.customClear.disabled = !enabled || customPending || customBlocked || !d || d.custom === '';
-        el.customReload.disabled = !state.visible || !hasBridge() || detailsPending || (result && result.state === 'loading');
+        // After a refusal before sending, this view's saved state is stale, so Save and Clear wait for Reload or a new view.
+        el.customSave.disabled = !enabled || customPending || customBlocked || customUnsent || !valid || text === customBaseline;
+        el.customClear.disabled = !enabled || customPending || customBlocked || customUnsent || !d || d.custom === '';
+        el.customReload.disabled = !state.visible || !hasBridge() || detailsPending || customPending || (result && result.state === 'loading');
+        el.customDiscard.hidden = !(dirty && !customPending && state.visible);
+        el.customDiscard.disabled = el.customDiscard.hidden;
+        // The saved text is shown apart from a kept draft only while this view's read is the latest.
+        el.customSaved.hidden = !(dirty && !customPending && !customBlocked && (customRestored || doubt || customSettled));
+        var message = !valid ? 'Use at most 4000 characters, without NUL or invalid Unicode.'
+            : doubt ? (dirty ? 'An earlier save may still finish and change the saved text. Compare it with your draft; saving now may conflict with that save.'
+                : 'An earlier save may still finish and change this saved text. Reload later to compare.')
+            : customSettled ? (dirty ? 'The earlier save is no longer pending. Compare the current saved text with your draft.'
+                : 'The earlier save is no longer pending. This is the current saved text.')
+            : dirty ? (customRestored ? 'Your kept draft is not saved. The current saved text is shown above it.' : 'Draft — not saved.') : '';
         el.customStatus.textContent = absent ? 'Read-only: this NPC has no saved authored profile.'
             : truncated ? 'Read-only: these notes were shortened for display. Edit the full text in the web editor.'
             : !supported ? 'Custom editing is unavailable with this client.'
-            : customPending ? 'Saving Custom…' : customNotice || (!valid ? 'Use at most 4000 characters, without NUL or invalid Unicode.'
-            : text !== customBaseline ? 'Draft — not saved.' : '');
+            : customPending ? 'Saving Custom…' : customNotice ? customNotice + (doubt && !customBlocked ? ' An earlier save may still finish.' : '') : message;
+        // An unconfirmed or conflicting save is a warning; draft, validation and read-only notes stay plain.
+        el.customStatus.setAttribute('data-kind', !absent && !truncated && supported && !customPending && (customBlocked || customUnsent || doubt) ? 'warning' : 'info');
+        // The latest draft of this scope replaces the kept one; returning to the saved text drops it.
+        if (bind) {
+            if (dirty && !customDropped) {
+                customStash = { bind: bind, plugin: t.plugin, localFormId: t.localFormId, text: text };
+            } else if (customStash && customStash.bind === bind) {
+                customStash = null; customRestored = false;
+            }
+        }
+        renderCustomCopy(bind);
+    }
+
+    // A kept draft that is not in the editor (details still loading or unreadable, or kept from another
+    // scope of this NPC) stays copyable as read-only text and is never shown as saved details.
+    function renderCustomCopy(bind) {
+        var t = state.npc.target;
+        var here = !!customStash && t.status === 'ok' && customStash.plugin === t.plugin && customStash.localFormId === t.localFormId;
+        var ready = npcReady();
+        var shown = page === 'npc' && state.visible && here && (!ready || customStash.bind !== bind);
+        el.draft.hidden = !shown;
+        el.draftDiscard.disabled = !shown;
+        if (!shown) {
+            el.draftText.value = '';
+            el.draftHelp.textContent = '';
+            return;
+        }
+        if (el.draftText.value !== customStash.text) { el.draftText.value = customStash.text; }
+        var unsure = !!customDoubt && customDoubt.bind === customStash.bind;
+        el.draftHelp.textContent = ready ? 'Kept from an earlier game state, so it is not in the editor below. Select the text to copy it.'
+            : (unsure ? 'An earlier save may still finish. ' : '') + 'Kept on this page while saved details cannot be shown. Select the text to copy it.';
+    }
+
+    // An explicit discard drops only the local draft and shows the saved text again; native keeps any
+    // unknown earlier save. During a sent Save or Clear the editor keeps the sent text until its answer,
+    // but that text is never kept as a draft again in this view.
+    function discardCustomDraft() {
+        customStash = null;
+        customRestored = false;
+        if (customKey !== '' && customPending) { customDropped = true; }
+        if (customKey !== '' && !customPending) { el.customEdit.value = customBaseline; }
+    }
+
+    // Ends a sent Save or Clear without confirmation. Returns the notice's kept-draft sentence, or '' when
+    // the draft was discarded while it was sent; then the editor shows the saved text again.
+    function dropCustomText() {
+        if (!customDropped) { return ' Your draft is kept.'; }
+        el.customEdit.value = customBaseline;
+        return '';
     }
 
     // Explicit Save/Clear only. A lost response blocks retries until a fresh view is reconciled.
@@ -1216,17 +1403,47 @@
         var payload = JSON.stringify({action: 'npc_custom_save', session: state.session, detailsRequest: state.npc.request,
             custom: clear ? '' : el.customEdit.value});
         customPending = true; customSentAfter = state.npc.customEdit ? state.npc.customEdit.request : 0;
-        customNotice = '';
+        customNotice = ''; customAwaiting = false; customUnsent = false;
         customTimer = setTimeout(function () {
-            customTimer = 0; customPending = false; customBlocked = true;
-            customNotice = 'Save outcome unknown. Your draft is kept. Reload and reconcile before saving again.';
+            customTimer = 0; customPending = false; customBlocked = true; customAwaiting = true;
+            var keptNote = dropCustomText();
+            customNotice = customBind() ? 'Save outcome unknown; it may still finish.' + keptNote + ' Reload to compare before saving again.'
+                : 'Save outcome unknown.' + keptNote + ' Reload and reconcile before saving again.';
             renderCustom();
         }, 6500);
         try { window.chim4MenuCommand(payload); } catch (e) {
             clearTimeout(customTimer); customTimer = 0; customPending = false; customBlocked = true;
-            customNotice = 'Save not confirmed. Reload and reconcile before saving again.';
+            customNotice = customBind() ? 'Save not confirmed. Your draft is kept. Reload to compare before saving again.'
+                : 'Save not confirmed. Reload and reconcile before saving again.';
         }
         renderCustom();
+    }
+
+    // Returns true when an intentional Back, Esc or Close must stay to protect the exact-session
+    // Custom draft, as Reload does. The first press warns; only a separate later press of the same
+    // action discards the local draft. Repeats, double clicks and a still-held key never count as that press.
+    function keepCustomDraft(action, repeat) {
+        var draft = customKey !== '' && !customDropped && (customBlocked || el.customEdit.value !== customBaseline);
+        if ((page !== 'npc' && page !== 'learned') || !draft) {
+            discardAction = '';
+            return false;
+        }
+        if (discardAction === action && discardReleased && !repeat) {
+            discardAction = '';
+            discardCustomDraft();
+            return false;
+        }
+        if (discardAction !== action) {
+            discardAction = action;
+            discardReleased = heldKey === '';
+        }
+        updateControls();
+        return true;
+    }
+
+    // Edits and explicit Save, Clear or Reload end the warning, so a later Back, Esc or Close warns again.
+    function endDiscardWarning() {
+        if (discardAction) { discardAction = ''; updateControls(); }
     }
 
     // Only a newer answer to this explicit view request is shown; personal prose stays inert text.
@@ -1240,6 +1457,8 @@
         el.diaryEntry.textContent = a && a.status === 'ready' ? a.text : '';
         var message = diaryNotice || (diaryPending || d.state === 'loading' ? 'Reading saved diary…'
             : d.reason === 'unsupported' ? 'Diaries are unavailable with this client or server.'
+            : diaryCapturedTargetMissing() ? 'Close the menu and reopen it while pointing at an available NPC to read a diary.'
+            : d.state === 'stale' && d.reason === 'target_unavailable' ? 'This NPC is unavailable right now. Use Refresh to try again.'
             : d.state === 'stale' ? 'This diary view changed. Refresh to read it again.'
             : d.state === 'unknown' ? 'No saved character exists for this NPC.'
             : d.state === 'offline' || d.state === 'unavailable' ? 'Saved diary could not be read. Use Refresh to try again.'
@@ -1248,16 +1467,41 @@
         if (a && a.enabled === false) { message += ' Diary writing is Off.'; }
         el.diaryStatus.textContent = message;
         var allowed = page === 'diary' && state.visible && state.session > 0 && hasBridge() && !pendingAction && !diaryPending
-            && (d.state !== 'loading' || diaryNotice !== '');
-        el.diaryNewest.disabled = !allowed;el.diaryRefresh.disabled = !allowed;
-        el.diaryOlder.disabled = !(allowed && a && a.hasMore);
+            && (d.state !== 'loading' || diaryNotice !== '') && !diaryCapturedTargetMissing();
+        setPagerButton(el.diaryNewest, allowed, diaryHeld);setPagerButton(el.diaryRefresh, allowed, diaryHeld);
+        setPagerButton(el.diaryOlder, !!(allowed && a && a.hasMore), diaryHeld);
         el.diaryBack.disabled = !state.visible || !hasBridge();
     }
 
+    // The menu opened without a valid captured target. Native requests in this menu session cannot
+    // capture one, so paging waits until the menu is reopened on an available NPC. A captured target
+    // that is only unavailable now is rechecked by every explicit request and may still return.
+    function diaryCapturedTargetMissing() {
+        return state.diary.state === 'stale' && state.diary.reason === 'target_unavailable' && state.npc.target.status !== 'ok';
+    }
+
+    // Applies one Learned or Diaries paging button. An unavailable button is disabled, except the
+    // held one, which stays focusable and is marked unavailable through aria-disabled only.
+    function setPagerButton(button, available, held) {
+        button.disabled = !available && button !== held;
+        button.setAttribute('aria-disabled', available ? 'false' : 'true');
+    }
+
+    // A Diaries paging button press. An inert (aria-disabled) button still dispatches clicks, so
+    // its current eligibility is checked again here; the button keeps the focus it was pressed with.
+    function pressDiary(button, action) {
+        renderDiary();
+        if (button.disabled || button.getAttribute('aria-disabled') !== 'false') { return; }
+        diaryHeld = document.activeElement === button ? button : null;
+        requestDiary(action);
+    }
+
     // Manual read navigation only; no per-render polling, generation or settings action.
-    function requestDiary(action) {
+    // Only the page entry request may follow a missing captured target; paging cannot recover it.
+    function requestDiary(action, entry) {
         if (diaryPending || !state.visible || !hasBridge() || page !== 'diary') { return; }
-        if (action === 'diary_older' && el.diaryOlder.disabled) { return; }
+        if (!entry && diaryCapturedTargetMissing()) { return; }
+        if (action === 'diary_older' && (el.diaryOlder.disabled || el.diaryOlder.getAttribute('aria-disabled') === 'true')) { return; }
         diaryShownAfter = state.diary.request;diaryPending = true;diaryNotice = '';
         diaryTimer = setTimeout(function () {
             diaryTimer = 0;diaryPending = false;diaryNotice = 'No response. Use Refresh to read the current diary.';renderDiary();
@@ -1280,6 +1524,7 @@
         el.learnedSource.textContent = a && a.status === 'ready' ? (a.sourceQuote === null ? 'Original source excerpt unavailable.' : a.sourceQuote) : '';
         var message = learnedNotice || (learnedPending || d.state === 'loading' ? 'Reading saved learned notes…'
             : d.reason === 'unsupported' ? 'Learned notes are unavailable with this client or server.'
+            : d.state === 'stale' && d.reason === 'target_unavailable' ? 'This NPC is unavailable right now. Use Refresh to try again.'
             : d.state === 'stale' ? 'This learned view changed. Refresh to read it again.'
             : d.state === 'unknown' ? 'No saved character exists for this NPC.'
             : d.state === 'offline' || d.state === 'unavailable' ? 'Saved learned notes could not be read. Use Refresh to try again.'
@@ -1289,14 +1534,23 @@
         el.learnedStatus.textContent = message;
         var allowed = page === 'learned' && state.visible && state.session > 0 && hasBridge() && state.npc.request === learnedParent
             && !pendingAction && !learnedPending && (d.state !== 'loading' || learnedNotice !== '');
-        el.learnedNewest.disabled = !allowed;el.learnedRefresh.disabled = !allowed;el.learnedOlder.disabled = !(allowed && a && a.hasMore);
+        setPagerButton(el.learnedNewest, allowed, learnedHeld);setPagerButton(el.learnedRefresh, allowed, learnedHeld);
+        setPagerButton(el.learnedOlder, !!(allowed && a && a.hasMore), learnedHeld);
         el.learnedBack.disabled = !state.visible || !hasBridge();
+    }
+
+    // A Learned paging button press, guarded and holding focus as pressDiary().
+    function pressLearned(button, action) {
+        renderLearned();
+        if (button.disabled || button.getAttribute('aria-disabled') !== 'false') { return; }
+        learnedHeld = document.activeElement === button ? button : null;
+        requestLearned(action);
     }
 
     // Manual read navigation; the page holds only a parent-view token, never a source or paging identity.
     function requestLearned(action) {
         if (learnedPending || !state.visible || !hasBridge() || page !== 'learned' || state.npc.request !== learnedParent) { return; }
-        if (action === 'learned_older' && el.learnedOlder.disabled) { return; }
+        if (action === 'learned_older' && (el.learnedOlder.disabled || el.learnedOlder.getAttribute('aria-disabled') === 'true')) { return; }
         learnedShownAfter = state.learned.request;learnedPending = true;learnedNotice = '';
         learnedTimer = setTimeout(function () {
             learnedTimer = 0;learnedPending = false;learnedNotice = 'No response. Use Refresh to read the current notes.';renderLearned();
@@ -1310,14 +1564,19 @@
         renderCustom();
         renderActivation();
         var ready = npcReady();
+        var activationOnly = state.activationEntry && state.npc.target.status === 'ok' && state.npc.request === 0 && state.npc.state === 'idle';
+        el.npcRetry.textContent = activationOnly ? 'View saved details' : 'Try again';
         var text = ready ? '' : npcStateText();
+        if (!ready && !el.draft.hidden) {
+            text = (text ? text + ' ' : '') + 'Your unsaved Custom draft is kept below.';
+        }
         var key = JSON.stringify([ready ? state.npc.details : null, ready ? state.npc.request : 0, text]);
         if (key === npcKey) {
             return;
         }
         npcKey = key;
         el.npcMessage.textContent = text;
-        el.npcMessage.hidden = ready;
+        el.npcMessage.hidden = ready || activationOnly;
         var failed = ['unavailable', 'stale', 'offline', 'unknown'].indexOf(state.npc.state) !== -1 && state.npc.request > npcShownAfter;
         el.npcMessage.setAttribute('data-kind', !ready && (failed || npcNotice) ? 'error' : 'info');
         el.npcBody.hidden = !ready;
@@ -1522,7 +1781,7 @@
     }
 
     // Local draft is replaced only by a new read or a confirmed save for this same view.
-    function renderNarration(s) {
+    function renderNarrationEdit(s) {
         var capability = s && s.narrationEdit;
         el.narrationEdit.hidden = !capability;
         if (!capability) { return; }
@@ -1582,7 +1841,7 @@
         var answered = settingsAnswered();
         var s = answered ? state.settings.settings : null;
         el.settingsScroll.hidden = !answered;
-        if (page === 'settings') { renderNarration(s); }
+        if (page === 'settings') { renderNarrationEdit(s); }
         var ready = !!s && s.status === 'resolved';
         var text = ready ? '' : settingsStateText();
         var scope = settingsScopeText();
@@ -1847,10 +2106,10 @@
     // Shows fixed action names with startup metadata only; raw INI text never reaches the DOM.
     function renderBindings() {
         clearList(el.controlsList);
-        var rows = [['Prisma Chat', 'chat'], ['Voice Chat'], ['Halt AI Actions'], ['Master Menu', 'menu'],
-            ['Manual AI Activate'], ['Soulgaze'], ['Legacy Text Chat']];
+        var rows = [['Prisma Chat', 'chat'], ['Voice Chat', 'voice'], ['Halt AI Actions'], ['Master Menu', 'menu'],
+            ['Manual AI Activate', 'manual'], ['Soulgaze'], ['Legacy Text Chat']];
         var reasons = {bound: 'Bound', unbound: 'Unbound', invalid: 'Invalid value; action disabled',
-            collision: 'Disabled: same key as Prisma Chat'};
+            collision: 'Disabled: same key as a higher-priority control'};
         for (var i = 0; i < rows.length; i++) {
             var label = document.createElement('dt');label.textContent = rows[i][0];
             var value = document.createElement('dd');
@@ -1873,6 +2132,7 @@
     // Shows one page. Opening the recent subpage starts at the newest line.
     function showPage(name) {
         page = name;
+        discardAction = '';
         el.controlsPage.hidden = page !== 'controls';
         el.main.hidden = page !== 'main';
         el.recentPage.hidden = page !== 'recent';
@@ -1881,18 +2141,19 @@
         el.historyPage.hidden = page !== 'history';
         el.learnedPage.hidden = page !== 'learned';
         if (page !== 'learned') {
-            learnedShownAfter = -1; learnedPending = false; learnedNotice = '';
+            learnedShownAfter = -1; learnedPending = false; learnedNotice = ''; learnedHeld = null;
             if (learnedTimer) { clearTimeout(learnedTimer); learnedTimer = 0; }
         }
         el.diaryPage.hidden = page !== 'diary';
         if (page !== 'diary') {
-            diaryShownAfter = -1; diaryPending = false; diaryNotice = '';
+            diaryShownAfter = -1; diaryPending = false; diaryNotice = ''; diaryHeld = null;
             if (diaryTimer) { clearTimeout(diaryTimer); diaryTimer = 0; }
         }
         // Learned notes retain the exact parent Details answer and its draft.
         if (page !== 'npc' && page !== 'learned') {
             npcShownAfter = -1;
             npcNotice = '';
+            customReloadFocus = false;
             clearDetailsPending();
         }
         if (page !== 'settings') {
@@ -1957,6 +2218,7 @@
             detailsPending = false;
             renderNpc();
             updateControls();
+            focusAfterReload();
         }, DETAILS_GUARD_MS);
         try {
             window.chim4MenuCommand(JSON.stringify({ action: 'npc_details', session: state.session }));
@@ -1966,6 +2228,20 @@
         }
         renderNpc();
         updateControls();
+    }
+
+    // After Reload is answered or fails, focus returns to Reload, else to Try again or the kept draft,
+    // unless the user has already moved it.
+    function focusAfterReload() {
+        if (!customReloadFocus || page !== 'npc' || (state.npc.request > npcShownAfter && state.npc.state === 'loading') ||
+                (state.npc.request <= npcShownAfter && !npcNotice)) { return; }
+        customReloadFocus = false;
+        var active = document.activeElement;
+        if (active && active !== document.body && active !== el.npcBack && isReachable(active)) { return; }
+        var order = [el.customReload, el.npcRetry, el.draftText];
+        for (var i = 0; i < order.length; i++) {
+            if (isReachable(order[i])) { order[i].focus(); return; }
+        }
     }
 
     // Leaves NPC Details for the main page without waiting for its request.
@@ -2134,6 +2410,23 @@
 
     // Chooses the short footer message, from the most to the least urgent.
     function statusText() {
+        // Save is offered only while it is enabled; a sent save cannot be undone by leaving.
+        // Kept to two footer lines at the narrowest supported width.
+        if (discardAction) {
+            var press = { back: 'Back', escape: 'Esc', close: 'Close' }[discardAction] + ' again to discard it.';
+            var warning;
+            if (page === 'learned') {
+                warning = 'Unsaved Custom in NPC Details. Press ' + press;
+            } else if (!el.customSave.disabled) {
+                warning = 'Unsaved Custom draft. Save it, or press ' + press;
+            } else {
+                warning = 'Unsaved Custom draft. Press ' + press;
+            }
+            if (customPending || customBlocked) {
+                warning += ' A sent save may still finish.';
+            }
+            return warning;
+        }
         if (localNotice) {
             return localNotice;
         }
@@ -2163,7 +2456,7 @@
         if (!hasBridge() || !state.rendered) {
             return 'offline';
         }
-        if (localNotice) {
+        if (localNotice || discardAction) {
             return 'error';
         }
         if (pendingAction) {
@@ -2172,16 +2465,20 @@
         return 'ready';
     }
 
-    // Enabled, shown controls of the current page in tab order; used for the
-    // default focus and Tab cycling. The line list is focusable for scrolling.
+    // Enabled controls of the current page in document order, skipping any
+    // inside a hidden section; used for Tab cycling. The line list is
+    // focusable for scrolling.
     function focusableButtons() {
         var controls;
-        if (page === 'recent') {
+        if (page === 'controls') {
+            controls = [el.close, el.controlsList, el.controlsBack];
+        } else if (page === 'recent') {
             controls = [el.close, el.recentList, el.back];
         } else if (page === 'npc') {
-            controls = [el.close, el.customEdit, el.customSave, el.customClear, el.customReload, el.activationPreference, el.activationSave, el.activationRefresh, el.npcBody, el.npcRetry, el.learned, el.npcBack];
+            controls = [el.close, el.activationPreference, el.activationSave, el.activationRefresh, el.draftText, el.draftDiscard, el.npcBody,
+                el.customEdit, el.customSave, el.customClear, el.customReload, el.customDiscard, el.npcRetry, el.learned, el.npcBack];
         } else if (page === 'settings') {
-            controls = [el.close, el.narrationMode, el.narrationSave, el.narrationRefresh, el.settingsScroll, el.settingsRetry, el.settingsBack];
+            controls = [el.close, el.settingsScroll, el.narrationMode, el.narrationSave, el.narrationRefresh, el.settingsRetry, el.settingsBack];
         } else if (page === 'learned') {
             controls = [el.close, el.learnedBody, el.learnedNewest, el.learnedOlder, el.learnedRefresh, el.learnedBack];
         } else if (page === 'diary') {
@@ -2189,11 +2486,9 @@
         } else if (page === 'history') {
             controls = [el.close, el.historyList, el.historyOlder, el.historyNewest, el.historyRetry, el.historyBack];
         } else {
-            controls = [el.close, el.chat, el.recent, el.npc, el.settings, el.browser, el.history, el.diary, el.statusBar, el.miniHud, el.miniHudRefresh];
+            controls = [el.close, el.chat, el.narrators, el.recent, el.npc, el.controls, el.settings, el.browser, el.diary, el.history, el.statusBar, el.miniHud, el.miniHudRefresh];
         }
-        return controls.filter(function (control) {
-            return control.disabled !== true && !control.hidden;
-        });
+        return controls.filter(isReachable);
     }
 
     function isReachable(element) {
@@ -2212,15 +2507,19 @@
         } else if (page === 'recent') {
             order = [el.back, el.close];
         } else if (page === 'npc') {
-            order = [el.npcBack, el.close];
+            order = state.activationEntry ? [el.activationPreference, el.activationRefresh, el.npcBack, el.close] : [el.npcBack, el.close];
         } else if (page === 'settings') {
             order = [el.settingsBack, el.close];
+        } else if (page === 'learned') {
+            order = [el.learnedBack, el.close];
+        } else if (page === 'diary') {
+            order = [el.diaryBack, el.close];
         } else if (page === 'history') {
             // The paging button pressed for a running request keeps the focus.
             var held = historyHeld === 'older' ? el.historyOlder : (historyHeld === 'newest' ? el.historyNewest : (historyHeld === 'retry' ? el.historyRetry : null));
             order = (held ? [held] : []).concat([el.historyNewest, el.historyBack, el.close]);
         } else {
-            order = [el.chat, el.recent, el.npc, el.settings, el.browser, el.history, el.diary, el.statusBar, el.miniHud, el.close];
+            order = [el.chat, el.narrators, el.recent, el.npc, el.settings, el.browser, el.history, el.diary, el.statusBar, el.miniHud, el.close];
         }
         for (var i = 0; i < order.length; i++) {
             if (!order[i].disabled) {
@@ -2265,6 +2564,7 @@
         var allowed = canCommand();
         el.close.disabled = !allowed;
         el.chat.disabled = !(allowed && state.canOpenChat);
+        el.narrators.disabled = !allowed;
         el.browser.disabled = !(allowed && state.browser === 'ready');
         var browserMessages = {
             unsupported: 'Browser shortcut is unavailable with this client.',
@@ -2352,6 +2652,9 @@
         }
         var wasShown = isShown();
         var newSession = snap.session !== state.session;
+        // Recent is fixed for a menu session, so the copy accepted earlier in this same visible
+        // session is exact; a reload, new session or closed menu has no copy to keep.
+        var keepRecent = snap.recentDeferred && state.visible && !newSession && recentSession === snap.session;
         if (newSession) {
             narrationView = 0;narrationDraft = null;narrationPending = false;narrationBlocked = false;
             if (narrationTimer) { clearTimeout(narrationTimer);narrationTimer = 0; }
@@ -2374,8 +2677,18 @@
         state.canOpenChat = snap.canOpenChat;
         state.browser = snap.browser;
         state.controls = snap.controls;
-        state.recent = snap.recent;
-        state.recentTruncated = snap.recentTruncated;
+        state.activationEntry = snap.activationEntry;
+        if (!snap.recentDeferred) {
+            state.recent = snap.recent;
+            state.recentTruncated = snap.recentTruncated;
+            recentSession = snap.visible ? snap.session : 0;
+            recentMissing = false;
+        } else if (!keepRecent) {
+            state.recent = [];
+            state.recentTruncated = false;
+            recentSession = 0;
+            recentMissing = true;
+        }
         state.npc = snap.npc;
         state.settings = snap.settings;
         state.history = snap.history;
@@ -2419,9 +2732,9 @@
         if (!state.visible && el.menu.contains(document.activeElement)) {
             document.activeElement.blur();
         }
-        // A closed menu or a new session starts again on the main page.
+        // Only the native opening route selects activation; later snapshots never change navigation.
         if (!state.visible || newSession) {
-            showPage('main');
+            showPage(state.visible && snap.activationEntry ? 'npc' : 'main');
         }
         renderBindings();
         renderRecent();
@@ -2431,9 +2744,10 @@
         el.menu.hidden = !state.visible;
 
         updateControls();
-        if (!wasShown && isShown()) {
+        if ((!wasShown || newSession) && isShown()) {
             focusDefault();
         }
+        focusAfterReload();
         return true;
     }
 
@@ -2494,17 +2808,21 @@
         buttons[next].focus();
     }
 
+    el.narrators.addEventListener('click', function () { sendCommand('open_narrators'); });
     el.chat.addEventListener('click', function () {
         sendCommand('open_chat');
     });
-    el.close.addEventListener('click', function () {
+    el.close.addEventListener('click', function (event) {
+        if (keepCustomDraft('close', event.detail > 1)) { return; }
         sendCommand('close');
     });
     el.recent.addEventListener('click', openRecent);
     el.back.addEventListener('click', goBack);
     el.npc.addEventListener('click', openNpc);
     el.npcRetry.addEventListener('click', requestDetails);
-    el.npcBack.addEventListener('click', npcBack);
+    el.npcBack.addEventListener('click', function (event) {
+        if (!keepCustomDraft('back', event.detail > 1)) { npcBack(); }
+    });
     el.activationPreference.addEventListener('change', function () {
         activationDraft = el.activationPreference.value;
         activationNotice = '';
@@ -2516,9 +2834,9 @@
         if (state.learned.reason !== 'unsupported' || state.learned.request !== 0) { requestLearned('learned_newest'); }
         renderLearned();updateControls();el.learnedBack.focus();
     });
-    el.learnedNewest.addEventListener('click', function () { requestLearned('learned_newest'); });
-    el.learnedOlder.addEventListener('click', function () { requestLearned('learned_older'); });
-    el.learnedRefresh.addEventListener('click', function () { requestLearned('learned_refresh'); });
+    el.learnedNewest.addEventListener('click', function () { pressLearned(el.learnedNewest, 'learned_newest'); });
+    el.learnedOlder.addEventListener('click', function () { pressLearned(el.learnedOlder, 'learned_older'); });
+    el.learnedRefresh.addEventListener('click', function () { pressLearned(el.learnedRefresh, 'learned_refresh'); });
     // Retained parent Details needs no extra read or model/settings request on Back.
     function learnedBack() {
         if (hasBridge() && state.visible) { window.chim4MenuCommand(JSON.stringify({action: 'learned_back', session: state.session, detailsRequest: learnedParent})); }
@@ -2527,26 +2845,56 @@
     el.learnedBack.addEventListener('click', learnedBack);
     el.diary.addEventListener('click', function () {
         if (!canNavigate()) { return; }showPage('diary');
-        if (state.diary.reason !== 'unsupported' || state.diary.request !== 0) { requestDiary('diary_newest'); }
+        if (state.diary.reason !== 'unsupported' || state.diary.request !== 0) { requestDiary('diary_newest', true); }
         renderDiary();updateControls();el.diaryBack.focus();
     });
-    el.diaryNewest.addEventListener('click', function () { requestDiary('diary_newest'); });
-    el.diaryOlder.addEventListener('click', function () { requestDiary('diary_older'); });
-    el.diaryRefresh.addEventListener('click', function () { requestDiary('diary_refresh'); });
+    el.diaryNewest.addEventListener('click', function () { pressDiary(el.diaryNewest, 'diary_newest'); });
+    el.diaryOlder.addEventListener('click', function () { pressDiary(el.diaryOlder, 'diary_older'); });
+    el.diaryRefresh.addEventListener('click', function () { pressDiary(el.diaryRefresh, 'diary_refresh'); });
     // Back cancels the native result slot as well as hiding local prose.
     function diaryBack() {
         if (hasBridge() && state.visible) { window.chim4MenuCommand(JSON.stringify({action: 'diary_back', session: state.session})); }
         showPage('main');el.diaryEntry.textContent = '';updateControls();el.diary.focus();
     }
     el.diaryBack.addEventListener('click', diaryBack);
-    el.customEdit.addEventListener('input', renderCustom);
-    el.customSave.addEventListener('click', function () { saveCustom(false); });
-    el.customClear.addEventListener('click', function () { saveCustom(true); });
+    el.customEdit.addEventListener('input', function () { endDiscardWarning(); renderCustom(); });
+    el.customSave.addEventListener('click', function () { endDiscardWarning(); saveCustom(false); });
+    el.customClear.addEventListener('click', function () { endDiscardWarning(); saveCustom(true); });
+    // Reload waits while a sent Save or Clear is pending. After an unconfirmed send it warns that the
+    // save may still finish; Reload does not cancel it. With a native scope the draft is kept, so there
+    // is nothing to confirm; an older native without one keeps the original discard prompt.
     el.customReload.addEventListener('click', function () {
-        if (el.customReload.disabled) { return; }
-        if ((customBlocked || el.customEdit.value !== customBaseline)
-            && !window.confirm('Reload saved Custom and discard this draft? Copy any text you want to keep first.')) { return; }
+        if (el.customReload.disabled || customPending) { return; }
+        endDiscardWarning();
+        if (customBind()) {
+            customReloadFocus = true;
+            requestDetails();
+            focusAfterReload();
+            return;
+        }
+        var prompt = customBlocked
+            ? 'The save was not confirmed and may still finish. Reload the saved text and discard this local draft? Copy anything you want to keep first.'
+            : 'Reload saved Custom and discard this draft? Copy any text you want to keep first.';
+        if ((customBlocked || el.customEdit.value !== customBaseline) && !window.confirm(prompt)) { return; }
         requestDetails();
+    });
+    // Explicit discard of the local draft only; the editor shows the saved text of this view again.
+    el.customDiscard.addEventListener('click', function () {
+        if (el.customDiscard.disabled || customPending) { return; }
+        endDiscardWarning();
+        if (!window.confirm('Discard your Custom draft and show the saved text? Copy anything you want to keep first.')) { return; }
+        discardCustomDraft();
+        renderCustom();
+        updateControls();
+        if (isReachable(el.customEdit)) { el.customEdit.focus(); }
+    });
+    el.draftDiscard.addEventListener('click', function () {
+        if (el.draftDiscard.disabled || customPending) { return; }
+        endDiscardWarning();
+        if (!window.confirm('Discard your kept Custom draft? Copy anything you want to keep first.')) { return; }
+        discardCustomDraft();
+        renderNpc();
+        updateControls();
     });
     el.activationSave.addEventListener('click', function () { activationCommand(true); });
     el.activationRefresh.addEventListener('click', function () { activationCommand(false); });
@@ -2593,6 +2941,9 @@
     // inside the menu, and a held Enter does not repeat. A single Enter
     // activates the focused button as normal.
     document.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === 'Escape') {
+            heldKey = event.key;
+        }
         if (!isShown() || isComposing(event)) {
             return;
         }
@@ -2603,7 +2954,7 @@
             } else if (page === 'recent') {
                 goBack();
             } else if (page === 'npc') {
-                npcBack();
+                if (!keepCustomDraft('escape', event.repeat)) { npcBack(); }
             } else if (page === 'settings') {
                 settingsBack();
             } else if (page === 'learned') {
@@ -2622,9 +2973,22 @@
         }
     });
 
+    // A key held when a Custom draft warning appeared counts again only after it is released.
+    document.addEventListener('keyup', function (event) {
+        if (event.key === heldKey) { heldKey = ''; discardReleased = true; }
+    });
+
+    // Focus the player moves elsewhere (Tab, a click) releases a held paging button, which may then
+    // become disabled. The held button itself is never focused again by script.
+    document.addEventListener('focusin', function (event) {
+        if (learnedHeld && event.target !== learnedHeld) { learnedHeld = null; renderLearned(); }
+        if (diaryHeld && event.target !== diaryHeld) { diaryHeld = null; renderDiary(); }
+    });
+
     // The native bridge may be injected after load; re-check when the view
-    // regains attention instead of polling.
+    // regains attention instead of polling. Losing focus also ends any held key.
     window.addEventListener('focus', updateControls);
+    window.addEventListener('blur', function () { heldKey = ''; discardReleased = true; });
     document.addEventListener('visibilitychange', function () {
         if (!document.hidden) {
             updateControls();

@@ -11,6 +11,7 @@
 #pragma once
 
 #include "context.h"
+#include "core/PluginConfig.h"
 #include "features/chat/ChatPanel.h"
 #include "features/history/ConversationHistory.h"
 #include "features/menu/MenuMessages.h"
@@ -44,6 +45,9 @@ namespace chim {
     // once, at plugin load before any of them is registered.
     class MasterMenu final {
     public:
+        // Startup-only, immutable before views are created; no new command or settings writer.
+        void configureAppearance(const PluginConfig& argConfig) { memberAppearance = argConfig.appearanceJson(); }
+
         // Keeps references to the process-lifetime load state, context, chat panel, status bar,
         // MiniHUD and log.
         // argRunDeferred applies all game-thread work whose own task could not be queued
@@ -56,7 +60,7 @@ namespace chim {
         MasterMenu& operator=(const MasterMenu&) = delete;
 
         // Game thread, at DataLoaded: registers the menu key and creates the hidden view.
-        // A key of 0 disables the menu. PrismaUI is optional: without it the menu key
+        // Both menu and activation keys of 0 disable the view. PrismaUI is optional: without it either key
         // only shows a short notice.
         void init(std::uint32_t argToggleKey);
 
@@ -64,6 +68,8 @@ namespace chim {
         void setControls(const PluginConfig& argConfig) {
             memberChatBinding = argConfig.chatBinding;
             memberMenuBinding = argConfig.menuBinding;
+            memberVoiceBinding = argConfig.voiceBinding;
+            memberManualActivationBinding = argConfig.manualActivationBinding;
         }
 
         // Plugin load only: process-lifetime dispatcher, configured independently of page/server messages.
@@ -130,6 +136,7 @@ namespace chim {
         void onHistoryResult();
 
     private:
+        std::string memberAppearance; // Copied bounded startup metadata; read on the game thread only.
         // Toggles the menu on the configured key.
         class KeySink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
@@ -161,15 +168,15 @@ namespace chim {
         // Game thread: the message and Chat availability for the current state.
         void describeChat(const ContextSnapshot& argContext);
 
-        // Game thread: opens the menu in the current context.
-        void openMenu();
+        // Game thread: captures one target and opens either the main page or its read-only activation status.
+        void openMenu(bool argActivation = false);
 
         // Game thread, from the menu key: closes an open menu or opens a closed one.
         void toggle();
 
         // Game thread: closes the menu and asks the chat panel to open, if the menu's
         // context is still current.
-        void openChat();
+        void openChat(bool argNarrators = false);
 
         // Game thread, at opening: the person under the crosshair and their provenance,
         // captured before the menu takes focus and kept for the whole session.
@@ -227,7 +234,9 @@ namespace chim {
         void clearDetailsAnswer();
 
         // Explicit Custom save for the exact details view; result is fenced to that same view.
+        // An accepted request is recorded as a save with an unknown outcome until server evidence settles it.
         void requestCustom(const MenuCommand& argCommand);
+        // Settles the record through the stored request generation first, then shows only the current view's result.
         void applyCustomResult();
 
         // Resolve the captured selection again on the game thread without reading or changing the crosshair.
@@ -259,6 +268,9 @@ namespace chim {
 
         ControlBinding memberChatBinding{66, 66};
         ControlBinding memberMenuBinding{67, 67};
+        ControlBinding memberVoiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
+        ControlBinding memberManualActivationBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
+        bool memberActivationEntry = false; // fixed for one menu session
         GameState&   memberGameState;
         GameContext& memberContext;
         ChatPanel&   memberChatPanel;
@@ -295,6 +307,10 @@ namespace chim {
         std::uint64_t             memberCustomGeneration = 0;
         std::uint64_t             memberCustomDetailsRequest = 0;
         NpcDetailsWorker*          memberCustomWorker = nullptr;
+        // Kept for the whole process; close, reopen, Reload and context changes never clear it.
+        NpcCustomUncertainty       memberCustomUncertainty;
+        std::uint64_t              memberDetailsScopeRequest = 0;  // the Details request memberDetailsScope belongs to, or 0
+        NpcCustomScope             memberDetailsScope;             // its server scope; character ID set by its ready answer
         NpcDetailsWorker*          memberActivationWorker = nullptr;  // independent instance, process lifetime
         SettingsPageView            memberSettings;                  // cleared at opening and closing
         std::uint64_t               memberSettingsGeneration = 0;    // never reset, like memberDetailsGeneration

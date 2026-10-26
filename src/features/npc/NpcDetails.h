@@ -1,6 +1,7 @@
 // NPC Details and current-load activation preferences for the master menu: the target captured when the menu opened,
 // the request for POST /api/v1/game/character/details, the checked server answer and the
-// bounded worker implementation reused by independent detail/activation instances. No CommonLibSSE or game dependency, so it is
+// bounded worker implementation reused by independent detail/activation instances, and the record of
+// Custom saves whose server outcome is unknown. No CommonLibSSE or game dependency, so it is
 // part of chim_transport and can be checked outside Skyrim.
 
 #pragma once
@@ -152,6 +153,71 @@ namespace chim {
         std::uint64_t            activationRequest = 0;
         std::optional<NpcActivation> activation;
         std::optional<NpcCustom> custom;
+        // Shown only for the ready Details view: an opaque key of its exact server scope and the
+        // highest expected revision of an earlier Custom save of that scope whose outcome is unknown.
+        std::string              customScope;
+        std::uint64_t            customUncertainRevision = 0;  // 0 when no unknown save matches
+    };
+
+    // The exact server scope a Custom save and a Details read are compared in. The API base is
+    // fixed for the whole process, so the backend is the same for every record. A numeric
+    // character ID is only meaningful together with its instance, client, context and load.
+    struct NpcCustomScope {
+        std::string   instanceId;
+        std::string   clientId;
+        std::uint64_t contextRevision = 0;
+        std::uint32_t loadGeneration = 0;
+        std::uint64_t characterId = 0;
+        std::string   plugin;  // lower-case
+        std::uint32_t localFormId = 0;
+
+        // Every field must match; a different context or load is a different scope.
+        bool operator==(const NpcCustomScope& argOther) const;
+    };
+
+    // Custom saves whose server outcome is unknown, kept for the whole process on the game thread
+    // only (no lock). A record starts when the Custom worker accepts a request, which does not prove
+    // that it was sent. It is settled only by server evidence that the expected revision is obsolete:
+    // a ready Details read of the same scope with a higher profile revision, or a correlated Custom
+    // success or revision_conflict. Timeouts, errors, cancellation, Reload and local context changes
+    // never settle a record; a record of another scope stays dormant. Attempts at the same expected
+    // revision of one scope share a record that keeps only the latest accepted request generation,
+    // so the list grows only with explicit accepted saves at new revisions.
+    class NpcCustomUncertainty {
+    public:
+        // The scope of one Details or Custom request, with the character ID the server confirmed.
+        static NpcCustomScope scopeOf(const NpcDetailsRequest& argRequest, std::uint64_t argCharacterId);
+
+        // A stable opaque key for the page: 32 hex characters of a one-way hash of the whole scope,
+        // so no instance or client ID reaches the page; two different scopes share a key only by a
+        // 128-bit hash collision.
+        static std::string scopeKey(const NpcCustomScope& argScope);
+
+        // Records one accepted attempt at argExpectedRevision; returns the scope's number of records.
+        std::size_t recordAttempt(const NpcCustomScope& argScope, std::uint64_t argExpectedRevision, std::uint64_t argRequestGeneration);
+
+        // Settles the scope's records below argRevision, which the server reported as current or
+        // already passed. Returns the number of records settled.
+        std::size_t settleBelow(const NpcCustomScope& argScope, std::uint64_t argRevision);
+
+        // Applies one Custom worker result through its stored request generation; a result that
+        // matches no record changes nothing. Returns the number of records settled.
+        std::size_t applyResult(const NpcDetailsResult& argResult);
+
+        // The highest expected revision with an unknown outcome in argScope, or 0.
+        std::uint64_t highestUnknown(const NpcCustomScope& argScope) const;
+
+    private:
+        // One expected revision of one scope and the latest local request accepted for it. The worker
+        // delivers no result older than its newest accepted request, so an earlier generation of the
+        // same record can no longer arrive once a later one is accepted.
+        struct Attempt {
+            NpcCustomScope scope;
+            std::uint64_t  expectedRevision = 0;
+            std::uint64_t  request = 0;  // generation whose result may still arrive; 0 once consumed
+        };
+
+        std::vector<Attempt> memberAttempts;
     };
 
     // Builds requests, checks answers and writes the page's view. Holds no state.

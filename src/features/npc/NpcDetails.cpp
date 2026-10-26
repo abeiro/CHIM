@@ -1,9 +1,11 @@
 // NPC Details and current-load activation messages, checked page snapshots and
-// the bounded worker implementation reused by independent route instances (see NpcDetails.h).
+// the bounded worker implementation reused by independent route instances and the unknown-outcome
+// Custom save record (see NpcDetails.h).
 
 #include "features/npc/NpcDetails.h"
 
 #include "json_http.h"
+#include "voice.h"
 
 #include <algorithm>
 #include <cctype>
@@ -498,8 +500,10 @@ namespace chim {
             { "request", argView.request },
             { "details", nullptr },
         };
+        // scope and uncertainRevision are additive; a page that predates them ignores them.
         view["customEdit"] = {{"state", NpcDetailsMessages::stateName(argView.customState)},
-            {"reason", argView.customReason}, {"request", argView.customRequest}};
+            {"reason", argView.customReason}, {"request", argView.customRequest},
+            {"scope", argView.customScope}, {"uncertainRevision", argView.customUncertainRevision}};
         view["activation"] = {{"state", NpcDetailsMessages::stateName(argView.activationState)}, {"reason", argView.activationReason},
             {"request", argView.activationRequest}, {"value", nullptr}};
         if (argView.activation) {
@@ -538,6 +542,98 @@ namespace chim {
             { "truncated", d.truncated },
         };
         return view;
+    }
+
+    // Compares the whole scope; the plugin is already lower-case on both sides.
+    bool NpcCustomScope::operator==(const NpcCustomScope& argOther) const {
+        return instanceId == argOther.instanceId && clientId == argOther.clientId && contextRevision == argOther.contextRevision
+            && loadGeneration == argOther.loadGeneration && characterId == argOther.characterId && plugin == argOther.plugin
+            && localFormId == argOther.localFormId;
+    }
+
+    // The request fields were validated before it was sent and the worker checked the answer
+    // against them, so they describe the scope the server answered in.
+    NpcCustomScope NpcCustomUncertainty::scopeOf(const NpcDetailsRequest& argRequest, std::uint64_t argCharacterId) {
+        NpcCustomScope scope;
+        scope.instanceId = argRequest.instanceId;
+        scope.clientId = argRequest.clientId;
+        scope.contextRevision = argRequest.contextRevision;
+        scope.loadGeneration = argRequest.loadGeneration;
+        scope.characterId = argCharacterId;
+        scope.plugin = asciiLower(argRequest.provenance.plugin);
+        scope.localFormId = argRequest.provenance.localFormId;
+        return scope;
+    }
+
+    // The request was checked before it was accepted: IDs are hex (isHexId), plugin names printable
+    // ASCII (isPluginName) and numbers decimal, so no field contains a newline, newline-separated
+    // fields cannot run into each other and two scopes hash the same text only when they are equal.
+    std::string NpcCustomUncertainty::scopeKey(const NpcCustomScope& argScope) {
+        const auto text = std::string("chim.custom_scope/1\n") + argScope.instanceId + "\n" + argScope.clientId + "\n"
+            + std::to_string(argScope.contextRevision) + "\n" + std::to_string(argScope.loadGeneration) + "\n"
+            + std::to_string(argScope.characterId) + "\n" + argScope.plugin + "\n" + std::to_string(argScope.localFormId);
+        return sha256Hex(text).substr(0, 32);
+    }
+
+    // Repeated attempts at one expected revision share a record; the newer generation replaces the
+    // older one, whose result the worker will no longer deliver. Nothing is refused or evicted.
+    std::size_t NpcCustomUncertainty::recordAttempt(const NpcCustomScope& argScope, std::uint64_t argExpectedRevision, std::uint64_t argRequestGeneration) {
+        auto found = std::find_if(memberAttempts.begin(), memberAttempts.end(), [&](const Attempt& argAttempt) {
+            return argAttempt.expectedRevision == argExpectedRevision && argAttempt.scope == argScope;
+        });
+        if (found == memberAttempts.end()) {
+            memberAttempts.push_back(Attempt{argScope, argExpectedRevision, 0});
+            found = memberAttempts.end() - 1;
+        }
+        found->request = argRequestGeneration;
+        return static_cast<std::size_t>(std::count_if(memberAttempts.begin(), memberAttempts.end(),
+            [&](const Attempt& argAttempt) { return argAttempt.scope == argScope; }));
+    }
+
+    // Under the server's monotonic profile revision, a row at or past argRevision can no longer
+    // accept a save that expected an older revision. Equal revisions settle nothing.
+    std::size_t NpcCustomUncertainty::settleBelow(const NpcCustomScope& argScope, std::uint64_t argRevision) {
+        const auto before = memberAttempts.size();
+        memberAttempts.erase(std::remove_if(memberAttempts.begin(), memberAttempts.end(), [&](const Attempt& argAttempt) {
+            return argAttempt.expectedRevision < argRevision && argAttempt.scope == argScope;
+        }), memberAttempts.end());
+        return before - memberAttempts.size();
+    }
+
+    // A confirmed save at E + 1 makes every record of its scope up to E obsolete; an exact
+    // revision_conflict at E proves the row has moved past E. Any other outcome, including
+    // timeouts and other refusals, only consumes the correlation and keeps the record.
+    std::size_t NpcCustomUncertainty::applyResult(const NpcDetailsResult& argResult) {
+        if (argResult.requestGeneration == 0) {
+            return 0;
+        }
+        for (auto& attempt : memberAttempts) {
+            if (attempt.request != argResult.requestGeneration) {
+                continue;
+            }
+            attempt.request = 0;
+            const auto scope = attempt.scope;
+            const auto expected = attempt.expectedRevision;
+            if (argResult.state == NpcDetailsState::READY && argResult.custom && argResult.custom->revision == expected + 1) {
+                return settleBelow(scope, argResult.custom->revision);
+            }
+            if (argResult.state == NpcDetailsState::STALE && argResult.reason == "revision_conflict") {
+                return settleBelow(scope, expected + 1);
+            }
+            return 0;
+        }
+        return 0;
+    }
+
+    // Only records of exactly this scope count; others stay dormant.
+    std::uint64_t NpcCustomUncertainty::highestUnknown(const NpcCustomScope& argScope) const {
+        std::uint64_t highest = 0;
+        for (const auto& attempt : memberAttempts) {
+            if (attempt.scope == argScope) {
+                highest = (std::max)(highest, attempt.expectedRevision);
+            }
+        }
+        return highest;
     }
 
     // Keeps the API base; start() launches the thread.

@@ -23,6 +23,7 @@
 #include <thread>
 
 namespace chim {
+    class VoiceOutputHold;
     // A form copied out of the game as plain values. id is the runtime form ID.
     struct FormRef {
         std::uint32_t              id = 0;
@@ -86,6 +87,15 @@ namespace chim {
         std::uint32_t localFormId = 0;
     };
 
+    // Server-owned nonphysical identity, independent of names and every placed-reference field.
+    struct NarratorTarget {
+        std::string id;
+        std::uint64_t revision = 0;
+        // Exact immutable identity and its control token must agree; display names never participate.
+        bool operator==(const NarratorTarget& other) const { return id == other.id && revision == other.revision; }
+    };
+    bool validNarratorId(std::string_view argId);
+
     // A voice type editor ID the snapshot may carry: 1-128 ASCII letters,
     // digits or underscores.
     bool validVoiceType(std::string_view argEditorId);
@@ -136,6 +146,11 @@ namespace chim {
     class DialogueSource {
     public:
         virtual ~DialogueSource() = default;
+        // Actor-free text presentation is explicitly supported by an adapter; never falls back to a RID or HUD.
+        virtual PresentOutcome presentNarratorTurn(const TurnFences&, const NarratorTarget&, const std::string&, const std::string&,
+            std::chrono::steady_clock::time_point, std::chrono::milliseconds) {
+            return {false, false, "INTERNAL_ERROR"};
+        }
         // Reads the target NPC, player and location snapshot on the game thread after re-checking the fences.
         virtual SnapshotOutcome captureTurn(const TurnFences& argFences, std::uint32_t argRid, std::chrono::milliseconds argWait) = 0;
         // Shows the reply text once on the game thread if the fences and target still match.
@@ -159,6 +174,12 @@ namespace chim {
         // Subsequent progressive line. Adapters must explicitly support a retained voice claim.
         virtual PresentOutcome presentSegment(const TurnFences&, std::uint32_t, const ReferenceProvenance&,
             const std::string&, const std::string&, std::chrono::steady_clock::time_point, std::chrono::milliseconds) {
+            return { false, false, "INTERNAL_ERROR" };
+        }
+        // Cumulative paired role display under one retained voice claim; unsupported adapters never use plain text.
+        virtual PresentOutcome presentProgressiveNarration(const TurnFences&, std::uint32_t, const ReferenceProvenance&,
+            const std::string&, const std::string&, const std::vector<DisplaySegment>&, bool,
+            std::chrono::steady_clock::time_point, std::chrono::milliseconds) {
             return { false, false, "INTERNAL_ERROR" };
         }
     };
@@ -255,6 +276,7 @@ namespace chim {
 
         // Worker-owned, bounded to one live turn and eight immutable line descriptions.
         struct ProgressiveTurn {
+            std::shared_ptr<VoiceOutputHold> outputHold; // retains inhibition through inter-line and pre-first-line gaps
             WorkItem item;
             std::vector<std::string> lines;
             std::shared_ptr<VoiceTicket> ticket;
@@ -263,14 +285,18 @@ namespace chim {
             bool presented = false;
             std::uint32_t loadGeneration = 0;
             std::string target;
+            std::string format; // Frozen on the first accepted list, even before its first audio is published.
+            std::optional<ProgressiveNarrationView> roles;
             std::chrono::steady_clock::time_point deadline;
         };
         // Starts following an explicitly segmented turn once; repeated hints cannot restart it.
         void beginSegments(const WorkItem& argItem);
         // One bounded poll. Playback and receipts run on the separate voice worker.
         void pollSegments();
-        // Releases the retained voice turn and suppresses any further lines.
-        void endSegments(bool argSpoken, const std::string& argReason);
+        // Worker-loop poll boundary: a throw ends the sequence and logs segments_error with its turn ID.
+        void pollSegmentsOrEnd();
+        // Releases local output; an already-confirmed final failure needs no second server cancellation.
+        void endSegments(bool argSpoken, const std::string& argReason, bool argCancelServer = true);
 
         enum class Presentation {
             PRESENTED,
@@ -310,9 +336,9 @@ namespace chim {
         // Reply phase: fetch and validate the reply, present it once, then record and report the outcome.
         void handleTurnReply(const WorkItem& argItem);
         // Posts a presented or not_presented outcome with bounded retries.
-        void reportPresentation(const TurnFences& argFences, bool argPresented, const std::string& argReason);
+        bool reportPresentation(const TurnFences& argFences, bool argPresented, const std::string& argReason);
         // Records the outcome in the ledger, then reports it (UNKNOWN is only recorded).
-        void finishReply(const TurnFences& argFences, Presentation argOutcome, const std::string& argReason);
+        bool finishReply(const TurnFences& argFences, Presentation argOutcome, const std::string& argReason);
         // Clears the ledger after a context revision change.
         void ledgerSync();
         // The ledger entry for a turn ID, or nullptr.
@@ -337,10 +363,12 @@ namespace chim {
 
         // Posts the same serialized body at most 3 times (transport error or
         // 502/503/504) within argDeadline. Logs <argEvent>_posted, _ack_mismatch,
-        // _refused, _post_failed and _unacknowledged with argSummary.
+        // _refused, _post_failed and _unacknowledged with argSummary. argEchoesTurn
+        // reads an acknowledgement that echoes the whole turn up to MAX_TURN_RESPONSE_BYTES;
+        // a larger one logs _response_too_large and is never retried.
         template <class AckCheck>
         PostOutcome postWithRetry(const std::string& argPath, const std::string& argSerialized, std::chrono::steady_clock::time_point argDeadline,
-            const std::string& argEvent, const std::string& argSummary, AckCheck argAcknowledges);
+            const std::string& argEvent, const std::string& argSummary, AckCheck argAcknowledges, bool argEchoesTurn = false);
 
         std::string             memberApiBase;
         Log&                    memberLog;

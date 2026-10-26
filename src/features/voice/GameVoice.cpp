@@ -73,11 +73,19 @@ namespace chim {
         memberLog.write(argEvent, "speech_id=" + job.speech.speechId + " turn_id=" + job.fences.turnId + argExtra);
     }
 
+    // Game thread: retain capture inhibition when the engine cannot acknowledge a successful, non-playing stop.
+    // Invalid handles are not queried for playback and cannot clear an uncertain output lifetime.
+    void GameVoice::stopHandle(RE::BSSoundHandle& handle, const std::shared_ptr<VoiceTicket>& ticket) {
+        const bool stopped = handle.Stop();
+        const bool valid = handle.IsValid();
+        ticket->observeOutputStop(stopped, valid, valid && handle.IsPlaying());
+    }
+
     // Game thread: stops the handle first, then settles the ticket (logged only by the
     // settlement that won) and releases the context's voice turn.
     void GameVoice::endActive(const char* argReason) {
         auto& voice = *memberActiveVoice;
-        voice.handle.Stop();
+        stopHandle(voice.handle, voice.ticket);
         if (voice.ticket->finish(false, argReason)) {
             logVoice("voice_stopped", *voice.ticket, " reason=" + voice.ticket->reason());
         }
@@ -220,17 +228,17 @@ namespace chim {
         // thread, or a context change (disconnect, new turn, cancel) while the
         // sound was built, means it never plays.
         if (!argTicket->cancelReason().empty() || argTicket->ended()) {
-            handle.Stop();
+            stopHandle(handle, argTicket);
             fail("cancelled");
             return;
         }
         if (const char* fence = fenceFailure(argTicket->job(), nullptr)) {
-            handle.Stop();
+            stopHandle(handle, argTicket);
             fail(fence);
             return;
         }
         if (!handle.Play()) {
-            handle.Stop();
+            stopHandle(handle, argTicket);
             fail("playback_failed");
             return;
         }
@@ -297,6 +305,8 @@ namespace chim {
         {
             std::lock_guard lock(memberDeferredMutex);
             if (memberDeferredCount == MAX_DEFERRED_VOICE_ENDS) {
+                // Losing a cleanup acknowledgement cannot make automatic capture look safe.
+                memberDeferredEnds[0]->observeOutputStop(false, false, false);
                 std::move(memberDeferredEnds.begin() + 1, memberDeferredEnds.end(), memberDeferredEnds.begin());
                 --memberDeferredCount;
                 dropped = true;

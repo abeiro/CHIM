@@ -16,6 +16,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CHIM</title>
     <link rel="stylesheet" href="menu.css">
+    <link rel="stylesheet" href="appearance.css">
 </head>
 <body>
     <div id="menu" class="menu" data-status="offline" role="dialog" aria-modal="true" aria-labelledby="menu-title" aria-describedby="menu-status">
@@ -31,6 +32,7 @@
             <h2 class="menu-group-title">Menu Select</h2>
             <div class="menu-actions">
                 <button type="button" id="menu-chat" class="menu-btn" disabled>CHIM Chat</button>
+                <button type="button" id="menu-narrators" class="menu-btn" disabled>Narrators · Text only</button>
                 <button type="button" id="menu-recent" class="menu-btn" disabled>Recent Conversation</button>
                 <button type="button" id="menu-npc" class="menu-btn" disabled>NPC Details</button>
                 <button type="button" id="menu-controls" class="menu-btn" disabled>Controls</button>
@@ -49,9 +51,9 @@
             <h2 id="controls-title" class="menu-group-title">Controls</h2>
             <p class="recent-note">Keyboard bindings loaded at startup. Read only. These local settings do not need the server.</p>
             <dl id="controls-list" class="npc-fields controls-list" tabindex="0" aria-label="Control bindings"></dl>
-            <p class="recent-note">To change the two supported bindings, edit [Chat] or [Menu] ToggleKey in chim.ini, then restart Skyrim. Omitted keys use F8 and F9. Use 0 or -1 to unbind. Invalid values disable that action.</p>
+            <p class="recent-note">To change the supported bindings, edit [Chat], [Menu] or [Voice] ToggleKey in chim.ini, then restart Skyrim. Chat and Menu default to F8 and F9; Voice is unbound by default. Use 0 or -1 to unbind. Invalid values disable that action.</p>
             <p class="recent-note">If the Master Menu key is disabled, restore its INI binding and restart to open this menu. Without PrismaUI, configure bindings in the INI.</p>
-            <p class="recent-note">Legacy bindings are not imported. The five unavailable actions cannot be assigned here.</p>
+            <p class="recent-note">Voice is hold-to-record push to talk through the current Prisma Chat target; it needs an assigned recognizer and running worker. Legacy bindings are not imported. The four unavailable actions cannot be assigned here.</p>
             <div class="recent-actions">
                 <button type="button" id="controls-back" class="menu-btn recent-back">Back</button>
             </div>
@@ -88,6 +90,14 @@
                 <p id="npc-activation-status" class="recent-note" role="status" aria-live="polite"></p>
             </fieldset>
             <p id="npc-message" class="recent-empty npc-message" role="status" aria-live="polite"></p>
+            <div id="npc-draft" class="npc-draft" hidden>
+                <label for="npc-draft-text">Your Custom draft · not saved</label>
+                <textarea id="npc-draft-text" rows="4" readonly spellcheck="false" aria-describedby="npc-draft-help"></textarea>
+                <p id="npc-draft-help" class="recent-note"></p>
+                <div class="custom-actions">
+                    <button type="button" id="npc-draft-discard" class="menu-btn">Discard draft</button>
+                </div>
+            </div>
             <div id="npc-body" class="recent-list npc-body" tabindex="0" aria-label="NPC details" hidden>
                 <h3 class="npc-section">Identity</h3>
                 <dl class="npc-fields">
@@ -100,7 +110,11 @@
                 <h3 class="npc-section">Goals</h3>
                 <ul id="npc-goals" class="npc-goals"></ul>
                 <h3 class="npc-section">Custom</h3>
-                <p id="npc-custom" class="npc-text" hidden></p>
+                <p id="npc-custom-status" class="recent-note" role="status" aria-live="polite"></p>
+                <div id="npc-custom-saved" class="npc-custom-saved" hidden>
+                    <p id="npc-custom-saved-label" class="recent-note">Current saved text</p>
+                    <p id="npc-custom" class="npc-text"></p>
+                </div>
                 <label for="npc-custom-edit">Your roleplay notes</label>
                 <textarea id="npc-custom-edit" rows="5" aria-describedby="npc-custom-help npc-custom-status" spellcheck="false"></textarea>
                 <p id="npc-custom-help" class="recent-note">Your own notes for this selected profile. Never filled automatically.</p>
@@ -108,8 +122,8 @@
                     <button type="button" id="npc-custom-save" class="menu-btn">Save Custom</button>
                     <button type="button" id="npc-custom-clear" class="menu-btn">Clear saved Custom</button>
                     <button type="button" id="npc-custom-reload" class="menu-btn">Reload saved text</button>
+                    <button type="button" id="npc-custom-discard" class="menu-btn" hidden>Discard draft</button>
                 </div>
-                <p id="npc-custom-status" class="recent-note" role="status" aria-live="polite"></p>
                 <h3 class="npc-section">Saved settings</h3>
                 <dl class="npc-fields">
                     <dt>Settings preset</dt><dd id="npc-preset"></dd>
@@ -157,6 +171,7 @@
 
         <section id="settings-page" class="menu-content recent-page npc-page" aria-labelledby="settings-title" hidden>
             <h2 id="settings-title" class="menu-group-title">Settings</h2>
+            <p id="appearance-note" class="settings-note">Appearance: CHIM default. Native appearance settings unavailable with this client.</p>
             <p class="recent-note">Global inline narration can be saved below. Model and speech details show how they are configured on the CHIM server. A model assigned to a planned task is stored only; that task does not run yet.</p>
             <p id="settings-scope" class="recent-note"></p>
             <p id="settings-message" class="recent-empty npc-message" role="status" aria-live="polite"></p>
@@ -216,6 +231,7 @@
             <span id="menu-version" class="menu-version"></span>
         </footer>
     </div>
+    <script src="appearance.js"></script>
     <script src="menu.js"></script>
 </body>
 </html>

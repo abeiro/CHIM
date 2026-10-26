@@ -160,6 +160,7 @@ namespace chim {
         memberMiniHud.applyDeferredDomReady();
         memberVoice.applyDeferredEnds();
         memberChatPanel.applyDeferredCheck();
+        memberChatPanel.applyDeferredVoice();
         memberMenu.applyDeferredCheck();
         memberChatPanel.applyDeferredRender();
         memberMenu.applyDeferredRender();

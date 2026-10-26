@@ -11,6 +11,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CHIM Chat</title>
     <link rel="stylesheet" href="chat.css">
+    <link rel="stylesheet" href="appearance.css">
 </head>
 <body>
     <main id="chat" class="chat" data-status="offline" data-target="none" aria-labelledby="chat-title">
@@ -28,10 +29,27 @@
                     </p>
                 </div>
 
+                <section id="narrator-selector" class="narrator-selector" aria-label="Narrator selection" hidden>
+                    <p class="chat-hint">Native narrator text chat. Speech must be explicitly off in the character editor. Voice and microphone input are unavailable in this mode.</p>
+                    <button type="button" id="narrator-refresh" class="btn">Refresh narrators</button>
+                    <ul id="narrator-list" aria-label="Available narrators"></ul>
+                </section>
+                <p id="chat-voice" class="chat-voice" role="status" aria-live="polite"></p>
+                <fieldset id="open-mic" class="open-mic" hidden>
+                    <legend>Open Mic · current target only</legend>
+                    <p id="open-mic-status" role="status" aria-live="polite"></p>
+                    <p id="open-mic-disclosure">Arming opens the microphone while waiting and may automatically upload speech or noise to your configured recognizer. Open Mic mute leaves push-to-talk available.</p>
+                    <p id="open-mic-setup" class="open-mic-setup"></p>
+                    <div class="open-mic-actions">
+                        <button id="open-mic-arm" class="btn" type="button" aria-describedby="open-mic-disclosure" disabled>Arm Open Mic</button>
+                        <button id="open-mic-mute" class="btn" type="button" disabled>Mute Open Mic</button>
+                        <button id="open-mic-disarm" class="btn" type="button" disabled>Disarm</button>
+                    </div>
+                </fieldset>
                 <div class="chat-compose">
                     <label for="chat-input" class="sr-only">Message</label>
                     <input id="chat-input" class="chat-input" type="text" maxlength="1000" autocomplete="off" spellcheck="true"
-                           enterkeyhint="send" placeholder="Say something..." aria-describedby="chat-hint chat-count" disabled>
+                           enterkeyhint="send" placeholder="Say something..." aria-describedby="chat-hint chat-count chat-voice" disabled>
                     <div class="chat-meta">
                         <span id="chat-hint" class="chat-hint"></span>
                         <span id="chat-count" class="chat-count">0/500</span>
@@ -56,6 +74,7 @@
             </section>
         </div>
     </main>
+    <script src="appearance.js"></script>
     <script src="chat.js"></script>
 </body>
 </html>

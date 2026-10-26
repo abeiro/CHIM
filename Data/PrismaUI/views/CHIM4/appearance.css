@@ -1,0 +1,102 @@
+/* One optional palette for the existing views. CHIM rules remain the default; no layout/input changes. */
+:root {
+    --chim-theme-text: #e2dfd6;
+    --chim-theme-muted: #b8b5ac;
+    --chim-theme-accent: #c6b991;
+    --chim-theme-border: #706d64;
+    --chim-theme-control: #292b2d;
+    --chim-theme-hover: #3b3d3e;
+    --chim-theme-focus: #f0dfad;
+    --chim-theme-error: #ffaaaa;
+    --chim-theme-success: #98d4a3;
+}
+html[data-chim-theme="skyui_inspired"] body { color: var(--chim-theme-text); }
+html[data-chim-theme="skyui_inspired"] .chat-panel {
+    background: rgba(24, 25, 27, var(--chim-chat-alpha, 0.95));
+    border-color: var(--chim-theme-border);
+}
+html[data-chim-theme="skyui_inspired"] .menu {
+    background: rgba(24, 25, 27, var(--chim-menu-alpha, 0.98));
+    border-color: var(--chim-theme-border);
+}
+html[data-chim-theme="skyui_inspired"] .status-hud,
+html[data-chim-theme="skyui_inspired"] .minihud {
+    background: rgba(24, 25, 27, var(--chim-themed-hud-alpha, 0.95));
+    border-color: var(--chim-theme-border);
+}
+html[data-chim-theme="skyui_inspired"] .chat-head,
+html[data-chim-theme="skyui_inspired"] .chat-controls,
+html[data-chim-theme="skyui_inspired"] .chat-compose,
+html[data-chim-theme="skyui_inspired"] .chat-context,
+html[data-chim-theme="skyui_inspired"] .chat-context-head,
+html[data-chim-theme="skyui_inspired"] .menu-head,
+html[data-chim-theme="skyui_inspired"] .menu-footer {
+    background-color: rgba(24, 25, 27, 0.7);
+    border-color: var(--chim-theme-border);
+}
+html[data-chim-theme="skyui_inspired"] .chat-brand,
+html[data-chim-theme="skyui_inspired"] .chat-target-name,
+html[data-chim-theme="skyui_inspired"] .target-name,
+html[data-chim-theme="skyui_inspired"] .menu-brand,
+html[data-chim-theme="skyui_inspired"] .menu-group-title,
+html[data-chim-theme="skyui_inspired"] .recent-speaker,
+html[data-chim-theme="skyui_inspired"] .msg-speaker,
+html[data-chim-theme="skyui_inspired"] .recent-line[data-role="npc"] .recent-speaker,
+html[data-chim-theme="skyui_inspired"] .history-line[data-role="npc"] .recent-speaker,
+html[data-chim-theme="skyui_inspired"] .open-mic legend,
+html[data-chim-theme="skyui_inspired"] .npc-activation legend,
+html[data-chim-theme="skyui_inspired"] .minihud-title,
+html[data-chim-theme="skyui_inspired"] .minihud-count { color: var(--chim-theme-accent); }
+html[data-chim-theme="skyui_inspired"] button,
+html[data-chim-theme="skyui_inspired"] input,
+html[data-chim-theme="skyui_inspired"] textarea,
+html[data-chim-theme="skyui_inspired"] select {
+    background: var(--chim-theme-control);
+    color: var(--chim-theme-text);
+    border-color: var(--chim-theme-border);
+    box-shadow: none;
+}
+html[data-chim-theme="skyui_inspired"] button:hover:not(:disabled) { background: var(--chim-theme-hover); }
+html[data-chim-theme="skyui_inspired"] button:focus,
+html[data-chim-theme="skyui_inspired"] input:focus,
+html[data-chim-theme="skyui_inspired"] textarea:focus,
+html[data-chim-theme="skyui_inspired"] select:focus,
+html[data-chim-theme="skyui_inspired"] [tabindex]:focus {
+    border-color: var(--chim-theme-focus);
+    outline: 2px solid var(--chim-theme-focus);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+html[data-chim-theme="skyui_inspired"] .chat-target-label,
+html[data-chim-theme="skyui_inspired"] .chat-count,
+html[data-chim-theme="skyui_inspired"] .recent-note,
+html[data-chim-theme="skyui_inspired"] .settings-note,
+html[data-chim-theme="skyui_inspired"] .settings-source,
+html[data-chim-theme="skyui_inspired"] .recent-empty,
+html[data-chim-theme="skyui_inspired"] .minihud-label,
+html[data-chim-theme="skyui_inspired"] .minihud-message,
+html[data-chim-theme="skyui_inspired"] .minihud-name.unnamed,
+html[data-chim-theme="skyui_inspired"] .minihud-meta,
+html[data-chim-theme="skyui_inspired"] .minihud-note { color: var(--chim-theme-muted); }
+html[data-chim-theme="skyui_inspired"] .chat[data-status="error"] .chat-status,
+html[data-chim-theme="skyui_inspired"] .menu[data-status="error"] .menu-status,
+html[data-chim-theme="skyui_inspired"] .npc-message[data-kind="error"],
+html[data-chim-theme="skyui_inspired"] .minihud[data-state="unavailable"] .minihud-message,
+html[data-chim-theme="skyui_inspired"] .chat-hint { color: var(--chim-theme-error); }
+html[data-chim-theme="skyui_inspired"] .history-delivery[data-delivery="spoken"] { color: var(--chim-theme-success); }
+html[data-chim-theme="skyui_inspired"] .menu-group-title,
+html[data-chim-theme="skyui_inspired"] .open-mic,
+html[data-chim-theme="skyui_inspired"] .npc-activation,
+html[data-chim-theme="skyui_inspired"] .recent-list,
+html[data-chim-theme="skyui_inspired"] .npc-section,
+html[data-chim-theme="skyui_inspired"] .chat-status-row { border-color: var(--chim-theme-border); }
+html[data-chim-theme="skyui_inspired"] #narration-edit select:focus-visible,
+html[data-chim-theme="skyui_inspired"] .activation-controls select:focus-visible {
+    border-color: var(--chim-theme-focus);
+    outline: 2px solid var(--chim-theme-focus);
+    box-shadow: none;
+}
+html[data-chim-theme="skyui_inspired"] .chat-log::-webkit-scrollbar-thumb { background: var(--chim-theme-border); }
+html[data-chim-theme="skyui_inspired"] .minihud-row.dead { opacity: 1; }
+html[data-chim-theme="skyui_inspired"] .minihud-ref { color: var(--chim-theme-accent); opacity: 1; }
+html[data-chim-theme="skyui_inspired"] .narrator-selector .btn[aria-pressed="true"] { border-color: var(--chim-theme-focus); }
