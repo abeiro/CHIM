@@ -234,7 +234,9 @@ namespace chim {
         void clearDetailsAnswer();
 
         // Explicit Custom save for the exact details view; result is fenced to that same view.
+        // An accepted request is recorded as a save with an unknown outcome until server evidence settles it.
         void requestCustom(const MenuCommand& argCommand);
+        // Settles the record through the stored request generation first, then shows only the current view's result.
         void applyCustomResult();
 
         // Resolve the captured selection again on the game thread without reading or changing the crosshair.
@@ -305,6 +307,10 @@ namespace chim {
         std::uint64_t             memberCustomGeneration = 0;
         std::uint64_t             memberCustomDetailsRequest = 0;
         NpcDetailsWorker*          memberCustomWorker = nullptr;
+        // Kept for the whole process; close, reopen, Reload and context changes never clear it.
+        NpcCustomUncertainty       memberCustomUncertainty;
+        std::uint64_t              memberDetailsScopeRequest = 0;  // the Details request memberDetailsScope belongs to, or 0
+        NpcCustomScope             memberDetailsScope;             // its server scope; character ID set by its ready answer
         NpcDetailsWorker*          memberActivationWorker = nullptr;  // independent instance, process lifetime
         SettingsPageView            memberSettings;                  // cleared at opening and closing
         std::uint64_t               memberSettingsGeneration = 0;    // never reset, like memberDetailsGeneration

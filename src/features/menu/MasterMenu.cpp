@@ -89,6 +89,9 @@ namespace chim {
             }
             view.recent = memberRecent.lines;
             view.recentTruncated = memberRecent.truncated;
+            // Only the shown ready view of exactly the same scope reports an earlier unknown save.
+            const bool scoped = memberNpc.state == NpcDetailsState::READY && memberNpc.details && !memberNpc.customScope.empty();
+            memberNpc.customUncertainRevision = scoped ? memberCustomUncertainty.highestUnknown(memberDetailsScope) : 0;
             view.npc = memberNpc;
             view.settings = memberSettings;
             view.history = memberHistory;
@@ -372,6 +375,7 @@ namespace chim {
         memberNpc.request = memberDetailsGeneration;
         memberNpc.details.reset();
         memberNpc.reason.clear();
+        memberDetailsScopeRequest = 0;
         if (memberNpc.target.status != NpcTargetStatus::OK) {
             memberNpc.state = NpcDetailsState::IDLE;
         } else if (!memberDetailsWorker) {
@@ -392,6 +396,10 @@ namespace chim {
             const bool submitted = memberDetailsWorker->submit(request);
             memberNpc.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
             memberNpc.reason = submitted ? "" : "not_submitted";
+            if (submitted) {
+                memberDetailsScope = NpcCustomUncertainty::scopeOf(request, 0);
+                memberDetailsScopeRequest = memberNpc.request;
+            }
         }
         memberLog.write("npc_details_requested", "session=" + std::to_string(memberSession) + " request_generation=" + std::to_string(memberNpc.request) +
                                                      " state=" + NpcDetailsMessages::stateName(memberNpc.state));
@@ -425,14 +433,32 @@ namespace chim {
         if (!result) {
             return;
         }
+        // The worker checked this answer against the stored request, so it is server evidence for that
+        // request's scope even when the view below drops it. Only a higher profile revision settles.
+        std::size_t settled = 0;
+        if (result->requestGeneration == memberDetailsScopeRequest && result->state == NpcDetailsState::READY && result->details) {
+            memberDetailsScope.characterId = result->details->characterId;
+            settled = memberCustomUncertainty.settleBelow(memberDetailsScope, result->details->profileRevision);
+            if (settled != 0) {
+                memberLog.write("npc_custom_unknown_settled", "evidence=details_revision request_generation=" + std::to_string(result->requestGeneration) +
+                                                              " profile_revision=" + std::to_string(result->details->profileRevision) +
+                                                              " settled=" + std::to_string(settled));
+            }
+        }
         if (memberSession == 0 || memberNpc.state != NpcDetailsState::LOADING || result->requestGeneration != memberNpc.request ||
             !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) {
             memberLog.write("npc_details_discarded", "request_generation=" + std::to_string(result->requestGeneration));
+            if (settled != 0 && memberSession != 0) {
+                render();
+            }
             return;
         }
         memberNpc.state = result->state;
         memberNpc.reason = result->reason;
         memberNpc.details = std::move(result->details);
+        if (memberNpc.state == NpcDetailsState::READY && memberNpc.details && memberDetailsScopeRequest == memberNpc.request) {
+            memberNpc.customScope = NpcCustomUncertainty::scopeKey(memberDetailsScope);
+        }
         render();
     }
 
@@ -447,6 +473,9 @@ namespace chim {
         memberNpc.customState = NpcDetailsState::IDLE;
         memberNpc.customReason.clear();
         memberNpc.customRequest = 0;
+        // The unknown-save records stay; only this view's link to them is dropped.
+        memberNpc.customScope.clear();
+        memberNpc.customUncertainRevision = 0;
         memberNpc.state = NpcDetailsState::IDLE;
         memberNpc.reason.clear();
         memberNpc.details.reset();
@@ -487,16 +516,35 @@ namespace chim {
         const bool submitted = memberCustomWorker->submit(request);
         memberNpc.customState = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
         memberNpc.customReason = submitted ? "" : "not_submitted";
+        // Accepted by the worker only: it may never have been sent, or may commit after a timeout.
+        if (submitted) {
+            const auto records = memberCustomUncertainty.recordAttempt(NpcCustomUncertainty::scopeOf(request, request.characterId),
+                request.expectedRevision, request.requestGeneration);
+            memberLog.write("npc_custom_queued", "request_generation=" + std::to_string(request.requestGeneration) +
+                                                 " expected_revision=" + std::to_string(request.expectedRevision) +
+                                                 " server_outcome=unknown unknown_revisions=" + std::to_string(records));
+        }
         render();
     }
 
     // Game thread: stale sessions/loads/views drop results; a dispatched save may already have committed.
+    // The record is settled first through its own stored request, so a valid late result still counts.
     void MasterMenu::applyCustomResult() {
         if (!memberCustomWorker) { return; }
         auto result = memberCustomWorker->takeResult();
-        if (!result || memberSession == 0 || memberNpc.customState != NpcDetailsState::LOADING
+        if (!result) { return; }
+        const auto settled = memberCustomUncertainty.applyResult(*result);
+        if (settled != 0) {
+            memberLog.write("npc_custom_unknown_settled", std::string("evidence=") + (result->state == NpcDetailsState::READY ? "saved_revision" : "revision_conflict") +
+                                                          " request_generation=" + std::to_string(result->requestGeneration) +
+                                                          " settled=" + std::to_string(settled));
+        }
+        if (memberSession == 0 || memberNpc.customState != NpcDetailsState::LOADING
             || result->requestGeneration != memberNpc.customRequest || memberCustomDetailsRequest != memberNpc.request
-            || !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) { return; }
+            || !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) {
+            if (settled != 0 && memberSession != 0) { render(); }
+            return;
+        }
         if (!activationTargetCurrent()) {
             memberNpc.customState = NpcDetailsState::STALE;
             memberNpc.customReason = "target_unavailable";
@@ -617,6 +665,8 @@ namespace chim {
             memberNpc.state = NpcDetailsState::UNAVAILABLE;
             memberNpc.reason = "too_large";
             memberNpc.details.reset();
+            memberNpc.customScope.clear();
+            memberNpc.customUncertainRevision = 0;
         }
         if (memberSettings.settings) {
             memberSettings.state = NpcDetailsState::UNAVAILABLE;

@@ -25,6 +25,9 @@
  * opened on and what the server answered for them. This view only shows that
  * state and asks native to act. It never talks to the network, stores data,
  * names a target. Explicit npc_custom_save adds only Custom text and the current detailsRequest token.
+ * Additive npc.customEdit.scope (an opaque key of a ready view's exact server scope) and uncertainRevision
+ * (an earlier save of that scope whose outcome is unknown) stay native-owned; the page uses scope only to
+ * keep the latest local Custom draft while this page exists.
  * Identity and saved profile revision stay native-owned. The subpages are
  * local navigation: a new menu session always starts on the main page.
  * NPC Details are requested each time the subpage opens or Try again is
@@ -178,6 +181,12 @@
         customClear: document.getElementById('npc-custom-clear'),
         customReload: document.getElementById('npc-custom-reload'),
         customStatus: document.getElementById('npc-custom-status'),
+        customSaved: document.getElementById('npc-custom-saved'),
+        customDiscard: document.getElementById('npc-custom-discard'),
+        draft: document.getElementById('npc-draft'),
+        draftText: document.getElementById('npc-draft-text'),
+        draftHelp: document.getElementById('npc-draft-help'),
+        draftDiscard: document.getElementById('npc-draft-discard'),
         npcPreset: document.getElementById('npc-preset'),
         npcVoice: document.getElementById('npc-voice'),
         npcRetry: document.getElementById('npc-retry'),
@@ -281,6 +290,16 @@
     var customTimer = 0;
     var customSentAfter = 0;
     var customLastResult = 0;
+    // The latest local Custom draft, kept across Reload, failed reads and menu close/reopen while this page
+    // exists: {bind, plugin, localFormId, text}. bind is native's scope with the persistent reference, so
+    // the draft returns to the editor only in exactly that scope; any other view leaves it dormant.
+    var customStash = null;
+    var customRestored = false;    // the editor shows the kept draft, not the saved text
+    var customAwaiting = false;    // the page stopped waiting, but the last send's result may still arrive
+    var customDoubt = null;        // {bind, revision}: the latest unknown save native reported for a ready view
+    var customSettled = false;     // this view ended that report at a higher saved revision
+    var customReloadFocus = false; // Reload was pressed; focus follows its answer
+    var customDropped = false;     // a confirmed discard during a sent Save or Clear: the editor text is no draft
     // Back, Esc or Close that would lose a Custom draft first only warns. discardAction is the
     // warned action; discardReleased is false until a key held at the warning is let go.
     var discardAction = '';
@@ -644,6 +663,16 @@
         var customEdit = npc.customEdit;
         if (customEdit === undefined) { customEdit = { state: 'unavailable', reason: 'unsupported', request: 0 }; }
         if (!isObject(customEdit) || NPC_STATES.indexOf(customEdit.state) === -1 || !isText(customEdit.reason, 64) || !isCount(customEdit.request)) { return null; }
+        // An older native sends neither additive field; a newer one sends both. Scope is '' or 32 lower-case
+        // hex characters, and only a ready, scoped view can report an unknown save. A scope is used only
+        // with ready details.
+        if ((customEdit.scope === undefined) !== (customEdit.uncertainRevision === undefined)) { return null; }
+        var customScope = customEdit.scope === undefined ? '' : customEdit.scope;
+        var uncertainRevision = customEdit.uncertainRevision === undefined ? 0 : customEdit.uncertainRevision;
+        if (typeof customScope !== 'string' || (customScope !== '' && !/^[0-9a-f]{32}$/.test(customScope)) || !isCount(uncertainRevision) ||
+                (uncertainRevision > 0 && (customScope === '' || npc.state !== 'ready'))) { return null; }
+        customEdit = { state: customEdit.state, reason: customEdit.reason, request: customEdit.request,
+            scope: npc.state === 'ready' ? customScope : '', uncertainRevision: uncertainRevision };
         var activation = npc.activation;
         if (activation === undefined) {
             activation = { state: 'unavailable', reason: 'unsupported', request: 0, value: null };
@@ -1183,32 +1212,68 @@
 
     // Rebuilds the NPC Details subpage only when what it shows changed, so a
     // repeated snapshot keeps the scroll position. Text uses textContent only.
+    // Native's scope of this ready view with the captured persistent reference, or '' when there is none
+    // (no ready details, or an older native that sends no scope).
+    function customBind() {
+        var d = state.npc.details, result = state.npc.customEdit, t = state.npc.target;
+        return state.visible && d && result && result.scope ? JSON.stringify([result.scope, t.plugin, t.localFormId]) : '';
+    }
+
     // Keeps a draft only for the exact session and details view. Failed saves never advance its revision.
+    // The latest local draft is also kept for native's exact scope: a later view of that scope (Reload,
+    // reopening the menu) puts it back in the editor beside the current saved text, and other views never
+    // receive it. An unknown earlier save is native's report; equal text or revision never ends it here.
     function renderCustom() {
         var d = state.npc.details;
+        var result = state.npc.customEdit;
+        var t = state.npc.target;
         var key = state.visible && d ? JSON.stringify([state.session, state.npc.request, d.plugin, d.localFormId]) : '';
+        var bind = customBind();
         if (key !== customKey) {
             customKey = key;
             discardAction = '';
             if (customTimer) { clearTimeout(customTimer); customTimer = 0; }
             customPending = false; customBlocked = false; customNotice = ''; customLastResult = 0;
+            customAwaiting = false; customSettled = false; customDropped = false;
             el.customEdit.value = d && key ? d.custom : '';
             customBaseline = el.customEdit.value;
+            var kept = bind !== '' && !!customStash && customStash.bind === bind;
+            customRestored = kept && customStash.text !== customBaseline;
+            if (kept && !customRestored) { customStash = null; }
+            if (customRestored) { el.customEdit.value = customStash.text; }
         }
-        var result = state.npc.customEdit;
+        // Only a ready view of the same scope at a higher saved revision shows that the reported save ended.
+        if (bind) {
+            if (result.uncertainRevision > 0) {
+                customDoubt = { bind: bind, revision: result.uncertainRevision };
+            } else if (customDoubt && customDoubt.bind === bind) {
+                if (d.profileRevision > customDoubt.revision) { customSettled = true; }
+                customDoubt = null;
+            }
+        }
+        var doubt = bind !== '' && result.uncertainRevision > 0;
         if (result && result.request > customLastResult && result.state !== 'loading') {
             customLastResult = result.request;
-            if (customPending && result.request > customSentAfter) {
+            // A result that arrives after the page stopped waiting still answers that one send.
+            if ((customPending || customAwaiting) && result.request > customSentAfter) {
                 if (customTimer) { clearTimeout(customTimer); customTimer = 0; }
-                customPending = false;
+                var late = customAwaiting;
+                customPending = false; customAwaiting = false;
                 if (result.state === 'ready' && d) {
                     el.customEdit.value = d.custom; customBaseline = el.customEdit.value; discardAction = '';
-                    customNotice = d.custom === '' ? 'Custom cleared.' : 'Custom saved.';
+                    customBlocked = false; customRestored = false; customDropped = false;
+                    customNotice = (d.custom === '' ? 'Custom cleared' : 'Custom saved') + (late ? ' after a delay.' : '.');
                 } else {
                     customBlocked = true;
-                    customNotice = result.reason === 'revision_conflict'
-                        ? 'Changed elsewhere. Your draft is kept. Copy it before reloading and reconciling.'
-                        : 'Save not confirmed. Your draft is kept. Reload and reconcile before saving again.';
+                    var keptNote = dropCustomText();
+                    if (result.reason === 'revision_conflict') {
+                        customNotice = bind ? 'Not saved: the saved text changed first.' + keptNote + ' Reload to read the current saved text.'
+                            : keptNote ? 'Changed elsewhere. Your draft is kept. Copy it before reloading and reconciling.'
+                                : 'Changed elsewhere. Reload and reconcile before saving again.';
+                    } else {
+                        customNotice = bind ? 'Save not confirmed and may still finish.' + keptNote + ' Reload to compare before saving again.'
+                            : 'Save not confirmed.' + keptNote + ' Reload and reconcile before saving again.';
+                    }
                 }
             }
         }
@@ -1218,15 +1283,74 @@
         var enabled = page === 'npc' && !pendingAction && npcReady() && !absent && !truncated && supported && hasBridge() && state.visible;
         el.customEdit.readOnly = !enabled || customPending || customBlocked;
         var text = el.customEdit.value;
+        var dirty = key !== '' && text !== customBaseline;
         var valid = Array.from(text).length <= 4000 && text.indexOf('\0') === -1 && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
         el.customSave.disabled = !enabled || customPending || customBlocked || !valid || text === customBaseline;
         el.customClear.disabled = !enabled || customPending || customBlocked || !d || d.custom === '';
         el.customReload.disabled = !state.visible || !hasBridge() || detailsPending || customPending || (result && result.state === 'loading');
+        el.customDiscard.hidden = !(dirty && !customPending && state.visible);
+        el.customDiscard.disabled = el.customDiscard.hidden;
+        // The saved text is shown apart from a kept draft only while this view's read is the latest.
+        el.customSaved.hidden = !(dirty && !customPending && !customBlocked && (customRestored || doubt || customSettled));
+        var message = !valid ? 'Use at most 4000 characters, without NUL or invalid Unicode.'
+            : doubt ? (dirty ? 'An earlier save may still finish and change the saved text. Compare it with your draft; saving now may conflict with that save.'
+                : 'An earlier save may still finish and change this saved text. Reload later to compare.')
+            : customSettled ? (dirty ? 'The earlier save is no longer pending. Compare the current saved text with your draft.'
+                : 'The earlier save is no longer pending. This is the current saved text.')
+            : dirty ? (customRestored ? 'Your kept draft is not saved. The current saved text is shown above it.' : 'Draft — not saved.') : '';
         el.customStatus.textContent = absent ? 'Read-only: this NPC has no saved authored profile.'
             : truncated ? 'Read-only: these notes were shortened for display. Edit the full text in the web editor.'
             : !supported ? 'Custom editing is unavailable with this client.'
-            : customPending ? 'Saving Custom…' : customNotice || (!valid ? 'Use at most 4000 characters, without NUL or invalid Unicode.'
-            : text !== customBaseline ? 'Draft — not saved.' : '');
+            : customPending ? 'Saving Custom…' : customNotice ? customNotice + (doubt && !customBlocked ? ' An earlier save may still finish.' : '') : message;
+        // An unconfirmed or conflicting save is a warning; draft, validation and read-only notes stay plain.
+        el.customStatus.setAttribute('data-kind', !absent && !truncated && supported && !customPending && (customBlocked || doubt) ? 'warning' : 'info');
+        // The latest draft of this scope replaces the kept one; returning to the saved text drops it.
+        if (bind) {
+            if (dirty && !customDropped) {
+                customStash = { bind: bind, plugin: t.plugin, localFormId: t.localFormId, text: text };
+            } else if (customStash && customStash.bind === bind) {
+                customStash = null; customRestored = false;
+            }
+        }
+        renderCustomCopy(bind);
+    }
+
+    // A kept draft that is not in the editor (details still loading or unreadable, or kept from another
+    // scope of this NPC) stays copyable as read-only text and is never shown as saved details.
+    function renderCustomCopy(bind) {
+        var t = state.npc.target;
+        var here = !!customStash && t.status === 'ok' && customStash.plugin === t.plugin && customStash.localFormId === t.localFormId;
+        var ready = npcReady();
+        var shown = page === 'npc' && state.visible && here && (!ready || customStash.bind !== bind);
+        el.draft.hidden = !shown;
+        el.draftDiscard.disabled = !shown;
+        if (!shown) {
+            el.draftText.value = '';
+            el.draftHelp.textContent = '';
+            return;
+        }
+        if (el.draftText.value !== customStash.text) { el.draftText.value = customStash.text; }
+        var unsure = !!customDoubt && customDoubt.bind === customStash.bind;
+        el.draftHelp.textContent = ready ? 'Kept from an earlier game state, so it is not in the editor below. Select the text to copy it.'
+            : (unsure ? 'An earlier save may still finish. ' : '') + 'Kept on this page while saved details cannot be shown. Select the text to copy it.';
+    }
+
+    // An explicit discard drops only the local draft and shows the saved text again; native keeps any
+    // unknown earlier save. During a sent Save or Clear the editor keeps the sent text until its answer,
+    // but that text is never kept as a draft again in this view.
+    function discardCustomDraft() {
+        customStash = null;
+        customRestored = false;
+        if (customKey !== '' && customPending) { customDropped = true; }
+        if (customKey !== '' && !customPending) { el.customEdit.value = customBaseline; }
+    }
+
+    // Ends a sent Save or Clear without confirmation. Returns the notice's kept-draft sentence, or '' when
+    // the draft was discarded while it was sent; then the editor shows the saved text again.
+    function dropCustomText() {
+        if (!customDropped) { return ' Your draft is kept.'; }
+        el.customEdit.value = customBaseline;
+        return '';
     }
 
     // Explicit Save/Clear only. A lost response blocks retries until a fresh view is reconciled.
@@ -1236,30 +1360,34 @@
         var payload = JSON.stringify({action: 'npc_custom_save', session: state.session, detailsRequest: state.npc.request,
             custom: clear ? '' : el.customEdit.value});
         customPending = true; customSentAfter = state.npc.customEdit ? state.npc.customEdit.request : 0;
-        customNotice = '';
+        customNotice = ''; customAwaiting = false;
         customTimer = setTimeout(function () {
-            customTimer = 0; customPending = false; customBlocked = true;
-            customNotice = 'Save outcome unknown. Your draft is kept. Reload and reconcile before saving again.';
+            customTimer = 0; customPending = false; customBlocked = true; customAwaiting = true;
+            var keptNote = dropCustomText();
+            customNotice = customBind() ? 'Save outcome unknown; it may still finish.' + keptNote + ' Reload to compare before saving again.'
+                : 'Save outcome unknown.' + keptNote + ' Reload and reconcile before saving again.';
             renderCustom();
         }, 6500);
         try { window.chim4MenuCommand(payload); } catch (e) {
             clearTimeout(customTimer); customTimer = 0; customPending = false; customBlocked = true;
-            customNotice = 'Save not confirmed. Reload and reconcile before saving again.';
+            customNotice = customBind() ? 'Save not confirmed. Your draft is kept. Reload to compare before saving again.'
+                : 'Save not confirmed. Reload and reconcile before saving again.';
         }
         renderCustom();
     }
 
     // Returns true when an intentional Back, Esc or Close must stay to protect the exact-session
     // Custom draft, as Reload does. The first press warns; only a separate later press of the same
-    // action discards. Repeats, double clicks and a still-held key never count as that press.
+    // action discards the local draft. Repeats, double clicks and a still-held key never count as that press.
     function keepCustomDraft(action, repeat) {
-        var draft = customKey !== '' && (customBlocked || el.customEdit.value !== customBaseline);
+        var draft = customKey !== '' && !customDropped && (customBlocked || el.customEdit.value !== customBaseline);
         if ((page !== 'npc' && page !== 'learned') || !draft) {
             discardAction = '';
             return false;
         }
         if (discardAction === action && discardReleased && !repeat) {
             discardAction = '';
+            discardCustomDraft();
             return false;
         }
         if (discardAction !== action) {
@@ -1359,6 +1487,9 @@
         var activationOnly = state.activationEntry && state.npc.target.status === 'ok' && state.npc.request === 0 && state.npc.state === 'idle';
         el.npcRetry.textContent = activationOnly ? 'View saved details' : 'Try again';
         var text = ready ? '' : npcStateText();
+        if (!ready && !el.draft.hidden) {
+            text = (text ? text + ' ' : '') + 'Your unsaved Custom draft is kept below.';
+        }
         var key = JSON.stringify([ready ? state.npc.details : null, ready ? state.npc.request : 0, text]);
         if (key === npcKey) {
             return;
@@ -1942,6 +2073,7 @@
         if (page !== 'npc' && page !== 'learned') {
             npcShownAfter = -1;
             npcNotice = '';
+            customReloadFocus = false;
             clearDetailsPending();
         }
         if (page !== 'settings') {
@@ -2006,6 +2138,7 @@
             detailsPending = false;
             renderNpc();
             updateControls();
+            focusAfterReload();
         }, DETAILS_GUARD_MS);
         try {
             window.chim4MenuCommand(JSON.stringify({ action: 'npc_details', session: state.session }));
@@ -2015,6 +2148,20 @@
         }
         renderNpc();
         updateControls();
+    }
+
+    // After Reload is answered or fails, focus returns to Reload, else to Try again or the kept draft,
+    // unless the user has already moved it.
+    function focusAfterReload() {
+        if (!customReloadFocus || page !== 'npc' || (state.npc.request > npcShownAfter && state.npc.state === 'loading') ||
+                (state.npc.request <= npcShownAfter && !npcNotice)) { return; }
+        customReloadFocus = false;
+        var active = document.activeElement;
+        if (active && active !== document.body && active !== el.npcBack && isReachable(active)) { return; }
+        var order = [el.customReload, el.npcRetry, el.draftText];
+        for (var i = 0; i < order.length; i++) {
+            if (isReachable(order[i])) { order[i].focus(); return; }
+        }
     }
 
     // Leaves NPC Details for the main page without waiting for its request.
@@ -2248,7 +2395,8 @@
         } else if (page === 'recent') {
             controls = [el.close, el.recentList, el.back];
         } else if (page === 'npc') {
-            controls = [el.close, el.activationPreference, el.activationSave, el.activationRefresh, el.npcBody, el.customEdit, el.customSave, el.customClear, el.customReload, el.npcRetry, el.learned, el.npcBack];
+            controls = [el.close, el.activationPreference, el.activationSave, el.activationRefresh, el.draftText, el.draftDiscard, el.npcBody,
+                el.customEdit, el.customSave, el.customClear, el.customReload, el.customDiscard, el.npcRetry, el.learned, el.npcBack];
         } else if (page === 'settings') {
             controls = [el.close, el.settingsScroll, el.narrationMode, el.narrationSave, el.narrationRefresh, el.settingsRetry, el.settingsBack];
         } else if (page === 'learned') {
@@ -2507,6 +2655,7 @@
         if ((!wasShown || newSession) && isShown()) {
             focusDefault();
         }
+        focusAfterReload();
         return true;
     }
 
@@ -2620,15 +2769,40 @@
     el.customSave.addEventListener('click', function () { endDiscardWarning(); saveCustom(false); });
     el.customClear.addEventListener('click', function () { endDiscardWarning(); saveCustom(true); });
     // Reload waits while a sent Save or Clear is pending. After an unconfirmed send it warns that the
-    // save may still finish; Reload does not cancel it.
+    // save may still finish; Reload does not cancel it. With a native scope the draft is kept, so there
+    // is nothing to confirm; an older native without one keeps the original discard prompt.
     el.customReload.addEventListener('click', function () {
         if (el.customReload.disabled || customPending) { return; }
         endDiscardWarning();
+        if (customBind()) {
+            customReloadFocus = true;
+            requestDetails();
+            focusAfterReload();
+            return;
+        }
         var prompt = customBlocked
             ? 'The save was not confirmed and may still finish. Reload the saved text and discard this local draft? Copy anything you want to keep first.'
             : 'Reload saved Custom and discard this draft? Copy any text you want to keep first.';
         if ((customBlocked || el.customEdit.value !== customBaseline) && !window.confirm(prompt)) { return; }
         requestDetails();
+    });
+    // Explicit discard of the local draft only; the editor shows the saved text of this view again.
+    el.customDiscard.addEventListener('click', function () {
+        if (el.customDiscard.disabled || customPending) { return; }
+        endDiscardWarning();
+        if (!window.confirm('Discard your Custom draft and show the saved text? Copy anything you want to keep first.')) { return; }
+        discardCustomDraft();
+        renderCustom();
+        updateControls();
+        if (isReachable(el.customEdit)) { el.customEdit.focus(); }
+    });
+    el.draftDiscard.addEventListener('click', function () {
+        if (el.draftDiscard.disabled || customPending) { return; }
+        endDiscardWarning();
+        if (!window.confirm('Discard your kept Custom draft? Copy anything you want to keep first.')) { return; }
+        discardCustomDraft();
+        renderNpc();
+        updateControls();
     });
     el.activationSave.addEventListener('click', function () { activationCommand(true); });
     el.activationRefresh.addEventListener('click', function () { activationCommand(false); });
