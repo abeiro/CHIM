@@ -62,7 +62,7 @@ namespace chim {
     // Only one fetched answer is ever filled (requesting one feature clears the others),
     // which keeps the snapshot below MAX_RENDER_BYTES; should it still be longer, the
     // answers are dropped as unavailable/too_large instead of sending a snapshot the page
-    // would refuse.
+    // would refuse. A ready History page is first retried with Recent deferred (see below).
     void MasterMenu::render() {
         if (!memberPrisma || !memberView || !memberDomReady) {
             return;
@@ -108,9 +108,29 @@ namespace chim {
             view.miniHudEnabled = view.miniHudAvailable && memberMiniHud.isEnabled();
         }
         auto json = MenuMessages::renderJson(view);
+        // A valid History page and the hidden Recent can each fit yet overflow together. Recent
+        // cannot change while the menu is open, so the page can reuse an earlier copy from this
+        // session when it exists. The marker also lets a page without that copy report it missing.
+        if (json.size() > MenuMessages::MAX_RENDER_BYTES && memberHistory.state == NpcDetailsState::READY && memberHistory.page
+            && !view.recent.empty()) {
+            const auto fullBytes = json.size();
+            view.recent.clear();
+            view.recentTruncated = false;
+            view.recentDeferred = true;
+            json = MenuMessages::renderJson(view);
+            if (json.size() <= MenuMessages::MAX_RENDER_BYTES) {
+                memberLog.write("menu_render_recent_deferred", "bytes=" + std::to_string(fullBytes) + " sent=" + std::to_string(json.size()));
+            }
+        }
         if (json.size() > MenuMessages::MAX_RENDER_BYTES) {
             memberLog.write("menu_render_oversized", "bytes=" + std::to_string(json.size()));
             dropOversizedAnswers();
+            // The dropped History answer no longer needs the room, so Recent is sent normally again.
+            if (view.recentDeferred) {
+                view.recent = memberRecent.lines;
+                view.recentTruncated = memberRecent.truncated;
+                view.recentDeferred = false;
+            }
             view.npc = memberNpc;
             view.settings = memberSettings;
             view.history = memberHistory;

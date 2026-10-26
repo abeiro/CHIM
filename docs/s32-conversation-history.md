@@ -89,9 +89,16 @@ The server's response is at most 65,536 bytes, and the client caps the read at t
 U+2028/U+2029 as 6-byte `\u2028`/`\u2029` escapes, so it stops a page before a turn that would pass 64 KiB and sends
 `has_more`. Nine maximal turns of U+2028/U+2029 are 63,785 bytes (probe); ten would be 70,826 bytes, which the server
 never sends and the client would refuse. The turn count therefore varies, and the client accepts any count from 0 to
-10. In the snapshot the native code writes those characters as raw 3-byte UTF-8, so the largest snapshot is still the
-4-byte case with the largest recent conversation and target: 100,842 bytes, inside the menu's 128 KiB render cap. An
-oversized snapshot would still turn History into `unavailable/too_large`, like the other answers.
+10. In the snapshot the native code writes those characters as raw 3-byte UTF-8. The earlier 4-byte-character probe
+measured 100,842 bytes with a large Recent conversation and target, inside the menu's 128 KiB render cap. That
+estimate predates narration segments and quote escaping. A later offline synthetic probe (not a game session) used a
+64,085-byte accepted ten-turn page and 41 retained quote-heavy Recent lines: 131,184 bytes together, over the 131,072
+cap. Native then retries a ready History snapshot once without Recent and with `recentDeferred: true` (64,653 bytes in
+that probe); `memberRecent` is kept. menu.js keeps the Recent rows and truncation note it accepted earlier in the same
+visible session, so local History Back and Recent still show them; with no such copy (new session, page reload) it says
+Recent could not be shown instead of claiming there is none. A snapshot still over the cap turns History into
+`unavailable/too_large`, like the other answers, and carries Recent again. The marker needs the matching native and
+menu.js together: an older menu.js shows an empty Recent list after such a snapshot.
 
 ## Response validation (strict)
 

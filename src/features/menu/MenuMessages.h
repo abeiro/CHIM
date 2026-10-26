@@ -68,6 +68,9 @@ namespace chim {
     // closed; the page ignores a snapshot whose revision is not newer than the last one.
     // recent holds the recent conversation captured when the menu opened, already
     // bounded by RecentConversation; recentTruncated says older lines did not fit.
+    // recentDeferred (written only when true) says this visible session's unchanged Recent was
+    // left out so a ready History page fits MAX_RENDER_BYTES; recent is then empty and the page
+    // keeps the Recent it already accepted in this session instead of clearing it.
     // npc is the NPC Details subpage: the target captured at opening and the newest answer.
     // settings is the Settings subpage and history the Conversation History subpage. At most
     // one of npc.details, settings.settings and history.page is filled: requesting one
@@ -89,6 +92,7 @@ namespace chim {
         bool                 activationEntry = false; // native opening route, not a page command or preference
         std::deque<ChatLine> recent;
         bool                 recentTruncated = false;
+        bool                 recentDeferred = false;
         NpcPageView          npc;
         SettingsPageView     settings;
         HistoryPageView      history;

@@ -4,6 +4,8 @@
  * Native -> web: window.chim4MenuRender(json) with a complete snapshot
  *   { revision, session, visible, version, message, canOpenChat,
  *     recent: [{ role: "npc" | "player", speaker, text }], recentTruncated,
+ *     recentDeferred (optional, only true: this session's Recent was left out so
+ *                     a ready History page fits; keep the Recent already shown),
  *     npc: { target: { status, name, plugin, localFormId },
  *            state, reason, request, details | null },
  *     settings: { state, reason, request, scope: "global" | "npc",
@@ -281,6 +283,11 @@
     var diaryHeld = null;
     var page = 'main';           // 'main', 'recent', 'npc', 'settings' or 'history'; local navigation only
     var recentKey = null;        // the recent lines the list was built from
+    // The visible session whose full Recent was last accepted (0 for none). A recentDeferred
+    // snapshot keeps state.recent only for that session; otherwise Recent is shown as missing.
+    var recentSession = 0;
+    var recentMissing = false;
+    var recentEmptyText = null;  // the page's own empty Recent text, restored after a missing state
 
     var pendingAction = '';      // action sent and not yet answered by native
     var pendingTimer = 0;
@@ -474,6 +481,12 @@
         if (!history) {
             return null;
         }
+        // Native defers Recent only for a visible session showing a ready History page, and then
+        // sends no lines; any other use of the marker is malformed. Absent keeps full snapshots.
+        if (data.recentDeferred !== undefined && (data.recentDeferred !== true || !data.visible || recent.length !== 0
+                || data.recentTruncated === true || history.state !== 'ready')) {
+            return null;
+        }
         // An older native without the field has no status bar.
         var statusBar = { available: false, enabled: false };
         if (data.statusBar !== undefined) {
@@ -502,6 +515,7 @@
             activationEntry: data.activationEntry === true,
             recent: recent,
             recentTruncated: data.recentTruncated === true,
+            recentDeferred: data.recentDeferred === true,
             npc: npc,
             settings: settings,
             history: history,
@@ -1051,7 +1065,7 @@
     // Rebuilds the line list only when its lines changed, so a repeated
     // snapshot keeps the scroll position. Text is set with textContent only.
     function renderRecent() {
-        var key = JSON.stringify([state.recent, state.recentTruncated]);
+        var key = JSON.stringify([state.recent, state.recentTruncated, recentMissing]);
         if (key === recentKey) {
             return;
         }
@@ -1078,6 +1092,13 @@
         var empty = state.recent.length === 0;
         el.recentList.hidden = empty;
         el.recentEmpty.hidden = !empty;
+        // Deferred Recent this page never received is not the same as no recent conversation.
+        if (recentEmptyText === null) {
+            recentEmptyText = el.recentEmpty.textContent;
+        }
+        el.recentEmpty.textContent = recentMissing
+            ? 'Recent conversation could not be shown with this History page. Close and reopen the menu to see it.'
+            : recentEmptyText;
         el.recentTruncated.hidden = empty || !state.recentTruncated;
         el.recentList.scrollTop = scroll;
     }
@@ -2619,6 +2640,9 @@
         }
         var wasShown = isShown();
         var newSession = snap.session !== state.session;
+        // Recent is fixed for a menu session, so the copy accepted earlier in this same visible
+        // session is exact; a reload, new session or closed menu has no copy to keep.
+        var keepRecent = snap.recentDeferred && state.visible && !newSession && recentSession === snap.session;
         if (newSession) {
             narrationView = 0;narrationDraft = null;narrationPending = false;narrationBlocked = false;
             if (narrationTimer) { clearTimeout(narrationTimer);narrationTimer = 0; }
@@ -2642,8 +2666,17 @@
         state.browser = snap.browser;
         state.controls = snap.controls;
         state.activationEntry = snap.activationEntry;
-        state.recent = snap.recent;
-        state.recentTruncated = snap.recentTruncated;
+        if (!snap.recentDeferred) {
+            state.recent = snap.recent;
+            state.recentTruncated = snap.recentTruncated;
+            recentSession = snap.visible ? snap.session : 0;
+            recentMissing = false;
+        } else if (!keepRecent) {
+            state.recent = [];
+            state.recentTruncated = false;
+            recentSession = 0;
+            recentMissing = true;
+        }
         state.npc = snap.npc;
         state.settings = snap.settings;
         state.history = snap.history;
