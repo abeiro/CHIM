@@ -12,13 +12,21 @@ The example port is not a detected/default port. Empty or unset disables Browser
 No editor address is inferred from WebSocket/API URLs. This batch does not edit
 installed configuration, start the editor or add a server endpoint.
 
-Accepted bases use HTTP and exactly `localhost`, `127.0.0.1`, `[::1]` or
-`[0:0:0:0:0:0:0:1]`. ASCII case is normalized; localhost becomes127.0.0.1 without
-DNS, expanded IPv6 becomes[::1], and explicit port80 is omitted. Optional port
-is plain decimal1–65535 without leading zeros. No path/trailing slash, credentials,
-query, fragment, escapes, whitespace/control characters or custom scheme.
-Equivalent abbreviated/numeric/octal/hex IPv4, other127/8 addresses, other IPv6
-spellings/mapped/scoped forms and remote editor deployments are unsupported.
+Accepted bases use HTTP and a host name or IPv4 address made of lower-case
+letters, digits, `.` and `-` (for example `172.16.1.111` for a separate server
+PC), or exactly `[::1]` or `[0:0:0:0:0:0:0:1]`. The scheme and host are compared
+in lower case; localhost becomes 127.0.0.1 without DNS, expanded IPv6 becomes
+[::1], and explicit port 80 is omitted. Optional port is plain decimal 1–65535
+without leading zeros. An optional path such as `/ChimServer/editor` keeps its
+case; segments use only letters, digits and `. _ ~ -`, and are never empty, `.`
+or `..`. A trailing slash is dropped. No credentials, query, fragment, escapes,
+whitespace/control characters or custom scheme. Other IPv6 addresses are
+unsupported. The address comes only from the local INI, never from the server or
+the page.
+
+```ini
+EditorUrl=http://172.16.1.111/ChimServer/editor
+```
 Normal outer INI value whitespace is trimmed by the existing config reader;
 the destination parser itself rejects whitespace. Native appends `/characters`.
 

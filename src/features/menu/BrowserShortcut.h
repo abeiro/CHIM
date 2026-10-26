@@ -1,4 +1,4 @@
-// Trusted local editor destination and one explicit opener attempt per menu session.
+// Trusted editor destination from local configuration and one explicit opener attempt per menu session.
 #pragma once
 
 #include <cstdint>
@@ -27,7 +27,7 @@ namespace chim {
         ~BrowserShortcut();
         BrowserShortcut(const BrowserShortcut&) = delete;
         BrowserShortcut& operator=(const BrowserShortcut&) = delete;
-        // Closed parser: no DNS, path, user information, escapes or shell command syntax.
+        // Closed parser: http://host[:port][/path] only; no DNS lookup, user information, query, escapes or shell syntax.
         static std::string editorDestination(std::string_view argBase);
         // The native owner supplies current session/context validity; repeated commands cannot reopen a tab.
         bool submit(std::uint64_t argSession, std::uint64_t argCurrentSession, std::uint64_t argGeneration, bool argCurrent);

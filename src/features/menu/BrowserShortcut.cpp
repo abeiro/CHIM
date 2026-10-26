@@ -1,4 +1,4 @@
-// Parses a narrow loopback HTTP authority and gates the injected native browser opener.
+// Parses a narrow HTTP editor address and gates the injected native browser opener.
 #include "features/menu/BrowserShortcut.h"
 
 #include <algorithm>
@@ -6,18 +6,41 @@
 
 namespace chim {
     // All supported destinations are printable ASCII, so conversion to the Windows wide API is lossless.
+    // The base is http://host[:port][/path]. The scheme and host are compared in lower case; the path keeps
+    // its case, because web servers such as Apache on Linux treat paths as case-sensitive.
     std::string BrowserShortcut::editorDestination(std::string_view argBase) {
-        if (argBase.empty() || argBase.size() > 128 ||
+        if (argBase.empty() || argBase.size() > 255 ||
             !std::all_of(argBase.begin(), argBase.end(), [](unsigned char c) { return c > 0x20 && c < 0x7F; })) {
             return {};
         }
-        std::string base(argBase);
-        std::transform(base.begin(), base.end(), base.begin(),
-                       [](unsigned char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); });
-        if (base.compare(0, 7, "http://") != 0) {
+        const auto toLower = [](std::string argText) {
+            std::transform(argText.begin(), argText.end(), argText.begin(),
+                           [](unsigned char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); });
+            return argText;
+        };
+        if (argBase.size() < 7 || toLower(std::string(argBase.substr(0, 7))) != "http://") {
             return {};
         }
-        const auto authority = base.substr(7);
+        const auto rest = argBase.substr(7);
+        const auto slash = rest.find('/');
+        const auto authority = toLower(std::string(rest.substr(0, slash)));
+        auto path = slash == std::string_view::npos ? std::string_view() : rest.substr(slash);
+        if (!path.empty() && path.back() == '/') {
+            path.remove_suffix(1);
+        }
+        // Every segment uses only unreserved URL characters and is never empty, "." or "..".
+        auto remaining = path;
+        while (!remaining.empty()) {
+            remaining.remove_prefix(1); // The "/" in front of each segment.
+            const auto segment = remaining.substr(0, remaining.find('/'));
+            const bool validCharacters = std::all_of(segment.begin(), segment.end(), [](unsigned char c) {
+                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '~' || c == '-';
+            });
+            if (segment.empty() || segment == "." || segment == ".." || !validCharacters) {
+                return {};
+            }
+            remaining.remove_prefix(segment.size());
+        }
         std::string host;
         std::string port;
         if (!authority.empty() && authority.front() == '[') {
@@ -49,10 +72,16 @@ namespace chim {
                     return {};
                 }
             }
+            // A host name or IPv4 address on the player's network, such as a separate server PC.
+            const bool validHost = !host.empty() && host.front() != '.' && host.front() != '-' &&
+                                   std::all_of(host.begin(), host.end(), [](unsigned char c) {
+                                       return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-';
+                                   });
+            if (!validHost) {
+                return {};
+            }
             if (host == "localhost") {
                 host = "127.0.0.1"; // Never resolve even this name through DNS.
-            } else if (host != "127.0.0.1") {
-                return {};
             }
         }
         if (!port.empty()) {
@@ -68,7 +97,7 @@ namespace chim {
                 port.clear();
             }
         }
-        return "http://" + host + (port.empty() ? "" : ":" + port) + "/characters";
+        return "http://" + host + (port.empty() ? "" : ":" + port) + std::string(path) + "/characters";
     }
 
     // Keep raw configuration out of state/logs, including malformed credentials and controls.
