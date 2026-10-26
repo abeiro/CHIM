@@ -95,10 +95,13 @@ the server's WebSocket on loopback port 8080. A missing file or key falls back
 to that default. Only `ws://` is compiled in; `wss://` URLs are rejected and
 logged as `ws_config_invalid`.
 
-`ApiUrl` is the HTTP base for S5a request fetches, `http://host[:port]` with no
-path. When unset it is `http://` plus the host and port of `Url`
+`ApiUrl` is the HTTP base for S5a request fetches, `http://host[:port]` with an
+optional path prefix. When unset it is `http://` plus the host and port of `Url`
 (`ws://127.0.0.1:18079/ws` gives `http://127.0.0.1:18079`). Set it when `Url`
-points straight at the backend WebSocket port. An invalid value disables
+points straight at the backend WebSocket port, or when the server is published
+under a path: `http://172.16.1.111/ChimServer` sends every request to
+`http://172.16.1.111/ChimServer/api/v1/...`. A trailing `/api/v1` is accepted and
+dropped. Path segments use only letters, digits and `. _ ~ -`. An invalid value disables
 request handling (`requests_disabled`) but not notification receipt. URLs in
 server messages are never used.
 

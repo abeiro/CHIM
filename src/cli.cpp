@@ -98,10 +98,11 @@ int main(int argc, char* argv[]) {
         }
     }
     if (args.size() < 2 || args.size() > 4) {
-        std::fprintf(stderr, "usage: chim_probe <ws://host:port/path> <log-file> [runtime-seconds] [http://api-host:port] [--ready-context]\n"
+        std::fprintf(stderr, "usage: chim_probe <ws://host:port/path> <log-file> [runtime-seconds] [http://api-host:port[/path]] [--ready-context]\n"
                              "                  [--simulate-actions <fixture-file>]\n"
                              "Runs until Ctrl+C, or for runtime-seconds (1-86400; 0 = until Ctrl+C).\n"
-                             "The API base defaults to http:// plus the WebSocket URL's host and port.\n"
+                             "The API base defaults to http:// plus the WebSocket URL's host and port. An explicit base may\n"
+                             "add a path prefix, e.g. http://host/ChimServer (a trailing /api/v1 is also accepted).\n"
                              "--ready-context publishes a ready game context (captures still answer NOT_IN_GAME).\n"
                              "--simulate-actions (with --ready-context, loopback URLs only) registers the fixture's two NPCs\n"
                              "and reports every claimed action as SIMULATED; nothing is done in a game.\n");
@@ -119,7 +120,7 @@ int main(int argc, char* argv[]) {
     }
     const auto apiBase = args.size() == 4 ? chim::validateApiBase(args[3]) : chim::apiBaseFromWsUrl(args[0]);
     if (apiBase.empty()) {
-        std::fprintf(stderr, "invalid API base; use http://host:port (or a ws:// URL to derive it from)\n");
+        std::fprintf(stderr, "invalid API base; use http://host[:port][/path] (or a ws:// URL to derive it from)\n");
         return 2;
     }
     std::vector<chim::ActionBinding> fixtureBindings;

@@ -356,8 +356,14 @@ namespace chim {
     }
 
     // Builds an HTTP client for the configured API base with every wait bounded (see json_http.h).
-    httplib::Client makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout) {
-        httplib::Client client(argApiBase);
+    // The base splits into its origin ("http://host[:port]") and an optional path prefix.
+    ApiClient makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout) {
+        constexpr std::string_view scheme = "http://";
+        const auto                 prefixStart = argApiBase.find('/', scheme.size());
+        const auto                 origin = argApiBase.substr(0, prefixStart);
+        const auto                 pathPrefix = prefixStart == std::string::npos ? std::string() : argApiBase.substr(prefixStart);
+        ApiClient                  apiClient(origin, pathPrefix);
+        auto&                      client = apiClient.raw();
         client.set_connection_timeout(HTTP_CONNECT_TIMEOUT);
         client.set_read_timeout(HTTP_IO_TIMEOUT);
         client.set_write_timeout(HTTP_IO_TIMEOUT);
@@ -365,7 +371,7 @@ namespace chim {
         client.set_payload_max_length(MAX_RESPONSE_BYTES);
         client.set_keep_alive(false);
         client.set_follow_location(false);
-        return client;
+        return apiClient;
     }
 
     // This GET checks Content-Length and counts the received bytes itself (plain, chunked or unframed bodies
@@ -460,17 +466,42 @@ namespace chim {
         return validAuthority(authority) ? "http://" + std::string(authority) : std::string();
     }
 
-    // Accepts only "http://host[:port]" with an optional trailing slash, returned without the slash.
+    // Accepts "http://host[:port]" with an optional path prefix such as "/ChimServer", for a server
+    // published under a sub-path. A trailing "/" or "/api/v1[/]" is dropped, so the full API URL can be
+    // pasted as is. Path segments use only A-Z a-z 0-9 . _ ~ - and are never empty, "." or "..".
     std::string validateApiBase(std::string_view argApiUrl) {
         constexpr std::string_view scheme = "http://";
+        constexpr std::string_view apiRoot = "/api/v1";
+        constexpr std::size_t      MAX_PATH_PREFIX = 255;
         if (argApiUrl.substr(0, scheme.size()) != scheme) {
             return {};
         }
-        auto authority = argApiUrl.substr(scheme.size());
-        if (!authority.empty() && authority.back() == '/') {
-            authority.remove_suffix(1);
+        auto rest = argApiUrl.substr(scheme.size());
+        if (!rest.empty() && rest.back() == '/') {
+            rest.remove_suffix(1);
         }
-        return validAuthority(authority) ? "http://" + std::string(authority) : std::string();
+        if (rest.size() >= apiRoot.size() && rest.substr(rest.size() - apiRoot.size()) == apiRoot) {
+            rest.remove_suffix(apiRoot.size());
+        }
+        const auto slash = rest.find('/');
+        const auto authority = rest.substr(0, slash);
+        const auto pathPrefix = slash == std::string_view::npos ? std::string_view() : rest.substr(slash);
+        if (!validAuthority(authority) || pathPrefix.size() > MAX_PATH_PREFIX) {
+            return {};
+        }
+        auto remaining = pathPrefix;
+        while (!remaining.empty()) {
+            remaining.remove_prefix(1); // The "/" in front of each segment.
+            const auto segment = remaining.substr(0, remaining.find('/'));
+            const bool validCharacters = std::all_of(segment.begin(), segment.end(), [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '~' || c == '-';
+            });
+            if (segment.empty() || segment == "." || segment == ".." || !validCharacters) {
+                return {};
+            }
+            remaining.remove_prefix(segment.size());
+        }
+        return "http://" + std::string(authority) + std::string(pathPrefix);
     }
 
     // Stores the settings and game interfaces; start() launches the worker.

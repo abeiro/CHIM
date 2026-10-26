@@ -195,7 +195,7 @@ namespace chim {
     // "ws://host[:port]/path" -> "http://host[:port]"; empty if not a plain ws:// URL.
     std::string apiBaseFromWsUrl(std::string_view argWsUrl);
 
-    // Validates an explicit "http://host[:port]" (optional trailing "/"); empty if invalid.
+    // Validates an explicit "http://host[:port][/prefix]"; a trailing "/" or "/api/v1" is dropped. Empty if invalid.
     std::string validateApiBase(std::string_view argApiUrl);
 
     // Handles server notifications. The receive thread calls onConnection()

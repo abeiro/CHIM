@@ -9,14 +9,52 @@
 #include <chrono>
 #include <cstddef>
 #include <string>
+#include <utility>
 
 namespace chim {
     // nlohmann parse with a nesting-depth bound (16); discarded on any failure. Defined in transport.cpp.
     nlohmann::json parseBoundedJson(const std::string& argText);
 
-    // Bounded loopback API client: 2 s connect, 2 s per read/write, argMaxTimeout
-    // in total, 16 KiB response, no keep-alive, no redirects. Defined in requests.cpp.
-    httplib::Client makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout);
+    // An HTTP client for the API base that puts the base's path prefix (empty, or such as "/ChimServer")
+    // in front of every request path, so call sites keep using the plain "/api/v1/..." routes. The
+    // methods mirror the httplib::Client calls the call sites already make.
+    class ApiClient {
+    public:
+        ApiClient(const std::string& argOrigin, std::string argPathPrefix) : memberClient(argOrigin), memberPathPrefix(std::move(argPathPrefix)) {}
+
+        template <typename... Args>
+        httplib::Result Get(const std::string& argPath, Args&&... argRest) {
+            return memberClient.Get(memberPathPrefix + argPath, std::forward<Args>(argRest)...);
+        }
+
+        template <typename... Args>
+        httplib::Result Post(const std::string& argPath, Args&&... argRest) {
+            return memberClient.Post(memberPathPrefix + argPath, std::forward<Args>(argRest)...);
+        }
+
+        template <typename... Args>
+        httplib::Result Patch(const std::string& argPath, Args&&... argRest) {
+            return memberClient.Patch(memberPathPrefix + argPath, std::forward<Args>(argRest)...);
+        }
+
+        void set_payload_max_length(std::size_t argLength) {
+            memberClient.set_payload_max_length(argLength);
+        }
+
+        // The underlying client, for the settings applied once in makeApiClient.
+        httplib::Client& raw() {
+            return memberClient;
+        }
+
+    private:
+        httplib::Client memberClient;
+        std::string     memberPathPrefix;
+    };
+
+    // Bounded API client: 2 s connect, 2 s per read/write, argMaxTimeout in total, 16 KiB response,
+    // no keep-alive, no redirects. argApiBase is a validated "http://host[:port][/prefix]".
+    // Defined in requests.cpp.
+    ApiClient makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout);
 
     // Largest accepted body of GET /api/v1/dialogue/turns/{id}, GET .../speeches and every POST acknowledgement
     // that echoes the whole turn (dialogue request, turn snapshot, turn presentation and cancel). Every
