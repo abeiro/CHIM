@@ -1457,6 +1457,7 @@
         el.diaryEntry.textContent = a && a.status === 'ready' ? a.text : '';
         var message = diaryNotice || (diaryPending || d.state === 'loading' ? 'Reading saved diary…'
             : d.reason === 'unsupported' ? 'Diaries are unavailable with this client or server.'
+            : diaryTargetGone() ? 'Close the menu and reopen it while pointing at an available NPC to read a diary.'
             : d.state === 'stale' ? 'This diary view changed. Refresh to read it again.'
             : d.state === 'unknown' ? 'No saved character exists for this NPC.'
             : d.state === 'offline' || d.state === 'unavailable' ? 'Saved diary could not be read. Use Refresh to try again.'
@@ -1465,10 +1466,16 @@
         if (a && a.enabled === false) { message += ' Diary writing is Off.'; }
         el.diaryStatus.textContent = message;
         var allowed = page === 'diary' && state.visible && state.session > 0 && hasBridge() && !pendingAction && !diaryPending
-            && (d.state !== 'loading' || diaryNotice !== '');
+            && (d.state !== 'loading' || diaryNotice !== '') && !diaryTargetGone();
         setPagerButton(el.diaryNewest, allowed, diaryHeld);setPagerButton(el.diaryRefresh, allowed, diaryHeld);
         setPagerButton(el.diaryOlder, !!(allowed && a && a.hasMore), diaryHeld);
         el.diaryBack.disabled = !state.visible || !hasBridge();
+    }
+
+    // The menu-captured target is missing or no longer valid. Native requests in this menu session
+    // cannot restore it, so paging waits until the menu is reopened on an available NPC.
+    function diaryTargetGone() {
+        return state.diary.state === 'stale' && state.diary.reason === 'target_unavailable';
     }
 
     // Applies one Learned or Diaries paging button. An unavailable button is disabled, except the
@@ -1488,8 +1495,10 @@
     }
 
     // Manual read navigation only; no per-render polling, generation or settings action.
-    function requestDiary(action) {
+    // Only the page entry request may follow a lost target; paging cannot recover it.
+    function requestDiary(action, entry) {
         if (diaryPending || !state.visible || !hasBridge() || page !== 'diary') { return; }
+        if (!entry && diaryTargetGone()) { return; }
         if (action === 'diary_older' && (el.diaryOlder.disabled || el.diaryOlder.getAttribute('aria-disabled') === 'true')) { return; }
         diaryShownAfter = state.diary.request;diaryPending = true;diaryNotice = '';
         diaryTimer = setTimeout(function () {
@@ -2833,7 +2842,7 @@
     el.learnedBack.addEventListener('click', learnedBack);
     el.diary.addEventListener('click', function () {
         if (!canNavigate()) { return; }showPage('diary');
-        if (state.diary.reason !== 'unsupported' || state.diary.request !== 0) { requestDiary('diary_newest'); }
+        if (state.diary.reason !== 'unsupported' || state.diary.request !== 0) { requestDiary('diary_newest', true); }
         renderDiary();updateControls();el.diaryBack.focus();
     });
     el.diaryNewest.addEventListener('click', function () { pressDiary(el.diaryNewest, 'diary_newest'); });
