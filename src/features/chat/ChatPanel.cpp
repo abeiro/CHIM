@@ -619,8 +619,23 @@ namespace chim {
     // Game thread: sends the player's text for the panel's target. The context, game state
     // and target identity are checked again first, and the panel owns the turn before the
     // worker gets it, so an immediate acceptance finds it. Any refusal keeps the panel open
-    // with an error message, and the page keeps the draft.
+    // with an error message, and the page keeps the draft. A late transcription during a turn
+    // is the exception: it is dropped with a native notice and the panel is not written.
     bool ChatPanel::send(const std::string& argText, bool argFromVoice) {
+        if (argFromVoice) {
+            bool busy = false;
+            {
+                std::lock_guard lock(memberMutex);
+                busy = !memberChat.activeTurn.empty() || !memberChat.cancellingTurn.empty() || !memberChat.workerTurn.empty();
+            }
+            // Checked before focus: refuse() would turn the turn's "sending"/"cancelling" into "error" and disable Cancel.
+            if (busy) {
+                if (memberGameState.gameLoaded() && !GameState::blockingMenuOpen()) {
+                    RE::DebugNotification("Voice transcription was not sent. Finish or cancel the current request first.", nullptr, false);
+                }
+                return false;
+            }
+        }
         if (argFromVoice && !voiceFocus()) {
             refuse("Voice input lost focus. Press again for a new recording.");
             return false;
@@ -628,17 +643,6 @@ namespace chim {
         if (!argFromVoice && memberVoiceInput && memberVoiceInput->view().busy) {
             refuse("Finishing voice input. Send again when cleanup finishes.");
             return false;
-        }
-        if (argFromVoice) {
-            bool busy = false;
-            {
-                std::lock_guard lock(memberMutex);
-                busy = !memberChat.activeTurn.empty() || !memberChat.cancellingTurn.empty() || !memberChat.workerTurn.empty();
-            }
-            if (busy) {
-                refuse("Voice transcription was not sent. Finish or cancel the current request first.");
-                return false;
-            }
         }
         std::uint32_t       rid = 0;
         std::optional<NarratorTarget> narrator;
