@@ -19,7 +19,7 @@ namespace chim {
     // One bounded HTTP client for the configured API base. The base may sit below a path prefix such as
     // "/ChimServer", which the library client cannot hold, so each root-relative route ("/api/v1/...") is
     // joined below the prefix here. Get, Post, Patch and set_payload_max_length keep the library's names and
-    // arguments, so existing callers stay unchanged. Defined in requests.cpp.
+    // arguments, so existing callers stay unchanged. Defined in core/ApiWire.cpp.
     class ApiClient {
     public:
         // Connects to argOrigin ("http://host[:port]") with the waits described at makeApiClient. An empty
@@ -60,7 +60,7 @@ namespace chim {
     };
 
     // Bounded API client: 2 s connect, 2 s per read/write, argMaxTimeout in total, 16 KiB response,
-    // no keep-alive, no redirects, every route below the base's path prefix. Defined in requests.cpp.
+    // no keep-alive, no redirects, every route below the base's path prefix. Defined in core/ApiWire.cpp.
     ApiClient makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout);
 
     // Largest accepted body of GET /api/v1/dialogue/turns/{id}, GET .../speeches and every POST acknowledgement
@@ -87,16 +87,16 @@ namespace chim {
 
     // GETs one turn or speeches path with makeApiClient's waits and counts the body bytes itself, so an
     // oversized body is told apart from a lost connection whether or not the server sends Content-Length.
-    // Defined in requests.cpp.
+    // Defined in core/ApiWire.cpp.
     TurnResponse getTurnResource(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout, const std::string& argPath);
 
     // POSTs one body whose acknowledgement echoes the whole turn, with makeApiClient's waits, and counts the
     // acknowledgement bytes the same way. A body above the limit is tooLarge whatever its status. Callers choose
-    // this per route; every other POST keeps makeApiClient's general limit. Defined in requests.cpp.
+    // this per route; every other POST keeps makeApiClient's general limit. Defined in core/ApiWire.cpp.
     TurnResponse postTurnRequest(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout, const std::string& argPath,
         const std::string& argBody);
 
-    // Serializes JSON; invalid UTF-8 from game strings becomes U+FFFD instead of throwing. Defined in requests.cpp.
+    // Serializes JSON; invalid UTF-8 from game strings becomes U+FFFD instead of throwing. Defined in core/ApiWire.cpp.
     std::string dumpJson(const nlohmann::json& argValue);
 
     struct NpcPageView;

@@ -49,12 +49,14 @@ add_library(
 	chim_transport STATIC
 	src/transport.cpp src/transport.h
 	src/core/ServerUrl.cpp src/core/ServerUrl.h
+	src/core/ApiWire.cpp src/core/ApiWire.h
 	src/requests.cpp src/requests.h
 	src/context.cpp src/context.h
 	src/chat.cpp src/chat.h
 	src/voice.cpp src/voice.h
 	src/features/chat/RecentConversation.cpp src/features/chat/RecentConversation.h
 	src/features/chat/NarrationDisplay.cpp src/features/chat/NarrationDisplay.h
+	src/features/chat/DialogueTurnProtocol.cpp src/features/chat/DialogueTurnProtocol.h
 	src/features/menu/MenuMessages.cpp src/features/menu/MenuMessages.h
 	src/features/menu/BrowserShortcut.cpp src/features/menu/BrowserShortcut.h
 	src/features/npc/NpcDetails.cpp src/features/npc/NpcDetails.h

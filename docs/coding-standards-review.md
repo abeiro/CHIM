@@ -1,5 +1,39 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## C1 — 2026-10-27: RequestHandler structural split, first batch
+
+This batch moves code out of `RequestHandler` (`src/requests.cpp`). No behaviour change is intended. The responsibilities are now split as follows:
+
+- **New `src/core/ApiWire.{h,cpp}`** (compiled into `chim_transport` only, no game access, and does not include `requests.h`). It defines `ApiClient`/`makeApiClient`, `getTurnResource`, `postTurnRequest` and `dumpJson`, whose declarations stay in `json_http.h`. It also holds the bounded retry POST of one serialized body: `postWithRetry` and `PostOutcome`, previously a `RequestHandler` member template, with the same retry policy. The strict JSON member readers its callers share (`stringMember`, `revisionMember`, `uint32Member`, `expiryMember`, `transientStatus`) live here too.
+- **New `src/features/chat/DialogueTurnProtocol.{h,cpp}`**, the `chim.dialogue_turn/1` wire side with no HTTP or game access. It reads dialogue notifications, the fetched turn (capture, reply and progressive phases) and the progressive speeches list into typed values, reporting the first failing check in the old order. It also builds the snapshot, presentation and cancel bodies and checks that their acknowledgements echo exactly what was sent. It changes no fence state and measures no deadline. It does not present, play or post anything.
+- **`RequestHandler`** keeps the fence state, deadlines, order of checks, presentation, voice dispatch and every receipt post. Speech receipts stay with `VoicePlayer`/`VoiceTicket`. `pollSegments` now delegates to three new methods: `advanceSegmentTicket`, `finishSegments` and `presentNextSegment`.
+
+**Size:** about 1,339 lines added and 883 deleted, counting moved code (222/883 in tracked files plus 1,117 lines in the four new files). `requests.cpp` went from 2,309 to 1,650 lines. `CMakeLists.txt` adds the two new source pairs to `chim_transport`, and `json_http.h` only updates its "Defined in" comments.
+
+**Build:** an x64 Release build (Visual Studio 17 2022, platform x64) of the `chim` and `chim_probe` targets from this checkout. `D:/build/chim4-tyler-request-structure/fix-build.log` shows `ApiWire.cpp`, `DialogueTurnProtocol.cpp` and `requests.cpp` recompiled, then `chim.dll` and `chim_probe.exe` linked, with no errors or warnings in the log. The binaries are timestamped 13:32:40, after the last source change at 13:32:12. The log does not record an exit code.
+
+**Review:** an independent, exact-final source review by Claude Opus 5.5 alone (no subagents), kept in `D:/build/chim4-campaign/TYLER-H-REQUEST-STRUCTURE-FINAL-REVIEW-RAW.json`. It found no blockers and no high findings, and confirmed the six earlier corrections. It traced the capture, reply, progressive, ending and cancel paths and the single sender of each receipt against `HEAD`.
+
+**Coding standards check:**
+
+- **Rules checked:** purpose and method comments on every new and moved function; camelCase names with `arg`/`member` prefixes; UPPER_SNAKE_CASE constants; four spaces and same-line braces; CRLF endings, no tabs and no trailing whitespace in the new files; lines of 160 characters or fewer in the new files. Also: checked `at()`/`find` access in the changed readers; ownership (the parsed turn is held by value and `SegmentIdentity` is a copy); thread affinity (only the side-effect-free `readNotice` runs on the receive thread); bounded queues and timeouts; C++17; the CMake source list; and no external symbol collisions.
+- **Remaining gaps (justified, open):**
+  - `formIdHex`, `formJson` and `optionalText` are generic form writers placed in the chat protocol header. The location result and the S37 action-binding check now depend on that header. There is no cycle, but a neutral home next to `FormRef` is a follow-up.
+  - The changed `captureTurn` call at `requests.cpp:756` is still over 160 characters. It was already over at base.
+  - `readNotice` keeps a redundant `const auto& data = argData;` alias.
+  - `CMakeLists.txt` still uses tabs (existing gap 3.1).
+  - This entry resolves the review's process finding that this batch had no entry here.
+
+**Still open (C1 does not complete the client structure or item 4):**
+
+- The location and action endpoint handling is still inline in `RequestHandler`.
+- `validRequestId` and `validVoiceType` are still defined in `requests.cpp` but used by `DialogueTurnProtocol.cpp`. That is a mutual dependency at definition level, though not a header cycle.
+- `chat.cpp`, `voice.cpp`, `context.cpp` and `ActionProtocol.cpp` keep their own file-local copies of `HTTP_MAX_TIMEOUT`, `stringMember`, `revisionMember` and `transientStatus`.
+- The home for the generic form writers is undecided (see above).
+- C3 integration is not done.
+
+**Not tested:** no game run, no server run, no probe or runtime run, and no deployment. A successful build does not show that in-game behaviour is unchanged.
+
 ## P3i — 2026-10-27: voice-ended lifecycle recovery
 
 Claude (Opus 5.5) made `ChatPanel::voiceEnded` recoverable after a C++ exception. The owner check now copies the panel session under the lock, then builds the terminal status and message outside it before any state changes, so a failure there leaves voice ownership intact and GameVoice's single retry applies the whole ending. The commit retakes the lock and rechecks the same session and turn, so a panel that closed, reopened or moved on is never touched; after the recheck it only clears and moves, which cannot throw. A `render()` that throws after the commit sets `memberRenderOwed` and rethrows for GameVoice to log; `applyDeferredRender` now also catches a failing deferred render, marks it owed again and logs `chat_render_deferred_error` without stopping the other views' deferred work. A stale ending still returns at the first check without allocating. Ticket receipt, Stop handling and replay are unchanged.
