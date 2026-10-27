@@ -1,5 +1,42 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## C2/C3 — 2026-10-27: chat panel model, menu pages and chat turn wire
+
+Commits `cb62984` (ChatPanelModel), `13e3cd7` (MenuPages) and `6aa3af0` (ChatTurnProtocol), checked as integrated at `88eed0b` together with C1c. No behaviour change is intended, apart from the stricter narrator acknowledgement described below.
+
+- **C2 chat: `ChatPanelModel` (`chat.h`/`chat.cpp`)** holds the panel's turn and transcript state and its transitions (open, close, narrator select, begin, withdraw, cancel, apply result, check/record reply, voice start and end). It has no lock and makes no game, Prisma, worker, context or voice calls. **`ChatPanel` still owns** the session, target identity, fences, narrator catalog, Prisma view, focus and `memberMutex`, applies each transition under that lock, and makes every side-effecting call around it in the old order. The only direct writes left are the narrator catalog's loading and result notices (`ChatPanel.cpp:334`, `:347`), and `ChatPanel.h:4-7` and `chat.h:158-160` now say so.
+- **C2 menu: `MenuPages` (`MenuMessages.h:78-86`)** is the single copy of the five page answers, `historyBefore` and `learnedParent`, held once as `MasterMenu::memberPages` on the game thread. `fitSnapshot`, `pageCursor`, `targetRequest` and `nextToken` are pure and replace repeated blocks. **`MasterMenu` still owns** the session, focus, context/load/target checks (`contextMatches`, `sessionCurrent`), command routing and worker dispatch.
+- **C3: new `src/features/chat/ChatTurnProtocol.{h,cpp}`** (in `chim_transport`; no HTTP, clock or game) builds the submit body and route and strictly reads the submit acknowledgement, polled turn, progressive speeches list, refusal, cancel reply and narrator presentation acknowledgement, in the old order of checks. **`ChatWorker` still owns** the worker slot, posting and retries, deadlines, cancellation, narrator presentation and receipt order. The cancel route now comes from `DialogueTurnProtocol::CANCEL_PATH`.
+- **Shared presentation protocol, one receipt per turn.** The narrator receipt is now built by `DialogueTurnProtocol::presentationReport` and checked by `acknowledgesPresentation` (via `ChatTurnProtocol::readPresentationAck`), the same code `RequestHandler::reportPresentation` uses for actor turns. Two senders remain by design, each for a different turn kind: `RequestHandler` for an actor turn, and `ChatWorker` (`chat.cpp:1059-1086`) for a narrator turn. This gives one receipt per turn only under the current server: at ChimServer `origin/unstable` `2d7354b`, `MessageManager::notifyTurn` returns `native_foreground_poll` for `target_kind` narrator before any relay (`MessageManager.php:606-607`, checked for this entry), so `RequestHandler` never sees a narrator turn. The `chat.cpp:1067-1068` comment is tied to that revision. If the server later notifies narrator turns, this needs revisiting.
+- **Stricter narrator acknowledgement:** it now also requires `accepted:true`, matching fences and a matching `presentation.reason` (null when presented). A failing 200 still ends the receipt loop, `narratorAttempted` still prevents a second presentation, and the poll settles from the stored turn, so it fails closed.
+
+**Build:** `D:/build/chim4-tyler-client-integration/codex-build-integrated.exit` holds `0`. The build directory is configured from this worktree with Visual Studio 17 2022, platform x64. `codex-build-integrated.log` shows `chat.cpp`, `ChatTurnProtocol.cpp`, `MenuMessages.cpp`, `NpcDetails.cpp`, `requests.cpp` and `MasterMenu.cpp` compiled, then `Release/chim.dll`, `Release/chim_transport.lib` and `Release/chim_probe.exe` linked, with no line containing "warning" or "error". `chim.dll` (14:17:45) and `chim_probe.exe` (14:17:46) are newer than every source file (latest 14:16:46).
+
+**Independent reviews (Claude Opus 5.5 alone, source only, no builds):**
+
+- `TYLER-I-CHATPANEL-STRUCTURE-FINAL-REVIEW-RAW.json`: no blocker or high; traced each moved chat transition, the lock and call order and the reply-pointer lifetime. Lows L1 (comments overstated single ownership) and L3 (`[[nodiscard]]`) are fixed in the final source; L4 is this entry.
+- `TYLER-J-MASTERMENU-STRUCTURE-REVIEW-RAW.json`: no blocker or high; render keys, context checks, paging, oversize order and browser focus preserved. The wrong "Only one fetched answer" comment is gone and `requestNarration` now explains its hand-built request (`MasterMenu.cpp:747`); this entry closes the documentation low.
+- `TYLER-L-CLIENT-C3-REVIEW-RAW.json` (at `13e3cd7`): confirmed C2 equivalence and the integrated typed-chat path; rated `ChatWorker`'s hand-built narrator receipt and inline wire as high (structural). `6aa3af0` resolves both by moving the wire to `ChatTurnProtocol` and the receipt to the shared protocol.
+- `TYLER-M-CHATWORKER-REVIEW-RAW.json`: no blocker or high; submit, poll, speeches, narrator receipt, cancel and log names unchanged except the stricter acknowledgement. It found the author's server citation was the wrong checkout; the comment now cites `2d7354b`. Its errorCode comment low is fixed (`ChatTurnProtocol.h:38-39`). Those two comment fixes came after that review and were checked only for this entry.
+
+**Coding standards check:**
+
+- **Rules checked:** purpose comments on the new files and changed headers; a comment on each new method; PascalCase types, camelCase with `arg`/`member` prefixes, UPPER_SNAKE_CASE constants; four spaces and same-line braces; ownership and lock scope (no Prisma, HTTP or game call added under `memberMutex`); no new thread, lock, queue or engine call; C++17 in `chim_transport`; CMake source list.
+- **Exact checks for this entry:** `git diff --check 1054a63 HEAD` (no output); no tab in added source lines; every line of the eight changed C2 files and both `ChatTurnProtocol` files ends in CRLF; reading of the lines cited above; the server lines at `2d7354b`; the exit file, log, build cache and timestamps above.
+- **Remaining gaps (justified, open):**
+  - Six added lines are 162–196 characters (no limit in the standards; nearby code is as long). Dense one-line blocks remain in moved code.
+  - Duplicated helpers: `unsignedMember`, `MAX_REVISION` and `MAX_LOAD_GENERATION` in both `chat.cpp` and `ChatTurnProtocol.cpp`; `ridHex` duplicates `formIdHex`; `chat.cpp` keeps its own `MAX_POSTS`/`POST_BACKOFF`.
+  - `ChatWorker::process` is still about 240 lines (`chat.cpp:875-1114`), mixing posting, polling, narrator presentation and receipt.
+  - `ChatPanelModel` lives in root `chat.h`/`chat.cpp`, and its single ownership is a convention (public fields), not enforced.
+  - `MenuMessages.cpp:293` keeps the `0xFFFFFFFFu` literal.
+  - Two cancel senders are unchanged. Action coordination stays in `RequestHandler` on purpose, as its only owner.
+  - No `chim_probe` coverage of `ChatPanelModel`, `fitSnapshot`, `pageCursor` or `ChatTurnProtocol`; the external S103 probe script must be adapted before it can run against the moved `ChatState`.
+- **Authorship process limit:** the initial C2 author runs (`TYLER-I-…-AUTHOR-RAW.json`, `TYLER-J-…-AUTHOR-RAW.json`) record the launcher's `claude-opus-5-5` but not raw per-model usage. The later correction and review runs, and the C3 author run, have raw Opus-only `modelUsage`. Those later reviews cover the source, not who wrote the first C2 drafts, so this limit stays open.
+
+**Tyler outcome #4 is not yet accepted at source level.** No owner is missing: `RequestHandler` stays the only action coordinator on purpose, and the `ChatWorker` and helper duplication above is justified low debt. Source acceptance waits on two things: verified private unstable publication of the C2/C3 commits (`cb62984`, `13e3cd7`, `6aa3af0`), and a decision on the initial C2 author runs' missing `modelUsage`. Native and in-game acceptance is a separate step.
+
+**Not tested:** no game, server, probe, runtime, visual or deployment check. The build shows only that the integrated source compiles and links.
+
 ## C1c — 2026-10-27: actor activation discover wire moved to NpcDetailsMessages
 
 The `discover` exchange's wire handling moved out of `RequestHandler::approveActors` into `NpcDetails`. No behaviour change is intended. The change touches `src/features/npc/NpcDetails.{h,cpp}` and `src/requests.cpp` only.
@@ -48,7 +85,7 @@ Claude (Opus 5.5) moved the stored-request and location result wire out of `Requ
   - `acknowledgesResult` now parses the sent body once per acknowledgement, at most three times per query. This adds only small, bounded work.
   - The `captureTurn` call over 160 characters, the redundant alias in `readNotice` and the tabs in `CMakeLists.txt` are unchanged from C1.
 
-**Still open:** `validRequestId` and `validVoiceType` remain in `requests.cpp` and are used by the protocol sources, and so do the definitions of `formIdHex`, `formJson` and `optionalText`. The file-local copies of the HTTP constants and readers in `chat.cpp`, `voice.cpp`, `context.cpp` and `ActionProtocol.cpp` are unchanged. C3 integration is not done.
+**Still open:** `validRequestId` and `validVoiceType` remain in `requests.cpp` and are used by the protocol sources, and so do the definitions of `formIdHex`, `formJson` and `optionalText`. The file-local copies of the HTTP constants and readers in `chat.cpp`, `voice.cpp`, `context.cpp` and `ActionProtocol.cpp` are unchanged. C3 is partly done; see the C2/C3 entry.
 
 **Not tested:** no game run, no server run, no probe or runtime run and no deployment. No new tests were added. A successful build does not show that the location query, the diagnostic log or any action path behaves the same in game.
 
@@ -82,7 +119,7 @@ This batch moves code out of `RequestHandler` (`src/requests.cpp`). No behaviour
 - `validRequestId` and `validVoiceType` are still defined in `requests.cpp` but used by `DialogueTurnProtocol.cpp`. That is a mutual dependency at definition level, though not a header cycle.
 - `chat.cpp`, `voice.cpp`, `context.cpp` and `ActionProtocol.cpp` keep their own file-local copies of `HTTP_MAX_TIMEOUT`, `stringMember`, `revisionMember` and `transientStatus`.
 - The generic form writers are declared in `json_http.h` since C1b, but a neutral home for their definitions is still undecided (see above).
-- C3 integration is not done.
+- C3 is partly done; see the C2/C3 entry.
 
 **Not tested:** no game run, no server run, no probe or runtime run, and no deployment. A successful build does not show that in-game behaviour is unchanged.
 
