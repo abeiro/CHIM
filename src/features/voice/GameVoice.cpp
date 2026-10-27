@@ -76,23 +76,34 @@ namespace chim {
     // Game thread: retain capture inhibition when the engine cannot acknowledge a successful, non-playing stop.
     // Invalid handles are not queried for playback and cannot clear an uncertain output lifetime.
     // Validity before Stop decides only whether an unconfirmed stop is reported to the chat panel.
-    void GameVoice::stopHandle(RE::BSSoundHandle& handle, const std::shared_ptr<VoiceTicket>& ticket) {
-        const bool validBefore = handle.IsValid();
-        const bool stopped = handle.Stop();
-        const bool valid = handle.IsValid();
-        ticket->observeOutputStop(stopped, valid, valid && handle.IsPlaying(), validBefore);
+    // A C++ exception before the acknowledgement keeps the hold and reports the stop as unconfirmed.
+    void GameVoice::stopHandle(RE::BSSoundHandle& handle, const std::shared_ptr<VoiceTicket>& ticket) noexcept {
+        try {
+            const bool validBefore = handle.IsValid();
+            const bool stopped = handle.Stop();
+            const bool valid = handle.IsValid();
+            ticket->observeOutputStop(stopped, valid, valid && handle.IsPlaying(), validBefore);
+        } catch (...) {
+            ticket->observeOutputStop(false, true, true, true);
+        }
     }
 
-    // Game thread: stops the handle first, then settles the ticket (logged only by the
-    // settlement that won) and releases the context's voice turn.
+    // Game thread: stops the handle first (only once per voice), then settles the ticket
+    // and releases the context's voice turn and the active slot. The log line (written
+    // only by the settlement that won) comes last, so a failed log write never leaves a
+    // stopped voice active.
     void GameVoice::endActive(const char* argReason) {
-        auto& voice = *memberActiveVoice;
-        stopHandle(voice.handle, voice.ticket);
-        if (voice.ticket->finish(false, argReason)) {
-            logVoice("voice_stopped", *voice.ticket, " reason=" + voice.ticket->reason());
+        const auto ticket = memberActiveVoice->ticket;
+        if (!memberActiveVoice->stopped) {
+            stopHandle(memberActiveVoice->handle, ticket);
+            memberActiveVoice->stopped = true;
         }
-        memberContext.endVoice(voice.ticket->job().fences.turnRevision);
+        const bool settled = ticket->finish(false, argReason);
+        memberContext.endVoice(ticket->job().fences.turnRevision);
         memberActiveVoice.reset();
+        if (settled) {
+            logVoice("voice_stopped", *ticket, " reason=" + ticket->reason());
+        }
     }
 
     // Game thread: ends a settled, cancelled or no longer valid voice, then classifies the
@@ -147,22 +158,27 @@ namespace chim {
                 }
             }
             return;
-        case VoiceStep::SPOKEN:
+        case VoiceStep::SPOKEN: {
             // Ended on its own after covering its duration: never stopped by us.
             // A concurrent cancel or forced finish can still make it not_spoken,
             // so completion is logged only for the settlement that was spoken.
-            if (voice.ticket->finish(true, {})) {
-                if (voice.ticket->spoken()) {
-                    logVoice("voice_completed", *voice.ticket, " played_ms=" + std::to_string(observation.playedFor.count()));
-                } else {
-                    logVoice("voice_stopped", *voice.ticket, " reason=" + voice.ticket->reason());
-                }
-            }
-            if (!voice.ticket->job().progressive || !voice.ticket->spoken()) {
-                memberContext.endVoice(voice.ticket->job().fences.turnRevision);
+            // As in endActive(), the slot is released before the log line.
+            const auto ticket = voice.ticket;
+            voice.stopped = true;
+            const bool settled = ticket->finish(true, {});
+            if (!ticket->job().progressive || !ticket->spoken()) {
+                memberContext.endVoice(ticket->job().fences.turnRevision);
             }
             memberActiveVoice.reset();
+            if (settled) {
+                if (ticket->spoken()) {
+                    logVoice("voice_completed", *ticket, " played_ms=" + std::to_string(observation.playedFor.count()));
+                } else {
+                    logVoice("voice_stopped", *ticket, " reason=" + ticket->reason());
+                }
+            }
             return;
+        }
         default:
             if (observation.observedBefore) {
                 logVoice("voice_playback_rejected", *voice.ticket,
@@ -200,11 +216,19 @@ namespace chim {
             return;
         }
         // A legitimate newer job: at most one active voice, so the older one is
-        // settled (if it already ended) or stopped here.
-        step();
-        if (memberActiveVoice) {
-            memberActiveVoice->ticket->cancel("cancelled");
-            endActive("cancelled");
+        // settled (if it already ended) or stopped here. If that throws, only the exact
+        // older voice is released (never stopped twice) before the start task fails
+        // this ticket; step() never activates a voice, so no newer one can be touched.
+        const auto older = memberActiveVoice ? memberActiveVoice->ticket : nullptr;
+        try {
+            step();
+            if (memberActiveVoice) {
+                memberActiveVoice->ticket->cancel("cancelled");
+                endActive("cancelled");
+            }
+        } catch (...) {
+            failVoiceTask("voice_replace_error", older);
+            throw;
         }
         auto* node = actor->Get3D();
         auto* audio = RE::BSAudioManager::GetSingleton();
@@ -219,33 +243,48 @@ namespace chim {
         RE::BSResource::ID resource;
         resource.GenerateFromPath(argTicket->resourcePath().c_str());
         RE::BSSoundHandle handle;
-        audio->BuildSoundDataFromFile(handle, resource, VOICE_SOUND_FLAGS, VOICE_SOUND_PRIORITY);
-        if (!handle.IsValid()) {
-            fail("playback_failed");
-            return;
-        }
-        handle.SetPosition(actor->GetPosition());
-        handle.SetObjectToFollow(node);
-        // Last check before Play: a cancellation or forced settle from another
-        // thread, or a context change (disconnect, new turn, cancel) while the
-        // sound was built, means it never plays.
-        if (!argTicket->cancelReason().empty() || argTicket->ended()) {
+        // True while the built sound has no other owner: not yet stopped here and not yet
+        // handed to memberActiveVoice. The handle's destructor does not stop it.
+        bool       handleOpen = false;
+        const auto stopAndFail = [&](const char* argReason) {
+            handleOpen = false;
             stopHandle(handle, argTicket);
-            fail("cancelled");
-            return;
+            fail(argReason);
+        };
+        try {
+            audio->BuildSoundDataFromFile(handle, resource, VOICE_SOUND_FLAGS, VOICE_SOUND_PRIORITY);
+            if (!handle.IsValid()) {
+                fail("playback_failed");
+                return;
+            }
+            handleOpen = true;
+            handle.SetPosition(actor->GetPosition());
+            handle.SetObjectToFollow(node);
+            // Last check before Play: a cancellation or forced settle from another
+            // thread, or a context change (disconnect, new turn, cancel) while the
+            // sound was built, means it never plays.
+            if (!argTicket->cancelReason().empty() || argTicket->ended()) {
+                stopAndFail("cancelled");
+                return;
+            }
+            if (const char* fence = fenceFailure(argTicket->job(), nullptr)) {
+                stopAndFail(fence);
+                return;
+            }
+            argTicket->markPlayAttempted();
+            if (!handle.Play()) {
+                stopAndFail("playback_failed");
+                return;
+            }
+            memberActiveVoice = ActiveVoice{ argTicket, handle, std::chrono::steady_clock::now() };
+            handleOpen = false;
+        } catch (...) {
+            // Stop the unowned sound before the start task's guard settles the ticket.
+            if (handleOpen) {
+                stopHandle(handle, argTicket);
+            }
+            throw;
         }
-        if (const char* fence = fenceFailure(argTicket->job(), nullptr)) {
-            stopHandle(handle, argTicket);
-            fail(fence);
-            return;
-        }
-        argTicket->markPlayAttempted();
-        if (!handle.Play()) {
-            stopHandle(handle, argTicket);
-            fail("playback_failed");
-            return;
-        }
-        memberActiveVoice = ActiveVoice{ argTicket, handle, std::chrono::steady_clock::now() };
         logVoice("voice_started", *argTicket);
         // One immediate check applies a cancellation or context change that raced
         // Play(), not only on the next scheduled check.
@@ -309,44 +348,124 @@ namespace chim {
     }
 
     // Any thread (voice worker or request dispatch): keeps an ended ticket for
-    // applyDeferredEnds() after its task could not be queued. When the
-    // array is full the oldest is dropped and logged; the newest endings are
-    // the ones a live chat panel or voice turn can still be waiting for.
+    // applyDeferredEnds() after its task could not be queued, and logs the
+    // enqueue failure, naming a dropped oldest ending.
     void GameVoice::deferEnd(const std::shared_ptr<VoiceTicket>& argTicket) {
-        bool dropped = false;
-        {
-            std::lock_guard lock(memberDeferredMutex);
-            if (memberDeferredCount == MAX_DEFERRED_VOICE_ENDS) {
-                // Losing a cleanup acknowledgement cannot make automatic capture look safe.
-                // It is never reported to the chat panel, so only the hold is marked.
-                memberDeferredEnds[0]->observeOutputStop(false, false, false, false);
-                std::move(memberDeferredEnds.begin() + 1, memberDeferredEnds.end(), memberDeferredEnds.begin());
-                --memberDeferredCount;
-                dropped = true;
-            }
-            memberDeferredEnds[memberDeferredCount++] = argTicket;
-            memberEndsDeferred = true;
-        }
+        const bool dropped = keepEnd(argTicket, false);
         SkseTasks::reportEnqueueFailure(dropped ? "voice_ended_oldest_dropped" : "voice_ended");
     }
 
+    // Any thread: when the array is full the oldest is dropped; the newest endings are
+    // the ones a live chat panel or voice turn can still be waiting for.
+    bool GameVoice::keepEnd(const std::shared_ptr<VoiceTicket>& argTicket, bool argRetried) {
+        std::lock_guard lock(memberDeferredMutex);
+        bool            dropped = false;
+        if (memberDeferredCount == MAX_DEFERRED_VOICE_ENDS) {
+            // Losing a cleanup acknowledgement cannot make automatic capture look safe.
+            // It is never reported to the chat panel, so only the hold is marked.
+            memberDeferredEnds[0]->observeOutputStop(false, false, false, false);
+            std::move(memberDeferredEnds.begin() + 1, memberDeferredEnds.end(), memberDeferredEnds.begin());
+            std::move(memberDeferredRetried.begin() + 1, memberDeferredRetried.end(), memberDeferredRetried.begin());
+            --memberDeferredCount;
+            dropped = true;
+        }
+        memberDeferredRetried[memberDeferredCount] = argRetried;
+        memberDeferredEnds[memberDeferredCount++] = argTicket;
+        memberEndsDeferred = true;
+        return dropped;
+    }
+
+    // Game thread, inside the catch of a start or state-check task. Each cleanup step has
+    // its own guard, so one failure never skips the stop or the release of the active
+    // slot, and a newer active voice is never touched. A voice already stopped (or ended
+    // on its own) before the throw is not stopped again. The log line comes last and the
+    // cleanup never depends on it.
+    void GameVoice::failVoiceTask(const char* argEvent, const std::shared_ptr<VoiceTicket>& argTicket) noexcept {
+        const auto error = std::current_exception();
+        if (argTicket && memberActiveVoice && memberActiveVoice->ticket == argTicket) {
+            if (!memberActiveVoice->stopped) {
+                // An unconfirmed stop keeps the capture hold and is reported as uncertain.
+                stopHandle(memberActiveVoice->handle, argTicket);
+                memberActiveVoice->stopped = true;
+            }
+            try {
+                argTicket->finish(false, "playback_failed");
+            } catch (...) {
+                // Left unsettled, the voice worker settles it itself after the job's deadline.
+            }
+            try {
+                memberContext.endVoice(argTicket->job().fences.turnRevision);
+            } catch (...) {
+                // The voice turn stays held until the ticket's ending or the sequence's final ending releases it.
+            }
+            memberActiveVoice.reset();
+        } else if (argTicket) {
+            try {
+                argTicket->finish(false, "playback_failed");
+            } catch (...) {
+                // Left unsettled, the voice worker settles it itself after the job's deadline.
+            }
+        }
+        const std::string_view speechId = argTicket ? std::string_view(argTicket->job().speech.speechId) : std::string_view();
+        memberLog.writeFailure(argEvent, argTicket ? "speech_id=" : "", speechId, error);
+    }
+
+    // Game thread, inside the catch after settling an ending threw. settleEnded() can run
+    // again safely: the chat panel ignores an ending for a turn it no longer holds, and
+    // endVoice() releases only this exact turn revision. One retry bounds the log lines
+    // and the time a failing ending holds its output reservation and a list slot.
+    void GameVoice::retryEnd(const std::shared_ptr<VoiceTicket>& argTicket, bool argRetried) noexcept {
+        const auto error = std::current_exception();
+        if (argRetried) {
+            // As for a dropped ending, losing its cleanup acknowledgement keeps automatic capture unavailable.
+            argTicket->observeOutputStop(false, false, false, false);
+            memberLog.writeFailure("voice_end_error_abandoned", "speech_id=", argTicket->job().speech.speechId, error);
+            return;
+        }
+        const char* event = "voice_end_error";
+        try {
+            if (keepEnd(argTicket, true)) {
+                event = "voice_end_error_oldest_dropped";
+            }
+        } catch (...) {
+            // Not even kept: as for a dropped ending, only the capture hold is marked.
+            argTicket->observeOutputStop(false, false, false, false);
+            event = "voice_end_error_lost";
+        }
+        memberLog.writeFailure(event, "speech_id=", argTicket->job().speech.speechId, error);
+    }
+
     // Game thread: the tickets are moved out under the lock and settled after it is
-    // released, in the order their ending tasks would have run.
+    // released, in the order their ending tasks would have run. Each one settles under
+    // its own guard, so a failed ending is retried once on a later run and never drops
+    // the later ones. The recovery log line is written after settling and is best effort.
     void GameVoice::applyDeferredEnds() {
         if (memberEndsDeferred.exchange(false)) {
             std::array<std::shared_ptr<VoiceTicket>, MAX_DEFERRED_VOICE_ENDS> ended;
+            std::array<bool, MAX_DEFERRED_VOICE_ENDS>                      retried{};
             std::size_t                                                    count = 0;
             {
                 std::lock_guard lock(memberDeferredMutex);
                 count = memberDeferredCount;
                 for (std::size_t i = 0; i < count; ++i) {
                     ended[i] = std::move(memberDeferredEnds[i]);
+                    retried[i] = memberDeferredRetried[i];
                 }
                 memberDeferredCount = 0;
             }
             for (std::size_t i = 0; i < count; ++i) {
-                logVoice("voice_end_recovered", *ended[i]);
-                settleEnded(ended[i]);
+                try {
+                    settleEnded(ended[i]);
+                } catch (...) {
+                    retryEnd(ended[i], retried[i]);
+                    continue;
+                }
+                try {
+                    logVoice("voice_end_recovered", *ended[i]);
+                } catch (...) {
+                    // The ending is already settled; a failed log line is reported and never re-keeps it.
+                    memberLog.writeFailure("voice_end_recovered_log_error", "speech_id=", ended[i]->job().speech.speechId, std::current_exception());
+                }
             }
         }
     }
@@ -358,7 +477,14 @@ namespace chim {
             return false;
         }
         try {
-            tasks->AddTask([this, argTicket]() { memberOwner.startTicket(argTicket); });
+            tasks->AddTask([this, argTicket]() {
+                // A throw inside the task fails the ticket closed instead of leaving the game thread.
+                try {
+                    memberOwner.startTicket(argTicket);
+                } catch (...) {
+                    memberOwner.failVoiceTask("voice_start_error", argTicket);
+                }
+            });
         } catch (...) {
             // The worker settles the ticket as playback_failed.
             SkseTasks::reportEnqueueFailure("voice_start");
@@ -376,7 +502,16 @@ namespace chim {
         try {
             tasks->AddTask([this]() {
                 memberOwner.memberPollQueued = false;
-                memberOwner.step();
+                // A check never starts a voice, so a failure may stop only the one active as it began.
+                std::shared_ptr<VoiceTicket> checked;
+                if (memberOwner.memberActiveVoice) {
+                    checked = memberOwner.memberActiveVoice->ticket;
+                }
+                try {
+                    memberOwner.step();
+                } catch (...) {
+                    memberOwner.failVoiceTask("voice_poll_error", checked);
+                }
             });
         } catch (...) {
             // The worker polls again after VOICE_POLL_INTERVAL; past the job's
@@ -396,9 +531,19 @@ namespace chim {
         }
         try {
             tasks->AddTask([this, argTicket]() {
-                // Earlier endings that could not be queued settle first, in order.
-                memberOwner.memberRunDeferred();
-                memberOwner.settleEnded(argTicket);
+                // Earlier endings that could not be queued settle first, in order. A failure
+                // there is logged and never skips this ending.
+                try {
+                    memberOwner.memberRunDeferred();
+                } catch (...) {
+                    memberOwner.memberLog.writeFailure("voice_deferred_work_error", "speech_id=", argTicket->job().speech.speechId, std::current_exception());
+                }
+                // A failed ending is kept for the next deferred run instead of being lost.
+                try {
+                    memberOwner.settleEnded(argTicket);
+                } catch (...) {
+                    memberOwner.retryEnd(argTicket, false);
+                }
             });
         } catch (...) {
             memberOwner.deferEnd(argTicket);

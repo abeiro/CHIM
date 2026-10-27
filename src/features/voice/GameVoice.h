@@ -80,7 +80,8 @@ namespace chim {
 
     private:
         // Game thread: check the engine's stop result before releasing this handle's capture reservation.
-        static void stopHandle(RE::BSSoundHandle& argHandle, const std::shared_ptr<VoiceTicket>& argTicket);
+        // A C++ exception during the stop counts as an unconfirmed stop; engine faults are not contained.
+        static void stopHandle(RE::BSSoundHandle& argHandle, const std::shared_ptr<VoiceTicket>& argTicket) noexcept;
 
         // Schedules game-thread work only; never waits.
         class Engine final : public VoiceEngine {
@@ -112,6 +113,9 @@ namespace chim {
             // never counted as playback.
             std::chrono::steady_clock::time_point firstPlaying{};
             std::chrono::steady_clock::time_point lastPlaying{};
+            // True once our Stop ran or playback ended on its own, so a cleanup that runs
+            // again after a later step threw never stops this handle a second time.
+            bool                                  stopped = false;
         };
 
         // Ended tickets kept while their game-thread task could not be queued.
@@ -136,6 +140,20 @@ namespace chim {
         // Any thread: keeps an ended ticket for applyDeferredEnds().
         void deferEnd(const std::shared_ptr<VoiceTicket>& argTicket);
 
+        // Any thread: stores argTicket in the bounded ending list, dropping the oldest when it is
+        // full. argRetried marks an ending whose settlement already failed once. True when one was dropped.
+        bool keepEnd(const std::shared_ptr<VoiceTicket>& argTicket, bool argRetried);
+
+        // Game thread, inside the catch of a start or state-check task: settles argTicket as
+        // playback_failed and, only while it is still the active voice, stops its handle and
+        // releases its voice turn. argTicket may be null when no voice was active.
+        void failVoiceTask(const char* argEvent, const std::shared_ptr<VoiceTicket>& argTicket) noexcept;
+
+        // Game thread, inside the catch after settling an ending threw: keeps the exact ticket
+        // for one retry in the next applyDeferredEnds(). When argRetried (that retry also threw),
+        // the ending is given up: only the capture hold is marked uncertain and it is logged once.
+        void retryEnd(const std::shared_ptr<VoiceTicket>& argTicket, bool argRetried) noexcept;
+
         GameState&                 memberState;
         GameContext&               memberContext;
         Log&                       memberLog;
@@ -152,6 +170,7 @@ namespace chim {
         // Guarded by memberDeferredMutex; drained by applyDeferredEnds().
         std::mutex                                                     memberDeferredMutex;
         std::array<std::shared_ptr<VoiceTicket>, MAX_DEFERRED_VOICE_ENDS> memberDeferredEnds;
+        std::array<bool, MAX_DEFERRED_VOICE_ENDS>                      memberDeferredRetried{};  // same index as memberDeferredEnds
         std::size_t                                                    memberDeferredCount = 0;
         std::atomic<bool>                                              memberEndsDeferred{ false };
     };
