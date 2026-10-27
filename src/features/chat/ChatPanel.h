@@ -321,6 +321,10 @@ namespace chim {
         std::uint32_t memberVoiceKey = 0;
         std::uint64_t memberCaptureGeneration = 0;
         bool memberVoiceHeld = false;
+        // Game thread: the held latch outlived a cancelled capture, so its key-up may have been lost.
+        // Only the next key-up clears it; a key-down meanwhile is refused instead of starting capture.
+        bool memberVoiceStale = false;
+        bool memberVoiceStaleNotified = false;  // the release guidance was shown once for this stale hold
         std::optional<VoiceTarget> memberVoiceTarget;
         std::atomic<bool> memberVoiceCheckQueued{false};
         std::atomic<bool> memberVoiceCheckOwed{false};

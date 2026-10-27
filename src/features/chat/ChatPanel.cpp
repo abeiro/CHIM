@@ -1330,7 +1330,9 @@ namespace chim {
     }
 
     // Generation invalidation precedes asynchronous cleanup; context/close cancellation affects both modes.
+    // A held key keeps its latch and is marked stale, so a resent key-down cannot start a new capture.
     void ChatPanel::cancelVoiceInput() {
+        if (memberVoiceHeld) { memberVoiceStale = true; }
         disarmOpenMic("interrupted");
         memberPendingManual.reset();
         if (memberVoiceTarget && memberCaptureGeneration < MAX_CHAT_TOKEN) { ++memberCaptureGeneration; }
@@ -1433,13 +1435,32 @@ namespace chim {
 
     // A press during automatic capture discards it first, then holds one original manual intent for at most2s.
     // No automatic PCM is reused, and a key-up before cleanup can never cause a delayed recording.
+    // A key-down on a stale hold pauses AUTO and explains once that a release is needed; it never starts PTT.
     void ChatPanel::voiceKey(bool down) {
         if (!down) {
             if (memberVoiceHeld && memberVoiceInput && memberVoiceTarget && memberVoiceTarget->request.mode == VoiceInputMode::PTT) {
                 memberVoiceInput->releaseOwner(memberVoiceTarget->request);
             }
             memberVoiceHeld = false;
+            memberVoiceStale = false;
+            memberVoiceStaleNotified = false;
             memberPendingManual.reset();
+            return;
+        }
+        if (memberVoiceHeld && memberVoiceStale) {
+            cancelAutomaticInput();
+            memberOpenMic.pause();
+            if (memberVoiceStaleNotified) { return; }
+            constexpr auto STALE_HOLD_GUIDANCE = "Voice input is unavailable. Release and press again.";
+            // The panel is written only when idle; refuse() would turn an active turn's "sending" into "error".
+            if (memberOpen.load() && voiceIdle()) {
+                memberVoiceStaleNotified = true;
+                refuse(STALE_HOLD_GUIDANCE);
+            } else if (memberGameState.gameLoaded() && !GameState::blockingMenuOpen()) {
+                // A hidden or busy panel is not written; the native notice is the only visible feedback.
+                memberVoiceStaleNotified = true;
+                RE::DebugNotification(STALE_HOLD_GUIDANCE, nullptr, false);
+            }
             return;
         }
         if (memberVoiceHeld) { return; }
