@@ -1428,6 +1428,24 @@ namespace chim {
             job.rid = rid;
             job.provenance = expected;
             job.deadline = localDeadline;
+            // Plain and text-only narration audio is the validated dialogue projection, so unvoiced asides
+            // never disqualify it. Voiced narration speaks every ordered role and is eligible only as all dialogue.
+            bool spokenAccepted = true;
+            if (voicedNarration) {
+                std::string spoken;
+                for (const auto& segment : displaySegments) {
+                    if (!spoken.empty()) { spoken += ' '; }
+                    spoken += segment.text;
+                }
+                const bool allDialogue = std::all_of(displaySegments.begin(), displaySegments.end(),
+                    [](const DisplaySegment& argSegment) { return argSegment.kind == "dialogue"; });
+                spokenAccepted = job.setSpokenText(std::move(spoken), allDialogue);
+            } else {
+                spokenAccepted = job.setSpokenText(*text, true);
+            }
+            if (!spokenAccepted) {
+                memberLog.write("turn_voice_text_unbounded", fields + " speech_id=" + job.speech.speechId);
+            }
             voice = std::move(job);
         }
 
@@ -1828,6 +1846,20 @@ namespace chim {
             return;
         }
         const auto text = lines[sequence.completed]["text"].get<std::string>();
+        // The unit's validated text is what was synthesized: dialogue only for text-only narration, every
+        // ordered role for voiced narration, which stays eligible only when all of this unit's roles are dialogue.
+        bool unitAllDialogue = true;
+        if (roleView && roleView->format == "narration_voice_v1") {
+            const auto& unit = lines[sequence.completed];
+            const auto start = unit["display_start"].get<std::size_t>();
+            const auto stop = start + unit["segments"].size();
+            unitAllDialogue = stop <= roleView->segments.size()
+                && std::all_of(roleView->segments.begin() + start, roleView->segments.begin() + stop,
+                    [](const DisplaySegment& argSegment) { return argSegment.kind == "dialogue"; });
+        }
+        if (!job.setSpokenText(text, unitAllDialogue)) {
+            memberLog.write("segments_voice_text_unbounded", fenceFields(fences) + " speech_id=" + job.speech.speechId);
+        }
         sequence.lastJob = std::make_shared<VoiceJob>(job);
         PresentOutcome outcome;
         if (roleView) {

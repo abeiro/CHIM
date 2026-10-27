@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -33,6 +34,9 @@ namespace chim {
     // capped at half the duration so one observed check never stands for a
     // short clip (see classifyVoice).
     constexpr std::chrono::milliseconds VOICE_COMPLETION_TOLERANCE{ 150 };
+    // Upper bound on the synthesized text a job keeps; it covers the reply and
+    // progressive line limits that are validated before any job is built.
+    constexpr std::size_t MAX_VOICE_TEXT_BYTES = 2048;
 
     // "speech_" + 32 lowercase hex characters.
     bool validSpeechId(std::string_view argId);
@@ -108,6 +112,20 @@ namespace chim {
         SpeechMeta                            speech;
         bool                                  progressive = false; // the owner closes the whole sequence separately
         std::chrono::steady_clock::time_point deadline;  // the turn's local deadline (generation + TTS + playback)
+        // Exact text the audio was synthesized from, copied from the validated turn; never rebuilt from the displayed prefix.
+        std::string                           spokenText;
+        // True only when every role in this audio is dialogue; mixed audio still plays but is not eligible for mouth animation.
+        bool                                  spokenAllDialogue = false;
+
+        // Request worker, before dispatch. Keeps the text only when it is non-empty and within
+        // MAX_VOICE_TEXT_BYTES; otherwise nothing is kept and the audio is marked ineligible.
+        // Text is never truncated. Returns false when the text was refused so the caller can log it.
+        bool setSpokenText(std::string argText, bool argAllDialogue) {
+            const bool fits = !argText.empty() && argText.size() <= MAX_VOICE_TEXT_BYTES;
+            spokenText = fits ? std::move(argText) : std::string();
+            spokenAllDialogue = fits && argAllDialogue;
+            return fits;
+        }
     };
 
     // Thread-safe state shared by the voice worker and the game thread. The
