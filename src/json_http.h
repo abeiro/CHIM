@@ -8,7 +8,9 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -98,6 +100,16 @@ namespace chim {
 
     // Serializes JSON; invalid UTF-8 from game strings becomes U+FFFD instead of throwing. Defined in core/ApiWire.cpp.
     std::string dumpJson(const nlohmann::json& argValue);
+
+    // A runtime form ID as 8 uppercase hex digits, as the server expects. Defined in requests.cpp.
+    std::string formIdHex(std::uint32_t argId);
+
+    struct FormRef;
+    // A form as an object with "id" and "name"; a missing name is sent as null. Defined in requests.cpp.
+    nlohmann::json formJson(const FormRef& argForm);
+
+    // An optional game string as JSON text, or null when absent. Defined in requests.cpp.
+    nlohmann::json optionalText(const std::optional<std::string>& argText);
 
     struct NpcPageView;
     // The NPC Details part of a master menu snapshot. Defined in features/npc/NpcDetails.cpp.

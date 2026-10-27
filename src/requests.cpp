@@ -3,13 +3,16 @@
 // turns, captures game data, presents replies and posts each outcome with bounded retries.
 // With an action adapter installed it also registers actions once per accepted context and
 // claims each notified action exactly once. Dialogue-turn wire reading and writing live in
-// DialogueTurnProtocol and the bounded HTTP exchanges in core/ApiWire; this file owns the
-// queue, fences, deadlines, ledger, presentation, voice hand-off and progressive ordering.
+// DialogueTurnProtocol, the stored-request and location result wire in LocationQueryProtocol,
+// the action wire in ActionProtocol and the bounded HTTP exchanges in core/ApiWire; this file
+// owns the queue, fences, deadlines, ledger, presentation, voice hand-off and progressive
+// ordering. It also defines the FormRef JSON writers declared in json_http.h.
 
 #include "requests.h"
 
 #include "features/actions/ActionSource.h"
 #include "features/chat/DialogueTurnProtocol.h"
+#include "features/location/LocationQueryProtocol.h"
 #include "chat.h"
 #include "core/ApiWire.h"
 #include "core/ServerUrl.h"
@@ -17,7 +20,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cmath>
+#include <cstdio>
 #include <exception>
 #include <string>
 #include <system_error>
@@ -29,7 +32,6 @@ namespace chim {
         using api::HTTP_MAX_TIMEOUT;
         using api::MIN_POST_ATTEMPT;
         using api::RESULT_POST_BACKOFF;
-        using api::expiryMember;
         using api::postWithRetry;
         using api::stringMember;
         using api::transientStatus;
@@ -42,9 +44,6 @@ namespace chim {
         constexpr std::size_t RECENT_IDS = 64;
         constexpr std::size_t LEDGER_ENTRIES = 32;
         constexpr std::size_t MAX_QUEUED_WORK = 8;
-        constexpr auto        SCHEMA = "chim.request/1";
-        constexpr auto        KIND_DIAGNOSTIC = "diagnostic.result";
-        constexpr auto        KIND_PLAYER_LOCATION = "game.player_location";
         // S37 actions: the part of the server's result budget kept for the one result POST. An
         // action may start only until the budget minus this reserve.
         constexpr auto        ACTION_RESULT_RESERVE = HTTP_MAX_TIMEOUT;
@@ -106,32 +105,6 @@ namespace chim {
             return "playback_failed";
         }
 
-        // A 200 acknowledges a query result only if it accepted it for this
-        // request, client and exact terminal outcome (compared as parsed JSON).
-        bool acknowledgesResult(const json& argAck, const std::string& argRequestId, const json& argSubmitted) {
-            if (!argAck.is_object() || !argSubmitted.is_object()) {
-                return false;
-            }
-            const auto accepted = argAck.find("accepted");
-            const auto request = argAck.find("request");
-            if (accepted == argAck.end() || *accepted != true || request == argAck.end() || !request->is_object()) {
-                return false;
-            }
-            const auto* requestId = stringMember(*request, "request_id");
-            const auto* clientId = stringMember(*request, "client_id");
-            const auto* status = stringMember(*request, "status");
-            const auto* submittedClient = stringMember(argSubmitted, "client_id");
-            const auto* submittedStatus = stringMember(argSubmitted, "status");
-            if (!requestId || !clientId || !status || !submittedClient || !submittedStatus || *requestId != argRequestId ||
-                *clientId != *submittedClient || *status != *submittedStatus) {
-                return false;
-            }
-            const char* outcomeKey = *submittedStatus == "completed" ? "result" : "error";
-            const auto  stored = request->find(outcomeKey);
-            const auto  sent = argSubmitted.find(outcomeKey);
-            return stored != request->end() && sent != argSubmitted.end() && *stored == *sent;
-        }
-
         // The not_presented reason for a turn that is no longer active.
         const char* turnStateReason(TurnState argState) {
             return argState == TurnState::SUPERSEDED ? "TURN_SUPERSEDED" : "CANCELLED";
@@ -167,6 +140,23 @@ namespace chim {
         return std::all_of(argEditorId.begin(), argEditorId.end(), [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
         });
+    }
+
+    // Formats all 32 bits, unlike the 24-bit plugin-local ID in the activation list.
+    std::string formIdHex(std::uint32_t argId) {
+        char buffer[9]{};
+        std::snprintf(buffer, sizeof(buffer), "%08X", argId);
+        return buffer;
+    }
+
+    // Only the name is optional; the ID is always sent.
+    json formJson(const FormRef& argForm) {
+        return { { "id", formIdHex(argForm.id) }, { "name", argForm.name ? json(*argForm.name) : json(nullptr) } };
+    }
+
+    // An absent game string is sent as JSON null, never as an empty string.
+    json optionalText(const std::optional<std::string>& argText) {
+        return argText ? json(*argText) : json(nullptr);
     }
 
     // chim_probe only: derives the HTTP API base from a plain ws:// URL typed on its command line. A final "/ws"
@@ -577,7 +567,7 @@ namespace chim {
 
         // Fetch failures are not remembered, so a later request.ready for the same ID may retry.
         auto       client = makeApiClient(memberApiBase, HTTP_MAX_TIMEOUT);
-        const auto response = client.Get("/api/v1/requests/" + argRequestId);
+        const auto response = client.Get(LocationQueryProtocol::requestPath(argRequestId));
         if (!response) {
             memberLog.write("request_fetch_failed", idField + " error=" + httplib::to_string(response.error()));
             return;
@@ -587,62 +577,26 @@ namespace chim {
             return;
         }
 
-        const auto doc = parseBoundedJson(response->body);
-        const auto reject = [&](const char* argReason) {
+        // An accepted diagnostic, and a player-location query once its kind is read, are not handled again while
+        // its ID is retained in the bounded recent-ID cache (RECENT_IDS, oldest evicted first).
+        const auto request = LocationQueryProtocol::readRequest(response->body, argRequestId, argClientId);
+        if (request.kind != StoredRequestKind::UNRECOGNIZED) {
+            remember(argRequestId);
+        }
+        const auto reject = [&](const std::string& argReason) {
             memberLog.write("request_rejected", idField + " reason=" + argReason);
         };
-        if (!doc.is_object()) {
-            reject("malformed_json");
+        if (!request.rejection.empty()) {
+            reject(request.rejection);
             return;
         }
-        const auto* schema = stringMember(doc, "schema");
-        const auto* requestId = stringMember(doc, "request_id");
-        const auto* kind = stringMember(doc, "kind");
-        const auto* status = stringMember(doc, "status");
-        const auto* target = stringMember(doc, "client_id");
-        if (!schema || *schema != SCHEMA || !requestId || !kind || !status || !target) {
-            reject("malformed_envelope");
+        if (request.kind == StoredRequestKind::DIAGNOSTIC) {
+            // Inert data: logged, never interpreted.
+            memberLog.write("result_received", idField + " kind=" + LocationQueryProtocol::KIND_DIAGNOSTIC + " payload=" +
+                                                   escapeControls(request.diagnosticPayload));
             return;
         }
-        if (*requestId != argRequestId) {
-            reject("request_id_mismatch");
-            return;
-        }
-
-        if (*kind == KIND_DIAGNOSTIC) {
-            // Inert data: logged, never interpreted. Not bound to the current connection.
-            const auto result = doc.find("result");
-            if (*status != "completed" || result == doc.end() || !result->is_object() || result->size() != 1 ||
-                !stringMember(*result, "text")) {
-                reject("malformed_diagnostic");
-                return;
-            }
-            remember(argRequestId);
-            memberLog.write("result_received", idField + " kind=" + KIND_DIAGNOSTIC + " payload=" + escapeControls(dumpJson(*result)));
-            return;
-        }
-        if (*kind != KIND_PLAYER_LOCATION) {
-            reject("unknown_kind");
-            return;
-        }
-
-        // From here the query is not handled again while its ID is retained in
-        // the bounded recent-ID cache (RECENT_IDS, oldest evicted first).
-        remember(argRequestId);
-        if (argClientId.empty() || *target != argClientId) {
-            reject("wrong_target");
-            return;
-        }
-        if (*status != "pending") {
-            memberLog.write("request_rejected", idField + " reason=not_pending status=" + escapeControls(*status));
-            return;
-        }
-        const auto expiresMs = expiryMember(doc);
-        if (expiresMs < 0) {
-            reject("invalid_expiry");
-            return;
-        }
-        const auto localDeadline = fetchStart + std::chrono::milliseconds(expiresMs);
+        const auto localDeadline = fetchStart + std::chrono::milliseconds(request.expiresMs);
         if (localDeadline - std::chrono::steady_clock::now() < std::chrono::milliseconds(MIN_QUERY_BUDGET_MS)) {
             reject("expired");
             return;
@@ -674,35 +628,12 @@ namespace chim {
             return;
         }
 
-        json body = { { "client_id", argClientId } };
-        if (outcome.errorCode.empty()) {
-            const auto& loc = outcome.location;
-            if (!std::isfinite(loc.x) || !std::isfinite(loc.y) || !std::isfinite(loc.z)) {
-                outcome.errorCode = "GAME_NOT_READY";
-                outcome.errorMessage = "player position is not available";
-            } else {
-                body["status"] = "completed";
-                body["result"] = {
-                    { "cell", { { "id", formIdHex(loc.cell.id) }, { "name", optionalText(loc.cell.name) }, { "interior", loc.interior } } },
-                    { "worldspace", loc.worldspace ? formJson(*loc.worldspace) : json(nullptr) },
-                    { "location", loc.location ? formJson(*loc.location) : json(nullptr) },
-                    { "position", { { "x", loc.x }, { "y", loc.y }, { "z", loc.z } } },
-                    { "load_generation", loc.loadGeneration },
-                };
-            }
-        }
-        if (!outcome.errorCode.empty()) {
-            body["status"] = "failed";
-            body["error"] = { { "code", outcome.errorCode }, { "message", outcome.errorMessage } };
-        }
-
-        // 'submitted' is the body as the server will parse it.
-        const auto serialized = dumpJson(body);
-        const auto submitted = parseBoundedJson(serialized);
-        const auto summary = idField + " status=" + body["status"].get<std::string>() +
-                             (outcome.errorCode.empty() ? std::string() : " error_code=" + outcome.errorCode);
-        postWithRetry(memberApiBase, memberLog, memberStopping, "/api/v1/game/requests/" + argRequestId + "/result", serialized, argLocalDeadline,
-            "query_result", summary, [&](const std::string& argAck) { return acknowledgesResult(parseBoundedJson(argAck), argRequestId, submitted); });
+        const auto result = LocationQueryProtocol::resultBody(argClientId, outcome);
+        const auto summary = idField + " status=" + result.status + (result.errorCode.empty() ? std::string() : " error_code=" + result.errorCode);
+        postWithRetry(memberApiBase, memberLog, memberStopping, LocationQueryProtocol::resultPath(argRequestId), result.body, argLocalDeadline,
+            "query_result", summary, [&](const std::string& argAck) {
+                return LocationQueryProtocol::acknowledgesResult(argAck, argRequestId, result.body);
+            });
     }
 
     // ----- S5b/S5c: one targeted text dialogue turn -----

@@ -609,23 +609,6 @@ namespace chim {
             [](const DisplaySegment& argSegment) { return argSegment.kind == "dialogue"; });
     }
 
-    // Formats all 32 bits, unlike the 24-bit plugin-local ID in the activation list.
-    std::string formIdHex(std::uint32_t argId) {
-        char buffer[9]{};
-        std::snprintf(buffer, sizeof(buffer), "%08X", argId);
-        return buffer;
-    }
-
-    // Only the name is optional; the ID is always sent.
-    json formJson(const FormRef& argForm) {
-        return { { "id", formIdHex(argForm.id) }, { "name", argForm.name ? json(*argForm.name) : json(nullptr) } };
-    }
-
-    // An absent game string is sent as JSON null, never as an empty string.
-    json optionalText(const std::optional<std::string>& argText) {
-        return argText ? json(*argText) : json(nullptr);
-    }
-
     // Turn ID and both revisions, in the order every turn log line uses.
     std::string fenceFields(const TurnFences& argFences) {
         return "turn_id=" + argFences.turnId + " turn_revision=" + std::to_string(argFences.turnRevision) +

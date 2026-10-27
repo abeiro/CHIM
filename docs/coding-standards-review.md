@@ -1,5 +1,30 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## C1b — 2026-10-27: RequestHandler structural split, location wire extracted; action sends reviewed and left in place
+
+Claude (Opus 5.5) moved the stored-request and location result wire out of `RequestHandler` and moved the FormRef JSON writer declarations into the neutral `json_http.h`. Their definitions stay in `requests.cpp`. The action endpoint sends were reviewed and intentionally left in `RequestHandler`. No behaviour change is intended.
+
+- **New `src/features/location/LocationQueryProtocol.{h,cpp}`** (compiled into `chim_transport`, no HTTP, game or clock). `readRequest` reads a fetched `chim.request/1` request in the old order of checks: `malformed_json`, `malformed_envelope`, `request_id_mismatch`, `malformed_diagnostic`, `unknown_kind`, `wrong_target`, `not_pending status=<escaped>`, `invalid_expiry`. It returns the kind only when the caller must keep the ID, which is an accepted diagnostic or any player-location query. `resultBody` builds the completed or failed result, still sending a non-finite position as `GAME_NOT_READY`. `acknowledgesResult` moved here unchanged except that it now takes the sent body as a string and parses it itself, as `DialogueTurnProtocol` does. The request and result routes moved here too.
+- **`RequestHandler`** still does the duplicate check, the fetch and its log lines, the recent-ID retention (still before the rejection is logged), the `expired` check against the local deadline, the capture, the deadline drop and the single `postWithRetry` call with the same event, summary and deadline.
+- **`formIdHex`, `formJson` and `optionalText`** are now declared in `json_http.h` (with `FormRef` forward-declared) and defined in `requests.cpp`, next to `FormRef`, instead of in `DialogueTurnProtocol`. `requests.h` cannot hold them because the plugin target includes it without the JSON library. This partly resolves the C1 gap about these writers: the protocol sources no longer include the chat protocol header for them, but `LocationQueryProtocol.cpp` and `DialogueTurnProtocol.cpp` still depend on `requests.cpp` at link level for the definitions, the same pattern as `validRequestId`.
+- **Action endpoints:** nothing moved. `ActionProtocol` already builds and reads the registration, claim and result messages. The remaining code in `registerActions`, `handleActionReady` and `reportActionResult` is the send itself: the registration retry rule (any 5xx, two attempts, a currency check between them), the steady-clock read just before the claim, the single unretried claim and result posts, and the log line for each outcome. Moving those sends into `ApiWire` would need a new helper used once, or would change the retry rules.
+
+**Size:** about 261 code lines added and 141 deleted, including the 202 lines of the two new files (this entry is not counted). `requests.cpp` went from 1,650 to 1,581 lines.
+
+**Build:** an x64 Release build (Visual Studio 17 2022, platform x64) of the `chim` and `chim_probe` targets from this checkout, in a new build directory, `D:/build/chim4-tyler-request-endpoints/build-vcpkg`. It was configured offline from the existing dependency cache, with no vcpkg install and FetchContent disconnected. `D:/build/chim4-tyler-request-endpoints/build.log` shows `requests.cpp`, `DialogueTurnProtocol.cpp` and `LocationQueryProtocol.cpp` compiled, then `chim.dll` and `chim_probe.exe` linked. The build exited with code 0 (`D:/build/chim4-tyler-request-endpoints/build.exit`), and the log has no MSVC warning or error lines. The binaries are timestamped 13:49:35 and 13:49:38, after the last behavior/code change at 13:43:56. A later whitespace-only indentation fix to `requests.cpp` at 13:53:22 was not rebuilt.
+
+**Coding standards check:**
+
+- **Rules checked:** a purpose comment on each new file and a comment on every new or moved function (the longer ones have two or more lines); camelCase names with `arg` prefixes; UPPER_SNAKE_CASE constants and enum values; four spaces and same-line braces; CRLF line endings, no tabs and no trailing whitespace (`git diff --check`, plus `git diff --no-index --check` on the new files); no line in the new files over 160 characters. Also checked: the order of checks and the rejection text against `HEAD`; the ID is still kept in exactly the old cases; the location result has the same JSON keys and values; the same acknowledgement rule; no new thread, lock, queue or game access; C++17; and the CMake source list.
+- **Remaining gaps (justified, open):**
+  - `approveActors` is still inline in `RequestHandler`. It is the `discover` exchange on `/api/v1/game/characters/activation`, used by both dialogue capture and action registration. Its body and acknowledgement checks belong with the activation messages in `NpcDetails`, which was outside this batch's scope.
+  - `acknowledgesResult` now parses the sent body once per acknowledgement, at most three times per query. This adds only small, bounded work.
+  - The `captureTurn` call over 160 characters, the redundant alias in `readNotice` and the tabs in `CMakeLists.txt` are unchanged from C1.
+
+**Still open:** `validRequestId` and `validVoiceType` remain in `requests.cpp` and are used by the protocol sources, and so do the definitions of `formIdHex`, `formJson` and `optionalText`. The file-local copies of the HTTP constants and readers in `chat.cpp`, `voice.cpp`, `context.cpp` and `ActionProtocol.cpp` are unchanged. C3 integration is not done.
+
+**Not tested:** no game run, no server run, no probe or runtime run and no deployment. No new tests were added. A successful build does not show that the location query, the diagnostic log or any action path behaves the same in game.
+
 ## C1 — 2026-10-27: RequestHandler structural split, first batch
 
 This batch moves code out of `RequestHandler` (`src/requests.cpp`). No behaviour change is intended. The responsibilities are now split as follows:
@@ -18,7 +43,7 @@ This batch moves code out of `RequestHandler` (`src/requests.cpp`). No behaviour
 
 - **Rules checked:** purpose and method comments on every new and moved function; camelCase names with `arg`/`member` prefixes; UPPER_SNAKE_CASE constants; four spaces and same-line braces; CRLF endings, no tabs and no trailing whitespace in the new files; lines of 160 characters or fewer in the new files. Also: checked `at()`/`find` access in the changed readers; ownership (the parsed turn is held by value and `SegmentIdentity` is a copy); thread affinity (only the side-effect-free `readNotice` runs on the receive thread); bounded queues and timeouts; C++17; the CMake source list; and no external symbol collisions.
 - **Remaining gaps (justified, open):**
-  - `formIdHex`, `formJson` and `optionalText` are generic form writers placed in the chat protocol header. The location result and the S37 action-binding check now depend on that header. There is no cycle, but a neutral home next to `FormRef` is a follow-up.
+  - `formIdHex`, `formJson` and `optionalText` were generic form writers placed in the chat protocol header. Partly resolved in C1b: they are now declared in `json_http.h`, but they are still defined in `requests.cpp`, so the link-level dependency on that file remains.
   - The changed `captureTurn` call at `requests.cpp:756` is still over 160 characters. It was already over at base.
   - `readNotice` keeps a redundant `const auto& data = argData;` alias.
   - `CMakeLists.txt` still uses tabs (existing gap 3.1).
@@ -26,10 +51,10 @@ This batch moves code out of `RequestHandler` (`src/requests.cpp`). No behaviour
 
 **Still open (C1 does not complete the client structure or item 4):**
 
-- The location and action endpoint handling is still inline in `RequestHandler`.
+- C1b moved the location request and result wire into `LocationQueryProtocol`. The action endpoint messages were already in `ActionProtocol`; their sends stay in `RequestHandler` by design (see C1b). `approveActors` is still inline in `RequestHandler`.
 - `validRequestId` and `validVoiceType` are still defined in `requests.cpp` but used by `DialogueTurnProtocol.cpp`. That is a mutual dependency at definition level, though not a header cycle.
 - `chat.cpp`, `voice.cpp`, `context.cpp` and `ActionProtocol.cpp` keep their own file-local copies of `HTTP_MAX_TIMEOUT`, `stringMember`, `revisionMember` and `transientStatus`.
-- The home for the generic form writers is undecided (see above).
+- The generic form writers are declared in `json_http.h` since C1b, but a neutral home for their definitions is still undecided (see above).
 - C3 integration is not done.
 
 **Not tested:** no game run, no server run, no probe or runtime run, and no deployment. A successful build does not show that in-game behaviour is unchanged.

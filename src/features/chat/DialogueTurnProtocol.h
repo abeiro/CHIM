@@ -4,7 +4,7 @@
 // checks that their acknowledgements echo exactly what was sent. Every reader reports the first failing
 // check in the established order, so callers log the same reason as before. Nothing here changes local
 // fence state, measures deadlines, presents, plays or reports: RequestHandler owns that coordination and its
-// order. The form and optional-text writers here are shared with RequestHandler's location result.
+// order. The form and optional-text writers it uses are declared in json_http.h.
 
 #pragma once
 
@@ -159,13 +159,4 @@ namespace chim {
 
     // The turn's fences as log fields.
     std::string fenceFields(const TurnFences& argFences);
-
-    // A runtime form ID as 8 uppercase hex digits, as the server expects.
-    std::string formIdHex(std::uint32_t argId);
-
-    // A form as an object with "id" and "name"; a missing name is sent as null.
-    nlohmann::json formJson(const FormRef& argForm);
-
-    // An optional game string as JSON text, or null when absent.
-    nlohmann::json optionalText(const std::optional<std::string>& argText);
 }

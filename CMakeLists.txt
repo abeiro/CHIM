@@ -57,6 +57,7 @@ add_library(
 	src/features/chat/RecentConversation.cpp src/features/chat/RecentConversation.h
 	src/features/chat/NarrationDisplay.cpp src/features/chat/NarrationDisplay.h
 	src/features/chat/DialogueTurnProtocol.cpp src/features/chat/DialogueTurnProtocol.h
+	src/features/location/LocationQueryProtocol.cpp src/features/location/LocationQueryProtocol.h
 	src/features/menu/MenuMessages.cpp src/features/menu/MenuMessages.h
 	src/features/menu/BrowserShortcut.cpp src/features/menu/BrowserShortcut.h
 	src/features/npc/NpcDetails.cpp src/features/npc/NpcDetails.h
