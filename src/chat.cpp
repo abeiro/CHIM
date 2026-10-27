@@ -515,6 +515,300 @@ namespace chim {
         return true;
     }
 
+    // A reopened panel keeps counting line IDs, so the page never reuses a row it still holds.
+    void ChatPanelModel::openSession(std::string argPlayerName) {
+        playerName = std::move(argPlayerName);
+        voiceTurn.clear();
+        voiceSpeaking = false;
+        restartTranscript("");
+    }
+
+    // Narrator chat is text only and the panel cancels first, so the voice turn is left as it
+    // is. Only narrator selection restarts line IDs.
+    void ChatPanelModel::selectNarrator() {
+        nextLine = 1;
+        restartTranscript("Text only. Saved speech must be off.");
+    }
+
+    // A late result or reply finds no owned turn afterwards; a turn the worker still holds
+    // keeps blocking Send until it settles.
+    ChatPanelModel::ClosedSession ChatPanelModel::closeSession() {
+        ClosedSession closed;
+        closed.turnId = std::move(activeTurn);
+        closed.turnRevision = activeRevision;
+        closed.voiceTurnId = std::move(voiceTurn);
+        voiceTurn.clear();
+        voiceSpeaking = false;
+        clearActiveTurn();
+        cancellingTurn.clear();
+        closed.lines = std::move(lines);
+        lines.clear();
+        closed.linesDropped = linesDropped;
+        linesDropped = false;
+        status = "idle";
+        message.clear();
+        return closed;
+    }
+
+    // The worker turn is set with the live turn, so Send stays off until the worker settles it.
+    void ChatPanelModel::beginTurn(const std::string& argTurnId, const std::string& argText, bool argFromVoice) {
+        activeTurn = argTurnId;
+        activeText = argText;
+        activeFromVoice = argFromVoice;
+        activeRevision = 0;
+        workerTurn = argTurnId;
+        status = "sending";
+        message = "Sending...";
+    }
+
+    // Status and message are left for the refusal the panel shows next.
+    void ChatPanelModel::withdrawTurn() noexcept {
+        clearActiveTurn();
+        workerTurn.clear();
+    }
+
+    // An error also replaces "sending" or "cancelling", so callers refuse before a turn is owned.
+    void ChatPanelModel::showError(const char* argMessage) {
+        status = "error";
+        message = argMessage;
+    }
+
+    // Only a reply still being prepared shows "Speaking..."; a cancelled or ended turn stays as it is.
+    bool ChatPanelModel::startSpeaking(const std::string& argTurnId) {
+        if (voiceTurn != argTurnId || status != "sending") {
+            return false;
+        }
+        message = "Speaking...";
+        voiceSpeaking = true;
+        return true;
+    }
+
+    // Only clears and moves, so the ending is committed whole.
+    void ChatPanelModel::endVoice(const std::string& argTurnId, std::string argStatus, std::string argMessage, std::string argWorkerMessage) noexcept {
+        voiceTurn.clear();
+        voiceSpeaking = false;
+        if (activeTurn == argTurnId) {
+            clearActiveTurn();
+            status = std::move(argStatus);
+            message = !argWorkerMessage.empty() && !workerTurn.empty() ? std::move(argWorkerMessage) : std::move(argMessage);
+        }
+    }
+
+    // Shared by session open and narrator selection; line IDs are left to the caller.
+    void ChatPanelModel::restartTranscript(const char* argIdleMessage) {
+        lines.clear();
+        linesDropped = false;
+        clearActiveTurn();
+        cancellingTurn.clear();
+        status = "idle";
+        message = workerTurn.empty() ? argIdleMessage : "Finishing the previous request...";
+    }
+
+    // The newest lines are kept; the page is told when older ones of this session were dropped.
+    void ChatPanelModel::appendLine(bool argNpc, std::string argSpeaker, std::string argText, bool argFromVoice) {
+        ChatLine line;
+        line.id = nextLine++;
+        line.npc = argNpc;
+        line.speaker = std::move(argSpeaker);
+        line.text = std::move(argText);
+        line.fromVoice = argFromVoice;
+        lines.push_back(std::move(line));
+        while (lines.size() > MAX_CHAT_LINES) {
+            lines.pop_front();
+            linesDropped = true;
+        }
+    }
+
+    // Only clears, so a committed ending or close cannot fail half way.
+    void ChatPanelModel::clearActiveTurn() noexcept {
+        activeTurn.clear();
+        activeText.clear();
+        activeRevision = 0;
+    }
+
+    // The worker holds at most one submission, so a turn it still holds also blocks Send.
+    bool ChatPanelModel::busy() const {
+        return !activeTurn.empty() || !cancellingTurn.empty() || !workerTurn.empty();
+    }
+
+    // A spoken reply keeps the panel owned until its local playback settles.
+    bool ChatPanelModel::idle() const {
+        return !busy() && voiceTurn.empty();
+    }
+
+    // Send needs a target, no owned turn and no voice input; Cancel covers voice input or a request being sent.
+    void ChatPanelModel::fillView(ChatView& argView, bool argInputBusy) const {
+        argView.status = status;
+        argView.message = message;
+        argView.lines = lines;
+        argView.canSend = argView.hasTarget && idle() && !argInputBusy;
+        argView.canCancel = argInputBusy || (!activeTurn.empty() && status == "sending");
+    }
+
+    // The panel shows "Cancelling..." until the worker settles the turn, or "Request cancelled."
+    // when the worker had already settled and only the local playback was left.
+    std::optional<ChatPanelModel::CancelledTurn> ChatPanelModel::cancelActiveTurn() {
+        if (activeTurn.empty() || status != "sending") {
+            return std::nullopt;
+        }
+        CancelledTurn cancelled;
+        cancelled.turnId = std::move(activeTurn);
+        cancelled.turnRevision = activeRevision;
+        cancelled.voiced = voiceTurn == cancelled.turnId;
+        clearActiveTurn();
+        voiceTurn.clear();
+        voiceSpeaking = false;
+        if (workerTurn == cancelled.turnId) {
+            cancellingTurn = cancelled.turnId;
+            status = "cancelling";
+            message = "Cancelling...";
+        } else {
+            // The worker already settled (a voiced reply whose status poll
+            // ended first): only the local playback remained.
+            status = "cancelled";
+            message = "Request cancelled.";
+        }
+        return cancelled;
+    }
+
+    // An accepted result records the server revision and the player's line; a settled result
+    // releases the worker turn and sets the panel status and message. A voiced turn that is
+    // still being spoken is left to its playback. A turn this panel no longer owns is only
+    // fenced (accepted) or released (settled), so a late result never reaches a newer turn.
+    std::uint64_t ChatPanelModel::applyResult(const ChatResult& argResult, bool argSessionOpen) {
+        const bool owned = !activeTurn.empty() && activeTurn == argResult.turnId;
+        if (argResult.stage == ChatResult::Stage::ACCEPTED) {
+            if (!owned) {
+                // Cancelled or closed before acceptance: also fence it locally.
+                return argResult.turnRevision;
+            }
+            if (activeRevision == 0) {
+                activeRevision = argResult.turnRevision;
+                appendLine(false, playerName, activeText, activeFromVoice);
+                message = "Waiting for a reply...";
+            }
+            return 0;
+        }
+        if (workerTurn == argResult.turnId) {
+            workerTurn.clear();
+        }
+        const auto& outcome = argResult.outcome;
+        const auto  detail = argResult.detail.empty() ? std::string() : " (" + argResult.detail + ")";
+        if (owned && voiceTurn == argResult.turnId) {
+            // The reply is still being spoken here: only the local playback
+            // ends this turn, so a server status cannot re-enable Send.
+        } else if (owned) {
+            clearActiveTurn();
+            status = "error";
+            if (outcome == "presented" || outcome == "spoken") {
+                status = "idle";
+                message.clear();
+            } else if (outcome == "not_spoken") {
+                message = "The reply could not be spoken" + detail + ".";
+            } else if (outcome == "cancelled") {
+                status = "cancelled";
+                message = "Request cancelled.";
+            } else if (outcome == "refused_rate") {
+                message = "Too many messages. Wait a moment and send again.";
+            } else if (outcome == "refused_stale") {
+                message = "The game changed before the message was accepted. Send again.";
+            } else if (argResult.detail == "NARRATOR_VOICE_UNAVAILABLE") {
+                message = "Narrator voice is unavailable. Explicitly disable this character's speech setting in the editor for text-only chat. Saved settings were not changed.";
+            } else if (argResult.detail == "NARRATOR_SETTINGS_UNAVAILABLE") {
+                message = "This narrator's saved model/settings are unavailable. Check the character editor.";
+            } else if (argResult.detail == "narrator_changed" || argResult.detail == "narrator_unavailable") {
+                message = "The narrator changed or was archived. Refresh the narrator selection.";
+            } else if (argResult.detail == "NARRATION_PROGRESSIVE_UNSUPPORTED") {
+                message = "This server cannot combine narration with progressive speech. Update the server before sending again.";
+            } else if (outcome == "refused") {
+                message = "The server refused the message" + detail + ".";
+            } else if (outcome == "unreachable") {
+                message = "Could not reach the CHIM server.";
+            } else if (outcome == "timeout") {
+                message = "No reply arrived in time.";
+            } else if (argResult.detail == "NARRATION_ACTION_UNSUPPORTED") {
+                message = "Text-only narration cannot yet be combined with this action offer. No reply was generated.";
+            } else if (argResult.detail == "STRUCTURED_OUTPUT_UNSUPPORTED") {
+                message = "This provider endpoint does not support text-only narration. No reply was generated.";
+            } else if (outcome == "failed" && argResult.detail == "response_too_large") {
+                message = "The server reply was too large to process.";
+            } else if (outcome == "failed") {
+                message = "No reply was generated" + detail + ".";
+            } else if (outcome == "not_presented") {
+                message = "The reply could not be shown" + detail + ".";
+            } else {
+                message = "The request ended" + detail + ".";
+            }
+        } else if (!cancellingTurn.empty() && cancellingTurn == argResult.turnId) {
+            cancellingTurn.clear();
+            status = "cancelled";
+            message = "Request cancelled.";
+        } else if (argSessionOpen && activeTurn.empty() && cancellingTurn.empty() && status == "idle") {
+            // A previous session's request settled: the panel can send now.
+            message.clear();
+        }
+        return 0;
+    }
+
+    // Full cumulative prefixes always include dialogue; an aside-only delta never relaxes the
+    // full-reply reader. A continuation must grow the exact row of this accepted, spoken turn
+    // with the same speaker and an unchanged prefix of segments; anything else is refused.
+    const char* ChatPanelModel::checkReply(const TurnFences& argFences, const std::string& argSpeaker, const std::string& argText, bool argVoiced,
+        bool argContinuation, const std::vector<DisplaySegment>& argSegments, ChatLine*& argRoleLine) {
+        argRoleLine = nullptr;
+        if (!argSegments.empty()) {
+            if (!readNarrationDisplay(narrationDisplayJson(argSegments), argText)) {
+                return "INTERNAL_ERROR";
+            }
+            if (argContinuation) {
+                const auto line = std::find_if(lines.begin(), lines.end(), [&](const ChatLine& argLine) { return argLine.id == roleLineId; });
+                if (!argVoiced || activeRevision != argFences.turnRevision || voiceTurn != argFences.turnId
+                    || line == lines.end() || !line->npc || roleSpeaker != argSpeaker
+                    || argSegments.size() < line->segments.size()
+                    || !std::equal(line->segments.begin(), line->segments.end(), argSegments.begin(), [](const DisplaySegment& argShown, const DisplaySegment& argNew) {
+                        return argShown.kind == argNew.kind && argShown.text == argNew.text;
+                    })) {
+                    return "CANCELLED";
+                }
+                argRoleLine = &*line;
+            }
+        } else if (argContinuation && roleLineId != 0) {
+            return "CANCELLED";
+        }
+        return nullptr;
+    }
+
+    // A reply that arrived before its acceptance result first adds the player's line. A voiced
+    // reply keeps the turn owned (Cancel available, Send off) until the local playback settles;
+    // a text reply ends the turn here.
+    void ChatPanelModel::recordReply(ChatLine* argRoleLine, const TurnFences& argFences, const std::string& argSpeaker, std::string argDisplaySpeaker,
+        std::string argDisplayText, bool argVoiced, const std::vector<DisplaySegment>& argSegments) {
+        if (!argRoleLine && activeRevision == 0) {
+            appendLine(false, playerName, activeText, activeFromVoice);
+        }
+        if (argRoleLine) {
+            // Keep the stable row ID; the page's existing keyed renderer updates inert tagged spans once.
+            argRoleLine->text = std::move(argDisplayText);
+            argRoleLine->segments = argSegments;
+        } else {
+            appendLine(true, std::move(argDisplaySpeaker), std::move(argDisplayText));
+            lines.back().segments = argSegments;
+            roleLineId = argSegments.empty() ? 0 : lines.back().id;
+            roleSpeaker = argSegments.empty() ? std::string() : argSpeaker;
+        }
+        if (argVoiced) {
+            activeRevision = argFences.turnRevision;
+            voiceTurn = argFences.turnId;
+            voiceSpeaking = false;
+            status = "sending";
+            message = "Preparing voice...";
+        } else {
+            clearActiveTurn();
+            status = "idle";
+            message.clear();
+        }
+    }
+
     // Catalog reads and sends share one worker slot, so no extra thread or unbounded request queue is introduced.
     bool ChatWorker::requestNarrators(ContextSnapshot context, std::uint64_t session,
                                  std::function<void(ContextSnapshot, std::uint64_t, std::vector<std::pair<NarratorTarget, std::string>>, std::string)> notify) {

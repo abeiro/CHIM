@@ -1,7 +1,10 @@
 // The PrismaUI chat panel inside the game: one hidden view (CHIM4/chat.html) that the
-// chat key opens for the exact actor under the crosshair. It owns the panel state, the
-// Prisma view and focus, the chat key, the page's commands and the chat worker's results,
-// and shows a chat reply only in the panel session that owns its turn. One instance is
+// chat key opens for the exact actor under the crosshair. It owns the panel session, target
+// identity and fences, the Prisma view and focus, the chat key, voice input and the page's
+// commands, and shows a chat reply only in the panel session that owns its turn. Every
+// change to the turn and transcript state, except the narrator catalog's loading and result
+// notices, is a ChatPanelModel (chat.h) transition that the panel applies under its lock; the
+// panel makes the game, Prisma, worker, context and voice calls around them. One instance is
 // created at plugin load and never destroyed.
 
 #pragma once
@@ -172,8 +175,10 @@ namespace chim {
             ChatPanel& memberOwner;
         };
 
-        // The panel session and the turns it owns. Guarded by memberMutex.
-        struct ChatState {
+        // The panel session, its native target identity, fences and narrator catalog, plus the
+        // turn and transcript model (chat.h), changed only through its transitions; the panel
+        // still writes the narrator catalog's loading and result notices. Guarded by memberMutex.
+        struct ChatState : ChatPanelModel {
             std::uint64_t        session = 0;  // 0 while closed
             std::uint64_t        revision = 0;
             std::uint64_t        contextRevision = 0;  // the context the panel was opened in
@@ -184,25 +189,6 @@ namespace chim {
             std::optional<NarratorTarget> narrator;
             std::vector<std::pair<NarratorTarget, std::string>> narrators;
             std::string          name;
-            std::string          playerName;
-            std::string          status = "idle";
-            std::string          message;
-            std::deque<ChatLine> lines;  // at most chim::MAX_CHAT_LINES
-            bool                 linesDropped = false;  // older lines of this session were dropped
-            std::uint64_t        nextLine = 1;
-            // The single live turn this panel owns; presentation requires an exact match.
-            std::string          activeTurn;
-            std::string          activeText;
-            bool                 activeFromVoice = false;
-            std::uint64_t        activeRevision = 0;  // 0 until the server accepted it
-            std::string          cancellingTurn;      // cancelled in this session, not yet settled
-            std::string          workerTurn;          // still held by the worker, from any session
-            // The owned turn whose reply text is shown and is now being spoken. It
-            // keeps activeTurn (Cancel, no Send) until the local playback settled.
-            std::string          voiceTurn;
-            bool                 voiceSpeaking = false;  // playback of voiceTurn was observed
-            std::uint64_t roleLineId = 0; // Only the current turn may grow this one existing transcript row.
-            std::string roleSpeaker;
         };
 
         // Prisma thread: the page of argView finished loading.
@@ -210,9 +196,6 @@ namespace chim {
 
         // Prisma listener thread: one command from the page.
         static void commandCallback(const char* argArgument);
-
-        // Appends a display-safe line to the panel history. The caller holds memberMutex.
-        static void addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText, bool argFromVoice = false);
 
         // Game thread: a user-facing reason why argActor cannot be the chat target, or nullptr.
         static const char* targetFailure(RE::Actor* argActor, ReferenceProvenance& argProvenance);
@@ -250,7 +233,8 @@ namespace chim {
         // Game thread: sets an error status that keeps the panel and the draft.
         void refuse(const char* argMessage);
 
-        // Game thread: sends the player's text for the panel's target.
+        // Game thread: sends the player's text for the panel's target. argText must have passed
+        // validChatText, because the panel shows it without another display copy.
         bool send(const std::string& argText, bool argFromVoice = false);
 
         // Game thread: cancels the panel's live turn at once.
