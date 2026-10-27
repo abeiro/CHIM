@@ -86,6 +86,10 @@ body {
 }
 
 .chat-brand {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     margin: 0;
     font-size: 1em;
     font-weight: 600;
@@ -193,6 +197,25 @@ body {
 .btn-close:hover:not(:disabled) {
     color: #ff6b6b;
     border-color: #ff6b6b;
+}
+
+/* Menu and close sit together on the right of the header at every width. */
+.chat-head-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.btn-head {
+    min-height: 30px;
+    padding: 4px 12px;
+    font-size: 0.9em;
+    line-height: 1.2;
+}
+
+.btn[hidden] {
+    display: none;
 }
 
 /* Composer */

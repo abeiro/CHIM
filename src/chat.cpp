@@ -437,6 +437,8 @@ namespace chim {
             command.action = ChatAction::CANCEL;
         } else if (*action == "close" && text == doc.end()) {
             command.action = ChatAction::CLOSE;
+        } else if (*action == "open_menu" && text == doc.end()) {
+            command.action = ChatAction::OPEN_MENU;
         } else {
             return command;
         }
@@ -477,6 +479,7 @@ namespace chim {
             { "messages", messages },
             { "canSend", argView.canSend },
             { "canCancel", argView.canCancel },
+            { "canOpenMenu", argView.canOpenMenu },
             { "voiceInput", {{"busy", argView.voiceInput.busy}, {"state", argView.voiceInput.state}, {"reason", argView.voiceInput.reason}} },
             { "openMic", {{"permitted", argView.openMic.permitted}, {"configured", argView.openMic.configured},
                 {"armed", argView.openMic.armed}, {"muted", argView.openMic.muted}, {"canArm", argView.openMic.canArm},

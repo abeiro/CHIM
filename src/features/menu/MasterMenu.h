@@ -1,5 +1,5 @@
 // The PrismaUI master menu inside the game: one hidden view (CHIM4/menu.html) that the
-// menu key opens. It shows the plugin version, a Chat button that hands over to the
+// chat panel's Menu button or an explicitly configured menu key opens. It shows the plugin version, a Chat button that hands over to the
 // chat panel, the recent conversation the chat panel kept, the NPC Details and explicit Custom-only edits
 // of the person under the crosshair when the menu opened, the read-only Settings
 // (global, or effective for that person) and the read-only Conversation History with that
@@ -59,9 +59,10 @@ namespace chim {
         MasterMenu(const MasterMenu&) = delete;
         MasterMenu& operator=(const MasterMenu&) = delete;
 
-        // Game thread, at DataLoaded: registers the menu key and creates the hidden view.
-        // Both menu and activation keys of 0 disable the view. PrismaUI is optional: without it either key
-        // only shows a short notice.
+        // Game thread, at DataLoaded: creates the hidden view, registers the key listener when the menu
+        // or activation key is bound, and gives the chat panel its Menu button once the view exists.
+        // The menu key is unbound by default; there is no fallback key. PrismaUI is optional: without
+        // it a bound key only shows a short notice.
         void init(std::uint32_t argToggleKey);
 
         // Plugin load only: copy local binding metadata without retaining connection settings.
@@ -155,6 +156,12 @@ namespace chim {
 
         // Prisma listener thread: one command from the page.
         static void commandCallback(const char* argArgument);
+
+        // Game thread, in the task the chat panel queued for its Menu button: forwards to the one instance.
+        static void openFromChatCallback(std::uint64_t argContextRevision, std::uint32_t argLoadGeneration);
+
+        // Game thread: opens the menu after the chat panel closed for it, only in the same context and load.
+        void openFromChat(std::uint64_t argContextRevision, std::uint32_t argLoadGeneration);
 
         // Game thread: sends one complete snapshot to the page.
         void render();
@@ -267,7 +274,7 @@ namespace chim {
         static MasterMenu* memberInstance;  // set once at plugin load, never cleared
 
         ControlBinding memberChatBinding{66, 66};
-        ControlBinding memberMenuBinding{67, 67};
+        ControlBinding memberMenuBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
         ControlBinding memberVoiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
         ControlBinding memberManualActivationBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
         bool memberActivationEntry = false; // fixed for one menu session

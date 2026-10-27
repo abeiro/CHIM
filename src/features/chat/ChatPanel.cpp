@@ -87,6 +87,8 @@ namespace chim {
         view.openMic = openMicView();
         memberRenderedOpenMic = view.openMic;
         memberRenderedVoice = input;
+        // Read before the lock below, which idleForMenu() also takes; native checks it again on the command.
+        const bool menuAvailable = memberMenuOpener != nullptr && idleForMenu();
         ChatActivity       activity;
         std::exception_ptr activityError;
         std::exception_ptr chatError;
@@ -129,6 +131,7 @@ namespace chim {
                         }
                         view.canSend = view.hasTarget && s.activeTurn.empty() && s.cancellingTurn.empty() && s.workerTurn.empty() && s.voiceTurn.empty() && !input.busy;
                         view.canCancel = input.busy || (!s.activeTurn.empty() && s.status == "sending");
+                        view.canOpenMenu = menuAvailable;
                     }
                 } catch (...) {
                     chatError = std::current_exception();
@@ -760,6 +763,61 @@ namespace chim {
         render();
     }
 
+    // Game thread: a held or pending push-to-talk, a busy recorder or any owned turn keeps the panel.
+    bool ChatPanel::idleForMenu() {
+        if (memberVoiceHeld || memberPendingManual || (memberVoiceInput && memberVoiceInput->view().busy)) {
+            return false;
+        }
+        return voiceIdle();
+    }
+
+    // Game thread, from the page's Menu button; applyCommand() already matched the session. The panel
+    // must still be idle and in the context, load and game state it was opened in. The menu task is
+    // queued before the panel closes, so a task that cannot be queued leaves the panel open with a
+    // message (the page then re-enables the button). The task runs after close() released focus, and
+    // the menu checks the context and focus again there. Nothing is retried later.
+    void ChatPanel::openMasterMenu() {
+        if (!memberMenuOpener) {
+            refuse("The CHIM menu is unavailable.");
+            return;
+        }
+        if (!idleForMenu()) {
+            refuse("Finish or cancel the current reply or voice input before opening the menu.");
+            return;
+        }
+        std::uint64_t opened = 0;
+        std::uint32_t load = 0;
+        {
+            std::lock_guard lock(memberMutex);
+            opened = memberChat.contextRevision;
+            load = memberChat.fence.loadGeneration;
+        }
+        if (memberContext.revision() != opened || !memberContext.ready() || memberGameState.loadGeneration() != load) {
+            close("context_changed");
+            return;
+        }
+        if (!memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
+            refuse("The game is not ready.");
+            return;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        bool        queued = false;
+        if (tasks) {
+            try {
+                tasks->AddTask([opener = memberMenuOpener, opened, load]() { opener(opened, load); });
+                queued = true;
+            } catch (...) {
+                SkseTasks::reportEnqueueFailure("chat_open_menu");
+            }
+        }
+        if (!queued) {
+            memberLog.write("chat_open_menu_refused", "reason=task_not_queued");
+            refuse("CHIM could not open the menu. Try again.");
+            return;
+        }
+        close("open_menu");
+    }
+
     // Game thread: one copied UI command. Deferred work runs first, so a
     // voice end that could not be queued settles before Send or Cancel.
     void ChatPanel::applyCommand(const std::string& argJson) {
@@ -805,6 +863,9 @@ namespace chim {
             break;
         case ChatAction::CANCEL:
             cancel();
+            break;
+        case ChatAction::OPEN_MENU:
+            openMasterMenu();
             break;
         default:
             close("ui_close");

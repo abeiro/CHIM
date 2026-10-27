@@ -49,6 +49,7 @@ namespace chim {
         SEND,
         CANCEL,
         CLOSE,
+        OPEN_MENU, // close an idle panel and open the master menu; carries only the session
         SELECT_NARRATOR,
         REFRESH_NARRATORS,
         OPEN_MIC_ARM,
@@ -115,6 +116,7 @@ namespace chim {
         std::deque<ChatLine> lines;
         bool                 canSend = false;
         bool                 canCancel = false;
+        bool                 canOpenMenu = false; // the master menu exists and the panel owns no turn or speech
         VoiceInputView       voiceInput;
         OpenMicView          openMic;
         std::optional<NarratorTarget> narrator;

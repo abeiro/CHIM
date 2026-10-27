@@ -86,7 +86,7 @@ namespace chim {
         bool                 canOpenChat = false;
         std::string          browser = "not_configured";
         ControlBinding       chatBinding{66, 66};
-        ControlBinding       menuBinding{67, 67};
+        ControlBinding       menuBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
         ControlBinding       voiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
         ControlBinding       manualActivationBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
         bool                 activationEntry = false; // native opening route, not a page command or preference

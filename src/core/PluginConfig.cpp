@@ -24,7 +24,7 @@ namespace chim {
     // Reads the file line by line, tracking the current section. Comments, unknown
     // sections and unknown keys are skipped; an explicit invalid ToggleKey disables only
     // that action. No input value is written back or copied into diagnostics. A menu
-    // key that equals the chat key disables the menu.
+    // key that equals the chat key leaves the menu without a key (the chat panel can still open it).
     PluginConfig PluginConfig::load(const std::filesystem::path& argPath, Log& argLog) {
         PluginConfig  config;
         std::ifstream file(argPath);

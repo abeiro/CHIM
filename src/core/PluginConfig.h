@@ -1,5 +1,5 @@
 // Plugin settings read from chim.ini: the one server address in [Connection] and the endpoints
-// resolved from it, the chat/menu keys, an optional unbound push-to-talk key and closed local appearance settings. It has no CommonLibSSE or game
+// resolved from it, the chat key, the optional menu and push-to-talk keys (both unbound by default) and closed local appearance settings. It has no CommonLibSSE or game
 // dependency, so the same reader can be checked outside Skyrim.
 
 #pragma once
@@ -30,9 +30,10 @@ namespace chim {
         static constexpr auto DEFAULT_URL = "http://127.0.0.1/";
         // F8. The chat panel toggles on this DirectInput key code.
         static constexpr std::uint32_t DEFAULT_CHAT_KEY = 66;
-        // F9. The master menu toggles on this DirectInput key code.
-        static constexpr std::uint32_t DEFAULT_MENU_KEY = 67;
-        // A menu key of 0 means the master menu is disabled.
+        // Unbound: F9 (67) is Skyrim's Quickload, so the master menu has no default key and opens
+        // from the chat panel's Menu button. An explicit [Menu] ToggleKey still binds it.
+        static constexpr std::uint32_t DEFAULT_MENU_KEY = 0;
+        // A menu key of 0 means the master menu has no key; it can still open from the chat panel.
         static constexpr std::uint32_t MENU_KEY_DISABLED = 0;
 
         // Appearance is startup-only and never changes input, routing or saved server settings.
@@ -65,14 +66,14 @@ namespace chim {
         ControlBinding openMicMuteBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
 
         ControlBinding chatBinding{66, DEFAULT_CHAT_KEY};
-        ControlBinding menuBinding{67, DEFAULT_MENU_KEY};
+        ControlBinding menuBinding{0, DEFAULT_MENU_KEY, false, ControlBinding::Reason::UNBOUND};
 
         // Reads Url and the older ApiUrl/EditorUrl from [Connection] (see resolveConnection), and ToggleKey from the
         // [Chat], [Menu], [Voice] and [ManualActivation] sections, plus local [OpenMic] permission/tuning/mute.
         // [Appearance] accepts only a closed Theme and bounded SurfaceOpacity; explicit invalid values use defaults independently.
         // Only those keys are
         // recognised; omitted keys keep defaults, explicit 0/-1 unbind, invalid values disable. A menu
-        // key equal to the chat key disables the menu and keeps the chat key. The outcome
+        // key equal to the chat key unbinds the menu key and keeps the chat key. The outcome
         // is written to argLog as config_loaded, config_default or config_ignored.
         static PluginConfig load(const std::filesystem::path& argPath, Log& argLog);
 

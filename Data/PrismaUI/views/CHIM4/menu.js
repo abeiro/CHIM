@@ -418,7 +418,7 @@
                 || (b.reason === 'bound' ? b.effective < 1 || b.effective !== b.configured : b.effective !== 0)
                 || (b.reason === 'unbound' && b.configured !== 0 && b.configured !== -1)
                 || (b.reason === 'collision' && (names[i] === 'chat' || b.configured < 1))
-                || (b.source === 'default' && b.configured !== ({chat: 66, menu: 67, voice: 0, manual: 0}[names[i]]))) { return false; }
+                || (b.source === 'default' && b.configured !== ({chat: 66, menu: 0, voice: 0, manual: 0}[names[i]]))) { return false; }
             result[names[i]] = {configured: b.configured, effective: b.effective, source: b.source, reason: b.reason};
         }
         if (result.menu.reason === 'collision' && (result.chat.effective === 0 || result.chat.effective !== result.menu.configured)) { return false; }

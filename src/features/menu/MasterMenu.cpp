@@ -57,6 +57,36 @@ namespace chim {
         }
     }
 
+    // Game thread: forwards to the one instance.
+    void MasterMenu::openFromChatCallback(std::uint64_t argContextRevision, std::uint32_t argLoadGeneration) {
+        if (memberInstance) {
+            memberInstance->openFromChat(argContextRevision, argLoadGeneration);
+        }
+    }
+
+    // Game thread, in the one task the chat panel queued before it closed. Deferred work runs first,
+    // so a stale context is settled before the check. An open menu is kept, and a context or load that
+    // changed since the panel was opened refuses the request. The panel has already closed, so a view
+    // that still holds focus gets one visible notice; nothing is retried. openMenu() keeps all of its
+    // own checks, including the refusal over a chat panel that was opened again meanwhile.
+    void MasterMenu::openFromChat(std::uint64_t argContextRevision, std::uint32_t argLoadGeneration) {
+        memberRunDeferred();
+        if (memberOpen.load()) {
+            memberLog.write("menu_open_skipped", "reason=already_open source=chat");
+            return;
+        }
+        if (memberContext.revision() != argContextRevision || memberGameState.loadGeneration() != argLoadGeneration) {
+            memberLog.write("menu_open_refused", "reason=stale_context source=chat");
+            return;
+        }
+        if (memberPrisma && memberPrisma->HasAnyActiveFocus()) {
+            memberLog.write("menu_open_refused", "reason=other_view_focused source=chat");
+            RE::DebugNotification("CHIM menu cannot open while another view has focus.", nullptr, false);
+            return;
+        }
+        openMenu();
+    }
+
     // Game thread. Sends one complete snapshot; the revision only increases. A closed
     // menu is sent as session 0 and not visible, so the page cannot keep a stale menu.
     // Only one fetched answer is ever filled (requesting one feature clears the others),
@@ -1411,17 +1441,18 @@ namespace chim {
         return RE::BSEventNotifyControl::kContinue;
     }
 
-    // Game thread, at DataLoaded. Two disabled keys register nothing and create no view.
-    // Otherwise one key sink is registered even without PrismaUI, so either key can
-    // explain why the menu is unavailable.
+    // Game thread, at DataLoaded. The view is created even with no key, because the chat panel's
+    // Menu button opens it. The key sink is registered only for a bound menu or activation key,
+    // even without PrismaUI, so that key can explain why the menu is unavailable. The chat panel
+    // gets its Menu button only after the view was created.
     void MasterMenu::init(std::uint32_t argToggleKey) {
-        if (argToggleKey == 0 && memberManualActivationBinding.effective == 0) {
-            memberLog.write("menu_disabled", "reason=no_key");
-            return;
-        }
         memberToggleKey = argToggleKey;
-        if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
-            input->AddEventSink<RE::InputEvent*>(&memberKeySink);
+        if (argToggleKey != 0 || memberManualActivationBinding.effective != 0) {
+            if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+                input->AddEventSink<RE::InputEvent*>(&memberKeySink);
+            }
+        } else {
+            memberLog.write("menu_key_unbound", "open_from=chat");
         }
         memberSessionCounter = std::random_device{}() & 0x3FFFFFFFu;
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
@@ -1439,6 +1470,7 @@ namespace chim {
         }
         memberPrisma->Hide(memberView);
         memberPrisma->RegisterJSListener(memberView, MENU_COMMAND_FUNCTION, commandCallback);
+        memberChatPanel.setMenuOpener(&MasterMenu::openFromChatCallback);
         memberLog.write("menu_view_created", "toggle_key=" + std::to_string(argToggleKey));
     }
 

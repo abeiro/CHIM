@@ -2,7 +2,7 @@
 <!--
     CHIM 4 chat panel. The layout and look follow the CHIM 3.0 Prisma chat
     (AIAgent/PrismaUI/views/CHIM/chatbox.html at fc56996), trimmed to the
-    controls CHIM 4 supports: target, conversation, status, cancel, send, close.
+    controls CHIM 4 supports: target, conversation, status, cancel, send, menu, close.
     Behaviour lives in chat.js; element IDs are part of that script's wiring.
 -->
 <html lang="en">
@@ -19,7 +19,10 @@
             <section class="chat-panel">
                 <header class="chat-head">
                     <h1 id="chat-title" class="chat-brand">CHIM Chat</h1>
-                    <button type="button" id="chat-close" class="btn btn-close" aria-label="Close chat" title="Close (Esc)" disabled>&times;</button>
+                    <div class="chat-head-actions">
+                        <button type="button" id="chat-menu" class="btn btn-head" title="Open the CHIM menu" hidden disabled>Menu</button>
+                        <button type="button" id="chat-close" class="btn btn-close" aria-label="Close chat" title="Close (Esc)" disabled>&times;</button>
+                    </div>
                 </header>
 
                 <div class="chat-controls">

@@ -104,6 +104,11 @@ namespace chim {
         // Existing master-menu action opens the actor-independent selector; no new hotkey or provider call.
         void requestNarrators(std::uint64_t argContextRevision);
 
+        // Game thread, at DataLoaded: the master menu registers how the panel's Menu button opens it,
+        // only after its own view exists. argOpener runs in a later game-thread task, after the panel
+        // closed, with the context revision and load generation the panel was opened in.
+        void setMenuOpener(void (*argOpener)(std::uint64_t, std::uint32_t)) { memberMenuOpener = argOpener; }
+
         // Game thread: explicit narrator ownership/presentation; the actor-based interface remains unchanged.
         bool ownsNarratorTurn(const std::string& argTurnId, const NarratorTarget& argTarget) override;
         PresentOutcome presentNarrator(const TurnFences& argFences, const NarratorTarget& argTarget,
@@ -251,6 +256,13 @@ namespace chim {
         // Game thread: cancels the panel's live turn at once.
         void cancel();
 
+        // Game thread: closes an idle, current panel and queues one master menu opening.
+        void openMasterMenu();
+
+        // Game thread: true while the panel owns no turn, playback or voice capture, so closing it
+        // for the menu cannot cancel anything the player started.
+        bool idleForMenu();
+
         // Game thread: one copied UI command.
         void applyCommand(const std::string& argJson);
 
@@ -322,6 +334,7 @@ namespace chim {
         void         (*memberRunDeferred)();
         ChatWorker*  memberWorker = nullptr;  // set once at plugin load; null without a running worker
         StatusBar*   memberStatusBar = nullptr;  // set once at plugin load; null without a status bar
+        void         (*memberMenuOpener)(std::uint64_t, std::uint32_t) = nullptr;  // game thread; null without a menu view
         KeySink      memberKeySink{ *this };
 
         std::mutex                  memberMutex;
