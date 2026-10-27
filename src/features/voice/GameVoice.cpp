@@ -75,10 +75,12 @@ namespace chim {
 
     // Game thread: retain capture inhibition when the engine cannot acknowledge a successful, non-playing stop.
     // Invalid handles are not queried for playback and cannot clear an uncertain output lifetime.
+    // Validity before Stop decides only whether an unconfirmed stop is reported to the chat panel.
     void GameVoice::stopHandle(RE::BSSoundHandle& handle, const std::shared_ptr<VoiceTicket>& ticket) {
+        const bool validBefore = handle.IsValid();
         const bool stopped = handle.Stop();
         const bool valid = handle.IsValid();
-        ticket->observeOutputStop(stopped, valid, valid && handle.IsPlaying());
+        ticket->observeOutputStop(stopped, valid, valid && handle.IsPlaying(), validBefore);
     }
 
     // Game thread: stops the handle first, then settles the ticket (logged only by the
@@ -237,6 +239,7 @@ namespace chim {
             fail(fence);
             return;
         }
+        argTicket->markPlayAttempted();
         if (!handle.Play()) {
             stopHandle(handle, argTicket);
             fail("playback_failed");
@@ -276,6 +279,7 @@ namespace chim {
     // reporting gave up). Stops its handle if it is still the active voice,
     // releases its voice turn and updates the chat panel only while that
     // panel still owns this exact turn, so a newer turn or session is kept.
+    // An unconfirmed stop of this ticket's sound is reported as STOP_UNCERTAIN, never as spoken.
     void GameVoice::settleEnded(const std::shared_ptr<VoiceTicket>& argTicket) {
         const auto& fences = argTicket->job().fences;
         if (memberActiveVoice && memberActiveVoice->ticket == argTicket) {
@@ -291,8 +295,16 @@ namespace chim {
             memberContext.endVoice(fences.turnRevision);
         }
         if (memberTurnOwner) {
+            // Every stop of this ticket's handle ran before this point (endActive and startTicket
+            // stop before settling; step() above stops a forced settle), so the flag is final here.
             const bool spoken = argTicket->sequenceResult().value_or(argTicket->spoken());
-            memberTurnOwner->voiceEnded(fences.turnId, spoken, spoken ? std::string() : argTicket->reason());
+            if (argTicket->stopUncertain()) {
+                memberTurnOwner->voiceEnded(fences.turnId, VoiceEnding::STOP_UNCERTAIN, argTicket->reason());
+            } else if (spoken) {
+                memberTurnOwner->voiceEnded(fences.turnId, VoiceEnding::SPOKEN, std::string());
+            } else {
+                memberTurnOwner->voiceEnded(fences.turnId, VoiceEnding::NOT_SPOKEN, argTicket->reason());
+            }
         }
     }
 
@@ -306,7 +318,8 @@ namespace chim {
             std::lock_guard lock(memberDeferredMutex);
             if (memberDeferredCount == MAX_DEFERRED_VOICE_ENDS) {
                 // Losing a cleanup acknowledgement cannot make automatic capture look safe.
-                memberDeferredEnds[0]->observeOutputStop(false, false, false);
+                // It is never reported to the chat panel, so only the hold is marked.
+                memberDeferredEnds[0]->observeOutputStop(false, false, false, false);
                 std::move(memberDeferredEnds.begin() + 1, memberDeferredEnds.end(), memberDeferredEnds.begin());
                 --memberDeferredCount;
                 dropped = true;

@@ -1058,7 +1058,8 @@ namespace chim {
 
     // Game thread: the voice of argTurnId settled. Applies only to the panel
     // session that still owns it; a closed or reopened panel is never touched.
-    void ChatPanel::voiceEnded(const std::string& argTurnId, bool argSpoken, const std::string& argReason) {
+    // An unconfirmed stop gets its own error so it is never shown as finished.
+    void ChatPanel::voiceEnded(const std::string& argTurnId, VoiceEnding argEnding, const std::string& argReason) {
         {
             std::lock_guard lock(memberMutex);
             auto&           s = memberChat;
@@ -1071,9 +1072,13 @@ namespace chim {
                 s.activeTurn.clear();
                 s.activeText.clear();
                 s.activeRevision = 0;
-                if (argSpoken) {
+                if (argEnding == VoiceEnding::SPOKEN) {
                     s.status = "idle";
                     s.message = s.workerTurn.empty() ? std::string() : "Finishing the previous request...";
+                } else if (argEnding == VoiceEnding::STOP_UNCERTAIN) {
+                    s.status = "error";
+                    s.message = "CHIM could not confirm the reply sound stopped" +
+                        (argReason.empty() ? std::string() : " (" + DisplayText::copy(argReason, 40) + ")") + ".";
                 } else {
                     s.status = "error";
                     s.message = "The reply could not be spoken (" + DisplayText::copy(argReason, 40) + ").";

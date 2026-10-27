@@ -121,9 +121,18 @@ namespace chim {
             std::shared_ptr<VoiceOutputHold> argOutputHold = {});
 
         // Game thread, after Stop: only a successful, valid and non-playing acknowledgement can allow AUTO.
-        void observeOutputStop(bool argStopped, bool argValid, bool argPlaying) const noexcept {
-            if ((!argStopped || !argValid || argPlaying) && memberOutputHold) { memberOutputHold->markUncertain(); }
+        // The stop is reported as unconfirmed only when Play() was attempted and argValidBefore
+        // (the handle was valid just before Stop); a never-played or already-invalid handle only keeps the hold.
+        void observeOutputStop(bool argStopped, bool argValid, bool argPlaying, bool argValidBefore) const noexcept {
+            if (!argStopped || !argValid || argPlaying) {
+                if (memberOutputHold) { memberOutputHold->markUncertain(); }
+                if (argValidBefore && memberPlayAttempted.load()) { memberStopUncertain = true; }
+            }
         }
+        // Game thread, immediately before Play(): later stops of this ticket's handle may be reported.
+        void markPlayAttempted() const noexcept { memberPlayAttempted = true; }
+        // True once a stop of this ticket's attempted sound could not be confirmed; it never clears.
+        [[nodiscard]] bool stopUncertain() const noexcept { return memberStopUncertain.load(); }
 
         // Present only on a control-only sequence ending; it is never audio playback evidence.
         [[nodiscard]] std::optional<bool> sequenceResult() const { return memberSequenceResult; }
@@ -167,6 +176,8 @@ namespace chim {
         const std::uint64_t       memberSequence;
         const std::optional<bool> memberSequenceResult;
         const std::shared_ptr<VoiceOutputHold> memberOutputHold;
+        mutable std::atomic<bool> memberPlayAttempted{ false };  // set only by markPlayAttempted; not guarded by memberMutex
+        mutable std::atomic<bool> memberStopUncertain{ false };  // set only by observeOutputStop; not guarded by memberMutex
         mutable std::mutex        memberMutex;
         std::condition_variable   memberCv;
         std::string               memberCancelReason;

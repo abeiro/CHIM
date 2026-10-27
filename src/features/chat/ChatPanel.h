@@ -155,7 +155,7 @@ namespace chim {
         void voiceStarted(const std::string& argTurnId) override;
 
         // Game thread: the voice of argTurnId settled; only the owning panel session is updated.
-        void voiceEnded(const std::string& argTurnId, bool argSpoken, const std::string& argReason) override;
+        void voiceEnded(const std::string& argTurnId, VoiceEnding argEnding, const std::string& argReason) override;
 
     private:
         std::string memberAppearance; // Copied bounded startup metadata; read on the game thread only.
