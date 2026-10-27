@@ -1,5 +1,32 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## C1c — 2026-10-27: actor activation discover wire moved to NpcDetailsMessages
+
+The `discover` exchange's wire handling moved out of `RequestHandler::approveActors` into `NpcDetails`. No behaviour change is intended. The change touches `src/features/npc/NpcDetails.{h,cpp}` and `src/requests.cpp` only.
+
+- **`NpcDetailsMessages::discoverBody`** builds the discover request from a new `NpcDiscovery` value (the five fences and the captured actors text). It applies the same 1 to 32 object check and the same plugin lower-casing (now through the existing `asciiLower`), and returns the same keys and values, or an empty string on bad input. **`readDiscoverAck`** rebuilds that request from the same `NpcDiscovery` and applies the old checks unchanged: echoed fences, one answer per sent actor, no repeated RID, rid/plugin/local form ID match, and consistent approved/excluded reason and preference. It returns the approved RIDs in acknowledgement order, or `nullopt`. The route is the existing `ACTIVATION_ROUTE`, which holds the same string as the old literal.
+- **`RequestHandler::approveActors`** still owns the context and deadline checks before the post and after the acknowledgement, the single read of `instanceId()`, and the `postWithRetry` call with the same event (`actor_activation`), summary and deadline. It is still the coordinator used by dialogue capture and action registration.
+- **Distinct operation semantics are kept.** Status and preference still use `requestBody`/`readResponse` and the NpcDetails worker, and those functions are unchanged. Discover still lower-cases the plugin, accepts up to 32 actors without the hex-ID and plugin-name checks, returns RIDs instead of an `NpcDetailsResult`, and is sent through `RequestHandler`, not the worker.
+
+**Size:** 103 lines added and 50 deleted across the three files (this entry is not counted). `requests.cpp` went from 1,581 to 1,540 lines.
+
+**Review:** an independent source-only review by Claude Opus 5.5 alone (no subagents), kept in `D:/build/chim4-campaign/TYLER-N-ACTOR-ACTIVATION-REVIEW-RAW.json`. It ran before the build result was available. It found no blockers and no high findings, and compared every check, the request keys, the retry path and the lifetimes against `HEAD`. Its process finding, that the C1/C1b gap text still called `approveActors` inline, is resolved by this entry. Its other low findings existed before this change and are unchanged; see the remaining gaps below.
+
+**Build:** an x64 Release build of the `chim` and `chim_probe` targets from this checkout, in `D:/build/chim4-tyler-activation-protocol/build-vcpkg`. `D:/build/chim4-tyler-activation-protocol/codex-build.exit` holds `0`. `codex-build.log` shows `NpcDetails.cpp` and `requests.cpp` compiled, then `chim.dll` and `chim_probe.exe` linked, and has no lines containing "warning" or "error". The binaries are timestamped 14:14:19 and 14:14:21, after the last source change at 14:07:21.
+
+**Coding standards check:**
+
+- **Rules checked:** a comment on every new function and struct (the two longer functions have two or more lines); camelCase names with `arg` prefixes and PascalCase for `NpcDiscovery`, with its fields aligned like its neighbours; four spaces and same-line braces; no new raw ownership; failure reported by `nullopt` or an empty string, with no new exceptions; no new thread, lock, queue or game access; C++17.
+- **Exact checks:** `git diff --check` on the source diff, with no output; no added line over 160 characters; no tabs in added lines; the three changed files are ASCII with CRLF endings; the exit file and the log lines above.
+- **Remaining gaps (existing, open):**
+  - The match lambda indexes `sent["rid"]` and `sent["local_form_id"]` on a `const json` without checking that they exist. Both current callers always build those keys; the old code had the same exposure.
+  - `asciiLower` uses `std::tolower`, which depends on the C runtime's global locale. Nothing in `src` changes the locale, and the old code behaved the same, but the comment claims more than the code guarantees.
+  - `readDiscoverAck` parses the acknowledgement before checking that the request is valid. This is harmless because the caller never posts an empty body.
+  - `requests.cpp` now includes `features/npc/NpcDetails.h`, which brings in its threading headers.
+  - There are no tests for `discoverBody`, `readDiscoverAck` or `approveActors`.
+
+**Not tested:** no server run, no game run, no probe or runtime run and no deployment. A successful build does not show that the request bytes or acknowledgement checks match ChimServer, or that dialogue activation and action registration behave the same in game.
+
 ## C1b — 2026-10-27: RequestHandler structural split, location wire extracted; action sends reviewed and left in place
 
 Claude (Opus 5.5) moved the stored-request and location result wire out of `RequestHandler` and moved the FormRef JSON writer declarations into the neutral `json_http.h`. Their definitions stay in `requests.cpp`. The action endpoint sends were reviewed and intentionally left in `RequestHandler`. No behaviour change is intended.
@@ -17,7 +44,7 @@ Claude (Opus 5.5) moved the stored-request and location result wire out of `Requ
 
 - **Rules checked:** a purpose comment on each new file and a comment on every new or moved function (the longer ones have two or more lines); camelCase names with `arg` prefixes; UPPER_SNAKE_CASE constants and enum values; four spaces and same-line braces; CRLF line endings, no tabs and no trailing whitespace (`git diff --check`, plus `git diff --no-index --check` on the new files); no line in the new files over 160 characters. Also checked: the order of checks and the rejection text against `HEAD`; the ID is still kept in exactly the old cases; the location result has the same JSON keys and values; the same acknowledgement rule; no new thread, lock, queue or game access; C++17; and the CMake source list.
 - **Remaining gaps (justified, open):**
-  - `approveActors` is still inline in `RequestHandler`. It is the `discover` exchange on `/api/v1/game/characters/activation`, used by both dialogue capture and action registration. Its body and acknowledgement checks belong with the activation messages in `NpcDetails`, which was outside this batch's scope.
+  - `approveActors` is still inline in `RequestHandler`. It is the `discover` exchange on `/api/v1/game/characters/activation`, used by both dialogue capture and action registration. Its body and acknowledgement checks belong with the activation messages in `NpcDetails`, which was outside this batch's scope. **Resolved in C1c:** the body and acknowledgement checks moved to `NpcDetailsMessages`; `approveActors` stays in `RequestHandler` as the coordinator.
   - `acknowledgesResult` now parses the sent body once per acknowledgement, at most three times per query. This adds only small, bounded work.
   - The `captureTurn` call over 160 characters, the redundant alias in `readNotice` and the tabs in `CMakeLists.txt` are unchanged from C1.
 
@@ -51,7 +78,7 @@ This batch moves code out of `RequestHandler` (`src/requests.cpp`). No behaviour
 
 **Still open (C1 does not complete the client structure or item 4):**
 
-- C1b moved the location request and result wire into `LocationQueryProtocol`. The action endpoint messages were already in `ActionProtocol`; their sends stay in `RequestHandler` by design (see C1b). `approveActors` is still inline in `RequestHandler`.
+- C1b moved the location request and result wire into `LocationQueryProtocol`. The action endpoint messages were already in `ActionProtocol`; their sends stay in `RequestHandler` by design (see C1b). C1c moved the `approveActors` discover body and acknowledgement checks into `NpcDetailsMessages`; `approveActors` itself stays in `RequestHandler` as the coordinator of context, deadline and retry.
 - `validRequestId` and `validVoiceType` are still defined in `requests.cpp` but used by `DialogueTurnProtocol.cpp`. That is a mutual dependency at definition level, though not a header cycle.
 - `chat.cpp`, `voice.cpp`, `context.cpp` and `ActionProtocol.cpp` keep their own file-local copies of `HTTP_MAX_TIMEOUT`, `stringMember`, `revisionMember` and `transientStatus`.
 - The generic form writers are declared in `json_http.h` since C1b, but a neutral home for their definitions is still undecided (see above).

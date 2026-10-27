@@ -117,6 +117,17 @@ namespace chim {
         std::uint64_t       expectedRevision = 0;
     };
 
+    // One discover exchange: the fences it is sent under and the captured actors as JSON text.
+    // Unlike status and preference, it covers up to 32 actors and approves them live.
+    struct NpcDiscovery {
+        std::string   requestId;
+        std::string   instanceId;
+        std::string   clientId;
+        std::uint64_t contextRevision = 0;
+        std::uint32_t loadGeneration = 0;
+        std::string   actors;
+    };
+
     // The outcome of one request. reason is a short allowlisted code for the page and log.
     struct NpcDetailsResult {
         std::uint64_t             requestGeneration = 0;
@@ -240,6 +251,14 @@ namespace chim {
         // schema, echo the request's context exactly, name the same plugin and local form ID
         // and keep every field within the server's caps; otherwise it is UNAVAILABLE.
         static NpcDetailsResult readResponse(const NpcDetailsRequest& argRequest, const NpcHttpResponse& argResponse);
+
+        // The exact discover body with plugin names lower-cased, or an empty string when the
+        // actors are not an array of 1 to 32 objects that each have a string plugin.
+        static std::string discoverBody(const NpcDiscovery& argDiscovery);
+
+        // The approved RIDs of a discover acknowledgement, in its order, or nullopt unless it echoes
+        // the fences, answers each sent actor exactly once and gives a consistent approval for each.
+        static std::optional<std::vector<std::string>> readDiscoverAck(const NpcDiscovery& argDiscovery, const std::string& argAck);
 
         // The page's name for a state and a target status.
         static const char* stateName(NpcDetailsState argState);

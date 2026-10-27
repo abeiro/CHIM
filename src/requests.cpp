@@ -13,6 +13,7 @@
 #include "features/actions/ActionSource.h"
 #include "features/chat/DialogueTurnProtocol.h"
 #include "features/location/LocationQueryProtocol.h"
+#include "features/npc/NpcDetails.h"
 #include "chat.h"
 #include "core/ApiWire.h"
 #include "core/ServerUrl.h"
@@ -1231,62 +1232,20 @@ namespace chim {
         if (!current() || std::chrono::steady_clock::now() >= argDeadline) {
             return std::nullopt;
         }
-        auto actors = parseBoundedJson(argActors);
-        if (!actors.is_array() || actors.empty() || actors.size() > 32) {
+        const NpcDiscovery discovery{argRequestId, memberContext.instanceId(), argContext.clientId, argContext.revision,
+            argContext.loadGeneration, argActors};
+        const auto body = NpcDetailsMessages::discoverBody(discovery);
+        if (body.empty()) {
             return std::nullopt;
         }
-        for (auto& actor : actors) {
-            if (!actor.is_object() || !actor.contains("plugin") || !actor["plugin"].is_string()) {
-                return std::nullopt;
-            }
-            auto plugin = actor["plugin"].get<std::string>();
-            std::transform(plugin.begin(), plugin.end(), plugin.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            actor["plugin"] = plugin;
-        }
-        const json request = {{"request_id", argRequestId}, {"game_instance_id", memberContext.instanceId()},
-            {"client_id", argContext.clientId}, {"context_revision", argContext.revision}, {"load_generation", argContext.loadGeneration},
-            {"operation", "discover"}, {"actors", actors}};
         std::vector<std::string> approved;
-        const auto result = postWithRetry(memberApiBase, memberLog, memberStopping, "/api/v1/game/characters/activation", dumpJson(request),
+        const auto result = postWithRetry(memberApiBase, memberLog, memberStopping, NpcDetailsMessages::ACTIVATION_ROUTE, body,
             argDeadline, "actor_activation", "request_id=" + argRequestId, [&](const std::string& argAck) {
-                const auto ack = parseBoundedJson(argAck);
-                if (!ack.is_object() || !ack.contains("actors") || !ack["actors"].is_array() || ack["actors"].size() != actors.size()) {
+                auto read = NpcDetailsMessages::readDiscoverAck(discovery, argAck);
+                if (!read) {
                     return false;
                 }
-                for (const auto* key : {"request_id", "game_instance_id", "client_id", "context_revision", "load_generation"}) {
-                    if (!ack.contains(key) || ack[key] != request[key]) {
-                        return false;
-                    }
-                }
-                std::vector<std::string> seen;
-                for (const auto& actor : ack["actors"]) {
-                    if (!actor.is_object() || !actor.contains("approved") || !actor["approved"].is_boolean()
-                        || !actor.contains("rid") || !actor["rid"].is_string()) {
-                        return false;
-                    }
-                    if (!actor.contains("revision") || !actor["revision"].is_number_unsigned() || actor["revision"].get<std::uint64_t>() == 0
-                        || !actor.contains("preference") || !actor.contains("reason")
-                        || (actor["approved"].get<bool>() && (actor["reason"] != "approved"
-                            || (actor["preference"] != "automatic" && actor["preference"] != "always_enabled")))
-                        || (!actor["approved"].get<bool>() && (actor["reason"] != "excluded" || actor["preference"] != "excluded"))) {
-                        return false;
-                    }
-                    const auto rid = actor["rid"].get<std::string>();
-                    if (std::find(seen.begin(), seen.end(), rid) != seen.end()) {
-                        return false;
-                    }
-                    const auto match = std::find_if(actors.begin(), actors.end(), [&](const json& sent) {
-                        return sent["rid"] == actor["rid"] && actor.contains("plugin") && sent["plugin"] == actor["plugin"]
-                            && actor.contains("local_form_id") && sent["local_form_id"] == actor["local_form_id"];
-                    });
-                    if (match == actors.end()) {
-                        return false;
-                    }
-                    seen.push_back(rid);
-                    if (actor["approved"].get<bool>()) {
-                        approved.push_back(rid);
-                    }
-                }
+                approved = std::move(*read);
                 return true;
             });
         if (!result.acknowledged || !current() || std::chrono::steady_clock::now() >= argDeadline) {
