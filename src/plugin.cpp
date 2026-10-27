@@ -103,12 +103,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
         CoUninitialize();
         return opened;
     }, []() { masterMenu->onBrowserResult(); });
-    browserShortcut->start();
     masterMenu->setControls(config);
     chatPanel->setVoiceInput(nullptr, config.voiceKey);
     masterMenu->setBrowserShortcut(browserShortcut);
     static auto* gameEvents = new chim::GameEvents(*gameState, *context, *chatPanel, *masterMenu, *gameVoice, *statusBar, *miniHud, *log, config.chatKey,
         config.menuKey);
+    // Started after GameEvents is constructed, matching its documented order: the static instance is set before any worker starts.
+    browserShortcut->start();
 
     const auto* messaging = SKSE::GetMessagingInterface();
     const bool  listening = messaging && messaging->RegisterListener(chim::GameEvents::onSkseMessage);
