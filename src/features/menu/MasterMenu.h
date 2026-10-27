@@ -4,9 +4,12 @@
 // of the person under the crosshair when the menu opened, the read-only Settings
 // (global, or effective for that person) and the read-only Conversation History with that
 // person in the current load, one page at a time, the switch for the status bar and the switch
-// and Refresh for the MiniHUD. It owns the menu state,
-// its Prisma view and focus, the menu key and the page's commands. One instance is
-// created at plugin load and never destroyed.
+// and Refresh for the MiniHUD. It owns the menu session, its Prisma view and focus, the
+// menu key, the native context, load and target identity checks, and the order in which
+// page commands reach the feature workers. The page answers and their game-free
+// conversions (worker requests, page cursors, the fitted snapshot) are the menu model in
+// MenuMessages; the workers keep their own network rules. One instance is created at
+// plugin load and never destroyed.
 
 #pragma once
 
@@ -185,6 +188,20 @@ namespace chim {
         // context is still current.
         void openChat(bool argNarrators = false);
 
+        // Game thread: a menu session is open and argContext is still the context and load it
+        // was opened in. Requests check this on a fresh snapshot before they reach a worker.
+        bool contextMatches(const ContextSnapshot& argContext) const;
+
+        // Game thread: a menu session is open and its context and load are still current.
+        // A worker result is shown only while this holds.
+        bool sessionCurrent() const;
+
+        // Game thread: asks the browser shortcut to open the native-owned editor page for this session.
+        void requestBrowser(const MenuCommand& argCommand);
+
+        // Game thread: records the browser shortcut's outcome when it answers this session's newest request.
+        void applyBrowserResult();
+
         // Game thread, at opening: the person under the crosshair and their provenance,
         // captured before the menu takes focus and kept for the whole session.
         static NpcTarget captureTarget();
@@ -256,9 +273,6 @@ namespace chim {
         // Game thread: clears the Settings answer and cancels its request.
         void clearSettingsAnswer();
 
-        // Game thread: drops every fetched answer as unavailable/too_large.
-        void dropOversizedAnswers();
-
         // Game thread: one copied page command.
         void applyCommand(const std::string& argJson);
 
@@ -307,7 +321,9 @@ namespace chim {
         std::string                 memberMessage;
         bool                        memberCanOpenChat = false;
         RecentSnapshot              memberRecent;  // captured at opening, cleared at closing
-        NpcPageView                 memberNpc;     // target captured at opening, cleared at closing
+        // The only copy of the page answers; npc.target is captured at opening, and every
+        // answer is cleared at opening and closing.
+        MenuPages                   memberPages;
         std::uint64_t               memberDetailsGeneration = 0;  // never reset, so answers of older sessions never match
         NpcDetailsWorker*           memberDetailsWorker = nullptr;  // set at plugin load
         std::uint64_t              memberActivationGeneration = 0;
@@ -319,21 +335,15 @@ namespace chim {
         std::uint64_t              memberDetailsScopeRequest = 0;  // the Details request memberDetailsScope belongs to, or 0
         NpcCustomScope             memberDetailsScope;             // its server scope; character ID set by its ready answer
         NpcDetailsWorker*          memberActivationWorker = nullptr;  // independent instance, process lifetime
-        SettingsPageView            memberSettings;                  // cleared at opening and closing
         std::uint64_t               memberSettingsGeneration = 0;    // never reset, like memberDetailsGeneration
         SettingsWorker*             memberNarrationWorker = nullptr;
         std::uint64_t               memberNarrationGeneration = 0;
         std::uint64_t               memberNarrationView = 0;
         SettingsWorker*             memberSettingsWorker = nullptr;  // set at plugin load
-        LearnedPageView            memberLearned;
         std::uint64_t              memberLearnedGeneration = 0;
-        std::uint64_t              memberLearnedParent = 0;
         LearnedWorker*             memberLearnedWorker = nullptr;
-        DiaryPageView              memberDiary;
         std::uint64_t              memberDiaryGeneration = 0;
         DiaryWorker*               memberDiaryWorker = nullptr;
-        HistoryPageView             memberHistory;                   // cleared at opening and closing
-        std::optional<std::uint64_t> memberHistoryBefore;            // cursor of the newest History request; none for the newest page
         std::uint64_t               memberHistoryGeneration = 0;     // never reset, like memberDetailsGeneration
         HistoryWorker*              memberHistoryWorker = nullptr;   // set at plugin load
 
