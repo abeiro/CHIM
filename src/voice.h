@@ -117,8 +117,9 @@ namespace chim {
     class VoiceTicket {
     public:
         // Creates the ticket for one accepted job; argSequence orders tickets by dispatch.
+        // argSequenceLine is set only on a sequence ending: the progressive line that was current when it ended.
         VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence = 0, std::optional<bool> argSequenceResult = std::nullopt,
-            std::shared_ptr<VoiceOutputHold> argOutputHold = {});
+            std::shared_ptr<VoiceOutputHold> argOutputHold = {}, std::shared_ptr<VoiceTicket> argSequenceLine = {});
 
         // Game thread, after Stop: only a successful, valid and non-playing acknowledgement can allow AUTO.
         // The stop is reported as unconfirmed only when Play() was attempted and argValidBefore
@@ -136,6 +137,8 @@ namespace chim {
 
         // Present only on a control-only sequence ending; it is never audio playback evidence.
         [[nodiscard]] std::optional<bool> sequenceResult() const { return memberSequenceResult; }
+        // On a sequence ending only: the current progressive line it closes, or null. Never a receipt or playback evidence.
+        [[nodiscard]] const std::shared_ptr<VoiceTicket>& sequenceLine() const { return memberSequenceLine; }
 
         // The validated job; it never changes.
         [[nodiscard]] const VoiceJob&    job() const { return memberJob; }
@@ -176,6 +179,7 @@ namespace chim {
         const std::uint64_t       memberSequence;
         const std::optional<bool> memberSequenceResult;
         const std::shared_ptr<VoiceOutputHold> memberOutputHold;
+        const std::shared_ptr<VoiceTicket> memberSequenceLine;  // immutable; set only on a sequence ending
         mutable std::atomic<bool> memberPlayAttempted{ false };  // set only by markPlayAttempted; not guarded by memberMutex
         mutable std::atomic<bool> memberStopUncertain{ false };  // set only by observeOutputStop; not guarded by memberMutex
         mutable std::mutex        memberMutex;
@@ -236,7 +240,10 @@ namespace chim {
         // calling thread (bounded).
         std::shared_ptr<VoiceTicket> dispatch(VoiceJob argJob);
         // Request worker: releases sequence ownership without reporting another speech receipt.
-        void endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceOutputHold> argOutputHold = {});
+        // argLine is the sequence's current line ticket (may be null); the game thread stops or cancels
+        // that exact line before the ending is classified, and its unconfirmed stop makes the ending uncertain.
+        void endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceTicket> argLine,
+            std::shared_ptr<VoiceOutputHold> argOutputHold = {});
 
         // Shared native output lifetime; no sound/engine reads occur through this gate.
         VoiceOutputGate& outputGate() { return memberOutputGate; }

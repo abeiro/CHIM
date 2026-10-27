@@ -1506,7 +1506,8 @@ namespace chim {
             memberVoice->cancelTurn(turn.item.fences.turnId, argReason);
         }
         if (turn.lastJob) {
-            memberVoice->endSequence(*turn.lastJob, argSpoken, argReason, std::move(turn.outputHold));
+            // The exact current line goes with the ending; earlier lines were replaced only after a spoken ticket and receipt.
+            memberVoice->endSequence(*turn.lastJob, argSpoken, argReason, std::move(turn.ticket), std::move(turn.outputHold));
         }
         memberLog.write("segments_ended", fenceFields(turn.item.fences) + " spoken=" + (argSpoken ? "1" : "0") + " reason=" + argReason);
         if (!argSpoken && argCancelServer) {

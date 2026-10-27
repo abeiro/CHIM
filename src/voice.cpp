@@ -375,11 +375,11 @@ namespace chim {
 
     // Stores the job and its cache resource path; the ticket starts unclaimed and unsettled.
     VoiceTicket::VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence, std::optional<bool> argSequenceResult,
-        std::shared_ptr<VoiceOutputHold> argOutputHold) :
+        std::shared_ptr<VoiceOutputHold> argOutputHold, std::shared_ptr<VoiceTicket> argSequenceLine) :
         memberJob(std::move(argJob)),
         memberResourcePath(std::move(argResourcePath)),
         memberSequence(argSequence),
-        memberSequenceResult(argSequenceResult), memberOutputHold(std::move(argOutputHold)) {}
+        memberSequenceResult(argSequenceResult), memberOutputHold(std::move(argOutputHold)), memberSequenceLine(std::move(argSequenceLine)) {}
 
     // Records the first cancellation reason (an unknown reason becomes "cancelled") and wakes
     // waiters; ignored once the ticket is settled or already cancelled.
@@ -606,11 +606,13 @@ namespace chim {
         return ticket;
     }
 
-    // Ends the turn separately from its individual speech tickets; no download or receipt.
-    void VoicePlayer::endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceOutputHold> argOutputHold) {
+    // Ends the turn separately from its individual speech tickets; no download or receipt. The ending
+    // only retains the current line ticket, so the game thread can settle that exact line before it reports.
+    void VoicePlayer::endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceTicket> argLine,
+        std::shared_ptr<VoiceOutputHold> argOutputHold) {
         auto job = argLast;
         job.progressive = false;
-        auto ending = std::make_shared<VoiceTicket>(std::move(job), std::string(), 0, argSpoken, std::move(argOutputHold));
+        auto ending = std::make_shared<VoiceTicket>(std::move(job), std::string(), 0, argSpoken, std::move(argOutputHold), std::move(argLine));
         ending->finish(false, argReason); // no synthetic claim that another audio file played
         memberEngine.ended(ending);
     }

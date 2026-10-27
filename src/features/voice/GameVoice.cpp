@@ -319,6 +319,8 @@ namespace chim {
     // releases its voice turn and updates the chat panel only while that
     // panel still owns this exact turn, so a newer turn or session is kept.
     // An unconfirmed stop of this ticket's sound is reported as STOP_UNCERTAIN, never as spoken.
+    // A sequence ending first cancels its retained line and stops that exact line if it is still
+    // active, so the line's stop result is final before the ending is classified.
     void GameVoice::settleEnded(const std::shared_ptr<VoiceTicket>& argTicket) {
         const auto& fences = argTicket->job().fences;
         if (memberActiveVoice && memberActiveVoice->ticket == argTicket) {
@@ -330,14 +332,29 @@ namespace chim {
         if (argTicket->job().progressive) {
             return;
         }
+        const auto& line = argTicket->sequenceLine();
+        if (line) {
+            // A queued start of this line can no longer claim playback. Only the exact line
+            // ticket is matched, never the turn ID, so a newer or unrelated voice is kept.
+            // Running again after a failed ending is safe: cancel and the stop happen once.
+            line->cancel(argTicket->reason());
+            if (memberActiveVoice && memberActiveVoice->ticket == line) {
+                const auto reason = line->cancelReason();
+                endActive(reason.empty() ? "cancelled" : reason.c_str());
+            }
+        }
         if (!memberActiveVoice || memberActiveVoice->ticket != argTicket) {
             memberContext.endVoice(fences.turnRevision);
         }
         if (memberTurnOwner) {
             // Every stop of this ticket's handle ran before this point (endActive and startTicket
             // stop before settling; step() above stops a forced settle), so the flag is final here.
+            // The same holds for the retained line: game-thread tasks run one at a time, and the
+            // line was either stopped by an earlier task, stopped just above, or never started.
+            // Earlier lines need no check: the request worker replaces its line only after that
+            // line settled spoken with a spoken receipt, and a spoken line was never stopped by us.
             const bool spoken = argTicket->sequenceResult().value_or(argTicket->spoken());
-            if (argTicket->stopUncertain()) {
+            if (argTicket->stopUncertain() || (line && line->stopUncertain())) {
                 memberTurnOwner->voiceEnded(fences.turnId, VoiceEnding::STOP_UNCERTAIN, argTicket->reason());
             } else if (spoken) {
                 memberTurnOwner->voiceEnded(fences.turnId, VoiceEnding::SPOKEN, std::string());
