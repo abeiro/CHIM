@@ -1063,33 +1063,58 @@ namespace chim {
     // Game thread: the voice of argTurnId settled. Applies only to the panel
     // session that still owns it; a closed or reopened panel is never touched.
     // An unconfirmed stop gets its own error so it is never shown as finished.
+    // A stale ending returns at the first check without allocating, so it never throws or retries.
+    // For the owner, the terminal text is built outside the lock before any state changes, so a
+    // failure there keeps the exact voice ownership and GameVoice's single retry applies the whole
+    // ending. The commit rechecks the same session and turn. After it a retry finds no voice turn
+    // and returns, so a failed render is left owed instead; the recovery step that runs the retry
+    // sends the current snapshot after it, and ownership is never restored.
     void ChatPanel::voiceEnded(const std::string& argTurnId, VoiceEnding argEnding, const std::string& argReason) {
+        std::uint64_t session = 0;
         {
             std::lock_guard lock(memberMutex);
-            auto&           s = memberChat;
+            const auto&     s = memberChat;
             if (s.session == 0 || s.voiceTurn.empty() || s.voiceTurn != argTurnId) {
                 return;
             }
+            session = s.session;
+        }
+        std::string endStatus = argEnding == VoiceEnding::SPOKEN ? "idle" : "error";
+        std::string endMessage;
+        std::string finishingMessage;
+        if (argEnding == VoiceEnding::SPOKEN) {
+            finishingMessage = "Finishing the previous request...";
+        } else if (argEnding == VoiceEnding::STOP_UNCERTAIN) {
+            endMessage = "CHIM could not confirm the reply sound stopped" +
+                (argReason.empty() ? std::string() : " (" + DisplayText::copy(argReason, 40) + ")") + ".";
+        } else {
+            endMessage = "The reply could not be spoken (" + DisplayText::copy(argReason, 40) + ").";
+        }
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            // The panel may have closed, reopened or moved on while the text was built.
+            if (s.session != session || s.voiceTurn.empty() || s.voiceTurn != argTurnId) {
+                return;
+            }
+            // Only clears and moves from here on, which cannot throw, so the ending is committed whole.
             s.voiceTurn.clear();
             s.voiceSpeaking = false;
             if (s.activeTurn == argTurnId) {
                 s.activeTurn.clear();
                 s.activeText.clear();
                 s.activeRevision = 0;
-                if (argEnding == VoiceEnding::SPOKEN) {
-                    s.status = "idle";
-                    s.message = s.workerTurn.empty() ? std::string() : "Finishing the previous request...";
-                } else if (argEnding == VoiceEnding::STOP_UNCERTAIN) {
-                    s.status = "error";
-                    s.message = "CHIM could not confirm the reply sound stopped" +
-                        (argReason.empty() ? std::string() : " (" + DisplayText::copy(argReason, 40) + ")") + ".";
-                } else {
-                    s.status = "error";
-                    s.message = "The reply could not be spoken (" + DisplayText::copy(argReason, 40) + ").";
-                }
+                s.status = std::move(endStatus);
+                s.message = argEnding == VoiceEnding::SPOKEN && !s.workerTurn.empty() ? std::move(finishingMessage) : std::move(endMessage);
             }
         }
-        render();
+        try {
+            render();
+        } catch (...) {
+            // The committed ending stays owed to the page and the status bar; GameVoice logs the failure.
+            memberRenderOwed = true;
+            throw;
+        }
     }
 
     // Game thread, from presentDialogue() after its fence, deadline and
@@ -1600,10 +1625,17 @@ namespace chim {
         }
     }
 
-    // Game thread: the render sends the current snapshot.
+    // Game thread: the render sends the current snapshot. A failing one is owed again for the
+    // next recovery step, which runs only on a later event, and never stops the other views'
+    // deferred work that follows it.
     void ChatPanel::applyDeferredRender() {
         if (memberRenderOwed.exchange(false)) {
-            render();
+            try {
+                render();
+            } catch (...) {
+                memberRenderOwed = true;
+                memberLog.writeFailure("chat_render_deferred_error", {}, {}, std::current_exception());
+            }
         }
     }
 }
