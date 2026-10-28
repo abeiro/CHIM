@@ -114,6 +114,17 @@ namespace chim {
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
         });
 
+        // The dialogue menu opened: a new vanilla conversation starts. The UI sends this on the main thread.
+        if (auto* ui = RE::UI::GetSingleton()) {
+            ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
+                if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
+                    ContextEvents::onDialogueMenuOpened();
+                }
+            }));
+        } else {
+            spdlog::warn("menu_events_disabled reason=no_ui");
+        }
+
         // Weapon draw and sheathe come from SKSE's action events, which the game may send from an
         // animation thread. Only IDs are copied here; the actor is read later on the game thread.
         if (auto* actions = SKSE::GetActionEventSource()) {
@@ -138,6 +149,6 @@ namespace chim {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
         }
 
-        spdlog::info("script_events_registered count=4");
+        spdlog::info("script_events_registered count=5");
     }
 }

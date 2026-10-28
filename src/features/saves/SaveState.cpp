@@ -2,12 +2,11 @@
 
 #include "features/saves/SaveState.h"
 
+#include "core/Uuid.h"
 #include "net/ApiClient.h"
 
 #include <array>
 #include <cmath>
-#include <format>
-#include <random>
 
 namespace chim {
     bool SaveState::install() {
@@ -28,7 +27,7 @@ namespace chim {
     void SaveState::onNewGame() {
         // The server notices a new playthrough at its first save or load; a save/created right away
         // is the earliest point the game allows.
-        currentPlaythroughId = newPlaythroughId();
+        currentPlaythroughId = Uuid::random();
         spdlog::info("playthrough_created playthrough_id={}", currentPlaythroughId);
         post(CREATED_PATH, "save.created", currentGamets());
         timelineReady = true;
@@ -38,7 +37,7 @@ namespace chim {
         // onLoad already ran for this save. Without a stored ID the save predates this feature, so
         // it starts a new playthrough; its gamets is then unknown and the current time is sent.
         if (currentPlaythroughId.empty()) {
-            currentPlaythroughId = newPlaythroughId();
+            currentPlaythroughId = Uuid::random();
             spdlog::info("playthrough_created playthrough_id={} reason=save_without_state", currentPlaythroughId);
         }
         post(LOADED_PATH, "save.loaded", loadedGamets >= 0 ? loadedGamets : currentGamets());
@@ -68,7 +67,7 @@ namespace chim {
         // The gamets written here is the exact value sent with save/created, because save/loaded
         // must send it back unchanged when this save is loaded.
         if (currentPlaythroughId.empty()) {
-            currentPlaythroughId = newPlaythroughId();
+            currentPlaythroughId = Uuid::random();
             spdlog::info("playthrough_created playthrough_id={} reason=first_save", currentPlaythroughId);
         }
         const auto gamets = currentGamets();
@@ -130,15 +129,5 @@ namespace chim {
         if (queued) {
             spdlog::info("save_state_queued path={} playthrough_id={} gamets={}", path, currentPlaythroughId, argGamets);
         }
-    }
-
-    std::string SaveState::newPlaythroughId() {
-        // 122 random bits with the version (4) and variant (10xx) bits set, as RFC 9562 describes.
-        std::random_device                      device;
-        std::mt19937_64                         generator((static_cast<std::uint64_t>(device()) << 32) ^ device());
-        std::uniform_int_distribution<std::uint64_t> distribution;
-        const auto high = (distribution(generator) & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL;
-        const auto low = (distribution(generator) & 0x3FFFFFFFFFFFFFFFULL) | 0x8000000000000000ULL;
-        return std::format("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", high >> 32, (high >> 16) & 0xFFFF, high & 0xFFFF, low >> 48, low & 0xFFFFFFFFFFFFULL);
     }
 }

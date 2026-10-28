@@ -38,6 +38,9 @@ namespace chim {
         // line of a managed NPC within [Context] ListenDistance of the player.
         static void scanSubtitles();
 
+        // The dialogue menu opened (game thread): starts a new conversation chain_id.
+        static void onDialogueMenuOpened();
+
         // argActor finished drawing (argDrawn) or sheathing a weapon. Sends player.action for the
         // player and npc.action for managed NPCs.
         static void onWeaponAction(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn);
@@ -52,14 +55,17 @@ namespace chim {
             const char* role;
         };
 
-        // Adds the common fields and queues the event. Skipped until the server knows which save is
+        // Adds the common fields and queues the event. argChainId, when set, groups the lines of one
+        // conversation. Skipped until the server knows which save is
         // played, because events are only accepted for the playthrough it follows.
-        static void send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload);
+        static void send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
+            const std::string& argChainId = {});
 
         // The player's followers loaded near the player, as [{rid}].
         static nlohmann::json party();
 
-        // Dialogue menu: sends the player's selected line, and the NPC's full reply once argEnded.
+        // Dialogue menu: sends menu_dialogue for the player's selected line, and for the NPC's full reply once
+        // argEnded, with the conversation's chain_id.
         static void captureMenuDialogue(const RE::MenuTopicManager* argMenu, RE::Actor* argNpc, bool argEnded);
 
         // API worker: logs the answer and, from the game thread, registers the actors the server did
@@ -75,5 +81,7 @@ namespace chim {
         // though begin and end events repeat it. Only the game thread uses them.
         static inline std::string lastMenuPlayerLine;
         static inline std::string lastMenuReply;
+        // chain_id of the current dialogue-menu conversation.
+        static inline std::string menuChainId;
     };
 }

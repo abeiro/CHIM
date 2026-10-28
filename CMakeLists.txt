@@ -85,6 +85,7 @@ add_commonlibsse_plugin(
 		src/core/Log.cpp src/core/Log.h
 		src/core/AgentRegistry.cpp src/core/AgentRegistry.h
 		src/core/Text.h
+		src/core/Uuid.h
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
 		src/skyrim/TopicInfoEvent.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h

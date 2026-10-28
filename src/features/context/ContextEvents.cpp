@@ -4,6 +4,7 @@
 
 #include "core/Config.h"
 #include "core/Text.h"
+#include "core/Uuid.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
@@ -45,24 +46,49 @@ namespace chim {
         }
     }
 
+    void ContextEvents::onDialogueMenuOpened() {
+        // A new conversation: every line until the menu closes shares this chain_id, and the same
+        // topic chosen again in a later conversation is reported again.
+        menuChainId = Uuid::random();
+        lastMenuPlayerLine.clear();
+        lastMenuReply.clear();
+    }
+
     void ContextEvents::captureMenuDialogue(const RE::MenuTopicManager* argMenu, RE::Actor* argNpc, bool argEnded) {
         // The selected node holds the player's line (topicText) and the NPC's reply (responses). The
         // reply is complete only when the topic ends. Reply lines are also marked as on screen, so
         // their subtitles are not reported a second time as ambient dialogue.
-        auto*       player = RE::PlayerCharacter::GetSingleton();
-        auto*       node = argMenu->selectedResponseNode;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* node = argMenu->selectedResponseNode;
         // Falls back to the last selected dialogue when no node is selected, as the old plugin did.
-        auto*       dialogue = node && node->item ? node->item : argMenu->lastSelectedDialogue;
+        auto* dialogue = node && node->item ? node->item : argMenu->lastSelectedDialogue;
         if (!argNpc || !player || !dialogue || !SaveState::isTimelineReady()) {
             return;
         }
         NpcRegistration::onActorLoaded(argNpc);
+        if (menuChainId.empty()) {
+            menuChainId = Uuid::random();
+        }
 
-        const auto playerLine = Text::from(dialogue->topicText.c_str());
+        // Topic details shared by both sides of the exchange: the chosen topic text, the topic and
+        // the quest that owns it.
+        const auto     playerLine = Text::from(dialogue->topicText.c_str());
+        nlohmann::json details = nlohmann::json::object();
+        if (!playerLine.empty()) {
+            details["topic"] = Text::limit(playerLine, MAX_TEXT_LENGTH);
+        }
+        if (const auto* topic = argMenu->currentTopicInfo ? argMenu->currentTopicInfo->parentTopic : nullptr) {
+            details["topic_rid"] = ReferenceResolver::toRid(topic->GetFormID());
+            if (topic->ownerQuest) {
+                details["quest_rid"] = ReferenceResolver::toRid(topic->ownerQuest->GetFormID());
+            }
+        }
+
         if (!playerLine.empty() && playerLine != lastMenuPlayerLine) {
             lastMenuPlayerLine = playerLine;
-            send("ambient_dialogue", {{player, "speaker"}, {argNpc, "listener"}},
-                {{"text", Text::limit(playerLine, MAX_TEXT_LENGTH)}, {"source", "dialogue_menu"}});
+            auto payload = details;
+            payload["text"] = Text::limit(playerLine, MAX_TEXT_LENGTH);
+            send("menu_dialogue", {{player, "speaker"}, {argNpc, "listener"}}, std::move(payload), menuChainId);
         }
         if (!argEnded) {
             return;
@@ -79,8 +105,9 @@ namespace chim {
         }
         if (!reply.empty() && reply != lastMenuReply) {
             lastMenuReply = reply;
-            send("ambient_dialogue", {{argNpc, "speaker"}, {player, "listener"}},
-                {{"text", Text::limit(reply, MAX_TEXT_LENGTH)}, {"source", "dialogue_menu"}});
+            auto payload = details;
+            payload["text"] = Text::limit(reply, MAX_TEXT_LENGTH);
+            send("menu_dialogue", {{argNpc, "speaker"}, {player, "listener"}}, std::move(payload), menuChainId);
         }
     }
 
@@ -167,7 +194,8 @@ namespace chim {
         return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
     }
 
-    void ContextEvents::send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload) {
+    void ContextEvents::send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
+        const std::string& argChainId) {
         // The server refuses events for a playthrough it does not follow (409), so nothing is sent
         // while a save is still loading.
         if (!SaveState::isTimelineReady() || SaveState::playthroughId().empty()) {
@@ -182,6 +210,9 @@ namespace chim {
         nlohmann::json body = {{"type", "context.event"}, {"playthrough_id", SaveState::playthroughId()}, {"event_type", argEventType},
             {"gamets", SaveState::currentGamets()}, {"gametm", currentGametm()}, {"characters_present", std::move(characters)},
             {"party", party()}, {"payload", std::move(argPayload)}};
+        if (!argChainId.empty()) {
+            body["chain_id"] = argChainId;
+        }
         const std::string eventType = argEventType;
         if (ApiClient::get().post(EVENT_PATH, std::move(body), onRecorded)) {
             spdlog::info("context_event_queued event_type={}", eventType);

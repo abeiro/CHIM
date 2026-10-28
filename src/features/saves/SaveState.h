@@ -54,9 +54,6 @@ namespace chim {
         // Queues argPath with {type, playthrough_id, gamets} and logs the answer.
         static void post(const char* argPath, const char* argType, std::int64_t argGamets);
 
-        // A random version 4 UUID in lowercase text.
-        static std::string newPlaythroughId();
-
         static inline std::string  currentPlaythroughId;
         // gamets read from the loaded save's co-save; -1 when the save had none.
         static inline std::int64_t loadedGamets = -1;
