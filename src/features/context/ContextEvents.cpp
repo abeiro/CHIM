@@ -189,9 +189,11 @@ namespace chim {
     }
 
     std::int64_t ContextEvents::currentGametm() {
-        // Placeholder scale until the server confirms what gametm means: Unix time in milliseconds.
+        // Same meaning as the old plugin's "ts": real time in nanoseconds. The old code used
+        // high_resolution_clock, which on MSVC counts from system boot; system_clock counts from 1970,
+        // so the value keeps growing across reboots (Windows ticks are 100 ns, so it ends in 00).
         const auto now = std::chrono::system_clock::now().time_since_epoch();
-        return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
     }
 
     void ContextEvents::send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
