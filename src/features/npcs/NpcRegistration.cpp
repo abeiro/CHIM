@@ -2,9 +2,12 @@
 
 #include "features/npcs/NpcRegistration.h"
 
+#include "core/Config.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
 
+#include <algorithm>
+#include <cctype>
 #include <string>
 
 namespace chim {
@@ -102,7 +105,7 @@ namespace chim {
         const auto* base = argActor->GetActorBase();
         const auto* file = argActor->GetFile(0);
         const char* name = argActor->GetDisplayFullName();
-        if (!base || !file || !name || !*name) {
+        if (!base || !file || !name || !*name || !isAllowedKind(argActor)) {
             return std::nullopt;
         }
 
@@ -119,6 +122,30 @@ namespace chim {
             agent.className = limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
         }
         return agent;
+    }
+
+    bool NpcRegistration::isAllowedKind(RE::Actor* argActor) {
+        // Policy from [Npcs] in chim.ini: any configured keyword (checked on the NPC record and its
+        // race), or a configured race editor ID. The default, ActorTypeNPC, keeps humanoids only.
+        const auto& config = Config::get();
+        for (const auto& keyword : config.npcKeywords) {
+            if (argActor->HasKeywordString(keyword)) {
+                return true;
+            }
+        }
+        const auto* race = argActor->GetRace();
+        if (!race) {
+            return false;
+        }
+        const std::string_view raceId = race->GetFormEditorID();
+        for (const auto& allowed : config.npcRaces) {
+            if (allowed.size() == raceId.size() && std::equal(allowed.begin(), allowed.end(), raceId.begin(), [](char argLeft, char argRight) {
+                    return std::tolower(static_cast<unsigned char>(argLeft)) == std::tolower(static_cast<unsigned char>(argRight));
+                })) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void NpcRegistration::send(const Agent& argAgent) {

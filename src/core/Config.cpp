@@ -3,6 +3,8 @@
 
 #include "core/Config.h"
 
+#include <spdlog/fmt/ranges.h>
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -44,9 +46,14 @@ namespace chim {
                 config.apiUrl = value;
             } else if (section == "connection" && key == "socketurl") {
                 config.socketUrl = value;
+            } else if (section == "npcs" && key == "actorkeywords") {
+                config.npcKeywords = list(value);
+            } else if (section == "npcs" && key == "races") {
+                config.npcRaces = list(value);
             }
         }
-        spdlog::info("config_loaded path={} api_url={} socket_url={}", argPath.string(), config.apiUrl, config.socketUrl);
+        spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={}", argPath.string(), config.apiUrl, config.socketUrl,
+            fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","));
     }
 
     std::string Config::trim(const std::string& argText) {
@@ -57,6 +64,20 @@ namespace chim {
         }
         const auto last = argText.find_last_not_of(" \t\r\n");
         return argText.substr(first, last - first + 1);
+    }
+
+    std::vector<std::string> Config::list(const std::string& argText) {
+        // Splits on commas, trims each item and drops empty ones, so "a, b,," gives {"a", "b"}.
+        std::vector<std::string> items;
+        std::size_t              start = 0;
+        while (start <= argText.size()) {
+            const auto end = (std::min)(argText.find(',', start), argText.size());
+            if (auto item = trim(argText.substr(start, end - start)); !item.empty()) {
+                items.push_back(std::move(item));
+            }
+            start = end + 1;
+        }
+        return items;
     }
 
     std::string Config::lower(std::string argText) {

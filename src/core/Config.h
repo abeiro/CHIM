@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Read-only settings shared by the whole plugin. Loaded on the main thread during plugin load,
@@ -19,6 +20,11 @@ namespace chim {
         std::string apiUrl = DEFAULT_API_URL;
         // [Connection] SocketUrl: WebSocket the server pushes messages through.
         std::string socketUrl = DEFAULT_SOCKET_URL;
+        // [Npcs] ActorKeywords: an actor is registered when it has any of these keywords (on its
+        // NPC record or race). ActorTypeNPC covers the humanoid races.
+        std::vector<std::string> npcKeywords = {"ActorTypeNPC"};
+        // [Npcs] Races: race editor IDs registered as well, for example DraugrRace.
+        std::vector<std::string> npcRaces;
 
         // Returns the shared settings. They hold defaults until load() runs.
         static Config& get();
@@ -30,6 +36,9 @@ namespace chim {
     private:
         // Removes leading and trailing spaces, tabs and line breaks.
         static std::string trim(const std::string& argText);
+
+        // Splits a comma-separated value into trimmed, non-empty items.
+        static std::vector<std::string> list(const std::string& argText);
 
         // ASCII lower-case copy, used for case-insensitive section and key names.
         static std::string lower(std::string argText);
