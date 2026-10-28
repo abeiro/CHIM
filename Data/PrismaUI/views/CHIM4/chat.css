@@ -1,0 +1,161 @@
+/*
+ * CHIM 4 chat window. Look taken from the previous CHIM chat: a centred dark panel with an orange
+ * header, a scrolling conversation and a large text box. The page background stays transparent so
+ * the game shows around the panel.
+ */
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+}
+
+body {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 8vh;
+    font-family: 'Segoe UI', 'Roboto', 'Arial', sans-serif;
+    font-size: 15px;
+    color: #e8e8e8;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+}
+
+.chat {
+    display: flex;
+    flex-direction: column;
+    width: min(720px, 90vw);
+    max-height: 60vh;
+    background: rgba(18, 18, 20, 0.92);
+    border: 1px solid #5a4630;
+    border-radius: 8px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+}
+
+.chat-head {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 14px;
+    border-bottom: 1px solid #5a4630;
+    background: rgba(40, 28, 16, 0.7);
+    border-radius: 8px 8px 0 0;
+}
+
+.chat-brand {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #f0a040;
+}
+
+.chat-target {
+    flex: 1;
+    margin: 0;
+    color: #f5d9a8;
+}
+
+.chat-target-label {
+    color: #a89a85;
+    font-size: 13px;
+}
+
+.chat-close {
+    border: 0;
+    background: transparent;
+    color: #c9b9a0;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.chat-close:hover,
+.chat-close:focus-visible {
+    color: #f0a040;
+}
+
+.chat-log {
+    flex: 1;
+    min-height: 120px;
+    padding: 10px 14px;
+    overflow-y: auto;
+}
+
+.chat-line {
+    margin: 0 0 8px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.chat-speaker {
+    font-weight: 600;
+}
+
+.chat-line-player .chat-speaker {
+    color: #8fc3ff;
+}
+
+.chat-line-npc .chat-speaker {
+    color: #f0a040;
+}
+
+.chat-line-system {
+    color: #a89a85;
+    font-style: italic;
+}
+
+.chat-compose {
+    display: flex;
+    gap: 8px;
+    padding: 10px 14px;
+    border-top: 1px solid #5a4630;
+}
+
+.chat-input {
+    flex: 1;
+    padding: 10px 12px;
+    font: inherit;
+    color: #f2f2f2;
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid #6b5a44;
+    border-radius: 4px;
+    outline: none;
+}
+
+.chat-input:focus {
+    border-color: #f0a040;
+}
+
+.chat-send {
+    padding: 0 18px;
+    font: inherit;
+    font-weight: 600;
+    color: #1a1208;
+    background: #f0a040;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.chat-send:hover,
+.chat-send:focus-visible {
+    background: #ffb85c;
+}

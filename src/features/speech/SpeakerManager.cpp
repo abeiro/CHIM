@@ -4,8 +4,10 @@
 #include "features/speech/SpeakerManager.h"
 
 #include "core/Config.h"
+#include "core/Text.h"
 #include "net/ApiClient.h"
 #include "skyrim/Subtitles.h"
+#include "ui/ChatView.h"
 
 #include <algorithm>
 #include <cctype>
@@ -270,6 +272,8 @@ namespace chim {
             return false;
         }
         Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
+        ChatView::addLine(argLine.speakerId == SpeechLine::NARRATOR_ID ? std::string("Narrator") : Text::from(actor->GetDisplayFullName()),
+            argLine.subtitle.empty() ? argLine.text : argLine.subtitle, "npc");
 
         // Muting the vanilla voice needs the NullVoiceType form from the CHIM plugin file, which does
         // not exist yet. The old plugin did, for NPCs only:

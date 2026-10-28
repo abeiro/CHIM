@@ -30,6 +30,9 @@ namespace chim {
         // about 70 per metre) is not reported.
         float listenDistance = DEFAULT_LISTEN_DISTANCE;
 
+        // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
+        float chatToggleKey = 79.0f;
+
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
             float volume = 100.0f;           // Volume, percent (old _sound_volume)

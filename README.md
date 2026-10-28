@@ -9,6 +9,7 @@ rebuilt from scratch. Source layout:
 | `src/core/` | Code shared by the whole plugin: settings (`chim.ini`), the log and `AgentRegistry` (known NPCs) |
 | `src/audio/` | Voice playback: `AudioManager` (XAudio2 on its own thread) and `WavData` |
 | `src/net/` | Server communication: `ApiClient` (HTTP API) and `ServerSocket` (WebSocket) |
+| `src/ui/` | PrismaUI views: `ChatView` (the chat window) and the PrismaUI SDK header |
 | `src/skyrim/` | Game engine integration: `GameEvents` holds every event subscription |
 | `src/features/` | One folder per feature, such as `references/ReferenceResolver` (plugin manifest and `rid`) , `npcs/NpcRegistration`, `saves/SaveState` , `context/ContextEvents` and `speech/SpeakerManager` (with `LipSync`) |
 

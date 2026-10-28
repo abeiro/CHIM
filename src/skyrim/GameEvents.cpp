@@ -3,14 +3,17 @@
 #include "skyrim/GameEvents.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/MissingEvents.h"
+#include "ui/ChatView.h"
 
 namespace chim {
     bool GameEvents::start() {
@@ -67,6 +70,7 @@ namespace chim {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
                 registerScriptEvents();
+                ChatView::init(static_cast<std::uint32_t>(Config::get().chatToggleKey), DialogueRequests::sendPlayerLine, DialogueRequests::describeTarget);
                 ReferenceResolver::sendPluginManifest();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:

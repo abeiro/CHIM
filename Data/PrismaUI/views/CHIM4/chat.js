@@ -1,0 +1,93 @@
+/*
+ * CHIM 4 chat window behaviour.
+ *
+ * Web -> native: window.chim4ChatCommand(json), registered by the plugin, with
+ *   {"action": "send", "text": "..."}  the player's line (Enter or the Send button)
+ *   {"action": "close"}                Esc or the close button
+ * Native -> web:
+ *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system"}
+ *   window.chim4ChatSetTarget(json) {"name"}  who answers, shown when the window opens
+ */
+(function () {
+    'use strict';
+
+    // Oldest lines are removed beyond this many, so the page never grows without limit.
+    var MAX_LINES = 100;
+
+    var log = document.getElementById('chat-log');
+    var form = document.getElementById('chat-form');
+    var input = document.getElementById('chat-input');
+    var target = document.getElementById('chat-target');
+    var closeButton = document.getElementById('chat-close');
+
+    // Sends a command to the plugin; outside the game (a browser preview) it only logs it.
+    function sendCommand(command) {
+        if (typeof window.chim4ChatCommand === 'function') {
+            window.chim4ChatCommand(JSON.stringify(command));
+        } else {
+            console.log('chim4ChatCommand', command);
+        }
+    }
+
+    // Reads the plugin's JSON argument; anything malformed is ignored.
+    function parse(json) {
+        try {
+            var value = JSON.parse(json);
+            return value && typeof value === 'object' ? value : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    // Appends one line to the log and keeps the newest line in view. Text is set as text, never as HTML.
+    window.chim4ChatAddLine = function (json) {
+        var line = parse(json);
+        if (!line || typeof line.text !== 'string') {
+            return;
+        }
+        var row = document.createElement('p');
+        row.className = 'chat-line chat-line-' + (line.kind === 'player' || line.kind === 'npc' ? line.kind : 'system');
+        if (typeof line.speaker === 'string' && line.speaker !== '') {
+            var speaker = document.createElement('span');
+            speaker.className = 'chat-speaker';
+            speaker.textContent = line.speaker + ': ';
+            row.appendChild(speaker);
+        }
+        row.appendChild(document.createTextNode(line.text));
+        log.appendChild(row);
+        while (log.children.length > MAX_LINES) {
+            log.removeChild(log.firstChild);
+        }
+        log.scrollTop = log.scrollHeight;
+    };
+
+    // Shows who will answer and puts the cursor in the text box.
+    window.chim4ChatSetTarget = function (json) {
+        var data = parse(json);
+        target.textContent = data && typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
+        input.focus();
+    };
+
+    // Enter (or Send) sends the line and clears the box; empty lines are not sent.
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var text = input.value.trim();
+        if (text !== '') {
+            sendCommand({action: 'send', text: text});
+            input.value = '';
+        }
+        input.focus();
+    });
+
+    // Esc closes the window anywhere on the page.
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            sendCommand({action: 'close'});
+        }
+    });
+
+    closeButton.addEventListener('click', function () {
+        sendCommand({action: 'close'});
+    });
+}());

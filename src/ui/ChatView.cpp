@@ -1,0 +1,167 @@
+// Chat window. See ChatView.h. The PrismaUI SDK header needs <Windows.h> for GetModuleHandle, as
+// in the previous CHIM plugin; it is only included here.
+
+#include "ui/ChatView.h"
+
+#include "core/Text.h"
+
+// The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <Windows.h>
+
+#include "ui/PrismaUI_API.h"
+
+#include <nlohmann/json.hpp>
+
+namespace chim {
+    namespace {
+        PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
+            return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
+        }
+
+        // Runs argWork on the game thread; PrismaUI calls back on its own thread.
+        void onGameThread(std::function<void()> argWork) {
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask(std::move(argWork));
+            }
+        }
+
+        // Toggles the chat on a key-down of the configured keyboard key, outside menus that own input.
+        class KeySink : public RE::BSTEventSink<RE::InputEvent*> {
+        public:
+            explicit KeySink(std::function<void(std::uint32_t)> argOnKeyDown) : onKeyDown(std::move(argOnKeyDown)) {}
+
+            // Called by the game on the main thread for every batch of input events.
+            RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
+                for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown()) {
+                        onKeyDown(button->GetIDCode());
+                    }
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+        private:
+            std::function<void(std::uint32_t)> onKeyDown;
+        };
+    }
+
+    void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget) {
+        // The key sink is registered even without PrismaUI, so the key can say why nothing opens.
+        toggleKey = argToggleKey;
+        onSubmit = std::move(argOnSubmit);
+        describeTarget = std::move(argDescribeTarget);
+        if (auto* input = RE::BSInputDeviceManager::GetSingleton(); input && toggleKey != 0) {
+            // Process lifetime: the game keeps a pointer to the sink and the plugin is never unloaded.
+            input->AddEventSink<RE::InputEvent*>(new KeySink([](std::uint32_t argKey) {
+                if (argKey == toggleKey) {
+                    toggle();
+                }
+            }));
+        }
+
+        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        if (!prisma) {
+            spdlog::warn("chat_disabled reason=prisma_missing");
+            return;
+        }
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) { domReady = true; });
+        if (!view || !api(prisma)->IsValid(view)) {
+            spdlog::error("chat_disabled reason=view_create_failed path={}", VIEW_PATH);
+            view = 0;
+            return;
+        }
+        api(prisma)->Hide(view);
+        api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
+            // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
+            onGameThread([json = Text::from(argJson)]() { onCommand(json); });
+        });
+        spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+    }
+
+    void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind) {
+        // The log keeps lines even while the window is hidden, so they are there when it opens.
+        callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind}}
+                                        .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
+    void ChatView::toggle() {
+        // Ignored while a game menu is open, so the key does not fight the inventory or the console.
+        if (isOpen) {
+            close();
+            return;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (ui && ui->GameIsPaused()) {
+            return;
+        }
+        open();
+    }
+
+    void ChatView::open() {
+        // Shows who will answer, then takes keyboard focus so typing goes to the page.
+        if (!prisma || !view) {
+            RE::DebugNotification("CHIM chat needs PrismaUI.", nullptr, false);
+            return;
+        }
+        if (!domReady) {
+            RE::DebugNotification("CHIM chat is still loading.", nullptr, false);
+            return;
+        }
+        if (api(prisma)->HasAnyActiveFocus()) {
+            return;
+        }
+        callPage(SET_TARGET_FUNCTION, nlohmann::json{{"name", describeTarget ? describeTarget() : std::string()}}.dump(-1, ' ', false,
+                                                                                                            nlohmann::json::error_handler_t::replace));
+        api(prisma)->Show(view);
+        if (!api(prisma)->Focus(view, false, false)) {
+            api(prisma)->Hide(view);
+            spdlog::warn("chat_open_failed reason=focus_refused");
+            return;
+        }
+        isOpen = true;
+    }
+
+    void ChatView::close() {
+        // Gives keyboard focus back to the game before hiding the page.
+        if (prisma && view) {
+            api(prisma)->Unfocus(view);
+            api(prisma)->Hide(view);
+        }
+        isOpen = false;
+    }
+
+    void ChatView::onCommand(const std::string& argJson) {
+        // Commands are data from the page: malformed ones are logged and ignored.
+        const auto command = nlohmann::json::parse(argJson, nullptr, false);
+        if (!command.is_object()) {
+            spdlog::warn("chat_command_ignored reason=not_json");
+            return;
+        }
+        const auto readText = [&command](const char* argKey) {
+            const auto found = command.find(argKey);
+            return found != command.end() && found->is_string() ? found->get<std::string>() : std::string();
+        };
+        const auto action = readText("action");
+        if (action == "close") {
+            close();
+        } else if (action == "send") {
+            const auto text = readText("text");
+            if (!text.empty() && onSubmit) {
+                onSubmit(Text::limit(text, MAX_LINE_LENGTH));
+            }
+        } else {
+            spdlog::warn("chat_command_ignored action={}", action);
+        }
+    }
+
+    void ChatView::callPage(const char* argFunction, const std::string& argJson) {
+        // Before the page is ready its functions do not exist yet; the call is dropped.
+        if (prisma && view && domReady) {
+            api(prisma)->InteropCall(view, argFunction, argJson.c_str());
+        }
+    }
+}
