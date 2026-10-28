@@ -3,11 +3,12 @@
 #include "skyrim/GameEvents.h"
 
 #include "core/AgentRegistry.h"
+#include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
-#include "skyrim/TopicInfoEvent.h"
+#include "skyrim/MissingEvents.h"
 
 namespace chim {
     bool GameEvents::start() {
@@ -125,23 +126,62 @@ namespace chim {
             spdlog::warn("menu_events_disabled reason=no_ui");
         }
 
-        // Weapon draw and sheathe come from SKSE's action events, which the game may send from an
-        // animation thread. Only IDs are copied here; the actor is read later on the game thread.
+        // Actions of the player and nearby NPCs (ActionEvents decides who is worth reporting).
+        listen<RE::TESDeathEvent>([](const RE::TESDeathEvent& argEvent) {
+            // dead is false at the moment of death and true when the body is processed later.
+            if (!argEvent.dead && argEvent.actorDying) {
+                ActionEvents::onDeath(argEvent.actorDying->As<RE::Actor>(), argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+            }
+        });
+        listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
+            const auto state = argEvent.newState.get();
+            if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
+                ActionEvents::onCombat(argEvent.actor->As<RE::Actor>(), argEvent.targetActor ? argEvent.targetActor->As<RE::Actor>() : nullptr,
+                    state == RE::ACTOR_COMBAT_STATE::kCombat);
+            }
+        });
+        listen<RE::TESEnterBleedoutEvent>([](const RE::TESEnterBleedoutEvent& argEvent) {
+            ActionEvents::onBleedout(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr);
+        });
+        listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) { ActionEvents::onSleep(true, false); });
+        listen<RE::TESSleepStopEvent>([](const RE::TESSleepStopEvent& argEvent) { ActionEvents::onSleep(false, argEvent.interrupted); });
+        listen<RE::TESWaitStartEvent>([](const RE::TESWaitStartEvent&) { ActionEvents::onWait(true, false); });
+        listen<RE::TESWaitStopEvent>([](const RE::TESWaitStopEvent& argEvent) { ActionEvents::onWait(false, argEvent.interrupted); });
+        listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
+            ActionEvents::onSpellCast(argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr, argEvent.spell);
+        });
+        listen<RE::TESFurnitureEvent>([](const RE::TESFurnitureEvent& argEvent) {
+            ActionEvents::onFurniture(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr, argEvent.targetFurniture.get(),
+                argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
+        });
+        listen<RE::TESLockChangedEvent>([](const RE::TESLockChangedEvent& argEvent) { ActionEvents::onLockChanged(argEvent.lockedObject.get()); });
+        listen<RE::TESBookReadEvent>([](const RE::TESBookReadEvent& argEvent) { ActionEvents::onBookRead(argEvent.baseFormID); });
+        listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) { ActionEvents::onFastTravel(argEvent.fastTravelEndHours); });
+        listen<RE::TESSwitchRaceCompleteEvent>([](const RE::TESSwitchRaceCompleteEvent& argEvent) {
+            ActionEvents::onRaceSwitched(argEvent.subject ? argEvent.subject->As<RE::Actor>() : nullptr);
+        });
+
+        // Weapon draw and sheathe and shouts come from SKSE's action events, which the game may send
+        // from an animation thread. Only IDs are copied here; the actor is read later on the game thread.
         if (auto* actions = SKSE::GetActionEventSource()) {
             actions->AddEventSink(new CallbackEventSink<SKSE::ActionEvent>([](const SKSE::ActionEvent& argEvent) {
-                const bool drawn = argEvent.type == SKSE::ActionEvent::Type::kEndDraw;
-                if ((!drawn && argEvent.type != SKSE::ActionEvent::Type::kEndSheathe) || !argEvent.actor) {
-                    return;
-                }
-                const auto  actorHandle = argEvent.actor->GetHandle();
-                const auto  weaponId = argEvent.sourceForm ? argEvent.sourceForm->GetFormID() : 0;
+                const auto type = argEvent.type.get();
+                const bool isWeapon = type == SKSE::ActionEvent::Type::kEndDraw || type == SKSE::ActionEvent::Type::kEndSheathe;
+                const bool isShout = type == SKSE::ActionEvent::Type::kVoiceFire;
                 const auto* tasks = SKSE::GetTaskInterface();
-                if (!tasks) {
+                if ((!isWeapon && !isShout) || !argEvent.actor || !tasks) {
                     return;
                 }
-                tasks->AddTask([actorHandle, weaponId, drawn]() {
-                    if (const auto actor = actorHandle.get()) {
-                        ContextEvents::onWeaponAction(actor.get(), weaponId ? RE::TESForm::LookupByID(weaponId) : nullptr, drawn);
+                const auto actorHandle = argEvent.actor->GetHandle();
+                const auto formId = argEvent.sourceForm ? argEvent.sourceForm->GetFormID() : 0;
+                const bool drawn = type == SKSE::ActionEvent::Type::kEndDraw;
+                tasks->AddTask([actorHandle, formId, isShout, drawn]() {
+                    const auto actor = actorHandle.get();
+                    auto*      form = formId ? RE::TESForm::LookupByID(formId) : nullptr;
+                    if (actor && isShout) {
+                        ActionEvents::onShout(actor.get(), form);
+                    } else if (actor) {
+                        ActionEvents::onWeapon(actor.get(), form, drawn);
                     }
                 });
             }));
@@ -149,6 +189,6 @@ namespace chim {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
         }
 
-        spdlog::info("script_events_registered count=5");
+        spdlog::info("script_events_registered count=18");
     }
 }

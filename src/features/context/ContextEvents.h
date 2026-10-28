@@ -38,26 +38,22 @@ namespace chim {
         // The dialogue menu opened (game thread): starts a new conversation chain_id.
         static void onDialogueMenuOpened();
 
-        // argActor finished drawing (argDrawn) or sheathing a weapon. Sends player.action for the
-        // player and npc.action for managed NPCs.
-        static void onWeaponAction(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn);
-
         // Real time in nanoseconds from high_resolution_clock, sent as gametm (the old plugin's "ts").
         static std::int64_t currentGametm();
 
-    private:
         // One actor taking part in an event and its role (speaker, actor, target, ...).
         struct Character {
             RE::Actor*  actor;
             const char* role;
         };
 
-        // Adds the common fields and queues the event. argChainId, when set, groups the lines of one
-        // conversation. Skipped until the server knows which save is
-        // played, because events are only accepted for the playthrough it follows.
+        // Adds the common fields and queues the event (game thread). Used by every context feature.
+        // argChainId, when set, groups the lines of one conversation. Skipped until the server knows
+        // which save is played, because events are only accepted for the playthrough it follows.
         static void send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
             const std::string& argChainId = {});
 
+    private:
         // The player's followers loaded near the player, as [{rid}].
         static nlohmann::json party();
 

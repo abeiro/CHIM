@@ -1,6 +1,6 @@
 # Plan: more context events for the CHEVO server
 
-Status: proposal, 2026-10-28. Source: the old plugin's `Plugin.cpp` (`C:\WorkSpace\HerikaAI\CHIM\CHIM\Plugin`),
+Status: group 1 implemented 2026-10-28 in `features/context/ActionEvents` (builds; not tested in game). Proposal written 2026-10-28. Source: the old plugin's `Plugin.cpp` (`C:\WorkSpace\HerikaAI\CHIM\CHIM\Plugin`),
 which listens to 30 game events and sends them as text lines (`death|ts|gamets|...`). The new plugin
 sends them as `POST /api/v1/context/event` with the ContextManager contract.
 
@@ -35,8 +35,8 @@ and the player, like the weapon events.
 | `wait_start`, `wait_stop` | `waitstart`, `waitstop` | `TESWaitStartEvent` / `TESWaitStopEvent` | player | |
 | `cast_spell` | `npcspellcast` | `TESSpellCastEvent` | caster `actor`; payload `spell`, `spell_rid` | Throttle: combat mages cast every second. |
 | `shout` | `shout` | SKSE `ActionEvent` `kVoiceFire` (already listened) | actor; payload `shout` | One more case in the existing sink. |
-| `sit`, `stand_up` | (furniture) | `TESFurnitureEvent` | actor; payload `furniture` name, `kind` (chair, bed, workbench...) | The contract's own example action. |
-| `pick_lock` | `lockpicked` | `TESLockChangedEvent` | player; payload `target` (door or chest name), `owner` | |
+| `use_furniture`, `leave_furniture` | (furniture) | `TESFurnitureEvent` | actor; payload `furniture` name, `kind` (chair, bed, workbench...) | The contract's own example action. |
+| `unlock` | `lockpicked` | `TESLockChangedEvent` | player; payload `target` (door or chest name), `owner` | |
 | `read_book` | `book` | `TESBookReadEvent` | player; payload `title`, `book_rid` | Book text (`contentbook`) left for later: long. |
 | `fast_travel` | (none) | `TESFastTravelEndEvent` | player; payload `hours` | The `location` event that follows says where. |
 | `transform` | `switchrace` | `TESSwitchRaceCompleteEvent` | actor; payload `race` | Werewolf, vampire lord. |

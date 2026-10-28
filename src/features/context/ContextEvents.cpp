@@ -162,33 +162,6 @@ namespace chim {
         subtitlesOnScreen = std::move(onScreen);
     }
 
-    void ContextEvents::onWeaponAction(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn) {
-        // A short action identifier for the server plus a plain description for the NPCs.
-        if (!argActor) {
-            return;
-        }
-        const bool isPlayer = argActor->IsPlayerRef();
-        if (!isPlayer && !NpcRegistration::isAllowedKind(argActor)) {
-            return;
-        }
-        const auto actorName = Text::from(argActor->GetDisplayFullName());
-        const auto weaponName = argWeapon ? Text::from(argWeapon->GetName()) : std::string();
-        auto       description = (isPlayer ? std::string("The player") : actorName) + (argDrawn ? " draws " : " sheathes ");
-        description += weaponName.empty() ? std::string(argDrawn ? "a weapon." : "their weapon.") : weaponName + ".";
-
-        nlohmann::json payload = {{"action", argDrawn ? "draw_weapon" : "sheathe_weapon"}, {"description", description}};
-        if (argWeapon) {
-            payload["item_rid"] = ReferenceResolver::toRid(argWeapon->GetFormID());
-            if (!weaponName.empty()) {
-                payload["item_name"] = weaponName;
-            }
-        }
-        if (!isPlayer) {
-            NpcRegistration::onActorLoaded(argActor);
-        }
-        send(isPlayer ? "player.action" : "npc.action", {{argActor, "actor"}}, std::move(payload));
-    }
-
     std::int64_t ContextEvents::currentGametm() {
         // Same value as the old plugin's "ts": high_resolution_clock in nanoseconds. On MSVC this clock
         // counts from system boot, so it orders events within a session, not across reboots.

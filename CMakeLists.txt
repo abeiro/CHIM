@@ -100,12 +100,13 @@ add_commonlibsse_plugin(
 		src/core/Text.h
 		src/core/Uuid.h
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
-		src/skyrim/TopicInfoEvent.h
+		src/skyrim/MissingEvents.h
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
+		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
 		src/features/speech/LipSync.cpp src/features/speech/LipSync.h
 		src/features/speech/SpeakerManager.cpp src/features/speech/SpeakerManager.h
 )
