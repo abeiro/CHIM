@@ -9,6 +9,7 @@
 #include "skyrim/ActorTargeting.h"
 #include "skyrim/SkseTasks.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -88,16 +89,17 @@ namespace chim {
         }
     }
 
-    // Game thread: stops the handle first (only once per voice), then settles the ticket
-    // and releases the context's voice turn and the active slot. The log line (written
-    // only by the settlement that won) comes last, so a failed log write never leaves a
-    // stopped voice active.
+    // Game thread: stops the handle first (only once per voice) and ends its BFA line,
+    // then settles the ticket and releases the context's voice turn and the active slot.
+    // The log line (written only by the settlement that won) comes last, so a failed log
+    // write never leaves a stopped voice active.
     void GameVoice::endActive(const char* argReason) {
         const auto ticket = memberActiveVoice->ticket;
         if (!memberActiveVoice->stopped) {
             stopHandle(memberActiveVoice->handle, ticket);
             memberActiveVoice->stopped = true;
         }
+        FacialAnimation::end(memberActiveVoice->facial, false);
         const bool settled = ticket->finish(false, argReason);
         memberContext.endVoice(ticket->job().fences.turnRevision);
         memberActiveVoice.reset();
@@ -157,6 +159,9 @@ namespace chim {
                     memberTurnOwner->voiceStarted(voice.ticket->job().fences.turnId);
                 }
             }
+            if (observation.playing) {
+                followFacial(voice, now);
+            }
             return;
         case VoiceStep::SPOKEN: {
             // Ended on its own after covering its duration: never stopped by us.
@@ -165,6 +170,7 @@ namespace chim {
             // As in endActive(), the slot is released before the log line.
             const auto ticket = voice.ticket;
             voice.stopped = true;
+            FacialAnimation::end(voice.facial, true);
             const bool settled = ticket->finish(true, {});
             if (!ticket->job().progressive || !ticket->spoken()) {
                 memberContext.endVoice(ticket->job().fences.turnRevision);
@@ -189,10 +195,54 @@ namespace chim {
         }
     }
 
+    // Game thread, while the voice is observed playing. Animation is proven only by BFA's
+    // kStarted event; a Start or Seek result is not. Every BFA or log failure here is
+    // contained, so the audio and its receipt never depend on the animation.
+    void GameVoice::followFacial(ActiveVoice& argVoice, std::chrono::steady_clock::time_point argNow) noexcept {
+        if (argVoice.facial.utterance == 0) {
+            return;
+        }
+        try {
+            // kStarted and a terminal event can both arrive between two checks; each newly
+            // seen one is logged, so the only animation proof is never lost.
+            const bool wasStarted = argVoice.facial.startedSeen;
+            const bool wasTerminal = argVoice.facial.terminalSeen;
+            if (FacialAnimation::observe(argVoice.facial)) {
+                if (argVoice.facial.startedSeen && !wasStarted) {
+                    logVoice("voice_face_started", *argVoice.ticket);
+                }
+                if (argVoice.facial.terminalSeen && !wasTerminal) {
+                    logVoice("voice_face_released", *argVoice.ticket,
+                        " event=" + std::to_string(argVoice.facial.event) + " reason=" + std::to_string(argVoice.facial.reason));
+                }
+            }
+            // There is no audio clock here, so BFA follows the time since IsPlaying() was first
+            // observed, capped at the file's duration. It trails the true position by at most
+            // one check interval plus the engine's start delay; it never runs ahead of it.
+            const auto played = std::chrono::duration<double>(argNow - argVoice.firstPlaying).count();
+            const auto length = std::chrono::duration<double>(argVoice.ticket->duration()).count();
+            const bool starting = !argVoice.facial.clockStarted;
+            const auto result = FacialAnimation::sync(argVoice.facial, (std::max)(0.0, (std::min)(played, length)));
+            // Start was called when the clock now runs, or when a refused Start ended the line.
+            if (starting && (argVoice.facial.clockStarted || argVoice.facial.utterance == 0)) {
+                logVoice("voice_face_clock", *argVoice.ticket, " result=" + std::to_string(result));
+            }
+        } catch (...) {
+            // Only a log line or the ticket's lock can throw; the line is ended with the voice as usual.
+        }
+    }
+
     // Game thread. The incoming ticket is validated and claimed before the active
     // voice is touched, so a late start task of the same or an older ticket never
-    // stops a newer voice.
+    // stops a newer voice. The verified audio kept for BFA is taken first, so every
+    // path releases it, and is handed to BFA only after the last fence check.
     void GameVoice::startTicket(const std::shared_ptr<VoiceTicket>& argTicket) {
+        std::string facialAudio;
+        try {
+            facialAudio = argTicket->takeFacialAudio();
+        } catch (...) {
+            // Not taken: the line plays without animation and the worker releases the bytes.
+        }
         if (memberActiveVoice && memberActiveVoice->ticket == argTicket) {
             return;
         }
@@ -246,9 +296,14 @@ namespace chim {
         // True while the built sound has no other owner: not yet stopped here and not yet
         // handed to memberActiveVoice. The handle's destructor does not stop it.
         bool       handleOpen = false;
+        // The BFA line until it is handed to memberActiveVoice; every failure below ends it.
+        FacialLine    facial;
+        std::uint32_t facialResult = FacialAnimation::RESULT_UNAVAILABLE;
+        bool          facialTried = false;
         const auto stopAndFail = [&](const char* argReason) {
             handleOpen = false;
             stopHandle(handle, argTicket);
+            FacialAnimation::end(facial, false);
             fail(argReason);
         };
         try {
@@ -262,13 +317,31 @@ namespace chim {
             handle.SetObjectToFollow(node);
             // Last check before Play: a cancellation or forced settle from another
             // thread, or a context change (disconnect, new turn, cancel) while the
-            // sound was built, means it never plays.
-            if (!argTicket->cancelReason().empty() || argTicket->ended()) {
-                stopAndFail("cancelled");
+            // sound was built, means it never plays. True when the start was refused.
+            const auto refusedBeforePlay = [&]() {
+                if (!argTicket->cancelReason().empty() || argTicket->ended()) {
+                    stopAndFail("cancelled");
+                    return true;
+                }
+                if (const char* fence = fenceFailure(argTicket->job(), nullptr)) {
+                    stopAndFail(fence);
+                    return true;
+                }
+                return false;
+            };
+            if (refusedBeforePlay()) {
                 return;
             }
-            if (const char* fence = fenceFailure(argTicket->job(), nullptr)) {
-                stopAndFail(fence);
+            // Only exact all-dialogue audio is animated, for the resolved target. BFA copies
+            // the bytes inside Prepare, so they are released right after it returns.
+            if (argTicket->job().spokenAllDialogue && !facialAudio.empty()) {
+                facialTried = true;
+                facialResult = FacialAnimation::prepare(facial, actor->GetFormID(), facialAudio);
+            }
+            std::string().swap(facialAudio);
+            // Prepare may take time, so the same checks run again immediately before Play;
+            // a refusal stops the sound and ends the prepared BFA line.
+            if (facialTried && refusedBeforePlay()) {
                 return;
             }
             argTicket->markPlayAttempted();
@@ -277,15 +350,25 @@ namespace chim {
                 return;
             }
             memberActiveVoice = ActiveVoice{ argTicket, handle, std::chrono::steady_clock::now() };
+            memberActiveVoice->facial = facial;
+            facial = {};
             handleOpen = false;
         } catch (...) {
-            // Stop the unowned sound before the start task's guard settles the ticket.
+            // Stop the unowned sound and end its BFA line before the start task's guard settles the ticket.
             if (handleOpen) {
                 stopHandle(handle, argTicket);
             }
+            FacialAnimation::end(facial, false);
             throw;
         }
         logVoice("voice_started", *argTicket);
+        if (facialTried) {
+            try {
+                logVoice("voice_face_prepare", *argTicket, " result=" + std::to_string(facialResult));
+            } catch (...) {
+                // A lost log line never changes the playing voice.
+            }
+        }
         // One immediate check applies a cancellation or context change that raced
         // Play(), not only on the next scheduled check.
         step();
@@ -405,6 +488,7 @@ namespace chim {
                 stopHandle(memberActiveVoice->handle, argTicket);
                 memberActiveVoice->stopped = true;
             }
+            FacialAnimation::end(memberActiveVoice->facial, false);
             try {
                 argTicket->finish(false, "playback_failed");
             } catch (...) {

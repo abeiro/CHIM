@@ -182,6 +182,13 @@ namespace chim {
         void                      setDuration(std::chrono::milliseconds argDuration);
         [[nodiscard]] std::chrono::milliseconds duration() const;
 
+        // Voice worker, only for an all-dialogue job after the size, SHA-256 and WAV checks:
+        // keeps the verified bytes (at most MAX_SPEECH_BYTES) for the game-thread mouth animation.
+        void                      keepFacialAudio(std::string argAudio);
+        // Game-thread start task, or the voice worker once process() returned: moves the kept
+        // bytes out (empty when none), so they are released after their single use.
+        std::string               takeFacialAudio();
+
         // First call wins. Returns true when this call settled the ticket.
         bool finish(bool argSpoken, std::string argReason);
         // The settled state; spoken() and reason() are final once ended() is true.
@@ -209,6 +216,7 @@ namespace chim {
         bool                      memberSpoken = false;
         std::string               memberReason;
         std::chrono::milliseconds memberDuration{ 0 };
+        std::string               memberFacialAudio;  // verified WAV bytes kept until the start task; guarded by memberMutex
     };
 
     // Game-side playback, implemented by the plugin. Every method only

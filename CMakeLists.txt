@@ -134,6 +134,9 @@ if(CHIM_BUILD_PLUGIN)
 			src/features/minihud/MiniHud.h
 			src/features/status/StatusBar.cpp
 			src/features/status/StatusBar.h
+			src/features/voice/BFA_API.h
+			src/features/voice/FacialAnimation.cpp
+			src/features/voice/FacialAnimation.h
 			src/features/voice/GameVoice.cpp
 			src/features/voice/GameVoice.h
 			src/features/voice/VoiceTurnOwner.h

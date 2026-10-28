@@ -182,6 +182,74 @@ or removed. At worker start, leftovers with exactly those names (at most 256
 directory entries visited) are removed; files the engine still holds are
 retried later (at most 16 remembered). Other files are never touched.
 
+## Mouth animation (optional, Better Facial Animations)
+
+`src/features/voice/FacialAnimation.{h,cpp}` hands eligible lines to the
+Better Facial Animations (BFA) provider API. `BFA_API.h` is the provider's
+freely redistributable header, copied unmodified from CHIM `origin/main`
+`e0deb10` (version 1, unreleased and changed in place). Only that public API is
+used: CHIM's legacy phoneme, `voiceTimer` and face-reset fallback is not ported,
+and nothing here writes face data. `GameVoice` still owns the audio, fences and
+receipts.
+
+- **Eligibility.** Only a job with `spokenAllDialogue` (exact all-dialogue
+  audio) is animated. Plain and text-only narration (`narration_text_v1`) audio
+  is the dialogue projection and is eligible. Voiced narration
+  (`narration_voice_v1`) is eligible only when every role in that audio is
+  dialogue (a progressive line is judged on its own roles). Voiced narration
+  audio that mixes in any other role still plays, without animation.
+- **Audio bytes.** After the size, SHA-256 and WAV checks and the cache write,
+  the worker moves an eligible body (at most 16 MiB) into the ticket instead of
+  freeing it. Any other body is freed as before. The game-thread start task
+  takes those bytes first, so every path releases them. The worker also drops
+  any bytes left when `process()` returns.
+- **Discovery.** On the first eligible start, the game thread looks up
+  `BetterFacialAnimations.dll` and its `BFA_QueryInterface(1)` export. It
+  accepts the interface only when the version is 1, `size` equals this build's
+  `sizeof(BFA_Interface)` and every function pointer is set. It then registers
+  one process-lifetime listener. If BFA is absent or incompatible, or the
+  listener is refused, the line is not animated, and a later line tries again.
+  A refusal that still returned a listener ID unregisters exactly that ID.
+  VR is not checked here; BFA reports it as `UnsupportedRuntime`.
+- **Prepare.** Prepare runs on the game thread after the cancellation and
+  fence checks and actor resolve, just before `Play()`. Because Prepare may
+  take time, the same cancellation, ended and fence checks run again after it
+  and immediately before `Play()`; a refusal stops the unplayed sound, ends
+  the prepared line and settles the ticket with the same reason. The line is segment 0 of a new
+  utterance for the resolved actor, with neutral emotion. The bytes are freed
+  right after Prepare returns, because BFA copies them. A rejected intake is
+  ended at once. An accepted or pending result is not treated as animation.
+- **Clock.** `Start` runs when `IsPlaying()` is first observed, at offset 0.
+  Every later state check while the voice plays calls `Seek`, so it follows the
+  existing 50 ms poll. Both use the time since that first observation, capped
+  at the file's duration. CHIM_4 has no audio-device clock, so this estimate
+  trails the true position by up to one check interval plus the engine's start
+  delay. Calls stop once a terminal event retired the handle. `Seek` is only
+  called after `Start` returned OK, pending or no-change. A `Start` that returns
+  anything else or throws ends that line at once (`Stop`, then `EndUtterance`,
+  `kAborted`); the voice plays on without animation and BFA is not called
+  again for it. `voice_face_clock` logs the `Start` result either way.
+- **Events.** BFA's event thread only copies an event into a process-lifetime
+  slot when it matches the one watched line: utterance, segment 0, actor and
+  handle. It makes no game, log or BFA call. Only `kStarted` is logged as
+  animation (`voice_face_started`). Terminal events seen while the line plays
+  are logged as `voice_face_released`. When both arrive between two checks,
+  both lines are logged, started first. When a line ends it is unwatched, and a
+  newer line watches a new utterance, so a late event never affects a newer
+  voice.
+- **Cleanup.** Every path that releases the active voice calls `Stop` and then
+  `EndUtterance` for that exact handle and utterance, once, so BFA hands the
+  face back. Those paths are natural completion (`kCompleted`), cancellation,
+  menu, load or context change, replacement by a newer voice, a worker-forced
+  settle, a failed state check and an exception cleanup (`kAborted`). A start
+  that fails after Prepare ends the line the same way. Each progressive line is
+  its own utterance, so the face is handed back between lines.
+- **Independence.** BFA calls and their log lines never throw into the voice
+  code. `BFA_API.h` makes no no-throw promise, so each Prepare, Start, Seek,
+  Stop and EndUtterance call is contained; a failed `Stop` still leads to
+  `EndUtterance`. A BFA absence, decline or failure never changes playback, `spoken`,
+  `not_spoken`, the deadline, output or capture holds, or report delivery.
+
 ## Engine unknowns (not verified in game)
 
 - Whether `GenerateFromPath` expects a path relative to `Data\` (assumed:
@@ -233,4 +301,7 @@ regressions. The probe's `--hash-file <path>` prints the production
 and fence code needs the engine and is covered by review only.
 
 No Skyrim run, audio capture or pixel proof exists. Engine playback is
-unproven, and NPC lip sync is not implemented.
+unproven. BFA mouth animation exists in source only. No test has shown BFA
+discovery, Prepare/Start/Seek/Stop/EndUtterance, event delivery, sync quality
+or face hand-back in Skyrim AE 1.6.1170 with BFA installed. No probe covers
+`FacialAnimation`, because it needs the game and BFA.

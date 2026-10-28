@@ -12,6 +12,7 @@
 #include <exception>
 #include <fstream>
 #include <system_error>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -434,6 +435,18 @@ namespace chim {
         return memberDuration;
     }
 
+    // Voice worker: stores the verified bytes; the caller checked them and the job's eligibility.
+    void VoiceTicket::keepFacialAudio(std::string argAudio) {
+        std::lock_guard lock(memberMutex);
+        memberFacialAudio = std::move(argAudio);
+    }
+
+    // Takes the kept bytes once; the ticket keeps none afterwards.
+    std::string VoiceTicket::takeFacialAudio() {
+        std::lock_guard lock(memberMutex);
+        return std::exchange(memberFacialAudio, std::string());
+    }
+
     // Settles the ticket once. Spoken is accepted only when nobody cancelled and playback was
     // observed; otherwise the cancellation reason, a valid argReason or playback_failed is kept.
     bool VoiceTicket::finish(bool argSpoken, std::string argReason) {
@@ -682,6 +695,12 @@ namespace chim {
             } catch (...) {
                 error = std::current_exception();
             }
+            try {
+                // Audio kept for a start task that never ran is not held while reporting.
+                ticket->takeFacialAudio();
+            } catch (...) {
+                // Not taken: the bytes are released with the ticket instead.
+            }
             const auto& speechId = ticket->job().speech.speechId;
             if (error) {
                 memberLog.writeFailure("voice_worker_error", "speech_id=", speechId, error);
@@ -819,6 +838,15 @@ namespace chim {
                 argTicket->setDuration(std::chrono::milliseconds(wav.durationMs));
                 memberLog.write("voice_audio_ready", fields + " bytes=" + std::to_string(body.size()) + " channels=" + std::to_string(wav.channels) +
                                                     " sample_rate=" + std::to_string(wav.sampleRate) + " duration_ms=" + std::to_string(wav.durationMs));
+                // Only exact all-dialogue audio may be animated; its verified bytes move to the
+                // ticket for the start task, every other body is freed before playback.
+                if (job.spokenAllDialogue) {
+                    try {
+                        argTicket->keepFacialAudio(std::move(body));
+                    } catch (...) {
+                        // Not kept: the line still plays, only without animation.
+                    }
+                }
                 body.clear();
                 body.shrink_to_fit();
                 if (!argTicket->cancelReason().empty()) {

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "context.h"
+#include "features/voice/FacialAnimation.h"
 #include "features/voice/VoiceTurnOwner.h"
 #include "skyrim/GameState.h"
 #include "transport.h"
@@ -32,6 +33,9 @@ namespace chim {
     // game thread. "spoken" is reported only after IsPlaying() was observed
     // true, later no longer playing, with no stop of ours and with observed
     // playback covering the file's duration (see chim::classifyVoice).
+    // Optional mouth animation (FacialAnimation) follows the same line: it is
+    // prepared only for all-dialogue audio, never changes the audio or its
+    // receipt, and is ended whenever this line leaves the active slot.
     class GameVoice {
     public:
         // Where VoicePlayer writes the audio files and the engine resource path that names them.
@@ -116,6 +120,8 @@ namespace chim {
             // True once our Stop ran or playback ended on its own, so a cleanup that runs
             // again after a later step threw never stops this handle a second time.
             bool                                  stopped = false;
+            // The BFA line of this voice; empty when none was accepted. Ended once with the voice.
+            FacialLine                            facial{};
         };
 
         // Ended tickets kept while their game-thread task could not be queued.
@@ -130,6 +136,10 @@ namespace chim {
 
         // Game thread: settles and releases the active voice, stopping its handle.
         void endActive(const char* argReason);
+
+        // Game thread, from a state check that still sees the voice playing: drives the BFA clock
+        // from the observed playback and logs newly observed BFA events. Never affects the audio.
+        void followFacial(ActiveVoice& argVoice, std::chrono::steady_clock::time_point argNow) noexcept;
 
         // Game thread: the start task of one ticket.
         void startTicket(const std::shared_ptr<VoiceTicket>& argTicket);
