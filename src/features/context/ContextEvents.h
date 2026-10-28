@@ -22,9 +22,6 @@ namespace chim {
         static constexpr auto EVENT_PATH = "/api/v1/context/event";
         // Longest dialogue line sent; the request body limit is 64 KB.
         static constexpr std::size_t MAX_TEXT_LENGTH = 4000;
-        // Value of SubtitleInfo::pad04 that the plugin will set on subtitles it shows for its own AI
-        // lines, so they are not reported back as ambient dialogue.
-        static constexpr std::uint32_t AI_SUBTITLE_MARK = 0xABCD;
 
         // The player entered argLocation. Sends a location event with its name, rid and the cell.
         static void onPlayerLocationChanged(RE::BGSLocation* argLocation);

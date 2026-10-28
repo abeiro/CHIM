@@ -1,6 +1,7 @@
 # Speech: AudioManager and SpeakerManager
 
-Status: proposal, 2026-10-28. Nothing implemented yet. Source studied: the CHIM 3 plugin in
+Status: phases 1 and 2 implemented 2026-10-28 (builds; not tested in game). Lines are spoken through
+`SpeakerManager::say()`; nothing calls it until the server's `dialogue.response` is wired in. Source studied: the CHIM 3 plugin in
 `C:\WorkSpace\HerikaAI\CHIM\CHIM\Plugin` (`AudioManager.*`, ~1,000 lines; `SpeakManager.*`, ~4,900 lines).
 
 ## What the old code does
@@ -57,7 +58,8 @@ src/features/speech/
   SpeakerManager    Singleton. Queue of SpeechLine; plays one line at a time on its worker.
   LipSync           Text -> viseme segments, intensity curve (flat/VR profile), frame writes
                     through an SKSE task.
-  SpeechSpatial     Game-thread snapshot of speaker/listener positions and heading each tick;
+  (spatial)         Game-thread snapshot of speaker/listener positions and heading each tick,
+                    kept inside SpeakerManager (tickOnGameThread, placementFor) as it is small;
                     VR uses the HMD. Navmesh/door muffling comes later (see phases).
 src/skyrim/
   Subtitles         Forced subtitle with the AI mark (already read by ContextEvents).
@@ -84,18 +86,18 @@ Papyrus `FakeDialogue` (needs our own scripts), BFA (can be added behind LipSync
 |---|---|---|
 | `[Audio] Volume` | `_sound_volume` | 100 (percent, up to 500) |
 | `[Audio] HeadVoiceVolume` | `_head_voice_volume` (narrator/player) | 100 |
-| `[Audio] Spatial` | `_enable_3d_audio_playback` | 1 |
-| `[Audio] ForceMono` | `_force_mono` | 0 |
+| `[Audio] Spatial` | `_force_mono`, inverted (1 = positioned at the speaker, 0 = centred) | 1 |
 | `[Audio] CameraHeading` | `_camera_based_audio` | 0 |
 | `[Audio] InvertHeading` | `_invertheadingstate` | 0 |
 | `[Audio] DistanceScaler` | `_sound_ds` | 2.0 |
-| `[Audio] LegacyDistanceScaler` | `_curve_legacy_distance` (0 = no attenuation) | 1.0 |
-| `[Audio] DropoffInside` / `DropoffOutside` | `_playback_dropoff_inside/outside` (percent) | 70 / 70 |
 | `[Audio] PauseWithMenus` | `_pause_dialogue_when_menu_open` | 0 |
 | `[Audio] PreClip` / `PostClip` | `_sound_preclip` / `_sound_postclip` (seconds) | 0.1 / 0.1 |
 | `[LipSync] Resolution` | `_lip_res` (µs between frames) | 500 |
 | `[LipSync] Intensity` | `_lip_int` | 1.0 |
-| `[LipSync] BetterFacialAnimations` | `_bfa_dialogue` | 0 |
+
+Left for phase 3: `_enable_3d_audio_playback` (navmesh, door and line-of-sight muffling),
+`_playback_dropoff_inside/outside` (70 / 70), `_curve_legacy_distance` (merged into DistanceScaler: 0 = no
+attenuation) and `_bfa_dialogue`.
 
 ## Phases
 
@@ -104,11 +106,16 @@ Papyrus `FakeDialogue` (needs our own scripts), BFA (can be added behind LipSync
 3. Spatial muffling (navmesh, doors, line of sight) and BFA.
 4. Hook into the server's dialogue flow once its contract for speech exists.
 
-## Open questions
+## Answers (2026-10-28)
 
-1. **How does the new server deliver a spoken line?** The old plugin fetched
-   `soundcache/<md5>.wav` by text hash. Is there a new contract (message on the WebSocket with an audio
-   URL or ID, utterance ID, speaker rid, expression, listener)? SpeakerManager's input depends on it.
+1. Audio is downloaded from `ApiUrl` + `/cache/audio/<path>`; the path comes in `dialogue.response`.
+2. Vanilla voice muting (`NullVoiceType`) waits for the new plugin file; left as a comment in
+   `SpeakerManager::beginOnGameThread`.
+3. Head tracking and talking animation (Papyrus `FakeDialogue`) are left for later, with a comment there.
+
+## Former open questions
+
+1. How does the new server deliver a spoken line? (answered above)
 2. **Vanilla voice muting** used `NullVoiceType`, a form from the CHIM ESP. Will the new mod ship an ESP
    with it, or should the plugin silence the vanilla line another way?
 3. **Head tracking/animation** went through `AIAgentAIMind` Papyrus. Keep that for later with new scripts?

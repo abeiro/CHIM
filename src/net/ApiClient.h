@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -47,6 +48,12 @@ namespace chim {
         // Queues a JSON POST to argPath, which starts with "/api/v1/". Safe from any thread. Returns
         // false when the client is not running or the queue is full; argCallback is then not called.
         bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr);
+
+        // Downloads argPath (relative to the API base, such as "/cache/audio/x.wav") and returns its
+        // bytes, or nothing when the request fails or answers anything but 200. Blocks for up to the
+        // timeouts, so call it from a worker thread, never the game thread. It does not use the
+        // request queue: a download never delays or reorders the queued POSTs.
+        std::optional<std::string> fetch(const std::string& argPath) const;
 
     private:
         struct Request {

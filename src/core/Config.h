@@ -30,6 +30,26 @@ namespace chim {
         // about 70 per metre) is not reported.
         float listenDistance = DEFAULT_LISTEN_DISTANCE;
 
+        // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
+        struct Audio {
+            float volume = 100.0f;           // Volume, percent (old _sound_volume)
+            float headVoiceVolume = 100.0f;  // HeadVoiceVolume: narrator and player lines (old _head_voice_volume)
+            bool  spatial = true;            // Spatial: position the voice at the speaker; 0 plays it centred (old _force_mono, inverted)
+            bool  cameraHeading = false;     // CameraHeading: turn with the camera, not the body (old _camera_based_audio)
+            bool  invertHeading = false;     // InvertHeading: swap left and right (old _invertheadingstate)
+            float distanceScaler = 2.0f;     // DistanceScaler: X3DAudio distance curve, 0 = no attenuation (old _sound_ds)
+            bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
+            float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
+            float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
+        } audio;
+
+        // [LipSync]: mouth animation while a line plays.
+        struct LipSync {
+            float resolutionMicroseconds = 500.0f;  // Resolution: time between mouth updates (old _lip_res)
+            float intensity = 1.0f;                 // Intensity: mouth movement strength (old _lip_int)
+            // BetterFacialAnimations (old _bfa_dialogue) is not supported yet.
+        } lipSync;
+
         // Returns the shared settings. They hold defaults until load() runs.
         static Config& get();
 
@@ -43,6 +63,12 @@ namespace chim {
 
         // Splits a comma-separated value into trimmed, non-empty items.
         static std::vector<std::string> list(const std::string& argText);
+
+        // Stores argValue in argTarget when it is a number within [argMin, argMax]; logs it otherwise.
+        static void number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget);
+
+        // Reads an on/off value.
+        static bool flag(const std::string& argValue);
 
         // ASCII lower-case copy, used for case-insensitive section and key names.
         static std::string lower(std::string argText);

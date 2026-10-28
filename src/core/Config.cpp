@@ -51,19 +51,57 @@ namespace chim {
             } else if (section == "npcs" && key == "races") {
                 config.npcRaces = list(value);
             } else if (section == "context" && key == "listendistance") {
-                // A value that is not a positive number keeps the default.
-                try {
-                    const auto distance = std::stof(value);
-                    if (distance > 0) {
-                        config.listenDistance = distance;
-                    }
-                } catch (const std::exception&) {
-                    spdlog::warn("config_ignored key=ListenDistance value={}", value);
-                }
+                number(key, value, 1.0f, 100000.0f, config.listenDistance);
+            } else if (section == "audio" && key == "volume") {
+                number(key, value, 0.0f, 500.0f, config.audio.volume);
+            } else if (section == "audio" && key == "headvoicevolume") {
+                number(key, value, 0.0f, 500.0f, config.audio.headVoiceVolume);
+            } else if (section == "audio" && key == "spatial") {
+                config.audio.spatial = flag(value);
+            } else if (section == "audio" && key == "cameraheading") {
+                config.audio.cameraHeading = flag(value);
+            } else if (section == "audio" && key == "invertheading") {
+                config.audio.invertHeading = flag(value);
+            } else if (section == "audio" && key == "distancescaler") {
+                number(key, value, 0.0f, 100.0f, config.audio.distanceScaler);
+            } else if (section == "audio" && key == "pausewithmenus") {
+                config.audio.pauseWithMenus = flag(value);
+            } else if (section == "audio" && key == "preclip") {
+                number(key, value, 0.0f, 2.0f, config.audio.preClip);
+            } else if (section == "audio" && key == "postclip") {
+                number(key, value, 0.0f, 2.0f, config.audio.postClip);
+            } else if (section == "lipsync" && key == "resolution") {
+                number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
+            } else if (section == "lipsync" && key == "intensity") {
+                number(key, value, 0.0f, 5.0f, config.lipSync.intensity);
             }
         }
         spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} listen_distance={}", argPath.string(), config.apiUrl, config.socketUrl,
             fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.listenDistance);
+        spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
+                     "pre_clip={} post_clip={} lip_resolution_us={} lip_intensity={}",
+            config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
+            config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip, config.lipSync.resolutionMicroseconds,
+            config.lipSync.intensity);
+    }
+
+    void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {
+        // A value that is not a number, or is outside [argMin, argMax], keeps the default and is logged.
+        try {
+            const auto parsed = std::stof(argValue);
+            if (parsed >= argMin && parsed <= argMax) {
+                argTarget = parsed;
+                return;
+            }
+        } catch (const std::exception&) {
+        }
+        spdlog::warn("config_ignored key={} value={} allowed={}..{}", argKey, argValue, argMin, argMax);
+    }
+
+    bool Config::flag(const std::string& argValue) {
+        // 1, true, yes and on (any case) are true; everything else is false.
+        const auto text = lower(argValue);
+        return text == "1" || text == "true" || text == "yes" || text == "on";
     }
 
     std::string Config::trim(const std::string& argText) {

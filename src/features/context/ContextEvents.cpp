@@ -8,6 +8,7 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "skyrim/Subtitles.h"
 
 #include <chrono>
 #include <string>
@@ -141,7 +142,7 @@ namespace chim {
         for (const auto& line : lines) {
             const auto reference = line.speaker.get();
             auto*      speaker = reference ? reference->As<RE::Actor>() : nullptr;
-            if (!speaker || line.text.empty() || speaker->IsPlayerRef() || line.mark == AI_SUBTITLE_MARK) {
+            if (!speaker || line.text.empty() || speaker->IsPlayerRef() || line.mark == Subtitles::AI_SUBTITLE_MARK) {
                 continue;
             }
             auto key = ReferenceResolver::toRid(speaker->GetFormID()) + "|" + line.text;

@@ -1,0 +1,222 @@
+// AudioManager implementation. Every XAudio2 and X3DAudio call happens in run(), on the audio
+// thread, so the old plugin's voice mutex and its try_lock workarounds are not needed.
+
+#include "audio/AudioManager.h"
+
+#include <spdlog/spdlog.h>
+
+#include <objbase.h>
+#include <x3daudio.h>
+#include <xaudio2.h>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace chim {
+    AudioManager& AudioManager::get() {
+        // Heap allocated and never deleted, so no destructor joins the thread at process exit.
+        static auto* instance = new AudioManager();
+        return *instance;
+    }
+
+    bool AudioManager::start(float argDistanceScaler) {
+        // Only stores settings and starts the thread; the device is opened on the thread itself.
+        std::lock_guard lock(mutex);
+        if (started) {
+            return true;
+        }
+        distanceScaler = argDistanceScaler;
+        try {
+            worker = std::thread(&AudioManager::run, this);
+        } catch (const std::system_error& argError) {
+            spdlog::error("audio_disabled reason=thread_start_failed code={}", argError.code().value());
+            return false;
+        }
+        started = true;
+        return true;
+    }
+
+    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume) {
+        // A new line ID tells the audio thread to drop the old voice and build a new one.
+        std::lock_guard lock(mutex);
+        desired.wav = std::move(argWav);
+        desired.lineId = nextLineId++;
+        desired.paused = false;
+        desired.volume = std::clamp(argVolume, 0.0f, MAX_VOLUME);
+        desired.placement = {};
+        desired.placementChanged = true;
+        wakeUp.notify_one();
+        return desired.lineId;
+    }
+
+    void AudioManager::stop() {
+        // An empty line with a new ID releases the voice.
+        std::lock_guard lock(mutex);
+        desired.wav.reset();
+        desired.lineId = nextLineId++;
+        wakeUp.notify_one();
+    }
+
+    void AudioManager::setPaused(bool argPaused) {
+        // Applied on the next tick.
+        std::lock_guard lock(mutex);
+        desired.paused = argPaused;
+        wakeUp.notify_one();
+    }
+
+    void AudioManager::setVolume(float argVolume) {
+        // Applied on the next tick, after the fade-in if one is running.
+        std::lock_guard lock(mutex);
+        desired.volume = std::clamp(argVolume, 0.0f, MAX_VOLUME);
+    }
+
+    void AudioManager::setPlacement(const AudioPlacement& argPlacement) {
+        // Only the latest placement matters, so it replaces any one not applied yet.
+        std::lock_guard lock(mutex);
+        desired.placement = argPlacement;
+        desired.placementChanged = true;
+    }
+
+    void AudioManager::run() {
+        // Opens the device, then loops for the whole process: copy the desired state, rebuild the
+        // voice when the line changes, apply pause, volume (with fade-in) and position, and publish
+        // the elapsed time. Without a device the loop still runs and reports nothing playing.
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        IXAudio2*               engine = nullptr;
+        IXAudio2MasteringVoice* master = nullptr;
+        if (FAILED(com) || FAILED(XAudio2Create(&engine)) || FAILED(engine->CreateMasteringVoice(&master))) {
+            spdlog::error("audio_disabled reason=xaudio2_init_failed");
+            master = nullptr;
+        }
+
+        X3DAUDIO_HANDLE      positioner{};
+        XAUDIO2_VOICE_DETAILS masterDetails{};
+        std::vector<float>    matrix;
+        if (master) {
+            DWORD channelMask = 0;
+            master->GetVoiceDetails(&masterDetails);
+            master->GetChannelMask(&channelMask);
+            X3DAudioInitialize(channelMask, X3DAUDIO_SPEED_OF_SOUND, positioner);
+            matrix.resize(masterDetails.InputChannels);
+            spdlog::info("audio_started output_channels={} channel_mask={:08X}", masterDetails.InputChannels, channelMask);
+        }
+
+        // Listener and emitter orientation as in the old plugin, whose heading maths SpeakerManager keeps.
+        X3DAUDIO_LISTENER listener{};
+        listener.OrientFront = {0.0f, -1.0f, 0.0f};
+        listener.OrientTop = {0.0f, 0.0f, 1.0f};
+        X3DAUDIO_EMITTER emitter{};
+        emitter.ChannelCount = 1;
+        emitter.OrientFront = {0.0f, 1.0f, 0.0f};
+        emitter.OrientTop = {0.0f, 0.0f, 1.0f};
+        emitter.InnerRadiusAngle = X3DAUDIO_PI / 4.0f;
+        emitter.CurveDistanceScaler = distanceScaler > 0 ? distanceScaler : 1.0f;
+
+        IXAudio2SourceVoice*           voice = nullptr;
+        std::shared_ptr<const WavData> voiceWav;
+        std::uint64_t                  voiceId = 0;
+        bool                           voicePaused = false;
+        float                          appliedVolume = -1.0f;
+        auto                           voiceStarted = std::chrono::steady_clock::now();
+        const auto release = [&]() {
+            if (voice) {
+                voice->Stop(0);
+                voice->DestroyVoice();
+                voice = nullptr;
+            }
+            voiceWav.reset();
+            playing = 0;
+        };
+
+        while (true) {
+            Desired wanted;
+            {
+                std::unique_lock lock(mutex);
+                wakeUp.wait_for(lock, AUDIO_TICK);
+                wanted = desired;
+                desired.placementChanged = false;
+            }
+
+            if (wanted.lineId != voiceId) {
+                release();
+                voiceId = wanted.lineId;
+                if (master && wanted.wav) {
+                    const auto& format = wanted.wav->format();
+                    WAVEFORMATEX header{};
+                    std::copy_n(format.data(), std::min(format.size(), sizeof(WAVEFORMATEX)), reinterpret_cast<std::uint8_t*>(&header));
+                    const auto* waveFormat = format.size() >= sizeof(WAVEFORMATEX) ? reinterpret_cast<const WAVEFORMATEX*>(format.data()) : &header;
+                    if (format.size() < sizeof(WAVEFORMATEX)) {
+                        header.cbSize = 0;
+                    }
+                    XAUDIO2_BUFFER buffer{};
+                    buffer.AudioBytes = static_cast<UINT32>(wanted.wav->sampleBytes());
+                    buffer.pAudioData = wanted.wav->samples();
+                    buffer.Flags = XAUDIO2_END_OF_STREAM;
+                    if (SUCCEEDED(engine->CreateSourceVoice(&voice, waveFormat)) && SUCCEEDED(voice->SubmitSourceBuffer(&buffer)) &&
+                        SUCCEEDED(voice->SetVolume(0.0f)) && SUCCEEDED(voice->Start(0))) {
+                        voiceWav = wanted.wav;
+                        voicePaused = false;
+                        appliedVolume = 0.0f;
+                        voiceStarted = std::chrono::steady_clock::now();
+                        wanted.placementChanged = true;
+                        playing = voiceId;
+                        elapsed = 0.0;
+                    } else {
+                        spdlog::error("audio_play_failed line={} channels={} rate={}", voiceId, wanted.wav->channels(), wanted.wav->sampleRate());
+                        release();
+                    }
+                }
+            }
+            if (!voice) {
+                continue;
+            }
+
+            if (wanted.paused != voicePaused) {
+                voicePaused = wanted.paused;
+                voicePaused ? voice->Stop(XAUDIO2_PLAY_TAILS) : voice->Start(0);
+                // The fade-in restarts after a pause, so resuming does not click either.
+                voiceStarted = std::chrono::steady_clock::now();
+            }
+
+            const auto  sinceStart = std::chrono::steady_clock::now() - voiceStarted;
+            const float fade = std::min(1.0f, std::chrono::duration<float>(sinceStart).count() / std::chrono::duration<float>(FADE_IN).count());
+            const float volume = wanted.volume * fade;
+            if (std::abs(volume - appliedVolume) > 0.01f) {
+                voice->SetVolume(volume);
+                appliedVolume = volume;
+            }
+
+            // Only mono voices are positioned; other layouts keep XAudio2's default mix.
+            if (wanted.placementChanged && voiceWav->channels() == 1 && !matrix.empty()) {
+                const auto& place = wanted.placement;
+                emitter.Position = place.centered ? X3DAUDIO_VECTOR{0, 0, 0}
+                                                  : X3DAUDIO_VECTOR{place.x / UNITS_PER_METRE, place.y / UNITS_PER_METRE, place.z / UNITS_PER_METRE};
+                X3DAUDIO_DSP_SETTINGS dsp{};
+                dsp.SrcChannelCount = 1;
+                dsp.DstChannelCount = masterDetails.InputChannels;
+                dsp.pMatrixCoefficients = matrix.data();
+                X3DAudioCalculate(positioner, &listener, &emitter, X3DAUDIO_CALCULATE_MATRIX, &dsp);
+                if (distanceScaler <= 0) {
+                    // No distance attenuation: keep the direction, scale the loudest channel back to 1.
+                    const float loudest = *std::max_element(matrix.begin(), matrix.end());
+                    if (loudest > 0.0001f) {
+                        for (auto& coefficient : matrix) {
+                            coefficient /= loudest;
+                        }
+                    }
+                }
+                voice->SetOutputMatrix(master, 1, masterDetails.InputChannels, matrix.data());
+            }
+
+            XAUDIO2_VOICE_STATE state{};
+            voice->GetState(&state);
+            if (state.BuffersQueued == 0) {
+                elapsed = voiceWav->durationSeconds();
+                release();
+            } else {
+                elapsed = static_cast<double>(state.SamplesPlayed) / voiceWav->sampleRate();
+            }
+        }
+    }
+}

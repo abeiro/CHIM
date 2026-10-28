@@ -5,6 +5,7 @@
 #include "core/Config.h"
 #include "core/Log.h"
 #include "features/saves/SaveState.h"
+#include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/GameEvents.h"
@@ -28,6 +29,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::SaveState::install();
     chim::GameEvents::start();
     // Without the socket the plugin still loads; it only stops receiving server messages.
+    // AI voice lines: AudioManager (its own thread, XAudio2) and the SpeakerManager worker.
+    chim::SpeakerManager::get().start();
     chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected);
     return true;
 }

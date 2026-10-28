@@ -74,6 +74,19 @@ target_compile_definitions(
 )
 target_compile_options(chim_net PRIVATE /utf-8 /permissive- /W4)
 
+# Voice playback (XAudio2 and X3DAudio) and WAV parsing. Separate for the same reason as
+# chim_net: XAudio2 needs Windows 10 headers. No CommonLibSSE or game dependency.
+add_library(
+	chim_audio STATIC
+	src/audio/AudioManager.cpp src/audio/AudioManager.h
+	src/audio/WavData.cpp src/audio/WavData.h
+)
+target_compile_features(chim_audio PUBLIC cxx_std_23)
+target_include_directories(chim_audio PUBLIC src)
+target_link_libraries(chim_audio PRIVATE spdlog::spdlog xaudio2 ole32)
+target_compile_definitions(chim_audio PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_audio PRIVATE /utf-8 /permissive- /W4)
+
 # add_commonlibsse_plugin generates the SKSE plugin declaration (name and version).
 add_commonlibsse_plugin(
 	chim
@@ -88,17 +101,20 @@ add_commonlibsse_plugin(
 		src/core/Uuid.h
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
 		src/skyrim/TopicInfoEvent.h
+		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
+		src/features/speech/LipSync.cpp src/features/speech/LipSync.h
+		src/features/speech/SpeakerManager.cpp src/features/speech/SpeakerManager.h
 )
 # CommonLibSSE-NG headers and the generated plugin declaration rely on a
 # plugin precompiled header being present in every translation unit.
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
 target_include_directories(chim PRIVATE src)
-target_link_libraries(chim PRIVATE chim_net)
+target_link_libraries(chim PRIVATE chim_net chim_audio)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 

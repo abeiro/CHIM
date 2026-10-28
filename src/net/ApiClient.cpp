@@ -114,4 +114,26 @@ namespace chim {
         }
         return response;
     }
+
+    std::optional<std::string> ApiClient::fetch(const std::string& argPath) const {
+        // hostAndPort and pathPrefix are written once by start() before any worker runs, so reading
+        // them here needs no lock. Each call opens its own connection.
+        if (hostAndPort.empty()) {
+            spdlog::warn("api_fetch_refused reason=not_running path={}", argPath);
+            return std::nullopt;
+        }
+        httplib::Client client(hostAndPort);
+        client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
+        client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
+        const auto result = client.Get(pathPrefix + argPath);
+        if (!result) {
+            spdlog::warn("api_fetch_failed path={} error={}", argPath, httplib::to_string(result.error()));
+            return std::nullopt;
+        }
+        if (result->status != 200) {
+            spdlog::warn("api_fetch_failed path={} status={}", argPath, result->status);
+            return std::nullopt;
+        }
+        return std::move(result->body);
+    }
 }

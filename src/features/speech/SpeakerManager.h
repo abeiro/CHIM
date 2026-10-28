@@ -1,0 +1,120 @@
+// Makes NPCs speak the server's AI lines: downloads the line's audio, plays it through
+// AudioManager at the speaker's position, shows the subtitle, applies the expression and moves
+// the mouth (LipSync). Lines are spoken one at a time, in the order they arrive.
+
+#pragma once
+
+#include "audio/AudioManager.h"
+#include "audio/WavData.h"
+#include "features/speech/LipSync.h"
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace chim {
+    // One line to speak, as the server describes it.
+    struct SpeechLine {
+        // Reference that speaks: an NPC, PLAYER_ID for the player, or NARRATOR_ID for the narrator.
+        RE::FormID  speakerId = NARRATOR_ID;
+        RE::FormID  listenerId = 0;
+        std::string text;
+        // Latin-alphabet version of text for lip sync, for languages written in other scripts.
+        std::string phonetic;
+        // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.
+        std::string audioPath;
+        // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
+        std::string expression;
+        std::string utteranceId;
+        // Extra loudness for the line, such as 1.3 for shouting.
+        float       volumeBoost = 1.0f;
+
+        static constexpr RE::FormID PLAYER_ID = 0x14;
+        static constexpr RE::FormID NARRATOR_ID = 0;
+    };
+
+    // Single shared speaker with its own worker thread. The worker never touches game objects: it
+    // reads them through SKSE tasks, which also write the mouth frames.
+    class SpeakerManager {
+    public:
+        static constexpr std::size_t MAX_QUEUED_LINES = 32;
+        static constexpr auto        AUDIO_PATH_PREFIX = "/cache/audio/";
+        // Longest wait for a game-thread task (loading screens can hold tasks back).
+        static constexpr auto        GAME_THREAD_TIMEOUT = std::chrono::seconds(3);
+        // Silence after the line's end before the next line starts, as the old plugin did.
+        static constexpr double      TRAILING_SECONDS = 0.10;
+
+        // Returns the shared speaker. It lives for the whole process and is never destroyed.
+        static SpeakerManager& get();
+
+        // Starts the worker. Returns false, and logs why, when the thread cannot be created.
+        bool start();
+
+        // Queues argLine (any thread). Returns false when the queue is full or the worker is not running.
+        bool say(SpeechLine argLine);
+
+        // Drops every queued line and ends the one being spoken (any thread).
+        void stopAll();
+
+    private:
+        // What the game thread reports on each tick about the speaker and the listener.
+        struct Snapshot {
+            bool  speakerGone = false;
+            bool  gamePaused = false;
+            float speakerX = 0, speakerY = 0, speakerZ = 0;
+            float listenerX = 0, listenerY = 0, listenerZ = 0;
+            float heading = 0;
+        };
+
+        // State shared between the worker and its game-thread tasks. Held by shared_ptr, so a task
+        // that runs after the line ended still writes to valid memory.
+        struct TickState {
+            std::mutex        mutex;
+            Snapshot          snapshot;
+            bool              hasSnapshot = false;
+            std::atomic<bool> taskPending{false};
+        };
+
+        SpeakerManager() = default;
+
+        // Worker loop: takes the next line and speaks it, for the whole process.
+        void run();
+
+        // Speaks one line from start to end (worker thread).
+        void speak(const SpeechLine& argLine);
+
+        // Downloads and parses the line's WAV, or returns nullptr for a text-only or failed line.
+        std::shared_ptr<const WavData> download(const SpeechLine& argLine) const;
+
+        // Game thread: shows the subtitle and applies the expression. Returns false when the speaker is
+        // not loaded or is dead, so the line is skipped.
+        static bool beginOnGameThread(const SpeechLine& argLine);
+
+        // Game thread: writes argFrame to the speaker's face (when argMoveMouth) and reads a snapshot.
+        static Snapshot tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame);
+
+        // Speaker position relative to the listener, turned by the listener's heading.
+        static AudioPlacement placementFor(const Snapshot& argSnapshot);
+
+        // Reading time for a line without audio, from its words and punctuation (old plugin's estimate).
+        static double estimateSeconds(const std::string& argText);
+
+        // Runs argWork on the game thread and waits for it, up to GAME_THREAD_TIMEOUT. Returns false on
+        // timeout or when SKSE has no task interface.
+        static bool runOnGameThread(std::function<void()> argWork);
+
+        std::mutex              mutex;
+        std::condition_variable wakeUp;
+        std::deque<SpeechLine>  queue;
+        std::thread             worker;
+        bool                    running = false;
+        // Incremented by stopAll(); the line being spoken stops when it changes.
+        std::atomic<std::uint64_t> stopGeneration{0};
+    };
+}
