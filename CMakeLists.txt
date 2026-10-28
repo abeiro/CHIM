@@ -1,5 +1,29 @@
 cmake_minimum_required(VERSION 3.24)
 
+# chim.dll must link spdlog and fmt statically. A dynamic or unspecified vcpkg
+# triplet yields a plugin importing spdlog.dll and fmt.dll, which the mod does
+# not ship, so Skyrim fails to load it. Checked before project() so the vcpkg
+# toolchain never installs unsupported manifest dependencies. The fallback
+# mirrors the CHIM_BUILD_PLUGIN default below on a Windows host.
+if(DEFINED CHIM_BUILD_PLUGIN)
+	set(chimPluginRequested ${CHIM_BUILD_PLUGIN})
+else()
+	set(chimPluginRequested ${CMAKE_HOST_WIN32})
+endif()
+if(chimPluginRequested AND NOT VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-static-md")
+	if(DEFINED VCPKG_TARGET_TRIPLET)
+		set(chimTripletDescription "\"${VCPKG_TARGET_TRIPLET}\"")
+	else()
+		set(chimTripletDescription "unspecified")
+	endif()
+	message(
+		FATAL_ERROR
+		"chim.dll requires -DVCPKG_TARGET_TRIPLET=x64-windows-static-md (got ${chimTripletDescription}). "
+		"Other triplets make chim.dll import spdlog.dll/fmt.dll, which are not shipped. "
+		"Use a fresh build directory, or pass -DCHIM_BUILD_PLUGIN=OFF for a chim_probe-only build."
+	)
+endif()
+
 project(CHIM VERSION 0.1.0 LANGUAGES CXX)
 
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
