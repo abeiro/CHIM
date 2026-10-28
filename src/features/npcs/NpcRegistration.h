@@ -34,15 +34,15 @@ namespace chim {
         // while disconnected is never delivered later.
         static void sendUnfinished();
 
+        // True when argActor is a kind of actor the plugin manages, by the [Npcs] keyword and race
+        // lists in chim.ini (game thread).
+        static bool isAllowedKind(RE::Actor* argActor);
+
     private:
         // Reads the fields npc.add needs from argActor (game thread). Returns nothing for the player,
         // dead or nameless actors, and actors created at run time (FF prefix), which have no
         // plugin and would only be rejected.
         static std::optional<Agent> readActor(RE::Actor* argActor);
-
-        // True when argActor is a kind of actor the plugin manages, by the [Npcs] keyword and race
-        // lists in chim.ini (game thread).
-        static bool isAllowedKind(RE::Actor* argActor);
 
         // Queues npc.add for argAgent and records SENT, or UNSENT again when it cannot be sent.
         static void send(const Agent& argAgent);

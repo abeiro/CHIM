@@ -3,6 +3,7 @@
 #include "features/npcs/NpcRegistration.h"
 
 #include "core/Config.h"
+#include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "net/ApiClient.h"
@@ -13,19 +14,6 @@
 
 namespace chim {
     namespace {
-        // Cuts argText to at most argLimit bytes without splitting a UTF-8 character.
-        std::string limit(std::string argText, std::size_t argLimit) {
-            if (argText.size() <= argLimit) {
-                return argText;
-            }
-            auto end = argLimit;
-            while (end > 0 && (static_cast<unsigned char>(argText[end]) & 0xC0) == 0x80) {
-                --end;
-            }
-            argText.resize(end);
-            return argText;
-        }
-
         // Returns a string field of argObject, or an empty string when it is missing or not text.
         std::string text(const nlohmann::json& argObject, const char* argKey) {
             const auto found = argObject.find(argKey);
@@ -123,13 +111,13 @@ namespace chim {
         agent.rid = ReferenceResolver::toRid(formId);
         agent.baseRid = ReferenceResolver::toRid(base->GetFormID());
         agent.plugin = plugin;
-        agent.name = limit(name, MAX_NAME_LENGTH);
+        agent.name = Text::limit(name, MAX_NAME_LENGTH);
         if (const auto* race = argActor->GetRace()) {
-            agent.race = limit(race->GetFormEditorID(), MAX_DETAIL_LENGTH);
+            agent.race = Text::limit(race->GetFormEditorID(), MAX_DETAIL_LENGTH);
         }
         agent.gender = base->GetSex() == RE::SEX::kFemale ? "female" : "male";
         if (base->npcClass) {
-            agent.className = limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
+            agent.className = Text::limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
         }
         return agent;
     }

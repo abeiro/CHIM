@@ -1,0 +1,166 @@
+// Context events. See ContextEvents.h.
+
+#include "features/context/ContextEvents.h"
+
+#include "core/Text.h"
+#include "features/npcs/NpcRegistration.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
+
+#include <chrono>
+#include <string>
+#include <vector>
+
+namespace chim {
+    void ContextEvents::onPlayerLocationChanged(RE::BGSLocation* argLocation) {
+        // Leaving every named location (open wilderness) gives no new location, so nothing is sent.
+        const auto name = argLocation ? Text::from(argLocation->GetFullName()) : std::string();
+        if (name.empty()) {
+            return;
+        }
+        nlohmann::json payload = {{"name", name}, {"location_rid", ReferenceResolver::toRid(argLocation->GetFormID())}};
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (const auto* cell = player ? player->GetParentCell() : nullptr) {
+            payload["cell_rid"] = ReferenceResolver::toRid(cell->GetFormID());
+            payload["interior"] = cell->IsInteriorCell();
+        }
+        send("location", {{player, "actor"}}, std::move(payload));
+    }
+
+    void ContextEvents::onTopicInfoBegin(RE::TESObjectREFR* argSpeaker, RE::FormID argTopicInfoId) {
+        // The line text is read through the game's own dialogue data for this speaker, the same text
+        // the subtitles show. The player's own lines and actors the plugin does not manage are skipped.
+        auto* speaker = argSpeaker ? argSpeaker->As<RE::Actor>() : nullptr;
+        auto* topicInfo = RE::TESForm::LookupByID<RE::TESTopicInfo>(argTopicInfoId);
+        if (!speaker || !topicInfo || speaker->IsPlayerRef() || !NpcRegistration::isAllowedKind(speaker)) {
+            return;
+        }
+        std::string line;
+        auto        item = topicInfo->GetDialogueData(speaker);
+        for (const auto* response : item.responses) {
+            const auto part = response ? Text::from(response->text.c_str()) : std::string();
+            if (!part.empty()) {
+                line += line.empty() ? part : " " + part;
+            }
+        }
+        if (line.empty()) {
+            return;
+        }
+        // Registering first (idempotent) lets the npc.add reach the server before the event.
+        NpcRegistration::onActorLoaded(speaker);
+        nlohmann::json payload = {{"text", Text::limit(line, MAX_TEXT_LENGTH)}};
+        if (const auto* topic = topicInfo->parentTopic) {
+            if (const auto topicName = Text::from(topic->GetFullName()); !topicName.empty()) {
+                payload["topic"] = topicName;
+            }
+        }
+        send("ambient_dialogue", {{speaker, "speaker"}}, std::move(payload));
+    }
+
+    void ContextEvents::onWeaponAction(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn) {
+        // A short action identifier for the server plus a plain description for the NPCs.
+        if (!argActor) {
+            return;
+        }
+        const bool isPlayer = argActor->IsPlayerRef();
+        if (!isPlayer && !NpcRegistration::isAllowedKind(argActor)) {
+            return;
+        }
+        const auto actorName = Text::from(argActor->GetDisplayFullName());
+        const auto weaponName = argWeapon ? Text::from(argWeapon->GetName()) : std::string();
+        auto       description = (isPlayer ? std::string("The player") : actorName) + (argDrawn ? " draws " : " sheathes ");
+        description += weaponName.empty() ? std::string(argDrawn ? "a weapon." : "their weapon.") : weaponName + ".";
+
+        nlohmann::json payload = {{"action", argDrawn ? "draw_weapon" : "sheathe_weapon"}, {"description", description}};
+        if (argWeapon) {
+            payload["item_rid"] = ReferenceResolver::toRid(argWeapon->GetFormID());
+            if (!weaponName.empty()) {
+                payload["item_name"] = weaponName;
+            }
+        }
+        if (!isPlayer) {
+            NpcRegistration::onActorLoaded(argActor);
+        }
+        send(isPlayer ? "player.action" : "npc.action", {{argActor, "actor"}}, std::move(payload));
+    }
+
+    std::int64_t ContextEvents::currentGametm() {
+        // Placeholder scale until the server confirms what gametm means: Unix time in milliseconds.
+        const auto now = std::chrono::system_clock::now().time_since_epoch();
+        return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+    }
+
+    void ContextEvents::send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload) {
+        // The server refuses events for a playthrough it does not follow (409), so nothing is sent
+        // while a save is still loading.
+        if (!SaveState::isTimelineReady() || SaveState::playthroughId().empty()) {
+            return;
+        }
+        auto characters = nlohmann::json::array();
+        for (const auto& character : argCharacters) {
+            if (character.actor) {
+                characters.push_back({{"rid", ReferenceResolver::toRid(character.actor->GetFormID())}, {"role", character.role}});
+            }
+        }
+        nlohmann::json body = {{"type", "context.event"}, {"playthrough_id", SaveState::playthroughId()}, {"event_type", argEventType},
+            {"gamets", SaveState::currentGamets()}, {"gametm", currentGametm()}, {"characters_present", std::move(characters)},
+            {"party", party()}, {"payload", std::move(argPayload)}};
+        const std::string eventType = argEventType;
+        if (ApiClient::get().post(EVENT_PATH, std::move(body), onRecorded)) {
+            spdlog::info("context_event_queued event_type={}", eventType);
+        }
+    }
+
+    nlohmann::json ContextEvents::party() {
+        // Followers are player teammates; only actors loaded near the player are visible here, which
+        // is where a follower normally is.
+        auto  members = nlohmann::json::array();
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        if (!processLists) {
+            return members;
+        }
+        for (auto& handle : processLists->highActorHandles) {
+            const auto actor = handle.get();
+            if (actor && !actor->IsPlayerRef() && actor->IsPlayerTeammate()) {
+                members.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}});
+            }
+        }
+        return members;
+    }
+
+    void ContextEvents::onRecorded(const ApiResponse& argResponse) {
+        // The event is stored even when some actors are unknown; registering them afterwards lets
+        // the server link them on its own. Actor lookups must run on the game thread.
+        if (argResponse.status != 200 || !argResponse.body.is_object()) {
+            spdlog::warn("context_event_failed status={} error={} answer={}", argResponse.status, argResponse.error, argResponse.body.dump());
+            return;
+        }
+        spdlog::info("context_event_recorded event_id={} event_type={}", argResponse.body.value("event_id", nlohmann::json()).dump(),
+            argResponse.body.value("event_type", nlohmann::json()).dump());
+
+        std::vector<RE::FormID> unknown;
+        const auto unresolved = argResponse.body.find("unresolved_references");
+        if (unresolved != argResponse.body.end() && unresolved->is_array()) {
+            for (const auto& reference : *unresolved) {
+                const auto rid = reference.is_object() ? reference.value("rid", nlohmann::json()) : nlohmann::json();
+                const auto reason = reference.is_object() ? reference.value("reason", nlohmann::json()) : nlohmann::json();
+                if (rid.is_string() && reason == "unknown_reference") {
+                    try {
+                        unknown.push_back(static_cast<RE::FormID>(std::stoul(rid.get<std::string>(), nullptr, 16)));
+                    } catch (const std::exception&) {
+                        spdlog::warn("context_unresolved_ignored rid={}", rid.dump());
+                    }
+                }
+            }
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (unknown.empty() || !tasks) {
+            return;
+        }
+        tasks->AddTask([unknown]() {
+            for (const auto formId : unknown) {
+                NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId));
+            }
+        });
+    }
+}

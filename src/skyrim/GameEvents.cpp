@@ -3,9 +3,11 @@
 #include "skyrim/GameEvents.h"
 
 #include "core/AgentRegistry.h"
+#include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "skyrim/TopicInfoEvent.h"
 
 namespace chim {
     bool GameEvents::start() {
@@ -99,6 +101,44 @@ namespace chim {
             }
         });
 
-        spdlog::info("script_events_registered count=1");
+        // The player moved into another named location.
+        listen<RE::TESActorLocationChangeEvent>([](const RE::TESActorLocationChangeEvent& argEvent) {
+            if (argEvent.actor && argEvent.actor->IsPlayerRef()) {
+                ContextEvents::onPlayerLocationChanged(argEvent.newLoc);
+            }
+        });
+
+        // An actor started saying a dialogue line (ambient chatter, greetings, combat lines...).
+        listen<RE::TESTopicInfoEvent>([](const RE::TESTopicInfoEvent& argEvent) {
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicBegin) {
+                ContextEvents::onTopicInfoBegin(argEvent.speakerRef.get(), argEvent.topicInfoFormID);
+            }
+        });
+
+        // Weapon draw and sheathe come from SKSE's action events, which the game may send from an
+        // animation thread. Only IDs are copied here; the actor is read later on the game thread.
+        if (auto* actions = SKSE::GetActionEventSource()) {
+            actions->AddEventSink(new CallbackEventSink<SKSE::ActionEvent>([](const SKSE::ActionEvent& argEvent) {
+                const bool drawn = argEvent.type == SKSE::ActionEvent::Type::kEndDraw;
+                if ((!drawn && argEvent.type != SKSE::ActionEvent::Type::kEndSheathe) || !argEvent.actor) {
+                    return;
+                }
+                const auto  actorHandle = argEvent.actor->GetHandle();
+                const auto  weaponId = argEvent.sourceForm ? argEvent.sourceForm->GetFormID() : 0;
+                const auto* tasks = SKSE::GetTaskInterface();
+                if (!tasks) {
+                    return;
+                }
+                tasks->AddTask([actorHandle, weaponId, drawn]() {
+                    if (const auto actor = actorHandle.get()) {
+                        ContextEvents::onWeaponAction(actor.get(), weaponId ? RE::TESForm::LookupByID(weaponId) : nullptr, drawn);
+                    }
+                });
+            }));
+        } else {
+            spdlog::warn("action_events_disabled reason=no_action_event_source");
+        }
+
+        spdlog::info("script_events_registered count=4");
     }
 }
