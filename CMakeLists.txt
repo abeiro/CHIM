@@ -52,6 +52,20 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(commonlibsse)
 include("${commonlibsse_SOURCE_DIR}/cmake/CommonLibSSE.cmake")
 
+# Network code (HTTP API and WebSocket). It is a separate library because cpp-httplib needs
+# Windows 10 headers, while CommonLibSSE-NG defines _WIN32_WINNT for Windows 7 on every target
+# that links it. This library has no CommonLibSSE or game dependency.
+find_package(spdlog CONFIG REQUIRED)
+add_library(
+	chim_net STATIC
+	src/net/ApiClient.cpp src/net/ApiClient.h
+)
+target_compile_features(chim_net PUBLIC cxx_std_23)
+target_include_directories(chim_net PUBLIC src)
+target_link_libraries(chim_net PUBLIC nlohmann_json::nlohmann_json PRIVATE httplib::httplib spdlog::spdlog)
+target_compile_definitions(chim_net PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_net PRIVATE /utf-8 /permissive- /W4)
+
 # add_commonlibsse_plugin generates the SKSE plugin declaration (name and version).
 add_commonlibsse_plugin(
 	chim
@@ -59,14 +73,17 @@ add_commonlibsse_plugin(
 	VERSION ${PROJECT_VERSION}
 	SOURCES
 		src/plugin.cpp
+		src/core/Config.cpp src/core/Config.h
+		src/core/Log.cpp src/core/Log.h
+		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
+		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 )
 # CommonLibSSE-NG headers and the generated plugin declaration rely on a
 # plugin precompiled header being present in every translation unit.
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
 target_include_directories(chim PRIVATE src)
-target_link_libraries(chim PRIVATE httplib::httplib nlohmann_json::nlohmann_json)
-target_compile_definitions(chim PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(chim PRIVATE chim_net)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 

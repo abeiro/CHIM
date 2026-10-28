@@ -1,0 +1,74 @@
+// HTTP client for the CHIM server API. Requests are queued and sent in order by one worker
+// thread, so callers on the game thread never wait for the network.
+
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <condition_variable>
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace chim {
+    // Outcome of one request. status is 0 when no HTTP answer arrived (connection or timeout
+    // failure); body is null when the answer was not JSON.
+    struct ApiResponse {
+        int            status = 0;
+        nlohmann::json body;
+        std::string    error;
+    };
+
+    // Single shared client. Requests are sent strictly in the order they were queued, which lets a
+    // caller rely on an earlier request (such as the plugin manifest) reaching the server first.
+    class ApiClient {
+    public:
+        // Upper bound on waiting requests; further posts are refused and logged instead of growing memory.
+        static constexpr std::size_t MAX_QUEUED_REQUESTS = 64;
+        static constexpr int CONNECT_TIMEOUT_SECONDS = 3;
+        static constexpr int READ_TIMEOUT_SECONDS = 10;
+
+        // Called on the worker thread once the request finished. It must not touch game objects;
+        // use the SKSE task interface to get back to the game thread.
+        using Callback = std::function<void(const ApiResponse&)>;
+
+        // Returns the shared client. It lives for the whole process and is never destroyed:
+        // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
+        static ApiClient& get();
+
+        // Validates argBaseUrl (http://host[:port][/path], a trailing /api/v1 is accepted) and starts
+        // the worker. Returns false, and logs why, when the URL is invalid or the client already runs.
+        bool start(const std::string& argBaseUrl);
+
+        // Queues a JSON POST to argPath, which starts with "/api/v1/". Safe from any thread. Returns
+        // false when the client is not running or the queue is full; argCallback is then not called.
+        bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr);
+
+    private:
+        struct Request {
+            std::string    path;
+            nlohmann::json body;
+            Callback       callback;
+        };
+
+        ApiClient() = default;
+
+        // Worker loop: waits for requests and sends them one at a time.
+        void run();
+
+        // Sends one request and turns the HTTP result into an ApiResponse.
+        ApiResponse send(const Request& argRequest) const;
+
+        std::mutex              mutex;
+        std::condition_variable wakeUp;
+        std::deque<Request>     queue;
+        std::thread             worker;
+        bool                    running = false;
+        // Written by start() before the worker exists, then only read by the worker.
+        std::string             hostAndPort;
+        std::string             pathPrefix;
+    };
+}
