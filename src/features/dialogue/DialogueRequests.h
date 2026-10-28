@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <string>
 
 namespace chim {
@@ -15,6 +16,10 @@ namespace chim {
         static constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
         // Farthest an NPC can be and still answer, in game units (about 15 metres).
         static constexpr float MAX_LISTENER_DISTANCE = 1024.0f;
+        // routing.source: names this routing rule for the server's records.
+        static constexpr auto ROUTING_SOURCE = "chim4_nearest_npc";
+        // A conversation (chain_id) ends after this long without a player line.
+        static constexpr auto CHAIN_IDLE_TIMEOUT = std::chrono::minutes(5);
 
         // Sends argText as said by the player to the nearest NPC. When nobody can answer, or the server
         // does not yet know which save is played, the chat shows why and nothing is sent.
@@ -22,6 +27,9 @@ namespace chim {
 
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
+
+        // Ends the current conversation, so the next line starts a new chain_id. Called when a save loads.
+        static void resetChain();
 
     private:
         // Nearest living, loaded NPC of a managed kind within MAX_LISTENER_DISTANCE, or nullptr.
@@ -36,5 +44,6 @@ namespace chim {
         // Current conversation: a new chain starts when the listener changes. Game thread only.
         static inline std::string chainId;
         static inline RE::FormID  chainListener = 0;
+        static inline std::chrono::steady_clock::time_point lastLineTime;
     };
 }

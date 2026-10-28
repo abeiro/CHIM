@@ -51,20 +51,26 @@ namespace chim {
         const auto playerName = Text::from(player->GetDisplayFullName());
         const auto listenerName = Text::from(listener->GetDisplayFullName());
         NpcRegistration::onActorLoaded(listener);
-        if (chainId.empty() || chainListener != listener->GetFormID()) {
+        // One chain per conversation: it ends when the listener changes or after CHAIN_IDLE_TIMEOUT of silence.
+        const auto now = std::chrono::steady_clock::now();
+        if (chainId.empty() || chainListener != listener->GetFormID() || now - lastLineTime > CHAIN_IDLE_TIMEOUT) {
             chainId = Uuid::random();
             chainListener = listener->GetFormID();
         }
+        lastLineTime = now;
 
         nlohmann::json body = {{"type", "dialogue.request"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
             {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround()},
-            {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}}},
+            {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", "standard"}}},
             {"routing",
-                {{"listener_rid", ReferenceResolver::toRid(listener->GetFormID())}, {"listener_name", listenerName},
-                    {"audience_radius_units", MAX_LISTENER_DISTANCE}}}};
+                {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listener->GetFormID())}, {"listener_name", listenerName},
+                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", "nearest"}}}};
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             if (const auto target = pick->target.get()) {
-                body["crosshair_target"] = ReferenceResolver::toRid(target->GetFormID());
+                const auto* base = target->GetBaseObject();
+                body["crosshair_target"] = {{"rid", ReferenceResolver::toRid(target->GetFormID())}, {"name", Text::from(target->GetDisplayFullName())},
+                    {"form_type", base ? std::string(RE::FormTypeToString(base->GetFormType())) : std::string()},
+                    {"distance", player->GetPosition().GetDistance(target->GetPosition())}};
             }
         }
 
@@ -87,6 +93,12 @@ namespace chim {
         } else {
             tellPlayer("The server queue is full; try again.");
         }
+    }
+
+    void DialogueRequests::resetChain() {
+        // The next line starts a new conversation.
+        chainId.clear();
+        chainListener = 0;
     }
 
     std::string DialogueRequests::describeTarget() {
@@ -137,7 +149,7 @@ namespace chim {
             }
             const auto rid = ReferenceResolver::toRid(actor->GetFormID());
             const auto agent = AgentRegistry::get().find(rid);
-            present.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}, {"distance", std::lround(distance)},
+            present.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}, {"distance", std::round(distance * 100.0f) / 100.0f},
                 {"is_creature", !actor->HasKeywordString("ActorTypeNPC")}, {"managed", agent && agent->state == Agent::State::MANAGED}});
             if (actor->IsPlayerTeammate()) {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});

@@ -98,6 +98,11 @@ namespace chim {
             listenerRid = text(result->value("listener", nlohmann::json::object()), "rid");
         }
         line.listenerId = formId(listenerRid);
+        // CHEVO currently returns the player as speaker_rid and the answering NPC as the listener
+        // (request.php:300). An NPC reply is never said by the player, so the two are swapped back.
+        if (line.speakerId == SpeechLine::PLAYER_ID && line.listenerId != 0 && line.listenerId != SpeechLine::PLAYER_ID) {
+            std::swap(line.speakerId, line.listenerId);
+        }
         line.audioPath = audioFile(*result);
         line.expression = expressionFor(text(speech, "mood"));
         line.requestId = text(argPayload, "origin_request_id");
