@@ -1,0 +1,158 @@
+// ServerSocket implementation on cpp-httplib's WebSocket client. No TLS backend is compiled in,
+// so only plain ws:// (or http:// read as ws://) is supported.
+
+#include "net/ServerSocket.h"
+
+#include <httplib.h>
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <string_view>
+#include <utility>
+
+namespace chim {
+    ServerSocket& ServerSocket::get() {
+        // Heap allocated and never deleted, so no destructor joins the worker at process exit.
+        static auto* instance = new ServerSocket();
+        return *instance;
+    }
+
+    bool ServerSocket::start(const std::string& argUrl, MessageHandler argOnMessage, ConnectedHandler argOnConnected) {
+        // Apache publishes the socket under an http:// address; the upgrade itself is the same, so
+        // only the scheme is rewritten. Secure schemes are refused because TLS is not built in.
+        constexpr std::string_view httpScheme = "http://";
+        constexpr std::string_view wsScheme = "ws://";
+        std::string socketUrl = argUrl;
+        if (socketUrl.rfind(httpScheme, 0) == 0) {
+            socketUrl = std::string(wsScheme) + socketUrl.substr(httpScheme.size());
+        }
+        bool valid = socketUrl.rfind(wsScheme, 0) == 0;
+        if (valid) {
+            // Constructing the client only parses the URL; it throws for unsupported forms.
+            try {
+                valid = httplib::ws::WebSocketClient(socketUrl).is_valid();
+            } catch (const std::exception&) {
+                valid = false;
+            }
+        }
+        if (!valid) {
+            spdlog::error("socket_disabled reason=socket_url_must_be_plain_ws_or_http url={}", argUrl);
+            return false;
+        }
+
+        std::lock_guard lock(mutex);
+        if (running) {
+            spdlog::warn("socket_start_ignored reason=already_running");
+            return false;
+        }
+        url = socketUrl;
+        onMessage = std::move(argOnMessage);
+        onConnected = std::move(argOnConnected);
+        try {
+            worker = std::thread(&ServerSocket::run, this);
+        } catch (const std::system_error& argError) {
+            spdlog::error("socket_disabled reason=thread_start_failed code={}", argError.code().value());
+            return false;
+        }
+        running = true;
+        spdlog::info("socket_started url={}", url);
+        return true;
+    }
+
+    std::string ServerSocket::clientId() const {
+        // Copied under the lock, so callers never see a half-written value.
+        std::lock_guard lock(mutex);
+        return currentClientId;
+    }
+
+    void ServerSocket::run() {
+        // The WebSocketClient lives only on this thread, so there is exactly one reader. After a
+        // failure the delay doubles up to RETRY_MAX, and resets once a connection succeeds.
+        auto     retryDelay = std::chrono::duration_cast<std::chrono::milliseconds>(RETRY_INITIAL);
+        unsigned attempt = 0;
+        while (true) {
+            try {
+                httplib::ws::WebSocketClient socket(url);
+                socket.set_connection_timeout(CONNECT_TIMEOUT);
+                socket.set_write_timeout(WRITE_TIMEOUT);
+                // The read timeout also bounds the HTTP upgrade, so it stays at the connect bound
+                // until the socket is open.
+                socket.set_read_timeout(CONNECT_TIMEOUT);
+                socket.set_websocket_max_missed_pongs(MAX_MISSED_PONGS);
+
+                ++attempt;
+                const auto result = socket.connect();
+                if (!result) {
+                    spdlog::warn("socket_connect_failed attempt={} error={} http_status={}", attempt, httplib::to_string(result.error()), result.status());
+                } else {
+                    spdlog::info("socket_connected attempt={}", attempt);
+                    retryDelay = RETRY_INITIAL;
+                    attempt = 0;
+                    socket.set_read_timeout(READ_POLL);
+                    if (onConnected) {
+                        onConnected();
+                    }
+
+                    std::string frame;
+                    bool        open = true;
+                    while (open) {
+                        switch (socket.read(frame)) {
+                            case httplib::ws::Text:
+                                onFrame(frame);
+                                break;
+                            case httplib::ws::Binary:
+                                spdlog::warn("socket_binary_ignored bytes={}", frame.size());
+                                break;
+                            case httplib::ws::Timeout:
+                                // Nothing arrived in this poll; the connection is still open.
+                                break;
+                            case httplib::ws::Fail:
+                            default:
+                                open = false;
+                                break;
+                        }
+                    }
+                    setClientId({});
+                    spdlog::warn("socket_disconnected");
+                }
+            } catch (const std::exception& argError) {
+                setClientId({});
+                spdlog::error("socket_worker_error error={}", argError.what());
+            }
+
+            spdlog::info("socket_retry_wait delay_ms={}", retryDelay.count());
+            std::this_thread::sleep_for(retryDelay);
+            retryDelay = (std::min)(retryDelay * 2, std::chrono::duration_cast<std::chrono::milliseconds>(RETRY_MAX));
+        }
+    }
+
+    void ServerSocket::onFrame(const std::string& argFrame) {
+        // Frames that are not JSON are logged and dropped. A handler that throws is logged and does
+        // not end the connection.
+        spdlog::info("socket_received bytes={} frame={}", argFrame.size(), argFrame.substr(0, MAX_LOGGED_FRAME));
+        const auto message = nlohmann::json::parse(argFrame, nullptr, false);
+        if (message.is_discarded() || !message.is_object()) {
+            spdlog::warn("socket_frame_ignored reason=not_a_json_object");
+            return;
+        }
+        const auto type = message.contains("type") && message["type"].is_string() ? message["type"].get<std::string>() : std::string();
+        if (type == "welcome") {
+            const auto id = message.contains("client_id") && message["client_id"].is_string() ? message["client_id"].get<std::string>() : std::string();
+            setClientId(id);
+            spdlog::info("socket_welcome client_id={}", id);
+        }
+        if (onMessage) {
+            try {
+                onMessage(message);
+            } catch (const std::exception& argError) {
+                spdlog::error("socket_handler_failed error={}", argError.what());
+            }
+        }
+    }
+
+    void ServerSocket::setClientId(const std::string& argClientId) {
+        // The only writer of currentClientId; readers use clientId().
+        std::lock_guard lock(mutex);
+        currentClientId = argClientId;
+    }
+}

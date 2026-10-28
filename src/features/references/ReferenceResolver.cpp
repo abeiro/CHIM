@@ -10,6 +10,7 @@ namespace chim {
     void ReferenceResolver::sendPluginManifest() {
         // The manifest is built here, on the game thread, because TESDataHandler is engine data;
         // only the finished JSON goes to the network worker.
+        dataLoaded = true;
         auto manifest = buildManifest();
         if (manifest.is_null()) {
             return;
@@ -28,6 +29,13 @@ namespace chim {
         });
         if (queued) {
             spdlog::info("plugin_manifest_queued plugins={}", pluginCount);
+        }
+    }
+
+    void ReferenceResolver::sendPluginManifestIfDataLoaded() {
+        // A socket that connects during the loading screen is covered by the kDataLoaded send.
+        if (dataLoaded) {
+            sendPluginManifest();
         }
     }
 

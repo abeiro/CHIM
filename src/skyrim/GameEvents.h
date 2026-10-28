@@ -1,8 +1,10 @@
-// The one place where the plugin subscribes to game events: SKSE messages (data loaded, new game,
-// save loaded) and the script events of RE::ScriptEventSourceHolder. Reading registerScriptEvents()
-// tells which game events the plugin listens to.
+// The one place where the plugin subscribes to events: SKSE messages (data loaded, new game,
+// save loaded), the script events of RE::ScriptEventSourceHolder and the server socket. Reading
+// registerScriptEvents() tells which game events the plugin listens to.
 
 #pragma once
+
+#include <nlohmann/json.hpp>
 
 #include <functional>
 #include <utility>
@@ -37,6 +39,13 @@ namespace chim {
         // Registers the SKSE message listener. Called once from the plugin entry point. Returns false
         // when SKSE has no messaging interface, in which case no game event will ever arrive.
         static bool start();
+
+        // Server socket connected (socket thread). A new connection may be a restarted server, so
+        // the plugin manifest is sent again from the game thread.
+        static void onServerConnected();
+
+        // One JSON message from the server (socket thread). No message type is handled yet.
+        static void onServerMessage(const nlohmann::json& argMessage);
 
     private:
         // Handles SKSE lifecycle messages on the game's main thread.

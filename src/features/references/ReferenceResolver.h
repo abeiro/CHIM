@@ -18,6 +18,10 @@ namespace chim {
         // request containing a rid that is queued after this call.
         static void sendPluginManifest();
 
+        // Same as sendPluginManifest(), but only after the game data has loaded; before that the
+        // plugin list is incomplete and kDataLoaded sends it anyway. Call on the game's main thread.
+        static void sendPluginManifestIfDataLoaded();
+
         // Returns argFormId as the rid the server expects: 8 uppercase hexadecimal digits, always
         // sent as a JSON string, never as a number.
         static std::string toRid(RE::FormID argFormId);
@@ -26,5 +30,9 @@ namespace chim {
         // Builds the manifest from TESDataHandler: normal plugins with compile_index and light
         // plugins with is_light and small_file_compile_index. Only loaded plugins are listed.
         static nlohmann::json buildManifest();
+
+        // Set by the first sendPluginManifest(), which runs on kDataLoaded. Read and written only on
+        // the game's main thread, so it needs no lock.
+        static inline bool dataLoaded = false;
     };
 }

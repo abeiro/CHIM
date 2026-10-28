@@ -59,11 +59,19 @@ find_package(spdlog CONFIG REQUIRED)
 add_library(
 	chim_net STATIC
 	src/net/ApiClient.cpp src/net/ApiClient.h
+	src/net/ServerSocket.cpp src/net/ServerSocket.h
 )
 target_compile_features(chim_net PUBLIC cxx_std_23)
 target_include_directories(chim_net PUBLIC src)
 target_link_libraries(chim_net PUBLIC nlohmann_json::nlohmann_json PRIVATE httplib::httplib spdlog::spdlog)
-target_compile_definitions(chim_net PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_definitions(
+	chim_net
+	PRIVATE
+		_WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN
+		# Bounds for the server socket: largest accepted frame and how long a close may take.
+		CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=65536
+		CPPHTTPLIB_WEBSOCKET_CLOSE_TIMEOUT_SECOND=1
+)
 target_compile_options(chim_net PRIVATE /utf-8 /permissive- /W4)
 
 # add_commonlibsse_plugin generates the SKSE plugin declaration (name and version).

@@ -15,6 +15,22 @@ namespace chim {
         return true;
     }
 
+    void GameEvents::onServerConnected() {
+        // TESDataHandler is engine data, so the manifest is built on the game thread.
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::error("plugin_manifest_skipped reason=no_task_interface");
+            return;
+        }
+        tasks->AddTask([]() { ReferenceResolver::sendPluginManifestIfDataLoaded(); });
+    }
+
+    void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
+        // Messages are already logged by ServerSocket. Handlers for each message type are added
+        // here; anything that touches the game goes through SKSE::GetTaskInterface()->AddTask.
+        static_cast<void>(argMessage);
+    }
+
     void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMessage) {
         // The plugin manifest is sent when the load order is known and again for every new game or
         // loaded save, so a restarted server learns it before the session sends any rid.

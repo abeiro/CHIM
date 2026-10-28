@@ -5,10 +5,11 @@
 #include "core/Config.h"
 #include "core/Log.h"
 #include "net/ApiClient.h"
+#include "net/ServerSocket.h"
 #include "skyrim/GameEvents.h"
 
 // Plugin entry point, called by SKSE on the main thread while the game starts. Opens the log,
-// reads chim.ini, starts the API worker and subscribes to game events, then returns without
+// reads chim.ini, starts the API worker, subscribes to game events and starts the server socket, then returns without
 // waiting for the network. Returns false only when the log cannot be opened.
 SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     SKSE::Init(argSkse);
@@ -23,5 +24,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Without the API the plugin still loads; requests are then refused and logged.
     chim::ApiClient::get().start(chim::Config::get().apiUrl);
     chim::GameEvents::start();
+    // Without the socket the plugin still loads; it only stops receiving server messages.
+    chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected);
     return true;
 }
