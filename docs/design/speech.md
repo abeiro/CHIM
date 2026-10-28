@@ -1,0 +1,114 @@
+# Speech: AudioManager and SpeakerManager
+
+Status: proposal, 2026-10-28. Nothing implemented yet. Source studied: the CHIM 3 plugin in
+`C:\WorkSpace\HerikaAI\CHIM\CHIM\Plugin` (`AudioManager.*`, ~1,000 lines; `SpeakManager.*`, ~4,900 lines).
+
+## What the old code does
+
+`SpeakManager` is a queue of `ScriptLine`s (text, expression, listener, animation, phonetic,
+volume boost, utterance ID) and one long function, `DownloadAndPlay` (~1,000 lines), that plays a line:
+
+1. Downloads the TTS WAV from the server with WinHTTP (`GET <path>/soundcache/<md5(text)>.wav`).
+2. Picks the speaker actor; the narrator and the player are "head voices" with their own volume.
+3. Computes spatial volume and muffling (`EvaluatePlaybackSpatialAudioForPlayer`: distance, navmesh path,
+   doors, line of sight, interior/exterior dropoff), every 1.5 s during playback.
+4. Plays the WAV through `AudioManager` (XAudio2 + X3DAudio), with either the "legacy" 3D path
+   (player heading, optional camera heading, optional 180° inversion, distance scaler) or the newer 3D
+   path (head position, VR uses the HMD position), or forced mono.
+5. Lip sync: splits the text into viseme segments sized to the WAV duration, detects silences in the WAV,
+   and every `resolution` µs writes a viseme frame (intensity ramp) to the actor's FaceGen data through an
+   SKSE task. Better Facial Animations (BFA) is used instead when present (not in VR).
+6. Pauses with the game menu (optional), stops when the speaker dies, is aborted or unloads.
+7. Shows the line as a forced subtitle (marked `pad04 = 0xABCD`), mutes the vanilla voice
+   (`NullVoiceType`), applies the expression, and calls Papyrus `AIAgentAIMind.FakeDialogue(With)` for
+   head tracking and animation.
+
+Around that core it also does rechat chains, director scenes, PrismaUI chat pushes, narrator renaming,
+watchdog threads, phase logging and MusicManager special cases.
+
+### VR vs flat differences
+
+| Area | Flat | VR |
+|---|---|---|
+| Listener position | player ref | HMD node (`SpatialAwareness::GetEffectiveActorPosition`) |
+| Viseme intensity curve | ramp ×1.01, cap 1.0, self-adjusting modifier | per-viseme max, attack floor, step ×1.25 capped 0.12 |
+| Viseme write | SKSE task | SKSE task, or a per-frame "pump" fallback |
+| Facial animation | BFA if installed | never BFA |
+
+The two write paths do the same thing (an SKSE task that locks FaceGen and applies the frame); only the
+intensity curve really differs.
+
+### Problems to fix
+
+- All shared state is global, set from Papyrus MCM (`setConfReal` codes), read without synchronization.
+- `AudioManager` is called from several threads and protects XAudio2 with a mutex plus `try_lock`.
+- `DownloadAndPlay` mixes networking, audio, spatial maths, lip sync, UI and logging in one function.
+- Game objects are read from worker threads (`GetPosition`, `IsDead`, `GetFaceGenAnimationData`).
+- The playback loop spawns a watchdog thread per line.
+
+## Proposed design
+
+```
+src/audio/
+  AudioManager      XAudio2 on its own thread. Commands (play, stop, pause, set volume,
+                    set position) go through a bounded queue; only that thread touches XAudio2.
+  WavData           WAV parsing, duration, silence detection (no XAudio2, no game).
+src/features/speech/
+  SpeakerManager    Singleton. Queue of SpeechLine; plays one line at a time on its worker.
+  LipSync           Text -> viseme segments, intensity curve (flat/VR profile), frame writes
+                    through an SKSE task.
+  SpeechSpatial     Game-thread snapshot of speaker/listener positions and heading each tick;
+                    VR uses the HMD. Navmesh/door muffling comes later (see phases).
+src/skyrim/
+  Subtitles         Forced subtitle with the AI mark (already read by ContextEvents).
+```
+
+Rules:
+
+- **Threads.** SpeakerManager's worker never touches game objects. Each tick it asks the game thread
+  (SKSE task) for a small snapshot (speaker alive/loaded, head position, listener position and heading,
+  game paused) and sends results back to AudioManager. Viseme writes are SKSE tasks.
+- **One VR switch.** `REL::Module::IsVR()` is read once into a `Platform` value; LipSync picks an
+  intensity profile and SpeechSpatial picks the listener position from it. No other VR branches.
+- **No networking inside playback.** SpeakerManager receives the audio bytes already downloaded
+  (by a net/ component) so playback only plays.
+- **Settings from chim.ini** (below), read once at startup like the rest of Config. The future MCM will
+  write the same values.
+
+Out of scope for now: rechat, director scenes, PrismaUI pushes, MusicManager, narrator renaming,
+Papyrus `FakeDialogue` (needs our own scripts), BFA (can be added behind LipSync later).
+
+## Settings moved to chim.ini
+
+| INI key | Old MCM code / global | Default (old code) |
+|---|---|---|
+| `[Audio] Volume` | `_sound_volume` | 100 (percent, up to 500) |
+| `[Audio] HeadVoiceVolume` | `_head_voice_volume` (narrator/player) | 100 |
+| `[Audio] Spatial` | `_enable_3d_audio_playback` | 1 |
+| `[Audio] ForceMono` | `_force_mono` | 0 |
+| `[Audio] CameraHeading` | `_camera_based_audio` | 0 |
+| `[Audio] InvertHeading` | `_invertheadingstate` | 0 |
+| `[Audio] DistanceScaler` | `_sound_ds` | 2.0 |
+| `[Audio] LegacyDistanceScaler` | `_curve_legacy_distance` (0 = no attenuation) | 1.0 |
+| `[Audio] DropoffInside` / `DropoffOutside` | `_playback_dropoff_inside/outside` (percent) | 70 / 70 |
+| `[Audio] PauseWithMenus` | `_pause_dialogue_when_menu_open` | 0 |
+| `[Audio] PreClip` / `PostClip` | `_sound_preclip` / `_sound_postclip` (seconds) | 0.1 / 0.1 |
+| `[LipSync] Resolution` | `_lip_res` (µs between frames) | 500 |
+| `[LipSync] Intensity` | `_lip_int` | 1.0 |
+| `[LipSync] BetterFacialAnimations` | `_bfa_dialogue` | 0 |
+
+## Phases
+
+1. AudioManager (own thread) + WavData, played from a test line: positional voice for flat and VR.
+2. SpeakerManager queue + subtitles + lip sync (flat and VR profiles).
+3. Spatial muffling (navmesh, doors, line of sight) and BFA.
+4. Hook into the server's dialogue flow once its contract for speech exists.
+
+## Open questions
+
+1. **How does the new server deliver a spoken line?** The old plugin fetched
+   `soundcache/<md5>.wav` by text hash. Is there a new contract (message on the WebSocket with an audio
+   URL or ID, utterance ID, speaker rid, expression, listener)? SpeakerManager's input depends on it.
+2. **Vanilla voice muting** used `NullVoiceType`, a form from the CHIM ESP. Will the new mod ship an ESP
+   with it, or should the plugin silence the vanilla line another way?
+3. **Head tracking/animation** went through `AIAgentAIMind` Papyrus. Keep that for later with new scripts?
