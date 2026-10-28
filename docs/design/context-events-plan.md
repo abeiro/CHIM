@@ -4,9 +4,12 @@ Status: proposal, 2026-10-28. Source: the old plugin's `Plugin.cpp` (`C:\WorkSpa
 which listens to 30 game events and sends them as text lines (`death|ts|gamets|...`). The new plugin
 sends them as `POST /api/v1/context/event` with the ContextManager contract.
 
-**Note:** I could not open the CHEVO server code (no `CHEVO` folder or GitHub repository was found from
-this PC; `abeiro/ChimServer` is the old relay server). The plan below is based on the ContextManager
-contract you pasted. The server column says what each event would need from the server.
+**Server check (2026-10-28, CHEVO `managers/ContextManager/`):** `action` is free text (no list); only
+`payload.action` is validated, the rest of the payload is stored as is and returned raw in `recent_events`
+for the PromptManager, so `description` and other fields are still worth sending. `npc.action` needs a
+`characters_present` entry with role `actor`; `player.action` needs no role. Roles must match
+`^[a-z][a-z_]{0,31}$`. The game may not send `dialogue` or `location_id`. Nothing in the plan below needs
+a server change except group 3.
 
 ## Already sent
 
@@ -62,8 +65,7 @@ and the player, like the weapon events.
 2. Item transfers with the "player ↔ managed NPC" filter, after checking the event layout.
 3. Quests, once the server accepts them.
 
-## Open questions
+## Answered questions
 
-1. Where is the CHEVO server code? With it I can check that each `action` name and payload fits how the
-   server builds NPC context.
-2. Action names: are lowercase `snake_case` names like `combat_start` fine, or does the server keep a list?
+1. Server code: CHEVO on absws, `/var/www/html/chevo/managers/ContextManager/` (read by a session there).
+2. Action names: free text, so lowercase `snake_case` names are fine.
