@@ -39,7 +39,11 @@ foreach(rootFile IN LISTS CHIM_DEPLOY_ROOT_FILES)
 endforeach()
 
 # The trailing slash copies the contents of Data, not the Data folder itself.
-file(COPY "${CHIM_SOURCE_DIR}/Data/" DESTINATION "${CHIM_DEPLOY_DIR}")
+if(EXISTS "${CHIM_SOURCE_DIR}/Data")
+	file(COPY "${CHIM_SOURCE_DIR}/Data/" DESTINATION "${CHIM_DEPLOY_DIR}")
+else()
+	message(STATUS "Deploy: the repository has no Data folder yet, skipped.")
+endif()
 file(COPY "${CHIM_PLUGIN_FILE}" DESTINATION "${CHIM_DEPLOY_DIR}/SKSE/Plugins")
 
 message(STATUS "Deploy: mod folder ready in ${CHIM_DEPLOY_DIR}")
