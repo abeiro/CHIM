@@ -101,8 +101,8 @@ namespace chim {
     }
 
     std::optional<Agent> NpcRegistration::readActor(RE::Actor* argActor) {
-        // Only engine reads on the game thread. The reference's own plugin is GetFile(0), the file
-        // that created it; later overrides do not change who owns the rid.
+        // Only engine reads on the game thread. The owning plugin comes from the rid prefix, the same
+        // rule the server uses; a plugin that only overrides the reference does not own it.
         if (!argActor || argActor->IsPlayerRef() || argActor->IsDead()) {
             return std::nullopt;
         }
@@ -111,16 +111,16 @@ namespace chim {
             return std::nullopt;
         }
         const auto* base = argActor->GetActorBase();
-        const auto* file = argActor->GetFile(0);
         const char* name = argActor->GetDisplayFullName();
-        if (!base || !file || !name || !*name || !isAllowedKind(argActor)) {
+        const auto plugin = ReferenceResolver::owningPlugin(formId);
+        if (!base || plugin.empty() || !name || !*name || !isAllowedKind(argActor)) {
             return std::nullopt;
         }
 
         Agent agent;
         agent.rid = ReferenceResolver::toRid(formId);
         agent.baseRid = ReferenceResolver::toRid(base->GetFormID());
-        agent.plugin = std::string(file->GetFilename());
+        agent.plugin = plugin;
         agent.name = limit(name, MAX_NAME_LENGTH);
         if (const auto* race = argActor->GetRace()) {
             agent.race = limit(race->GetFormEditorID(), MAX_DETAIL_LENGTH);

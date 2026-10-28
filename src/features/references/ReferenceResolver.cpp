@@ -44,6 +44,23 @@ namespace chim {
         return std::format("{:08X}", argFormId);
     }
 
+    std::string ReferenceResolver::owningPlugin(RE::FormID argFormId) {
+        // The prefix is the only reliable owner: a form's source file list may start with a plugin
+        // that only overrides it (seen with USSEP and Alternate Start on Skyrim.esm references).
+        auto* dataHandler = RE::TESDataHandler::GetSingleton();
+        if (!dataHandler) {
+            return {};
+        }
+        const auto      prefix = argFormId >> 24;
+        const RE::TESFile* file = nullptr;
+        if (prefix == 0xFE) {
+            file = dataHandler->LookupLoadedLightModByIndex(static_cast<std::uint16_t>((argFormId >> 12) & 0xFFF));
+        } else if (prefix < 0xFE) {
+            file = dataHandler->LookupLoadedModByIndex(static_cast<std::uint8_t>(prefix));
+        }
+        return file ? std::string(file->GetFilename()) : std::string();
+    }
+
     nlohmann::json ReferenceResolver::buildManifest() {
         // The data handler's compiled file lists hold only the loaded plugins, already in load order.
         // On Skyrim VR there is no light plugin list, so it is skipped when absent.

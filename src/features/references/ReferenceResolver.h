@@ -26,6 +26,11 @@ namespace chim {
         // sent as a JSON string, never as a number.
         static std::string toRid(RE::FormID argFormId);
 
+        // Returns the file name of the plugin that owns argFormId, decoded from its load order prefix
+        // exactly as the server decodes a rid (FE xxx for light plugins). Empty for FF run-time forms
+        // or an unknown prefix. Call on the game's main thread.
+        static std::string owningPlugin(RE::FormID argFormId);
+
     private:
         // Builds the manifest from TESDataHandler: normal plugins with compile_index and light
         // plugins with is_light and small_file_compile_index. Only loaded plugins are listed.
