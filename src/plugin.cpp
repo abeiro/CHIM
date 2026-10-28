@@ -4,6 +4,7 @@
 
 #include "core/Config.h"
 #include "core/Log.h"
+#include "features/saves/SaveState.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/GameEvents.h"
@@ -23,6 +24,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::Config::load(chim::Config::DEFAULT_INI_PATH);
     // Without the API the plugin still loads; requests are then refused and logged.
     chim::ApiClient::get().start(chim::Config::get().apiUrl);
+    // Co-save callbacks can only be registered while the plugin loads.
+    chim::SaveState::install();
     chim::GameEvents::start();
     // Without the socket the plugin still loads; it only stops receiving server messages.
     chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected);

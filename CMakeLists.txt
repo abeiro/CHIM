@@ -87,6 +87,7 @@ add_commonlibsse_plugin(
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
+		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 )
 # CommonLibSSE-NG headers and the generated plugin declaration rely on a
 # plugin precompiled header being present in every translation unit.

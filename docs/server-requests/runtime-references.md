@@ -1,6 +1,8 @@
 # Request to the server: support runtime (`FF`) references
 
-Status: proposal from the DLL side, 2026-10-28. Nothing here is implemented on either side yet.
+Status: proposal from the DLL side, 2026-10-28. The server accepted it with changes in its SaveState
+contract: reused IDs are detected by **name** (not template), `reference_type` stays `actor`, and
+the playthrough ID is the one SaveState already keeps. Not implemented on either side yet.
 It extends the ReferenceResolver and NpcRegistration contracts.
 
 ## Why

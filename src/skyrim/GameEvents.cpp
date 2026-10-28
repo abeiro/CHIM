@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
 
 namespace chim {
     bool GameEvents::start() {
@@ -62,11 +63,21 @@ namespace chim {
                 AgentRegistry::get().clear();
                 break;
             case SKSE::MessagingInterface::kNewGame:
+                // The save timeline message goes first, so every later request belongs to this game.
                 AgentRegistry::get().clear();
+                SaveState::onNewGame();
                 ReferenceResolver::sendPluginManifest();
+                NpcRegistration::sendUnfinished();
                 break;
             case SKSE::MessagingInterface::kPostLoadGame:
+                // data is true when the save loaded; after a failed load the game state is unchanged.
+                if (!argMessage->data) {
+                    spdlog::warn("game_load_failed");
+                    break;
+                }
+                SaveState::onGameLoaded();
                 ReferenceResolver::sendPluginManifest();
+                NpcRegistration::sendUnfinished();
                 NpcRegistration::scanLoadedActors();
                 break;
             default:

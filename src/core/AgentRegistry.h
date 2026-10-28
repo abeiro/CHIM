@@ -28,6 +28,8 @@ namespace chim {
         std::string   race;
         std::string   gender;
         std::string   className;
+        // In-game time the NPC was first seen this session, in the server's gamets scale.
+        std::int64_t  gamets = 0;
         State         state = State::UNSENT;
         std::int64_t  characterId = 0;
         std::string   managedBy;

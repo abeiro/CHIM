@@ -29,8 +29,9 @@ namespace chim {
         // in AgentRegistry, matched by npc.rid.
         static void onResult(const nlohmann::json& argData);
 
-        // Sends npc.add again for every agent without a result (any thread). Called after the socket
-        // reconnects, because a result lost while disconnected is never delivered later.
+        // Sends npc.add for every agent without a result (game thread). Called once the timeline is
+        // ready after a load or new game, and after the socket reconnects, because a result lost
+        // while disconnected is never delivered later.
         static void sendUnfinished();
 
     private:

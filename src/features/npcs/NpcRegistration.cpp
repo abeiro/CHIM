@@ -4,6 +4,7 @@
 
 #include "core/Config.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
 #include "net/ApiClient.h"
 
 #include <algorithm>
@@ -34,9 +35,13 @@ namespace chim {
 
     void NpcRegistration::onActorLoaded(RE::Actor* argActor) {
         // AgentRegistry decides whether the NPC is new, so a second load of the same actor costs
-        // only the field reads.
+        // only the field reads. Until the server knows which save is played (during a load), a new
+        // NPC stays UNSENT and sendUnfinished() sends it once save/loaded is queued.
         auto agent = readActor(argActor);
-        if (agent && AgentRegistry::get().add(*agent)) {
+        if (agent && SaveState::isTimelineReady()) {
+            agent->gamets = SaveState::currentGamets();
+        }
+        if (agent && AgentRegistry::get().add(*agent) && SaveState::isTimelineReady()) {
             send(*agent);
         }
     }
@@ -83,7 +88,10 @@ namespace chim {
 
     void NpcRegistration::sendUnfinished() {
         // SENT agents may have lost their result while the socket was down; registration is
-        // idempotent, so sending them again is safe.
+        // idempotent, so sending them again is safe. Nothing is sent before the timeline is ready.
+        if (!SaveState::isTimelineReady()) {
+            return;
+        }
         auto& registry = AgentRegistry::get();
         for (const auto state : {Agent::State::UNSENT, Agent::State::SENT}) {
             for (const auto& agent : registry.withState(state)) {
@@ -150,8 +158,10 @@ namespace chim {
 
     void NpcRegistration::send(const Agent& argAgent) {
         // A 202 only means accepted; the result arrives over the WebSocket and onResult stores it.
+        // gamets is when the NPC was met, so a repeated request places it at the same moment.
+        // playthrough_id is ignored by the server for normal rids and will be needed for FF ones.
         nlohmann::json npc = {{"rid", argAgent.rid}, {"base_rid", argAgent.baseRid}, {"plugin", argAgent.plugin}, {"name", argAgent.name},
-            {"gender", argAgent.gender}};
+            {"gender", argAgent.gender}, {"playthrough_id", SaveState::playthroughId()}};
         if (!argAgent.race.empty()) {
             npc["race"] = argAgent.race;
         }
@@ -159,9 +169,11 @@ namespace chim {
             npc["class"] = argAgent.className;
         }
 
+        // An NPC met during a load has no time yet; it is placed at the moment it is first sent.
+        const auto gamets = argAgent.gamets > 0 ? argAgent.gamets : SaveState::currentGamets();
         const auto rid = argAgent.rid;
         AgentRegistry::get().setState(rid, Agent::State::SENT);
-        const bool queued = ApiClient::get().post(ADD_PATH, {{"type", "npc.add"}, {"npc", std::move(npc)}}, [rid](const ApiResponse& argResponse) {
+        const bool queued = ApiClient::get().post(ADD_PATH, {{"type", "npc.add"}, {"gamets", gamets}, {"npc", std::move(npc)}}, [rid](const ApiResponse& argResponse) {
             if (argResponse.status == 202) {
                 return;
             }
