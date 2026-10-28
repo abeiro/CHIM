@@ -235,7 +235,9 @@ namespace chim {
         if (lineId && player.playingId() == lineId) {
             player.stop();
         }
-        spdlog::info("speech_line_ended utterance_id={} aborted={}", argLine.utteranceId, aborted);
+        // The server cannot be told yet that the line was heard: it has no endpoint for it
+        // (docs/server-requests/dialogue-spoken.md). When it exists, report spoken or interrupted here.
+        spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
     }
 
     std::shared_ptr<const WavData> SpeakerManager::download(const SpeechLine& argLine) const {
@@ -267,7 +269,7 @@ namespace chim {
         if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
             return false;
         }
-        Subtitles::show(actor, argLine.text);
+        Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
 
         // Muting the vanilla voice needs the NullVoiceType form from the CHIM plugin file, which does
         // not exist yet. The old plugin did, for NPCs only:

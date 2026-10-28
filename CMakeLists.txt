@@ -109,6 +109,7 @@ add_commonlibsse_plugin(
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
 		src/features/speech/LipSync.cpp src/features/speech/LipSync.h
 		src/features/speech/SpeakerManager.cpp src/features/speech/SpeakerManager.h
+		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 )
 # CommonLibSSE-NG headers and the generated plugin declaration rely on a
 # plugin precompiled header being present in every translation unit.

@@ -54,17 +54,27 @@ namespace chim {
 
     bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback) {
         // Only queues; the worker does the network work.
+        return enqueue({argPath, std::move(argBody), std::move(argCallback), false});
+    }
+
+    bool ApiClient::get(const std::string& argPath, Callback argCallback) {
+        // Same queue as the POSTs, so a GET never overtakes an earlier request.
+        return enqueue({argPath, nullptr, std::move(argCallback), true});
+    }
+
+    bool ApiClient::enqueue(Request argRequest) {
+        // Bounded: when the server is slow, new requests are refused and logged instead of piling up.
         {
             std::lock_guard lock(mutex);
             if (!running) {
-                spdlog::warn("api_request_refused reason=not_running path={}", argPath);
+                spdlog::warn("api_request_refused reason=not_running path={}", argRequest.path);
                 return false;
             }
             if (queue.size() >= MAX_QUEUED_REQUESTS) {
-                spdlog::warn("api_request_refused reason=queue_full path={}", argPath);
+                spdlog::warn("api_request_refused reason=queue_full path={}", argRequest.path);
                 return false;
             }
-            queue.push_back({argPath, std::move(argBody), std::move(argCallback)});
+            queue.push_back(std::move(argRequest));
         }
         wakeUp.notify_one();
         return true;
@@ -101,7 +111,9 @@ namespace chim {
         client.set_write_timeout(READ_TIMEOUT_SECONDS, 0);
 
         ApiResponse response;
-        const auto  result = client.Post(pathPrefix + argRequest.path, argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
+        const auto  path = pathPrefix + argRequest.path;
+        const auto  result = argRequest.isGet ? client.Get(path)
+                                              : client.Post(path, argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
         if (!result) {
             response.error = httplib::to_string(result.error());
             spdlog::warn("api_request_failed path={} error={}", argRequest.path, response.error);

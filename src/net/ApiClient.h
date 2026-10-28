@@ -49,6 +49,10 @@ namespace chim {
         // false when the client is not running or the queue is full; argCallback is then not called.
         bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr);
 
+        // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
+        // Same return value as post().
+        bool get(const std::string& argPath, Callback argCallback);
+
         // Downloads argPath (relative to the API base, such as "/cache/audio/x.wav") and returns its
         // bytes, or nothing when the request fails or answers anything but 200. Blocks for up to the
         // timeouts, so call it from a worker thread, never the game thread. It does not use the
@@ -60,7 +64,12 @@ namespace chim {
             std::string    path;
             nlohmann::json body;
             Callback       callback;
+            // GET when true (body unused), POST otherwise.
+            bool           isGet = false;
         };
+
+        // Adds argRequest to the queue unless the client is stopped or the queue is full.
+        bool enqueue(Request argRequest);
 
         ApiClient() = default;
 

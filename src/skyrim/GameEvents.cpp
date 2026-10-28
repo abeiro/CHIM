@@ -5,9 +5,11 @@
 #include "core/AgentRegistry.h"
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueResults.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "features/speech/SpeakerManager.h"
 #include "skyrim/MissingEvents.h"
 
 namespace chim {
@@ -36,9 +38,14 @@ namespace chim {
     }
 
     void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
-        // Messages are already logged by ServerSocket. Server results arrive as
-        // {"type":"notification","data":{"type":...}}; each data type is routed here. Handlers that
-        // touch the game must go through SKSE::GetTaskInterface()->AddTask.
+        // Messages are already logged by ServerSocket. Two shapes arrive: {"type":"message_available"}
+        // announces a queued message (AI dialogue) to fetch, and {"type":"notification","data":{"type":...}}
+        // carries a result; each data type is routed here. Handlers that touch the game must go through
+        // SKSE::GetTaskInterface()->AddTask.
+        if (argMessage.value("type", nlohmann::json()) == "message_available") {
+            DialogueResults::onMessageAvailable(argMessage);
+            return;
+        }
         const auto data = argMessage.find("data");
         if (argMessage.value("type", nlohmann::json()) != "notification" || data == argMessage.end() || !data->is_object()) {
             return;
@@ -64,10 +71,13 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
                 AgentRegistry::get().clear();
+                // The server cancels pending dialogue on load; lines of the old game are not spoken.
+                SpeakerManager::get().stopAll();
                 break;
             case SKSE::MessagingInterface::kNewGame:
                 // The save timeline message goes first, so every later request belongs to this game.
                 AgentRegistry::get().clear();
+                SpeakerManager::get().stopAll();
                 SaveState::onNewGame();
                 ReferenceResolver::sendPluginManifest();
                 NpcRegistration::sendUnfinished();

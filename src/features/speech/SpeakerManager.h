@@ -25,6 +25,8 @@ namespace chim {
         RE::FormID  speakerId = NARRATOR_ID;
         RE::FormID  listenerId = 0;
         std::string text;
+        // Text shown on screen; empty shows text.
+        std::string subtitle;
         // Latin-alphabet version of text for lip sync, for languages written in other scripts.
         std::string phonetic;
         // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.
@@ -32,6 +34,11 @@ namespace chim {
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
         std::string utteranceId;
+        // Server request and conversation this line answers (dialogue.result origin_request_id, chain_id).
+        std::string requestId;
+        std::string chainId;
+        // Queued message the line came from (GET /api/v1/messages/{id}); 0 when it did not come from one.
+        std::int64_t messageId = 0;
         // Extra loudness for the line, such as 1.3 for shouting.
         float       volumeBoost = 1.0f;
 
