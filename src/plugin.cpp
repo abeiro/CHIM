@@ -4,6 +4,7 @@
 
 #include "core/Config.h"
 #include "core/Log.h"
+#include "features/context/ContextEvents.h"
 #include "features/saves/SaveState.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -27,6 +28,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
     chim::GameEvents::start();
+    // Ambient dialogue is read from the subtitles, checked a few times a second on the game thread.
+    chim::ContextEvents::startSubtitleWatch();
     // Without the socket the plugin still loads; it only stops receiving server messages.
     chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected);
     return true;

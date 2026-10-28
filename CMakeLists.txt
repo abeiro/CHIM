@@ -86,7 +86,6 @@ add_commonlibsse_plugin(
 		src/core/AgentRegistry.cpp src/core/AgentRegistry.h
 		src/core/Text.h
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
-		src/skyrim/TopicInfoEvent.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h

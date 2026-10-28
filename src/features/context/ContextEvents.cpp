@@ -2,12 +2,15 @@
 
 #include "features/context/ContextEvents.h"
 
+#include "core/Config.h"
 #include "core/Text.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 
 #include <chrono>
+#include <system_error>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -27,34 +30,71 @@ namespace chim {
         send("location", {{player, "actor"}}, std::move(payload));
     }
 
-    void ContextEvents::onTopicInfoBegin(RE::TESObjectREFR* argSpeaker, RE::FormID argTopicInfoId) {
-        // The line text is read through the game's own dialogue data for this speaker, the same text
-        // the subtitles show. The player's own lines and actors the plugin does not manage are skipped.
-        auto* speaker = argSpeaker ? argSpeaker->As<RE::Actor>() : nullptr;
-        auto* topicInfo = RE::TESForm::LookupByID<RE::TESTopicInfo>(argTopicInfoId);
-        if (!speaker || !topicInfo || speaker->IsPlayerRef() || !NpcRegistration::isAllowedKind(speaker)) {
+    void ContextEvents::startSubtitleWatch() {
+        // The watcher only queues a game-thread task; it never touches game objects itself. Like the
+        // other workers it is detached for the life of the process, so nothing joins it at exit.
+        try {
+            std::thread([]() {
+                while (true) {
+                    std::this_thread::sleep_for(SUBTITLE_POLL);
+                    if (const auto* tasks = SKSE::GetTaskInterface()) {
+                        tasks->AddTask([]() { scanSubtitles(); });
+                    }
+                }
+            }).detach();
+        } catch (const std::system_error& argError) {
+            spdlog::error("subtitle_watch_disabled reason=thread_start_failed code={}", argError.code().value());
+        }
+    }
+
+    void ContextEvents::scanSubtitles() {
+        // The subtitle list is copied under the game's own lock, then read without it. The speaker
+        // handle is resolved afterwards, which keeps the actor alive while it is read.
+        if (!SaveState::isTimelineReady()) {
+            subtitlesOnScreen.clear();
             return;
         }
-        std::string line;
-        auto        item = topicInfo->GetDialogueData(speaker);
-        for (const auto* response : item.responses) {
-            const auto part = response ? Text::from(response->text.c_str()) : std::string();
-            if (!part.empty()) {
-                line += line.empty() ? part : " " + part;
-            }
-        }
-        if (line.empty()) {
+        auto* manager = RE::SubtitleManager::GetSingleton();
+        if (!manager) {
             return;
         }
-        // Registering first (idempotent) lets the npc.add reach the server before the event.
-        NpcRegistration::onActorLoaded(speaker);
-        nlohmann::json payload = {{"text", Text::limit(line, MAX_TEXT_LENGTH)}};
-        if (const auto* topic = topicInfo->parentTopic) {
-            if (const auto topicName = Text::from(topic->GetFullName()); !topicName.empty()) {
-                payload["topic"] = topicName;
+        struct Line {
+            RE::ObjectRefHandle speaker;
+            std::string         text;
+            float               distance;
+            std::uint32_t       mark;
+        };
+        std::vector<Line> lines;
+        {
+            RE::BSSpinLockGuard lock(manager->lock);
+            for (const auto& subtitle : manager->subtitles) {
+                lines.push_back({subtitle.speaker, Text::from(subtitle.subtitle.c_str()), subtitle.targetDistance, subtitle.pad04});
             }
         }
-        send("ambient_dialogue", {{speaker, "speaker"}}, std::move(payload));
+
+        const auto            listenDistance = Config::get().listenDistance;
+        std::set<std::string> onScreen;
+        for (const auto& line : lines) {
+            const auto reference = line.speaker.get();
+            auto*      speaker = reference ? reference->As<RE::Actor>() : nullptr;
+            if (!speaker || line.text.empty() || speaker->IsPlayerRef() || line.mark == AI_SUBTITLE_MARK) {
+                continue;
+            }
+            auto key = ReferenceResolver::toRid(speaker->GetFormID()) + "|" + line.text;
+            const bool isNew = !subtitlesOnScreen.contains(key);
+            onScreen.insert(std::move(key));
+            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker)) {
+                continue;
+            }
+            // Registering first (idempotent) lets the npc.add reach the server before the event.
+            NpcRegistration::onActorLoaded(speaker);
+            nlohmann::json payload = {{"text", Text::limit(line.text, MAX_TEXT_LENGTH)}, {"distance", line.distance}};
+            if (speaker->IsGhost()) {
+                payload["ghost"] = true;
+            }
+            send("ambient_dialogue", {{speaker, "speaker"}}, std::move(payload));
+        }
+        subtitlesOnScreen = std::move(onScreen);
     }
 
     void ContextEvents::onWeaponAction(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn) {

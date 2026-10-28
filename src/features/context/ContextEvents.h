@@ -8,8 +8,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <initializer_list>
+#include <set>
 #include <string>
 
 namespace chim {
@@ -20,13 +22,22 @@ namespace chim {
         static constexpr auto EVENT_PATH = "/api/v1/context/event";
         // Longest dialogue line sent; the request body limit is 64 KB.
         static constexpr std::size_t MAX_TEXT_LENGTH = 4000;
+        // How often the subtitles are checked. A line stays on screen for seconds, so none is missed.
+        static constexpr auto SUBTITLE_POLL = std::chrono::milliseconds(250);
+        // Value of SubtitleInfo::pad04 that the plugin will set on subtitles it shows for its own AI
+        // lines, so they are not reported back as ambient dialogue.
+        static constexpr std::uint32_t AI_SUBTITLE_MARK = 0xABCD;
 
         // The player entered argLocation. Sends a location event with its name, rid and the cell.
         static void onPlayerLocationChanged(RE::BGSLocation* argLocation);
 
-        // argSpeaker started a dialogue line. Sends ambient_dialogue with the line's text when the
-        // speaker is an NPC the plugin manages.
-        static void onTopicInfoBegin(RE::TESObjectREFR* argSpeaker, RE::FormID argTopicInfoId);
+        // Starts the thread that asks the game thread to check the subtitles every SUBTITLE_POLL.
+        // Called once from the plugin entry point; the thread lives for the whole process.
+        static void startSubtitleWatch();
+
+        // Reads the subtitles on screen (game thread) and sends ambient_dialogue once for each new
+        // line of a managed NPC within [Context] ListenDistance of the player.
+        static void scanSubtitles();
 
         // argActor finished drawing (argDrawn) or sheathing a weapon. Sends player.action for the
         // player and npc.action for managed NPCs.
@@ -52,5 +63,10 @@ namespace chim {
         // API worker: logs the answer and, from the game thread, registers the actors the server did
         // not know (unresolved_references), so it can link them to the event.
         static void onRecorded(const ApiResponse& argResponse);
+
+        // Speaker rid + text of the subtitles seen in the previous scan. A line is sent when it first
+        // appears; once it leaves the screen, the same line said again later is sent again. Only the
+        // game thread uses it.
+        static inline std::set<std::string> subtitlesOnScreen;
     };
 }

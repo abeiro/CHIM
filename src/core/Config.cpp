@@ -50,10 +50,20 @@ namespace chim {
                 config.npcKeywords = list(value);
             } else if (section == "npcs" && key == "races") {
                 config.npcRaces = list(value);
+            } else if (section == "context" && key == "listendistance") {
+                // A value that is not a positive number keeps the default.
+                try {
+                    const auto distance = std::stof(value);
+                    if (distance > 0) {
+                        config.listenDistance = distance;
+                    }
+                } catch (const std::exception&) {
+                    spdlog::warn("config_ignored key=ListenDistance value={}", value);
+                }
             }
         }
-        spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={}", argPath.string(), config.apiUrl, config.socketUrl,
-            fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","));
+        spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} listen_distance={}", argPath.string(), config.apiUrl, config.socketUrl,
+            fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.listenDistance);
     }
 
     std::string Config::trim(const std::string& argText) {
