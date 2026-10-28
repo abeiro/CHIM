@@ -160,7 +160,7 @@ namespace chim {
                 : binding.reason == ControlBinding::Reason::INVALID ? "invalid"
                 : binding.reason == ControlBinding::Reason::COLLISION ? "collision" : "bound";
             return nlohmann::json{{"configured", binding.configured ? nlohmann::json(*binding.configured) : nlohmann::json(nullptr)},
-                {"effective", binding.effective}, {"source", binding.fromIni ? "ini" : "default"}, {"reason", reason}};
+                {"effective", binding.effective}, {"source", PluginConfig::sourceName(binding.source)}, {"reason", reason}};
         };
         nlohmann::json snapshot = {
             { "revision", argView.revision },

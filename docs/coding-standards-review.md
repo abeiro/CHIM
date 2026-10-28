@@ -1,5 +1,11 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## SkyUI MCM — 2026-10-27
+
+Reviewed the six-setting startup overlay, closed source labels, one-page MCM assets and paired optional package admission. New methods have purpose comments, camelCase names, four-space indentation and same-line braces. Shared parsing and binding/appearance validation are reused by both input files; collision resolution still runs once afterwards. The DLL only reads settings during startup and introduces no worker, listener, live binding or VM call. The Papyrus subclass is an empty framework registration script; the ESP has one quest and the player reload alias, with no vanilla overrides. No existing coding-standard finding was broadened into this change.
+
+Validation: x64 Release `chim` and `chim_probe`, focused actual-parser probes, JavaScript syntax, official JSON schema, pinned Papyrus compile, and independent SSEEdit record/reference checks. Native MCM registration and save reload remain untested.
+
 ## BFA — 2026-10-27: optional mouth animation for native voice (source only)
 
 New `src/features/voice/FacialAnimation.{h,cpp}` integrates the Better Facial Animations provider. `BFA_API.h` is the unmodified provider header, copied from CHIM `origin/main` `e0deb10`; its git blob is `9ef767c` in both repositories. It is vendored like `PrismaUI_API.h` and is not restyled. Only CHIM's public BFA contract is used: discovery, Prepare/Start/Seek/Stop/EndUtterance and the listener. CHIM's 16-phoneme, `voiceTimer` and face-reset fallback, its DirectX `AudioManager`, AudioUtil and settings are not ported. `GameVoice` keeps owning the audio, fences, one-voice order and receipts. `VoiceTicket` gains only `keepFacialAudio`/`takeFacialAudio`. `VoicePlayer::process` keeps the verified body of a `spokenAllDialogue` job (at most 16 MiB) instead of freeing it. `run()` drops any bytes left once `process()` returns. Exact behaviour: `docs/s7-voice.md`, "Mouth animation".

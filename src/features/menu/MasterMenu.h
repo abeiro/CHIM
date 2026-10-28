@@ -288,9 +288,9 @@ namespace chim {
         static MasterMenu* memberInstance;  // set once at plugin load, never cleared
 
         ControlBinding memberChatBinding{66, 66};
-        ControlBinding memberMenuBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
-        ControlBinding memberVoiceBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
-        ControlBinding memberManualActivationBinding{0, 0, false, ControlBinding::Reason::UNBOUND};
+        ControlBinding memberMenuBinding{0, 0, SettingSource::DEFAULT, ControlBinding::Reason::UNBOUND};
+        ControlBinding memberVoiceBinding{0, 0, SettingSource::DEFAULT, ControlBinding::Reason::UNBOUND};
+        ControlBinding memberManualActivationBinding{0, 0, SettingSource::DEFAULT, ControlBinding::Reason::UNBOUND};
         bool memberActivationEntry = false; // fixed for one menu session
         GameState&   memberGameState;
         GameContext& memberContext;

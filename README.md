@@ -3,7 +3,9 @@
 `chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. It
 receives server notifications, fetches stored requests and supports guarded
 NPC chat with optional voiced replies. Prisma chat and a compact Master Menu
-reuse the CHIM 3.0 presentation with fresh 4.0 bindings. No ESP is required.
+reuse the CHIM 3.0 presentation with fresh 4.0 bindings. The core plugin needs no ESP.
+The optional [SkyUI MCM](docs/skyui-mcm.md) adds four startup key bindings and two
+appearance settings through `CHIM.esp`, SkyUI and MCM Helper.
 
 See [S28: Prisma chat and Master Menu](docs/s28-prisma-shell.md) for the current
 scope, controls, verification and remaining in-game checks. Older milestone
@@ -76,9 +78,9 @@ Data/
       chim.ini
 ```
 
-Requires SKSE64. This stage reads no game addresses; the plugin declaration
-uses CommonLibSSE-NG's default address-library compatibility mode. No ESP is
-needed or shipped.
+Requires SKSE64 and the Address Library expected by CommonLibSSE-NG. The core layout
+above needs no ESP. The optional MCM package also ships `CHIM.esp`,
+`Scripts/CHIM_MCMConfig.pex` and `MCM/Config/CHIM/`; enable `CHIM.esp` in the mod manager.
 
 ## Configuration
 

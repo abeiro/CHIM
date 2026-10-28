@@ -410,7 +410,7 @@
             var b = value[names[i]];
             if (names[i] === 'voice') { b = voiceValue; }
             else if (names[i] === 'manual') { b = manualValue; }
-            if (!isObject(b) || Object.keys(b).length !== 4 || ['ini', 'default'].indexOf(b.source) === -1
+            if (!isObject(b) || Object.keys(b).length !== 4 || ['ini', 'mcm', 'default'].indexOf(b.source) === -1
                 || ['bound', 'unbound', 'invalid', 'collision'].indexOf(b.reason) === -1
                 || !Number.isInteger(b.effective) || b.effective < 0 || b.effective > 255
                 || (b.configured !== null && (!Number.isInteger(b.configured) || b.configured < -1 || b.configured > 255))) { return false; }
@@ -2110,6 +2110,7 @@
             ['Manual AI Activate', 'manual'], ['Soulgaze'], ['Legacy Text Chat']];
         var reasons = {bound: 'Bound', unbound: 'Unbound', invalid: 'Invalid value; action disabled',
             collision: 'Disabled: same key as a higher-priority control'};
+        var sources = {ini: 'chim.ini', mcm: 'CHIM MCM', default: 'Default'};
         for (var i = 0; i < rows.length; i++) {
             var label = document.createElement('dt');label.textContent = rows[i][0];
             var value = document.createElement('dd');
@@ -2118,7 +2119,7 @@
                 : !binding ? 'Unavailable: native binding details were not supplied'
                 : 'Configured: ' + (binding.configured === null ? 'Invalid' : binding.configured)
                     + ' · Effective: ' + (binding.effective === 0 ? 'None' : binding.effective)
-                    + ' · ' + (binding.source === 'ini' ? 'INI' : 'Default') + ' · ' + reasons[binding.reason];
+                    + ' · ' + sources[binding.source] + ' · ' + reasons[binding.reason];
             el.controlsList.appendChild(label);el.controlsList.appendChild(value);
         }
     }

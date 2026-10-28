@@ -1,5 +1,5 @@
-// Reads chim.ini into PluginConfig. The parser accepts only the keys the plugin
-// uses and logs whether the settings came from the file or from the defaults.
+// Reads chim.ini into PluginConfig, then the few values changed in the CHIM SkyUI menu. The parser
+// accepts only the keys the plugin uses and logs whether the settings came from a file or from the defaults.
 
 #include "core/PluginConfig.h"
 
@@ -17,60 +17,40 @@ namespace chim {
         return std::string("{\"schema\":\"chim.appearance/1\",\"theme\":\"")
             + (appearanceTheme == "skyui_inspired" ? "skyui_inspired" : "chim")
             + "\",\"surfaceOpacity\":" + std::to_string(surfaceOpacity >= 85 && surfaceOpacity <= 100 ? surfaceOpacity : 100)
-            + ",\"themeSource\":\"" + (appearanceThemeInvalid ? "invalid_default" : appearanceThemeConfigured ? "ini" : "default")
-            + "\",\"opacitySource\":\"" + (appearanceOpacityInvalid ? "invalid_default" : appearanceOpacityConfigured ? "ini" : "default") + "\"}";
+            + ",\"themeSource\":\"" + (appearanceThemeInvalid ? "invalid_default" : sourceName(appearanceThemeSource))
+            + "\",\"opacitySource\":\"" + (appearanceOpacityInvalid ? "invalid_default" : sourceName(appearanceOpacitySource)) + "\"}";
     }
 
-    // Reads the file line by line, tracking the current section. Comments, unknown
+    // Reads chim.ini line by line, tracking the current section. Comments, unknown
     // sections and unknown keys are skipped; an explicit invalid ToggleKey disables only
-    // that action. No input value is written back or copied into diagnostics. A menu
-    // key that equals the chat key leaves the menu without a key (the chat panel can still open it).
-    PluginConfig PluginConfig::load(const std::filesystem::path& argPath, Log& argLog) {
+    // that action. No input value is written back or copied into diagnostics. Values changed
+    // in the CHIM menu are applied next, and only then are key collisions resolved, so a menu
+    // key that equals the chat key still leaves the menu without a key (the chat panel can still open it).
+    PluginConfig PluginConfig::load(const std::filesystem::path& argPath, Log& argLog, const std::filesystem::path& argMcmPath) {
         PluginConfig  config;
         std::ifstream file(argPath);
-        if (!file) {
+        const bool    iniFound = static_cast<bool>(file);
+        if (!iniFound) {
             argLog.write("config_default", "reason=ini_not_found");
-            config.resolveConnection({}, argLog);
-            return config;
         }
 
         bool            urlSet = false;
         ConnectionInput connection;
         std::string     section;
+        std::string     key;
+        std::string     value;
         std::string line;
-        while (std::getline(file, line)) {
-            line = trim(line);
-            if (line.empty() || line.front() == ';' || line.front() == '#') {
+        while (iniFound && std::getline(file, line)) {
+            if (!readIniLine(line, section, key, value)
+                || (section != "connection" && section != "chat" && section != "menu" && section != "voice"
+                && section != "manualactivation" && section != "openmic" && section != "appearance")) {
                 continue;
             }
-            if (line.front() == '[' && line.back() == ']') {
-                section = lower(trim(line.substr(1, line.size() - 2)));
-                continue;
-            }
-            const auto equals = line.find('=');
-            if ((section != "connection" && section != "chat" && section != "menu" && section != "voice"
-                && section != "manualactivation" && section != "openmic" && section != "appearance") || equals == std::string::npos) {
-                continue;
-            }
-            const auto key = lower(trim(line.substr(0, equals)));
-            const auto value = trim(line.substr(equals + 1));
             if (section == "appearance") {
                 if (key == "theme") {
-                    config.appearanceThemeConfigured = true;
-                    config.appearanceThemeInvalid = value != "chim" && value != "skyui_inspired";
-                    config.appearanceTheme = config.appearanceThemeInvalid ? "chim" : value;
+                    config.setTheme(value, SettingSource::INI);
                 } else if (key == "surfaceopacity") {
-                    config.appearanceOpacityConfigured = true;
-                    config.appearanceOpacityInvalid = true;
-                    config.surfaceOpacity = 100;
-                    if (value.size() >= 2 && value.size() <= 3
-                        && std::all_of(value.begin(), value.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
-                        const auto opacity = std::stoul(value);
-                        if (opacity >= 85 && opacity <= 100 && value.front() != '0') {
-                            config.surfaceOpacity = static_cast<std::uint32_t>(opacity);
-                            config.appearanceOpacityInvalid = false;
-                        }
-                    }
+                    config.setSurfaceOpacity(value, SettingSource::INI);
                 }
                 continue;
             }
@@ -131,20 +111,15 @@ namespace chim {
                     } else if (section == "openmic") {
                         selected = &config.openMicMuteBinding;
                     }
-                    auto& binding = *selected;
-                    binding.fromIni = true;
-                    binding.configured = keyCode(value);
-                    binding.effective = binding.configured && *binding.configured > 0
-                        ? static_cast<std::uint32_t>(*binding.configured) : 0;
-                    binding.reason = !binding.configured ? ControlBinding::Reason::INVALID
-                        : binding.effective == 0 ? ControlBinding::Reason::UNBOUND : ControlBinding::Reason::BOUND;
-                    if (!binding.configured) {
+                    setBinding(*selected, value, SettingSource::INI);
+                    if (!selected->configured) {
                         argLog.write("config_ignored", "key=" + section + "." + key + " reason=invalid_key_code action=disabled");
                     }
                 }
             }
         }
-        // Checked once after the whole file, so the order of the sections does not matter
+        config.applyMcmSettings(argMcmPath, argLog);
+        // Checked once after both files, so the order of the sections does not matter
         // and one key press can never toggle both the chat panel and the menu.
         config.chatKey = config.chatBinding.effective;
         config.menuKey = config.menuBinding.effective;
@@ -181,10 +156,131 @@ namespace chim {
         config.resolveConnection(connection, argLog);
         if (urlSet) {
             argLog.write("config_loaded", "source=ini");
-        } else {
+        } else if (iniFound) {
             argLog.write("config_default", "reason=url_not_set");
         }
         return config;
+    }
+
+    // MCM Helper creates this file only once a value is changed in the CHIM menu, so a missing file is normal.
+    // Only the six known values are read; other sections and keys are skipped without logging their text.
+    // The Url, progressive voice and every Open Mic setting cannot be set from this file.
+    void PluginConfig::applyMcmSettings(const std::filesystem::path& argPath, Log& argLog) {
+        std::ifstream file(argPath);
+        if (!file) {
+            argLog.write("config_mcm", "status=not_found");
+            return;
+        }
+        std::string   section;
+        std::string   key;
+        std::string   value;
+        std::string   line;
+        std::uint32_t applied = 0;
+        bool          firstLine = true;
+        while (std::getline(file, line)) {
+            // The INI writer may start the file with a UTF-8 byte order mark.
+            if (firstLine && line.rfind("\xEF\xBB\xBF", 0) == 0) {
+                line.erase(0, 3);
+            }
+            firstLine = false;
+            if (!readIniLine(line, section, key, value)) {
+                continue;
+            }
+            ControlBinding* binding = nullptr;
+            if (section == "controls" && key == "ichatkey") {
+                binding = &chatBinding;
+            } else if (section == "controls" && key == "imenukey") {
+                binding = &menuBinding;
+            } else if (section == "controls" && key == "ivoicekey") {
+                binding = &voiceBinding;
+            } else if (section == "controls" && key == "imanualactivationkey") {
+                binding = &manualActivationBinding;
+            }
+            if (binding != nullptr) {
+                setBinding(*binding, value, SettingSource::MCM);
+                if (!binding->configured) {
+                    argLog.write("config_ignored", "key=mcm.controls." + key + " reason=invalid_key_code action=disabled");
+                }
+                ++applied;
+            } else if (section == "appearance" && key == "itheme") {
+                // The menu stores the list position: 0 is CHIM and 1 is SkyUI-inspired.
+                std::string theme;
+                if (value == "0") {
+                    theme = "chim";
+                } else if (value == "1") {
+                    theme = "skyui_inspired";
+                }
+                setTheme(theme, SettingSource::MCM);
+                if (appearanceThemeInvalid) {
+                    argLog.write("config_ignored", "key=mcm.appearance.itheme reason=invalid_theme appearance=default");
+                }
+                ++applied;
+            } else if (section == "appearance" && key == "isurfaceopacity") {
+                setSurfaceOpacity(value, SettingSource::MCM);
+                if (appearanceOpacityInvalid) {
+                    argLog.write("config_ignored", "key=mcm.appearance.isurfaceopacity reason=invalid_opacity appearance=default");
+                }
+                ++applied;
+            }
+        }
+        argLog.write("config_mcm", "status=read applied=" + std::to_string(applied));
+    }
+
+    // Keeps the existing closed key rules: 1..255 binds, 0/-1 unbinds, anything else disables the action.
+    void PluginConfig::setBinding(ControlBinding& argBinding, const std::string& argValue, SettingSource argSource) {
+        argBinding.source = argSource;
+        argBinding.configured = keyCode(argValue);
+        argBinding.effective = argBinding.configured && *argBinding.configured > 0
+            ? static_cast<std::uint32_t>(*argBinding.configured) : 0;
+        if (!argBinding.configured) {
+            argBinding.reason = ControlBinding::Reason::INVALID;
+        } else if (argBinding.effective == 0) {
+            argBinding.reason = ControlBinding::Reason::UNBOUND;
+        } else {
+            argBinding.reason = ControlBinding::Reason::BOUND;
+        }
+    }
+
+    // Only the two closed theme names are accepted; anything else selects the CHIM theme and is marked invalid.
+    void PluginConfig::setTheme(const std::string& argName, SettingSource argSource) {
+        appearanceThemeSource = argSource;
+        appearanceThemeInvalid = argName != "chim" && argName != "skyui_inspired";
+        appearanceTheme = appearanceThemeInvalid ? "chim" : argName;
+    }
+
+    // Plain two- or three-digit percentages from 85 to 100 without a leading zero; anything else keeps 100 and is marked invalid.
+    void PluginConfig::setSurfaceOpacity(const std::string& argValue, SettingSource argSource) {
+        appearanceOpacitySource = argSource;
+        appearanceOpacityInvalid = true;
+        surfaceOpacity = 100;
+        if (argValue.size() >= 2 && argValue.size() <= 3
+            && std::all_of(argValue.begin(), argValue.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+            const auto opacity = std::stoul(argValue);
+            if (opacity >= 85 && opacity <= 100 && argValue.front() != '0') {
+                surfaceOpacity = static_cast<std::uint32_t>(opacity);
+                appearanceOpacityInvalid = false;
+            }
+        }
+    }
+
+    // Comments and blank lines are skipped; section and key names are compared in lower case.
+    // A [section] line changes argSection for the lines after it and is not itself a value.
+    bool PluginConfig::readIniLine(const std::string& argLine, std::string& argSection, std::string& argKey, std::string& argValue) {
+        const auto line = trim(argLine);
+        if (line.empty() || line.front() == ';' || line.front() == '#') {
+            return false;
+        }
+        if (line.front() == '[' && line.back() == ']') {
+            argSection = lower(trim(line.substr(1, line.size() - 2)));
+            return false;
+        }
+        const auto equals = line.find('=');
+        if (equals == std::string::npos) {
+            return false;
+        }
+        argKey = lower(trim(line.substr(0, equals)));
+        argValue = trim(line.substr(equals + 1));
+        return true;
     }
 
     // Resolves in order: parse Url (or the default when it is missing), refuse a form this build cannot open or that
