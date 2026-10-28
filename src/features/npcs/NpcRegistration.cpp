@@ -78,7 +78,9 @@ namespace chim {
         } else if (status == "rejected") {
             const auto reason = text(argData, "reason");
             AgentRegistry::get().setResult(rid, Agent::State::REJECTED, 0, {}, reason);
-            spdlog::warn("npc_rejected rid={} reason={}", rid, reason);
+            // received_plugin is what the DLL sent; reported_plugin is the manifest owner of the rid.
+            spdlog::warn("npc_rejected rid={} reason={} received_plugin={} reported_plugin={}", rid, reason, text(*npc, "received_plugin"),
+                text(*npc, "reported_plugin"));
         } else {
             // "failed" is a server error and may be repeated; the next reconnect sends it again.
             AgentRegistry::get().setState(rid, Agent::State::UNSENT);
