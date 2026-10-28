@@ -45,7 +45,7 @@ namespace chim {
         // player and npc.action for managed NPCs.
         static void onWeaponAction(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn);
 
-        // Real-world time in nanoseconds since 1970, sent as gametm (the old plugin's "ts").
+        // Real time in nanoseconds from high_resolution_clock, sent as gametm (the old plugin's "ts").
         static std::int64_t currentGametm();
 
     private:
