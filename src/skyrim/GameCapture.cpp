@@ -247,8 +247,10 @@ namespace chim {
             } else if (sex == RE::SEX::kFemale) {
                 snap.sex = "female";
             }
-            // Optional: the voice type's editor ID, copied as text on this thread.
-            if (const auto* voiceType = base->GetObjectVoiceType()) {
+            // Optional: the voice type's editor ID, copied as text on this thread. Read the
+            // VTCK field directly: the pinned GetObjectVoiceType() is not engine-safe, because
+            // MSVC places it two vtable slots after the engine's (0x4B, not 0x49).
+            if (const auto* voiceType = base->voiceType) {
                 const char* editorId = voiceType->GetFormEditorID();
                 if (editorId && validVoiceType(editorId)) {
                     snap.voiceType = std::string(editorId);
