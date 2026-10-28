@@ -51,7 +51,8 @@ namespace chim {
         // their subtitles are not reported a second time as ambient dialogue.
         auto*       player = RE::PlayerCharacter::GetSingleton();
         auto*       node = argMenu->selectedResponseNode;
-        auto*       dialogue = node ? node->item : nullptr;
+        // Falls back to the last selected dialogue when no node is selected, as the old plugin did.
+        auto*       dialogue = node && node->item ? node->item : argMenu->lastSelectedDialogue;
         if (!argNpc || !player || !dialogue || !SaveState::isTimelineReady()) {
             return;
         }
