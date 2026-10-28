@@ -9,8 +9,6 @@
 #include "features/saves/SaveState.h"
 
 #include <chrono>
-#include <system_error>
-#include <thread>
 #include <string>
 #include <vector>
 
@@ -30,20 +28,58 @@ namespace chim {
         send("location", {{player, "actor"}}, std::move(payload));
     }
 
-    void ContextEvents::startSubtitleWatch() {
-        // The watcher only queues a game-thread task; it never touches game objects itself. Like the
-        // other workers it is detached for the life of the process, so nothing joins it at exit.
-        try {
-            std::thread([]() {
-                while (true) {
-                    std::this_thread::sleep_for(SUBTITLE_POLL);
-                    if (const auto* tasks = SKSE::GetTaskInterface()) {
-                        tasks->AddTask([]() { scanSubtitles(); });
-                    }
-                }
-            }).detach();
-        } catch (const std::system_error& argError) {
-            spdlog::error("subtitle_watch_disabled reason=thread_start_failed code={}", argError.code().value());
+    void ContextEvents::onTopicInfo(bool argEnded) {
+        // MenuTopicManager only has a topic and a speaker while the dialogue menu is talking; any
+        // other line (greetings, scenes, combat barks) is read from the subtitles. A line that just
+        // began may get its subtitle a frame later, so the subtitles are checked again then.
+        const auto* menu = RE::MenuTopicManager::GetSingleton();
+        const auto  menuSpeaker = menu ? menu->speaker.get() : nullptr;
+        if (menu && menu->currentTopicInfo && menuSpeaker) {
+            captureMenuDialogue(menu, menuSpeaker->As<RE::Actor>(), argEnded);
+            return;
+        }
+        scanSubtitles();
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!argEnded && tasks) {
+            tasks->AddTask([]() { scanSubtitles(); });
+        }
+    }
+
+    void ContextEvents::captureMenuDialogue(const RE::MenuTopicManager* argMenu, RE::Actor* argNpc, bool argEnded) {
+        // The selected node holds the player's line (topicText) and the NPC's reply (responses). The
+        // reply is complete only when the topic ends. Reply lines are also marked as on screen, so
+        // their subtitles are not reported a second time as ambient dialogue.
+        auto*       player = RE::PlayerCharacter::GetSingleton();
+        auto*       node = argMenu->selectedResponseNode;
+        auto*       dialogue = node ? node->item : nullptr;
+        if (!argNpc || !player || !dialogue || !SaveState::isTimelineReady()) {
+            return;
+        }
+        NpcRegistration::onActorLoaded(argNpc);
+
+        const auto playerLine = Text::from(dialogue->topicText.c_str());
+        if (!playerLine.empty() && playerLine != lastMenuPlayerLine) {
+            lastMenuPlayerLine = playerLine;
+            send("ambient_dialogue", {{player, "speaker"}, {argNpc, "listener"}},
+                {{"text", Text::limit(playerLine, MAX_TEXT_LENGTH)}, {"source", "dialogue_menu"}});
+        }
+        if (!argEnded) {
+            return;
+        }
+
+        std::string reply;
+        const auto  npcRid = ReferenceResolver::toRid(argNpc->GetFormID());
+        for (const auto* response : dialogue->responses) {
+            const auto part = response ? Text::from(response->text.c_str()) : std::string();
+            if (!part.empty()) {
+                reply += reply.empty() ? part : " " + part;
+                subtitlesOnScreen.insert(npcRid + "|" + part);
+            }
+        }
+        if (!reply.empty() && reply != lastMenuReply) {
+            lastMenuReply = reply;
+            send("ambient_dialogue", {{argNpc, "speaker"}, {player, "listener"}},
+                {{"text", Text::limit(reply, MAX_TEXT_LENGTH)}, {"source", "dialogue_menu"}});
         }
     }
 

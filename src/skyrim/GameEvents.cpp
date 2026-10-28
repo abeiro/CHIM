@@ -7,6 +7,7 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "skyrim/TopicInfoEvent.h"
 
 namespace chim {
     bool GameEvents::start() {
@@ -107,6 +108,12 @@ namespace chim {
             }
         });
 
+        // An actor began or finished a dialogue line: the moment to read dialogue menu lines and
+        // ambient subtitles.
+        listen<RE::TESTopicInfoEvent>([](const RE::TESTopicInfoEvent& argEvent) {
+            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
+        });
+
         // Weapon draw and sheathe come from SKSE's action events, which the game may send from an
         // animation thread. Only IDs are copied here; the actor is read later on the game thread.
         if (auto* actions = SKSE::GetActionEventSource()) {
@@ -131,6 +138,6 @@ namespace chim {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
         }
 
-        spdlog::info("script_events_registered count=3");
+        spdlog::info("script_events_registered count=4");
     }
 }
