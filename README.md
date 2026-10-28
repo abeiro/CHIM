@@ -7,12 +7,12 @@ rebuilt from scratch. Source layout:
 | --- | --- |
 | `src/plugin.cpp` | Entry point: starts the modules in order |
 | `src/core/` | Code shared by the whole plugin: settings (`chim.ini`) and the log |
-| `src/net/` | Server communication: `ApiClient` (HTTP API); the WebSocket comes next |
+| `src/net/` | Server communication: `ApiClient` (HTTP API) and `ServerSocket` (WebSocket) |
 | `src/skyrim/` | Game engine integration: `GameEvents` holds every event subscription |
 | `src/features/` | One folder per feature, such as `references/ReferenceResolver` (plugin manifest and `rid`) |
 
 Threads: only `src/skyrim/` and the features it calls touch engine objects, on the game thread.
-Network work runs on the `ApiClient` worker thread.
+Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - Previous implementation, kept for reference and not built: [reference/](reference/).
