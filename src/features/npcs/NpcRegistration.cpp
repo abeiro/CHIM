@@ -1,0 +1,156 @@
+// NPC registration. See NpcRegistration.h.
+
+#include "features/npcs/NpcRegistration.h"
+
+#include "features/references/ReferenceResolver.h"
+#include "net/ApiClient.h"
+
+#include <string>
+
+namespace chim {
+    namespace {
+        // Cuts argText to at most argLimit bytes without splitting a UTF-8 character.
+        std::string limit(std::string argText, std::size_t argLimit) {
+            if (argText.size() <= argLimit) {
+                return argText;
+            }
+            auto end = argLimit;
+            while (end > 0 && (static_cast<unsigned char>(argText[end]) & 0xC0) == 0x80) {
+                --end;
+            }
+            argText.resize(end);
+            return argText;
+        }
+
+        // Returns a string field of argObject, or an empty string when it is missing or not text.
+        std::string text(const nlohmann::json& argObject, const char* argKey) {
+            const auto found = argObject.find(argKey);
+            return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
+        }
+    }
+
+    void NpcRegistration::onActorLoaded(RE::Actor* argActor) {
+        // AgentRegistry decides whether the NPC is new, so a second load of the same actor costs
+        // only the field reads.
+        auto agent = readActor(argActor);
+        if (agent && AgentRegistry::get().add(*agent)) {
+            send(*agent);
+        }
+    }
+
+    void NpcRegistration::scanLoadedActors() {
+        // highActorHandles lists the actors the game fully processes, those near the player.
+        // Resolving a handle gives a counted pointer, which keeps the actor alive while it is read.
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        if (!processLists) {
+            spdlog::warn("npc_scan_skipped reason=no_process_lists");
+            return;
+        }
+        for (auto& handle : processLists->highActorHandles) {
+            if (const auto actor = handle.get()) {
+                onActorLoaded(actor.get());
+            }
+        }
+    }
+
+    void NpcRegistration::onResult(const nlohmann::json& argData) {
+        // The result carries the rid exactly as the registry stores it (8 uppercase digits).
+        const auto npc = argData.find("npc");
+        if (npc == argData.end() || !npc->is_object()) {
+            spdlog::warn("npc_result_ignored reason=no_npc_object");
+            return;
+        }
+        const auto rid = text(*npc, "rid");
+        const auto status = text(argData, "status");
+        if (status == "managed") {
+            const auto id = npc->find("character_id");
+            const auto characterId = id != npc->end() && id->is_number_integer() ? id->get<std::int64_t>() : 0;
+            AgentRegistry::get().setResult(rid, Agent::State::MANAGED, characterId, text(*npc, "managed_by"), {});
+            spdlog::info("npc_managed rid={} character_id={} created={}", rid, characterId, npc->value("created", false));
+        } else if (status == "rejected") {
+            const auto reason = text(argData, "reason");
+            AgentRegistry::get().setResult(rid, Agent::State::REJECTED, 0, {}, reason);
+            spdlog::warn("npc_rejected rid={} reason={}", rid, reason);
+        } else {
+            // "failed" is a server error and may be repeated; the next reconnect sends it again.
+            AgentRegistry::get().setState(rid, Agent::State::UNSENT);
+            spdlog::warn("npc_registration_failed rid={} status={}", rid, status);
+        }
+    }
+
+    void NpcRegistration::sendUnfinished() {
+        // SENT agents may have lost their result while the socket was down; registration is
+        // idempotent, so sending them again is safe.
+        auto& registry = AgentRegistry::get();
+        for (const auto state : {Agent::State::UNSENT, Agent::State::SENT}) {
+            for (const auto& agent : registry.withState(state)) {
+                send(agent);
+            }
+        }
+    }
+
+    std::optional<Agent> NpcRegistration::readActor(RE::Actor* argActor) {
+        // Only engine reads on the game thread. The reference's own plugin is GetFile(0), the file
+        // that created it; later overrides do not change who owns the rid.
+        if (!argActor || argActor->IsPlayerRef() || argActor->IsDead()) {
+            return std::nullopt;
+        }
+        const auto formId = argActor->GetFormID();
+        if ((formId >> 24) == 0xFF) {
+            return std::nullopt;
+        }
+        const auto* base = argActor->GetActorBase();
+        const auto* file = argActor->GetFile(0);
+        const char* name = argActor->GetDisplayFullName();
+        if (!base || !file || !name || !*name) {
+            return std::nullopt;
+        }
+
+        Agent agent;
+        agent.rid = ReferenceResolver::toRid(formId);
+        agent.baseRid = ReferenceResolver::toRid(base->GetFormID());
+        agent.plugin = std::string(file->GetFilename());
+        agent.name = limit(name, MAX_NAME_LENGTH);
+        if (const auto* race = argActor->GetRace()) {
+            agent.race = limit(race->GetFormEditorID(), MAX_DETAIL_LENGTH);
+        }
+        agent.gender = base->GetSex() == RE::SEX::kFemale ? "female" : "male";
+        if (base->npcClass) {
+            agent.className = limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
+        }
+        return agent;
+    }
+
+    void NpcRegistration::send(const Agent& argAgent) {
+        // A 202 only means accepted; the result arrives over the WebSocket and onResult stores it.
+        nlohmann::json npc = {{"rid", argAgent.rid}, {"base_rid", argAgent.baseRid}, {"plugin", argAgent.plugin}, {"name", argAgent.name},
+            {"gender", argAgent.gender}};
+        if (!argAgent.race.empty()) {
+            npc["race"] = argAgent.race;
+        }
+        if (!argAgent.className.empty()) {
+            npc["class"] = argAgent.className;
+        }
+
+        const auto rid = argAgent.rid;
+        AgentRegistry::get().setState(rid, Agent::State::SENT);
+        const bool queued = ApiClient::get().post(ADD_PATH, {{"type", "npc.add"}, {"npc", std::move(npc)}}, [rid](const ApiResponse& argResponse) {
+            if (argResponse.status == 202) {
+                return;
+            }
+            if (argResponse.status == 400) {
+                const auto error = argResponse.body.is_object() && argResponse.body.contains("error") ? argResponse.body["error"].dump() : "";
+                AgentRegistry::get().setResult(rid, Agent::State::REJECTED, 0, {}, "bad_request");
+                spdlog::warn("npc_add_rejected rid={} error={}", rid, error);
+                return;
+            }
+            AgentRegistry::get().setState(rid, Agent::State::UNSENT);
+            spdlog::warn("npc_add_failed rid={} status={} error={}", rid, argResponse.status, argResponse.error);
+        });
+        if (queued) {
+            spdlog::info("npc_add_queued rid={} plugin={} name={}", rid, argAgent.plugin, argAgent.name);
+        } else {
+            AgentRegistry::get().setState(rid, Agent::State::UNSENT);
+        }
+    }
+}

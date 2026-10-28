@@ -93,14 +93,15 @@ namespace chim {
 
     ApiResponse ApiClient::send(const Request& argRequest) const {
         // A new connection per request keeps the worker free of stale-connection handling; the
-        // request rate is low. The response body is parsed as JSON when possible.
+        // request rate is low. Text that is not valid UTF-8 (some game strings) is replaced rather
+        // than failing the request. The response body is parsed as JSON when possible.
         httplib::Client client(hostAndPort);
         client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
         client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
         client.set_write_timeout(READ_TIMEOUT_SECONDS, 0);
 
         ApiResponse response;
-        const auto  result = client.Post(pathPrefix + argRequest.path, argRequest.body.dump(), "application/json");
+        const auto  result = client.Post(pathPrefix + argRequest.path, argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
         if (!result) {
             response.error = httplib::to_string(result.error());
             spdlog::warn("api_request_failed path={} error={}", argRequest.path, response.error);

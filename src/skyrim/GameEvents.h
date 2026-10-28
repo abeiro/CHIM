@@ -44,7 +44,8 @@ namespace chim {
         // the plugin manifest is sent again from the game thread.
         static void onServerConnected();
 
-        // One JSON message from the server (socket thread). No message type is handled yet.
+        // One JSON message from the server (socket thread). Routes each notification type, such as
+        // npc.add.result, to the feature that handles it.
         static void onServerMessage(const nlohmann::json& argMessage);
 
     private:

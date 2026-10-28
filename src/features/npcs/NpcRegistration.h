@@ -1,0 +1,45 @@
+// DLL side of the server NpcRegistration: registers each NPC the player meets with POST
+// /api/v1/npc/add and stores the character_id the server returns over the WebSocket.
+
+#pragma once
+
+#include "core/AgentRegistry.h"
+
+#include <nlohmann/json.hpp>
+
+#include <optional>
+
+namespace chim {
+    // Turns game actors into agents and keeps their server registration up to date.
+    class NpcRegistration {
+    public:
+        static constexpr auto ADD_PATH = "/api/v1/npc/add";
+        static constexpr std::size_t MAX_NAME_LENGTH = 255;
+        static constexpr std::size_t MAX_DETAIL_LENGTH = 128;
+
+        // An actor's 3D was loaded (game thread). A new NPC is added to AgentRegistry and npc.add is
+        // queued; an NPC already known this session is skipped.
+        static void onActorLoaded(RE::Actor* argActor);
+
+        // Passes every actor the game is currently processing to onActorLoaded (game thread). Used
+        // after a save loads, for actors whose load event came before the plugin was listening.
+        static void scanLoadedActors();
+
+        // Handles an npc.add.result notification (socket thread): stores managed, rejected or failed
+        // in AgentRegistry, matched by npc.rid.
+        static void onResult(const nlohmann::json& argData);
+
+        // Sends npc.add again for every agent without a result (any thread). Called after the socket
+        // reconnects, because a result lost while disconnected is never delivered later.
+        static void sendUnfinished();
+
+    private:
+        // Reads the fields npc.add needs from argActor (game thread). Returns nothing for the player,
+        // dead or nameless actors, and actors created at run time (FF prefix), which have no
+        // plugin and would only be rejected.
+        static std::optional<Agent> readActor(RE::Actor* argActor);
+
+        // Queues npc.add for argAgent and records SENT, or UNSENT again when it cannot be sent.
+        static void send(const Agent& argAgent);
+    };
+}

@@ -26,8 +26,9 @@ namespace chim {
     // caller rely on an earlier request (such as the plugin manifest) reaching the server first.
     class ApiClient {
     public:
-        // Upper bound on waiting requests; further posts are refused and logged instead of growing memory.
-        static constexpr std::size_t MAX_QUEUED_REQUESTS = 64;
+        // Upper bound on waiting requests, enough for every NPC of a crowded city at once; further posts
+        // are refused and logged instead of growing memory.
+        static constexpr std::size_t MAX_QUEUED_REQUESTS = 256;
         static constexpr int CONNECT_TIMEOUT_SECONDS = 3;
         static constexpr int READ_TIMEOUT_SECONDS = 10;
 

@@ -2,6 +2,8 @@
 
 #include "skyrim/GameEvents.h"
 
+#include "core/AgentRegistry.h"
+#include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 
 namespace chim {
@@ -16,24 +18,37 @@ namespace chim {
     }
 
     void GameEvents::onServerConnected() {
-        // TESDataHandler is engine data, so the manifest is built on the game thread.
+        // TESDataHandler is engine data, so the manifest is built on the game thread. NPCs are
+        // resent in the same task, after the manifest, so the server knows the load order first.
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("plugin_manifest_skipped reason=no_task_interface");
             return;
         }
-        tasks->AddTask([]() { ReferenceResolver::sendPluginManifestIfDataLoaded(); });
+        tasks->AddTask([]() {
+            ReferenceResolver::sendPluginManifestIfDataLoaded();
+            NpcRegistration::sendUnfinished();
+        });
     }
 
     void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
-        // Messages are already logged by ServerSocket. Handlers for each message type are added
-        // here; anything that touches the game goes through SKSE::GetTaskInterface()->AddTask.
-        static_cast<void>(argMessage);
+        // Messages are already logged by ServerSocket. Server results arrive as
+        // {"type":"notification","data":{"type":...}}; each data type is routed here. Handlers that
+        // touch the game must go through SKSE::GetTaskInterface()->AddTask.
+        const auto data = argMessage.find("data");
+        if (argMessage.value("type", nlohmann::json()) != "notification" || data == argMessage.end() || !data->is_object()) {
+            return;
+        }
+        const auto type = data->value("type", nlohmann::json());
+        if (type == "npc.add.result") {
+            NpcRegistration::onResult(*data);
+        }
     }
 
     void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMessage) {
         // The plugin manifest is sent when the load order is known and again for every new game or
-        // loaded save, so a restarted server learns it before the session sends any rid.
+        // loaded save, so a restarted server learns it before the session sends any rid. Known NPCs
+        // are forgotten before each game starts, and the actors already loaded are scanned after it.
         if (!argMessage) {
             return;
         }
@@ -43,9 +58,16 @@ namespace chim {
                 registerScriptEvents();
                 ReferenceResolver::sendPluginManifest();
                 break;
+            case SKSE::MessagingInterface::kPreLoadGame:
+                AgentRegistry::get().clear();
+                break;
             case SKSE::MessagingInterface::kNewGame:
+                AgentRegistry::get().clear();
+                ReferenceResolver::sendPluginManifest();
+                break;
             case SKSE::MessagingInterface::kPostLoadGame:
                 ReferenceResolver::sendPluginManifest();
+                NpcRegistration::scanLoadedActors();
                 break;
             default:
                 break;
@@ -53,13 +75,19 @@ namespace chim {
     }
 
     void GameEvents::registerScriptEvents() {
-        // Every script event the plugin listens to is added here, one line each, for example:
-        //   listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) { ... });
-        // None is needed yet.
+        // Every script event the plugin listens to is added here, one line each.
         if (!RE::ScriptEventSourceHolder::GetSingleton()) {
             spdlog::error("script_events_disabled reason=no_event_source_holder");
             return;
         }
-        spdlog::info("script_events_registered count=0");
+
+        // A reference's 3D was loaded: if it is an actor, it may be an NPC the player is meeting.
+        listen<RE::TESObjectLoadedEvent>([](const RE::TESObjectLoadedEvent& argEvent) {
+            if (argEvent.loaded) {
+                NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(argEvent.formID));
+            }
+        });
+
+        spdlog::info("script_events_registered count=1");
     }
 }
