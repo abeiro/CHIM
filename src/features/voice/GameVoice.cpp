@@ -10,13 +10,10 @@
 #include "skyrim/SkseTasks.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace {
-    // Flags 0x1A with priority 128 follow publicly documented usage of
-    // BuildSoundDataFromFile; neither is verified in game (see docs/s7-voice.md).
-    constexpr std::uint32_t VOICE_SOUND_FLAGS = 0x1A;
-    constexpr std::uint32_t VOICE_SOUND_PRIORITY = 128;
     // No observed playback within this long after Play() is not_spoken.
     constexpr auto          VOICE_STARTUP_LIMIT = std::chrono::milliseconds(3000);
     // Playback longer than the file's duration plus this is not_spoken.
@@ -24,6 +21,104 @@ namespace {
 }
 
 namespace chim {
+    // Move the validated buffer once; its address remains stable until DestroyVoice returns.
+    GameVoice::Playback::Playback(std::string argBytes) : bytes(std::move(argBytes)) {}
+
+    // Release the audio reader before either the callback or its buffer can be destroyed.
+    GameVoice::Playback::~Playback() { destroy(); }
+
+    // Source voices have no incoming sends. DestroyVoice synchronously stops their reads/callbacks.
+    void GameVoice::Playback::destroy() noexcept {
+        if (source) {
+            source->DestroyVoice();
+            source = nullptr;
+        }
+    }
+
+    // This process-lifetime owner creates one endpoint. Failed initialization releases partial
+    // resources, so a later line can try again without accumulating voices or device threads.
+    HRESULT GameVoice::prepareAudio() {
+        if (memberMaster) {
+            return S_OK;
+        }
+        auto result = XAudio2Create(&memberAudio, 0, XAUDIO2_DEFAULT_PROCESSOR);
+        if (SUCCEEDED(result)) {
+            result = memberAudio->CreateMasteringVoice(&memberMaster);
+        }
+        if (SUCCEEDED(result)) {
+            XAUDIO2_VOICE_DETAILS details{};
+            memberMaster->GetVoiceDetails(&details);
+            memberChannels = details.InputChannels;
+            DWORD mask = 0;
+            result = memberMaster->GetChannelMask(&mask);
+            if (SUCCEEDED(result) && memberChannels > 0 && memberChannels <= 8) {
+                result = X3DAudioInitialize(mask, X3DAUDIO_SPEED_OF_SOUND, memberSpatial);
+                if (SUCCEEDED(result)) {
+                    return S_OK;
+                }
+            }
+            if (SUCCEEDED(result)) {
+                result = E_FAIL;
+            }
+        }
+        if (memberMaster) {
+            memberMaster->DestroyVoice();
+            memberMaster = nullptr;
+        }
+        if (memberAudio) {
+            memberAudio->Release();
+            memberAudio = nullptr;
+        }
+        return result;
+    }
+
+    // Skyrim uses Z-up; X3DAudio uses Y-up and a left-handed coordinate system. Keep
+    // actor-follow and distance attenuation in the existing 50 ms game-thread check.
+    HRESULT GameVoice::positionAudio(Playback& argPlayback, RE::Actor& argActor) {
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !argPlayback.source || !memberMaster) {
+            return E_FAIL;
+        }
+        const auto source = argActor.GetPosition();
+        const auto target = player->GetPosition();
+        const auto heading = player->GetAngleZ();
+        if (!std::isfinite(source.x) || !std::isfinite(source.y) || !std::isfinite(source.z) ||
+            !std::isfinite(target.x) || !std::isfinite(target.y) || !std::isfinite(target.z) || !std::isfinite(heading)) {
+            return E_FAIL;
+        }
+        // Preserve maintained CHIM's 100-unit position scaling and 2-unit distance curve.
+        constexpr float UNITS_PER_METRE = 100.0f;
+        X3DAUDIO_LISTENER listener{};
+        listener.Position = { target.x / UNITS_PER_METRE, target.z / UNITS_PER_METRE, target.y / UNITS_PER_METRE };
+        listener.OrientFront = { std::sin(heading), 0.0f, std::cos(heading) };
+        listener.OrientTop = { 0.0f, 1.0f, 0.0f };
+        X3DAUDIO_EMITTER emitter{};
+        emitter.Position = { source.x / UNITS_PER_METRE, source.z / UNITS_PER_METRE, source.y / UNITS_PER_METRE };
+        emitter.OrientFront = { 0.0f, 0.0f, 1.0f };
+        emitter.OrientTop = { 0.0f, 1.0f, 0.0f };
+        emitter.ChannelCount = 1;
+        emitter.CurveDistanceScaler = 2.0f;
+        std::array<float, 8> matrix{};
+        X3DAUDIO_DSP_SETTINGS settings{};
+        settings.SrcChannelCount = 1;
+        settings.DstChannelCount = memberChannels;
+        settings.pMatrixCoefficients = matrix.data();
+        X3DAudioCalculate(memberSpatial, &listener, &emitter, X3DAUDIO_CALCULATE_MATRIX, &settings);
+        auto result = argPlayback.source->SetOutputMatrix(memberMaster, 1, memberChannels, matrix.data());
+        if (FAILED(result)) {
+            return result;
+        }
+        // Keep Skyrim's dialogue volume/mute controls even though the samples bypass its
+        // file loader. This interface has no overloaded virtual slots or face-state writes.
+        const auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
+        auto* category = defaults ? defaults->GetObject<RE::BGSSoundCategory>(RE::DEFAULT_OBJECT::kDialogueVoiceCategory) : nullptr;
+        if (!category) {
+            return E_FAIL;
+        }
+        const float volume = static_cast<RE::BSISoundCategory*>(category)->GetCategoryVolume();
+        return std::isfinite(volume) ? argPlayback.source->SetVolume(std::clamp(volume, 0.0f, 1.0f)) : E_FAIL;
+    }
+
     GameVoice::GameVoice(GameState& argState, GameContext& argContext, Log& argLog, void (*argRunDeferred)()) :
         memberState(argState), memberContext(argContext), memberLog(argLog), memberRunDeferred(argRunDeferred) {
         // Nothing runs until the voice worker schedules its first task through engine().
@@ -74,16 +169,14 @@ namespace chim {
         memberLog.write(argEvent, "speech_id=" + job.speech.speechId + " turn_id=" + job.fences.turnId + argExtra);
     }
 
-    // Game thread: retain capture inhibition when the engine cannot acknowledge a successful, non-playing stop.
-    // Invalid handles are not queried for playback and cannot clear an uncertain output lifetime.
-    // Validity before Stop decides only whether an unconfirmed stop is reported to the chat panel.
-    // A C++ exception before the acknowledgement keeps the hold and reports the stop as unconfirmed.
-    void GameVoice::stopHandle(RE::BSSoundHandle& handle, const std::shared_ptr<VoiceTicket>& ticket) noexcept {
+    // Game thread: destroy the source before acknowledging the end of its capture reservation.
+    // No callback or buffer read can outlive DestroyVoice; native faults are not contained here.
+    void GameVoice::stopHandle(Playback& handle, const std::shared_ptr<VoiceTicket>& ticket) noexcept {
         try {
-            const bool validBefore = handle.IsValid();
-            const bool stopped = handle.Stop();
-            const bool valid = handle.IsValid();
-            ticket->observeOutputStop(stopped, valid, valid && handle.IsPlaying(), validBefore);
+            const bool validBefore = handle.source != nullptr;
+            handle.destroy();
+            // Destruction, unlike Stop alone, acknowledges that no audio reader remains.
+            ticket->observeOutputStop(true, true, false, validBefore);
         } catch (...) {
             ticket->observeOutputStop(false, true, true, true);
         }
@@ -96,7 +189,7 @@ namespace chim {
     void GameVoice::endActive(const char* argReason) {
         const auto ticket = memberActiveVoice->ticket;
         if (!memberActiveVoice->stopped) {
-            stopHandle(memberActiveVoice->handle, ticket);
+            stopHandle(*memberActiveVoice->handle, ticket);
             memberActiveVoice->stopped = true;
         }
         FacialAnimation::end(memberActiveVoice->facial, false);
@@ -120,9 +213,10 @@ namespace chim {
             endActive("playback_failed");
             return;
         }
+        RE::Actor* actor = nullptr;
         std::string reason = voice.ticket->cancelReason();
         if (reason.empty()) {
-            if (const char* fence = fenceFailure(voice.ticket->job(), nullptr)) {
+            if (const char* fence = fenceFailure(voice.ticket->job(), &actor)) {
                 reason = fence;
             }
         }
@@ -131,36 +225,52 @@ namespace chim {
             return;
         }
         const auto       now = std::chrono::steady_clock::now();
+        XAUDIO2_VOICE_STATE state{};
+        if (voice.handle->source) {
+            voice.handle->source->GetState(&state);
+        }
+        const auto error = voice.handle->error.load();
+        if (FAILED(error)) {
+            logVoice("voice_backend_error", *voice.ticket, " stage=processing hresult=" + std::to_string(error));
+            endActive("playback_failed");
+            return;
+        }
+        const auto frameCount = voice.handle->format.dataBytes / 2;
+        const auto playedFrames = (std::min)(state.SamplesPlayed, static_cast<UINT64>(frameCount));
+        // Match parseWav's ceiling, including a complete clip shorter than one millisecond.
+        const auto playedMs =
+            (playedFrames * 1000 + voice.handle->format.sampleRate - 1) / voice.handle->format.sampleRate;
         VoiceObservation observation;
-        observation.valid = voice.handle.IsValid();
-        observation.playing = observation.valid && voice.handle.IsPlaying();
-        observation.observedBefore = voice.ticket->playingObserved();
+        observation.valid = voice.handle->source != nullptr && SUCCEEDED(error);
+        observation.playing = observation.valid && state.BuffersQueued > 0 && playedFrames > 0;
+        observation.observedBefore = voice.ticket->playingObserved() || (observation.valid && playedFrames > 0);
         observation.sinceStart = std::chrono::duration_cast<std::chrono::milliseconds>(now - voice.started);
         observation.startupLimit = VOICE_STARTUP_LIMIT;
-        observation.pastDeadline = now >= voice.ticket->job().deadline || observation.sinceStart > voice.ticket->duration() + VOICE_DURATION_SLACK;
-        if (observation.playing) {
-            if (!observation.observedBefore) {
-                voice.firstPlaying = now;
+        observation.pastDeadline = now >= voice.ticket->job().deadline || observation.sinceStart > voice.ticket->duration() + VOICE_DURATION_SLACK ||
+            (state.BuffersQueued == 0 && playedFrames < frameCount);
+        observation.playedFor = std::chrono::milliseconds(playedMs);
+        if (observation.valid && playedFrames > 0 && !voice.ticket->playingObserved()) {
+            voice.ticket->markPlaying();
+            logVoice("voice_playing", *voice.ticket, " backend=xaudio2");
+            if (memberTurnOwner) {
+                memberTurnOwner->voiceStarted(voice.ticket->job().fences.turnId);
             }
-            voice.lastPlaying = now;
         }
-        if (observation.observedBefore || observation.playing) {
-            observation.playedFor = std::chrono::duration_cast<std::chrono::milliseconds>(voice.lastPlaying - voice.firstPlaying);
+        if (observation.playing) {
+            const auto positioned = positionAudio(*voice.handle, *actor);
+            if (FAILED(positioned)) {
+                logVoice("voice_backend_error", *voice.ticket, " stage=position hresult=" + std::to_string(positioned));
+                endActive("playback_failed");
+                return;
+            }
         }
         observation.duration = voice.ticket->duration();
         bool        nowObserved = false;
         std::string why;
         switch (classifyVoice(observation, nowObserved, why)) {
         case VoiceStep::CONTINUE:
-            if (nowObserved) {
-                voice.ticket->markPlaying();
-                logVoice("voice_playing", *voice.ticket);
-                if (memberTurnOwner) {
-                    memberTurnOwner->voiceStarted(voice.ticket->job().fences.turnId);
-                }
-            }
             if (observation.playing) {
-                followFacial(voice, now);
+                followFacial(voice, static_cast<double>(playedFrames) / voice.handle->format.sampleRate);
             }
             return;
         case VoiceStep::SPOKEN: {
@@ -186,10 +296,9 @@ namespace chim {
             return;
         }
         default:
-            if (observation.observedBefore) {
-                logVoice("voice_playback_rejected", *voice.ticket,
-                    " played_ms=" + std::to_string(observation.playedFor.count()) + " duration_ms=" + std::to_string(observation.duration.count()));
-            }
+            logVoice("voice_playback_rejected", *voice.ticket,
+                " played_ms=" + std::to_string(playedMs) + " queued=" + std::to_string(state.BuffersQueued) +
+                " hresult=" + std::to_string(error) + " duration_ms=" + std::to_string(observation.duration.count()));
             endActive(why.c_str());
             return;
         }
@@ -198,7 +307,7 @@ namespace chim {
     // Game thread, while the voice is observed playing. Animation is proven only by BFA's
     // kStarted event; a Start or Seek result is not. Every BFA or log failure here is
     // contained, so the audio and its receipt never depend on the animation.
-    void GameVoice::followFacial(ActiveVoice& argVoice, std::chrono::steady_clock::time_point argNow) noexcept {
+    void GameVoice::followFacial(ActiveVoice& argVoice, double argPlayedSeconds) noexcept {
         if (argVoice.facial.utterance == 0) {
             return;
         }
@@ -216,10 +325,9 @@ namespace chim {
                         " event=" + std::to_string(argVoice.facial.event) + " reason=" + std::to_string(argVoice.facial.reason));
                 }
             }
-            // There is no audio clock here, so BFA follows the time since IsPlaying() was first
-            // observed, capped at the file's duration. It trails the true position by at most
-            // one check interval plus the engine's start delay; it never runs ahead of it.
-            const auto played = std::chrono::duration<double>(argNow - argVoice.firstPlaying).count();
+            // Follow the source voice's processed sample count, capped at the validated length.
+            // The same audio-device clock establishes completion; wall time is only a deadline.
+            const auto played = argPlayedSeconds;
             const auto length = std::chrono::duration<double>(argVoice.ticket->duration()).count();
             const bool starting = !argVoice.facial.clockStarted;
             const auto result = FacialAnimation::sync(argVoice.facial, (std::max)(0.0, (std::min)(played, length)));
@@ -234,15 +342,10 @@ namespace chim {
 
     // Game thread. The incoming ticket is validated and claimed before the active
     // voice is touched, so a late start task of the same or an older ticket never
-    // stops a newer voice. The verified audio kept for BFA is taken first, so every
-    // path releases it, and is handed to BFA only after the last fence check.
+    // stops a newer voice. Verified bytes are taken first, so every path releases them;
+    // the source owns them through playback, and eligible BFA preparation copies them.
     void GameVoice::startTicket(const std::shared_ptr<VoiceTicket>& argTicket) {
-        std::string facialAudio;
-        try {
-            facialAudio = argTicket->takeFacialAudio();
-        } catch (...) {
-            // Not taken: the line plays without animation and the worker releases the bytes.
-        }
+        std::string audioBytes = argTicket->takeAudio();
         if (memberActiveVoice && memberActiveVoice->ticket == argTicket) {
             return;
         }
@@ -280,21 +383,19 @@ namespace chim {
             failVoiceTask("voice_replace_error", older);
             throw;
         }
-        auto* node = actor->Get3D();
-        auto* audio = RE::BSAudioManager::GetSingleton();
-        if (!node) {
-            fail("target_unavailable");
+        auto handle = std::make_unique<Playback>(std::move(audioBytes));
+        if (!parseWav(handle->bytes, handle->format)) {
+            fail("invalid_audio");
             return;
         }
-        if (!audio) {
+        auto result = prepareAudio();
+        if (FAILED(result)) {
+            logVoice("voice_backend_error", *argTicket, " stage=device hresult=" + std::to_string(result));
             fail("playback_failed");
             return;
         }
-        RE::BSResource::ID resource;
-        resource.GenerateFromPath(argTicket->resourcePath().c_str());
-        RE::BSSoundHandle handle;
-        // True while the built sound has no other owner: not yet stopped here and not yet
-        // handed to memberActiveVoice. The handle's destructor does not stop it.
+        // Until the active slot takes ownership, this local destroys the source before its
+        // bytes and callback. No generated path or loose-file launch index is involved.
         bool       handleOpen = false;
         // The BFA line until it is handed to memberActiveVoice; every failure below ends it.
         FacialLine    facial;
@@ -302,19 +403,39 @@ namespace chim {
         bool          facialTried = false;
         const auto stopAndFail = [&](const char* argReason) {
             handleOpen = false;
-            stopHandle(handle, argTicket);
+            stopHandle(*handle, argTicket);
             FacialAnimation::end(facial, false);
             fail(argReason);
         };
         try {
-            audio->BuildSoundDataFromFile(handle, resource, VOICE_SOUND_FLAGS, VOICE_SOUND_PRIORITY);
-            if (!handle.IsValid()) {
+            WAVEFORMATEX format{};
+            format.wFormatTag = WAVE_FORMAT_PCM;
+            format.nChannels = 1;
+            format.nSamplesPerSec = handle->format.sampleRate;
+            format.wBitsPerSample = 16;
+            format.nBlockAlign = 2;
+            format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
+            result = memberAudio->CreateSourceVoice(&handle->source, &format, 0, XAUDIO2_DEFAULT_FREQ_RATIO, handle.get());
+            if (FAILED(result)) {
+                logVoice("voice_backend_error", *argTicket, " stage=source hresult=" + std::to_string(result));
                 fail("playback_failed");
                 return;
             }
             handleOpen = true;
-            handle.SetPosition(actor->GetPosition());
-            handle.SetObjectToFollow(node);
+            XAUDIO2_BUFFER buffer{};
+            buffer.AudioBytes = handle->format.dataBytes;
+            buffer.pAudioData = reinterpret_cast<const BYTE*>(handle->bytes.data() + handle->format.dataOffset);
+            // Deliberately no END_OF_STREAM flag: keep SamplesPlayed after the single buffer
+            // drains, so short lines and delayed game-thread polls retain completion evidence.
+            result = handle->source->SubmitSourceBuffer(&buffer);
+            if (SUCCEEDED(result)) {
+                result = positionAudio(*handle, *actor);
+            }
+            if (FAILED(result)) {
+                logVoice("voice_backend_error", *argTicket, " stage=buffer_position hresult=" + std::to_string(result));
+                stopAndFail("playback_failed");
+                return;
+            }
             // Last check before Play: a cancellation or forced settle from another
             // thread, or a context change (disconnect, new turn, cancel) while the
             // sound was built, means it never plays. True when the start was refused.
@@ -332,36 +453,36 @@ namespace chim {
             if (refusedBeforePlay()) {
                 return;
             }
-            // Only exact all-dialogue audio is animated, for the resolved target. BFA copies
-            // the bytes inside Prepare, so they are released right after it returns.
-            if (argTicket->job().spokenAllDialogue && !facialAudio.empty()) {
+            // BFA copies eligible dialogue bytes; our original stays with the source voice.
+            if (argTicket->job().spokenAllDialogue) {
                 facialTried = true;
-                facialResult = FacialAnimation::prepare(facial, actor->GetFormID(), facialAudio);
+                facialResult = FacialAnimation::prepare(facial, actor->GetFormID(), handle->bytes);
             }
-            std::string().swap(facialAudio);
             // Prepare may take time, so the same checks run again immediately before Play;
             // a refusal stops the sound and ends the prepared BFA line.
             if (facialTried && refusedBeforePlay()) {
                 return;
             }
             argTicket->markPlayAttempted();
-            if (!handle.Play()) {
+            result = handle->source->Start();
+            if (FAILED(result)) {
+                logVoice("voice_backend_error", *argTicket, " stage=start hresult=" + std::to_string(result));
                 stopAndFail("playback_failed");
                 return;
             }
-            memberActiveVoice = ActiveVoice{ argTicket, handle, std::chrono::steady_clock::now() };
+            memberActiveVoice = ActiveVoice{ argTicket, std::move(handle), std::chrono::steady_clock::now() };
+            handleOpen = false;
             memberActiveVoice->facial = facial;
             facial = {};
-            handleOpen = false;
         } catch (...) {
             // Stop the unowned sound and end its BFA line before the start task's guard settles the ticket.
             if (handleOpen) {
-                stopHandle(handle, argTicket);
+                stopHandle(*handle, argTicket);
             }
             FacialAnimation::end(facial, false);
             throw;
         }
-        logVoice("voice_started", *argTicket);
+        logVoice("voice_started", *argTicket, " backend=xaudio2");
         if (facialTried) {
             try {
                 logVoice("voice_face_prepare", *argTicket, " result=" + std::to_string(facialResult));
@@ -485,7 +606,7 @@ namespace chim {
         if (argTicket && memberActiveVoice && memberActiveVoice->ticket == argTicket) {
             if (!memberActiveVoice->stopped) {
                 // An unconfirmed stop keeps the capture hold and is reported as uncertain.
-                stopHandle(memberActiveVoice->handle, argTicket);
+                stopHandle(*memberActiveVoice->handle, argTicket);
                 memberActiveVoice->stopped = true;
             }
             FacialAnimation::end(memberActiveVoice->facial, false);

@@ -58,6 +58,7 @@ namespace chim {
         std::uint16_t channels = 0;
         std::uint32_t sampleRate = 0;
         std::uint32_t dataBytes = 0;
+        std::uint32_t dataOffset = 0;  // first PCM byte in the validated RIFF buffer
         std::uint32_t durationMs = 0;  // rounded up
     };
 
@@ -77,7 +78,7 @@ namespace chim {
     //    is not_spoken;
     //  - after it was observed: still playing continues. Not playing any more
     //    (stopped, or a handle the engine invalidated) is spoken only when the
-    //    proven playback (first to latest check that saw it playing) plus
+    //    proven playback (device samples, or first to latest playing check) plus
     //    min(VOICE_COMPLETION_TOLERANCE, duration / 2) covers the file's
     //    duration; anything shorter
     //    is an early stop and not_spoken. A stop is never inferred from time.
@@ -90,7 +91,7 @@ namespace chim {
         bool                      pastDeadline = false;
         std::chrono::milliseconds sinceStart{ 0 };
         std::chrono::milliseconds startupLimit{ 0 };
-        std::chrono::milliseconds playedFor{ 0 };  // latest minus first check that observed playing
+        std::chrono::milliseconds playedFor{ 0 };  // proven processed duration, never elapsed startup time
         std::chrono::milliseconds duration{ 0 };   // the validated file's duration
     };
     enum class VoiceStep {
@@ -182,12 +183,12 @@ namespace chim {
         void                      setDuration(std::chrono::milliseconds argDuration);
         [[nodiscard]] std::chrono::milliseconds duration() const;
 
-        // Voice worker, only for an all-dialogue job after the size, SHA-256 and WAV checks:
-        // keeps the verified bytes (at most MAX_SPEECH_BYTES) for the game-thread mouth animation.
-        void                      keepFacialAudio(std::string argAudio);
+        // Voice worker, after size, SHA-256 and WAV checks: keeps at most MAX_SPEECH_BYTES
+        // for game-thread memory playback and, for eligible dialogue, mouth animation.
+        void                      keepAudio(std::string argAudio);
         // Game-thread start task, or the voice worker once process() returned: moves the kept
-        // bytes out (empty when none), so they are released after their single use.
-        std::string               takeFacialAudio();
+        // bytes out (empty when none). Playback owns them until its source voice is destroyed.
+        std::string               takeAudio();
 
         // First call wins. Returns true when this call settled the ticket.
         bool finish(bool argSpoken, std::string argReason);
@@ -216,7 +217,7 @@ namespace chim {
         bool                      memberSpoken = false;
         std::string               memberReason;
         std::chrono::milliseconds memberDuration{ 0 };
-        std::string               memberFacialAudio;  // verified WAV bytes kept until the start task; guarded by memberMutex
+        std::string               memberAudio;  // verified WAV bytes kept until the start task; guarded by memberMutex
     };
 
     // Game-side playback, implemented by the plugin. Every method only

@@ -137,6 +137,11 @@ if(CHIM_BUILD_PLUGIN)
 		GIT_TAG b93280e832f263dbef44e44cbe2936622a02f91a
 	)
 	FetchContent_MakeAvailable(commonlibsse)
+	# CHIM's transport already targets Windows 10. Its memory audio backend uses
+	# the same system SDK; replace CommonLib's inherited Windows 7 header target.
+	get_target_property(chimCommonLibDefinitions CommonLibSSE INTERFACE_COMPILE_DEFINITIONS)
+	list(FILTER chimCommonLibDefinitions EXCLUDE REGEX "^(WINVER|_WIN32_WINNT)=")
+	set_property(TARGET CommonLibSSE PROPERTY INTERFACE_COMPILE_DEFINITIONS "${chimCommonLibDefinitions}")
 	include("${commonlibsse_SOURCE_DIR}/cmake/CommonLibSSE.cmake")
 
 	add_commonlibsse_plugin(
@@ -184,10 +189,11 @@ if(CHIM_BUILD_PLUGIN)
 	# plugin precompiled header being present in every translation unit.
 	target_precompile_headers(chim PRIVATE src/PCH.h)
 	target_compile_features(chim PRIVATE cxx_std_23)
+	target_compile_definitions(chim PRIVATE WINVER=0x0A00 _WIN32_WINNT=0x0A00)
 	if(CHIM_INPUT_DIAGNOSTICS)
 		target_compile_definitions(chim PRIVATE CHIM_INPUT_DIAGNOSTICS=1)
 	endif()
-	target_link_libraries(chim PRIVATE chim_transport shell32 ole32 winmm)
+	target_link_libraries(chim PRIVATE chim_transport shell32 ole32 winmm xaudio2)
 	target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 	set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 endif()

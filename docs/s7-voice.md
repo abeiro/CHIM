@@ -2,7 +2,7 @@
 
 A chat (or HUD) reply whose `GET /api/v1/dialogue/turns/{turn_id}` body carries
 `reply.speech` is shown as text and spoken by the target NPC through the
-engine's own audio. Text-only replies (no `speech`) keep the S5/S6 behavior.
+GameVoice's memory-backed XAudio2 source. Text-only replies (no `speech`) keep the S5/S6 behavior.
 
 ## Flow
 
@@ -61,9 +61,9 @@ engine's own audio. Text-only replies (no `speech`) keep the S5/S6 behavior.
    **mono only**, 8000-48000 Hz, at most 16 MiB and at most 120 s. The length
    limit is compared exactly in frames (`frames <= 120 * rate`), so a file one
    frame over 120 s is rejected even though its duration rounds to 120000 ms;
-   the stored duration is rounded up to whole milliseconds. Stereo is rejected:
-   public usage notes for the file API indicate stereo files play as 2D sound,
-   and CHIM does not claim spatial stereo.
+   the stored duration is rounded up to whole milliseconds. Stereo remains rejected;
+   the actor-positioned source accepts mono PCM only. The verified bytes are
+   retained for every audio job, including narration and mixed-role audio.
 5. **Game thread**: the start task first validates and claims the incoming
    ticket and only then touches the active voice. A start task for the ticket
    that is already active is a no-op; one for an older ticket (lower dispatch
@@ -72,22 +72,23 @@ engine's own audio. Text-only replies (no `speech`) keep the S5/S6 behavior.
    plays (`claimStart`). After the claim it re-checks the fences, chat
    ownership and the target (same provenance, alive, enabled, 3D loaded, same
    cell, within reach); only then is an older active voice stopped. It builds
-   the sound with `BSAudioManager::BuildSoundDataFromFile` from
-   `BSResource::ID::GenerateFromPath("Sound\\CHIM4\\<speech_id>.wav")`, sets the
-   position and follows the target's 3D root, re-checks cancellation,
-   settlement and the full fence (`voiceFenceFailure`: context, connection,
-   turn, chat ownership, menus, target) immediately before `Play()`, because a
-   disconnect, newer turn or cancel can change `GameContext` while the sound is
-   built. Right after `Play()` it runs one state check at once, so a change that
-   raced `Play()` stops the handle before the regular 50 ms check. No
-   `GameContext` or chat lock is held across an engine call. The handle exists
-   only on the game thread.
-6. While active, the voice worker schedules one state check every 50 ms (at most
-   one outstanding, none while idle). Each check re-validates everything above
-   and then reads `IsValid()`/`IsPlaying()` (`chim::classifyVoice`). A voice
-   the worker settled on its own (forced, after the game thread did not respond)
-   is stopped by the next check, and also by the game-thread `ended` task, so
-   its handle is never orphaned.
+   sound from the verified PCM span in memory, using Windows XAudio2 2.9.
+   It does not ask Skyrim's launch resource index to discover a new loose WAV.
+   The process-lifetime GameVoice owns one mastering voice and at most one source
+   voice. X3DAudio positions it relative to the player using maintained CHIM's
+   100-unit coordinate scaling and distance curve; the dialogue category volume
+   is read on the game thread. All source operations run there too. Its only
+   active audio-thread callback stores an atomic error code.
+   Cancellation, settlement and the full fence are checked before Start and
+   after optional BFA preparation. An immediate state check catches a change
+   racing Start. No context or chat lock spans an audio call.
+6. The existing worker schedules one game-thread check every 50 ms (at most one
+   outstanding, none while idle). It revalidates the fences and reads XAudio2's
+   queued-buffer count, processed sample count and callback error. Actor position
+   and dialogue volume follow that same poll. A worker-forced ending is stopped
+   by the next check or ending task. DestroyVoice synchronizes audio reads and
+   callbacks before the source's WAV bytes or callback can be freed. This bounded
+   source cleanup can briefly wait for the audio processor; no new worker is added.
 7. Every menu that closes the chat panel (`CHAT_BLOCKING_MENUS`: Main Menu,
    Loading Menu, Console, inventory/magic/map/journal/dialogue menus and so on;
    the panel's own PrismaUI focus menu is not in the list) also stops any active
@@ -101,37 +102,21 @@ engine's own audio. Text-only replies (no `speech`) keep the S5/S6 behavior.
 
 ## Spoken versus not spoken
 
-`IsPlaying()` going from true to false cannot by itself tell a natural end from
-an external early stop, and the engine may invalidate the handle when a sound
-ends. `spoken` therefore needs all of:
+`spoken` requires every validated PCM frame to have been processed, an empty
+source queue, no reported source error, no cancellation or fence failure, and
+no expired deadline. A partial empty queue fails even when it falls within the
+portable classifier's older polling tolerance. Wall time only bounds startup
+(3 seconds) and playback (the turn deadline or duration plus 5 seconds).
 
-- `IsPlaying()` was observed true by a game-thread check (`IsValid()` before
-  that is required; an invalid handle before playback was ever observed fails
-  closed);
-- a later check sees it no longer playing, either stopped or with an
-  invalidated handle;
-- no cancellation was requested, no fence failed and CHIM never stopped it;
-- **duration plausibility**: the playback proven by the checks, measured from
-  the *first* to the *latest* check that observed it playing, plus a polling
-  tolerance, is at least the validated file duration. The tolerance is
-  `min(150 ms, duration / 2)` (`VOICE_COMPLETION_TOLERANCE`): the proven span
-  underestimates the real playback by at most one check gap at each end (50 ms
-  polls, each run on the game thread's next frame), so 150 ms is two check gaps
-  plus 50 ms of scheduling slack. The half-duration cap means a single observed
-  check (span 0) never stands for a whole clip, however short; very short clips
-  therefore mostly read as a conservative `not_spoken`. Time before playback
-  was first observed (a delayed start) is never counted. A long frame stall
-  near the start or end shortens the proven span and fails closed as
-  `not_spoken`; that is accepted.
-- the playback deadline and duration + 5 s are not exceeded.
+The single submitted buffer omits END_OF_STREAM so SamplesPlayed remains
+available after it drains. This preserves proof for short clips that finish
+between polls. Processed duration is rounded up like the validated WAV length,
+including a clip shorter than a millisecond. BFA uses the same sample clock.
+The source is destroyed before its last ticket reference releases the capture
+reservation. Failure to confirm cleanup continues to disable automatic capture.
 
-Never observed, an early stop (proven span shorter than duration minus the
-tolerance), a cancellation or any stop by CHIM is `not_spoken`. An external
-engine stop at the very end of the file (within the tolerance, at most 150 ms)
-is inherently indistinguishable from a natural end and counts as `spoken`; that
-is the bounded ambiguity this design accepts. `spoken` is never inferred from
-elapsed time alone: it still requires the observed playing-to-stopped
-transition.
+Processed samples are backend evidence, not proof that the user heard sound.
+Endpoint selection, operating-system volume and the game mix still need a human test.
 
 | Situation | reason |
 | --- | --- |
@@ -140,7 +125,7 @@ transition.
 | Target dead, disabled, unloaded, out of reach, provenance changed | `target_unavailable` |
 | HTTP failure, wrong status/type/length, redirect, deadline | `download_failed` |
 | Size, SHA-256 or WAV format mismatch (incl. stereo) | `invalid_audio` |
-| Invalid handle before playback, no playback within 3 s, stopped earlier than duration - tolerance, deadline or duration + 5 s exceeded, game thread unresponsive, cache write failure, voice worker not running | `playback_failed` |
+| Audio initialization/source error, no playback within 3 s, incomplete drained buffer, deadline or duration + 5 s exceeded, game thread unresponsive, cache write failure, voice worker not running | `playback_failed` |
 | Worker stop | `shutdown` |
 
 A cancellation always wins over a later completion (`VoiceTicket::finish`). If
@@ -167,7 +152,7 @@ now 180 s and is only shortened by `expires_in_ms`.
 ## Snapshot voice type
 
 The dialogue snapshot's `target` gains an optional `voice_type`: the base NPC's
-`TESNPC::GetObjectVoiceType()->GetFormEditorID()`, read only on the game thread
+`TESNPC::voiceType->GetFormEditorID()`, read only on the game thread
 during capture and copied as text. It is sent only when it is 1-128 ASCII
 letters, digits or underscores; otherwise (no voice type, empty or unusual
 editor ID) the field is omitted, so the snapshot is byte-for-byte the S6 form.
@@ -179,7 +164,7 @@ back to its configured male/female voice.
 
 Only `Data/Sound/CHIM4/speech_<32 hex>.wav` (and `.wav.tmp`) files are written
 or removed. At worker start, leftovers with exactly those names (at most 256
-directory entries visited) are removed; files the engine still holds are
+directory entries visited) are removed; files another reader still holds are
 retried later (at most 16 remembered). Other files are never touched.
 
 ## Mouth animation (optional, Better Facial Animations)
@@ -199,10 +184,10 @@ receipts.
   dialogue (a progressive line is judged on its own roles). Voiced narration
   audio that mixes in any other role still plays, without animation.
 - **Audio bytes.** After the size, SHA-256 and WAV checks and the cache write,
-  the worker moves an eligible body (at most 16 MiB) into the ticket instead of
-  freeing it. Any other body is freed as before. The game-thread start task
-  takes those bytes first, so every path releases them. The worker also drops
-  any bytes left when `process()` returns.
+  the worker moves every verified body (at most 16 MiB) into the ticket.
+  The game-thread start task takes those bytes first; its source voice retains
+  them through synchronized destruction. Only eligible dialogue is passed to BFA.
+  The worker also drops any bytes left when `process()` returns.
 - **Discovery.** On the first eligible start, the game thread looks up
   `BetterFacialAnimations.dll` and its `BFA_QueryInterface(1)` export. It
   accepts the interface only when the version is 1, `size` equals this build's
@@ -212,19 +197,19 @@ receipts.
   A refusal that still returned a listener ID unregisters exactly that ID.
   VR is not checked here; BFA reports it as `UnsupportedRuntime`.
 - **Prepare.** Prepare runs on the game thread after the cancellation and
-  fence checks and actor resolve, just before `Play()`. Because Prepare may
+  fence checks and actor resolve, just before XAudio2 `Start()`. Because Prepare may
   take time, the same cancellation, ended and fence checks run again after it
-  and immediately before `Play()`; a refusal stops the unplayed sound, ends
+  and immediately before XAudio2 `Start()`; a refusal stops the unplayed sound, ends
   the prepared line and settles the ticket with the same reason. The line is segment 0 of a new
-  utterance for the resolved actor, with neutral emotion. The bytes are freed
-  right after Prepare returns, because BFA copies them. A rejected intake is
-  ended at once. An accepted or pending result is not treated as animation.
-- **Clock.** `Start` runs when `IsPlaying()` is first observed, at offset 0.
-  Every later state check while the voice plays calls `Seek`, so it follows the
-  existing 50 ms poll. Both use the time since that first observation, capped
-  at the file's duration. CHIM_4 has no audio-device clock, so this estimate
-  trails the true position by up to one check interval plus the engine's start
-  delay. Calls stop once a terminal event retired the handle. `Seek` is only
+  utterance for the resolved actor, with neutral emotion. BFA copies the bytes;
+  the original stays alive for XAudio2 until source destruction. A rejected intake
+  is ended at once. An accepted or pending result is not treated as animation.
+- **Clock.** BFA Start runs on the first poll that sees processed samples and
+  a nonempty source queue, at the observed sample offset. Later polls use Seek
+  with SamplesPlayed / sampleRate, capped at the validated length. It is the
+  device processing clock, not elapsed time since the first poll. A clip already
+  finished between polls is settled without starting a late animation. Calls
+  stop once a terminal event retires the handle. Seek is only
   called after `Start` returned OK, pending or no-change. A `Start` that returns
   anything else or throws ends that line at once (`Stop`, then `EndUtterance`,
   `kAborted`); the voice plays on without animation and BFA is not called
@@ -250,28 +235,17 @@ receipts.
   `EndUtterance`. A BFA absence, decline or failure never changes playback, `spoken`,
   `not_spoken`, the deadline, output or capture holds, or report delivery.
 
-## Engine unknowns (not verified in game)
+## Native acceptance still required
 
-- Whether `GenerateFromPath` expects a path relative to `Data\` (assumed:
-  `Sound\CHIM4\...`) and whether loose files created at runtime are found.
-- Flags `0x1A` with priority 128. These follow publicly documented usage of
-  `BuildSoundDataFromFile` (the AudioUtil README,
-  <https://github.com/crajjjj/AudioUtil>, documents file playback with flags
-  `0x1A` and priority 128); the API itself is the CommonLibSSE-NG
-  `RE::BSAudioManager` (<https://ng.commonlib.dev/classRE_1_1BSAudioManager.html>).
-  No external implementation source was read. Whether a mono file sound is
-  3D-positioned and attenuated, and whether `SetObjectToFollow` keeps it on the
-  NPC as it moves, is not verified.
-- Whether the handle stays `IsValid()` after natural completion. Either way
-  completion is decided by the observed transition plus duration plausibility
-  (above), not by validity alone.
-- Whether `IsPlaying()` is true on the first check after `Play()` while the file
-  is still loading (a 3 s startup window is allowed), whether it turns true
-  before audio is audible, and whether playback runs in real time (time scale,
-  pausing) so that the 150 ms polling tolerance holds.
-- Whether `Stop()` releases the file in time for its removal (retried later).
-- Whether SKSE tasks keep running while a blocking menu pauses the game (the
-  menu-open event stops the voice directly in either case).
+- Audible speech on the user's default Windows output device, dialogue/master
+  volume response, actor-relative direction and distance, and BFA timing/hand-back.
+- Cancellation, menus, load changes and delayed game-thread polls during real playback.
+- Audio-device removal/replacement: the process-lifetime endpoint is not recreated
+  automatically after a device loss. Restart Skyrim after changing the output device.
+- XAudio2 follows maintained CHIM's memory-playback approach (`Plugin/AudioManager.cpp`
+  at CHIM main `e0deb10e7169fbaae95dea3f17af268c23cad608`). GameVoice's existing
+  ownership, bounded jobs and cancellation rules remain local to CHIM_4. Skyrim
+  reverb/occlusion and engine audio routing are not reproduced by this source.
 
 ## Known residual limits
 
@@ -300,8 +274,10 @@ regressions. The probe's `--hash-file <path>` prints the production
 `sha256Hex` of a file for cross-checking provider WAVs. The game-thread start
 and fence code needs the engine and is covered by review only.
 
-No Skyrim run, audio capture or pixel proof exists. Engine playback is
-unproven. BFA mouth animation exists in source only. No test has shown BFA
+The 28 October human run established download/validation but failed playback
+after about 100 ms, with no voice_playing event. The memory-playback correction
+has x64 build and 22 offline parser/ticket/classifier/capture checks; it has no
+heard-audio or visual proof yet. No test has shown BFA
 discovery, Prepare/Start/Seek/Stop/EndUtterance, event delivery, sync quality
 or face hand-back in Skyrim AE 1.6.1170 with BFA installed. No probe covers
 `FacialAnimation`, because it needs the game and BFA.

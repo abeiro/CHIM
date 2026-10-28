@@ -1,5 +1,15 @@
 # Coding standards review — CHIM_4 (C++ SKSE plugin)
 
+## In-memory voice playback — 2026-10-28
+
+Codex implemented and reviewed this batch in the current chat, following the user's Codex-only direction. There was no separate author/reviewer or Claude pass. GameVoice remains the playback owner; its private Playback record owns one source voice, callback and immutable WAV. Existing worker scheduling, fences, receipts, BFA eligibility and capture holds remain. No new source file, manager, worker, setting or save data was introduced.
+
+**Coding standards check:** purpose/method comments, camelCase names, four-space C++ indentation, existing CMake tab style, same-line braces, private ownership, RAII buffer/source lifetime, atomic-only callback communication, game-thread API access, bounded PCM spans and explicit HRESULT failure handling were inspected. SDK override names remain unchanged. The process-lifetime endpoint intentionally follows the existing never-destroyed GameVoice lifetime. DestroyVoice runs only on the game thread and synchronizes before buffer/callback destruction; native faults are not caught or claimed contained.
+
+Review corrections: check X3DAudioInitialize failures; use the Windows 10 SDK target consistently instead of CommonLib's inherited Windows 7 setting; isolate the GetObject SDK macro collision; round processed milliseconds up for sub-millisecond complete clips; read callback error after source state; retain narrated/mixed-role audio as well as dialogue; never treat a partial drained buffer as spoken. BFA's previous elapsed-time clock gap is resolved in source by SamplesPlayed / sampleRate. The prior BFA-only byte-handoff names are now keepAudio/takeAudio.
+
+Validation: x64 Release chim/chim_probe; 22 off-repository checks against actual parser, ticket, completion classifier and capture-gate code; git diff --check. No test files or generated artifacts added to the repository. Exact build, artifact/import, publication and controller deployment receipts live under D:/build/chim4-audio-playback. No game, audio-device or provider test was run. Audible output, native category volume, spatial behavior and BFA timing/cleanup remain human acceptance gates; device replacement requires a Skyrim restart.
+
 ## SkyUI MCM — 2026-10-27
 
 Reviewed the six-setting startup overlay, closed source labels, one-page MCM assets and paired optional package admission. New methods have purpose comments, camelCase names, four-space indentation and same-line braces. Shared parsing and binding/appearance validation are reused by both input files; collision resolution still runs once afterwards. The DLL only reads settings during startup and introduces no worker, listener, live binding or VM call. The Papyrus subclass is an empty framework registration script; the ESP has one quest and the player reload alias, with no vanilla overrides. No existing coding-standard finding was broadened into this change.

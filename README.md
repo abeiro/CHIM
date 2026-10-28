@@ -81,6 +81,8 @@ Data/
 Requires SKSE64 and the Address Library expected by CommonLibSSE-NG. The core layout
 above needs no ESP. The optional MCM package also ships `CHIM.esp`,
 `Scripts/CHIM_MCMConfig.pex` and `MCM/Config/CHIM/`; enable `CHIM.esp` in the mod manager.
+Windows 10 or later is required. Native speech uses the system XAudio2 2.9
+runtime directly; no AudioUtil or separate audio DLL is shipped.
 
 ## Configuration
 

@@ -279,6 +279,7 @@ namespace chim {
                     return false;
                 }
                 info.dataBytes = static_cast<std::uint32_t>(size);
+                info.dataOffset = static_cast<std::uint32_t>(body);
                 haveData = true;
             }
             // Chunks are word-aligned; a pad byte must still be inside the file.
@@ -436,15 +437,15 @@ namespace chim {
     }
 
     // Voice worker: stores the verified bytes; the caller checked them and the job's eligibility.
-    void VoiceTicket::keepFacialAudio(std::string argAudio) {
+    void VoiceTicket::keepAudio(std::string argAudio) {
         std::lock_guard lock(memberMutex);
-        memberFacialAudio = std::move(argAudio);
+        memberAudio = std::move(argAudio);
     }
 
     // Takes the kept bytes once; the ticket keeps none afterwards.
-    std::string VoiceTicket::takeFacialAudio() {
+    std::string VoiceTicket::takeAudio() {
         std::lock_guard lock(memberMutex);
-        return std::exchange(memberFacialAudio, std::string());
+        return std::exchange(memberAudio, std::string());
     }
 
     // Settles the ticket once. Spoken is accepted only when nobody cancelled and playback was
@@ -697,7 +698,7 @@ namespace chim {
             }
             try {
                 // Audio kept for a start task that never ran is not held while reporting.
-                ticket->takeFacialAudio();
+                ticket->takeAudio();
             } catch (...) {
                 // Not taken: the bytes are released with the ticket instead.
             }
@@ -838,15 +839,9 @@ namespace chim {
                 argTicket->setDuration(std::chrono::milliseconds(wav.durationMs));
                 memberLog.write("voice_audio_ready", fields + " bytes=" + std::to_string(body.size()) + " channels=" + std::to_string(wav.channels) +
                                                     " sample_rate=" + std::to_string(wav.sampleRate) + " duration_ms=" + std::to_string(wav.durationMs));
-                // Only exact all-dialogue audio may be animated; its verified bytes move to the
-                // ticket for the start task, every other body is freed before playback.
-                if (job.spokenAllDialogue) {
-                    try {
-                        argTicket->keepFacialAudio(std::move(body));
-                    } catch (...) {
-                        // Not kept: the line still plays, only without animation.
-                    }
-                }
+                // Generated files are absent from Skyrim's launch resource index. Hand the
+                // verified bytes to GameVoice for memory playback and optional BFA preparation.
+                argTicket->keepAudio(std::move(body));
                 body.clear();
                 body.shrink_to_fit();
                 if (!argTicket->cancelReason().empty()) {
