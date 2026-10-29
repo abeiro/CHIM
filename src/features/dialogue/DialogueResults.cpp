@@ -71,8 +71,12 @@ namespace chim {
         }
         line->messageId = argMessageId;
         // Only NPC replies wait to be confirmed: the server stores the player's own line as spoken when
-        // the request arrives, and its voiced copy (speaker 00000014) has no pending line to confirm.
-        if (line->speakerId != SpeechLine::PLAYER_ID) {
+        // the request arrives. result.kind says which is which ("player_line" or "npc_reply"); servers
+        // without it are told apart by the speaker (00000014 is the player).
+        const auto result = payload->value("result", nlohmann::json::object());
+        const auto kind = text(result, "kind");
+        const bool isPlayerLine = kind.empty() ? line->speakerId == SpeechLine::PLAYER_ID : kind == "player_line";
+        if (!isPlayerLine) {
             line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId](SpeechOutcome argOutcome) {
                 reportSpoken(argMessageId, requestId, chainId, argOutcome);
             };
