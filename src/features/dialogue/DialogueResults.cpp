@@ -70,9 +70,13 @@ namespace chim {
             return;
         }
         line->messageId = argMessageId;
-        line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId](SpeechOutcome argOutcome) {
-            reportSpoken(argMessageId, requestId, chainId, argOutcome);
-        };
+        // Only NPC replies wait to be confirmed: the server stores the player's own line as spoken when
+        // the request arrives, and its voiced copy (speaker 00000014) has no pending line to confirm.
+        if (line->speakerId != SpeechLine::PLAYER_ID) {
+            line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId](SpeechOutcome argOutcome) {
+                reportSpoken(argMessageId, requestId, chainId, argOutcome);
+            };
+        }
         line->utteranceId = "message-" + std::to_string(argMessageId);
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={}", argMessageId, line->speakerId, line->audioPath);
         SpeakerManager::get().say(std::move(*line));
