@@ -119,6 +119,15 @@ namespace chim {
         if (base->npcClass) {
             agent.className = Text::limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
         }
+        if (const auto* voice = base->voiceType) {
+            // Lowercase editor ID, as the previous CHIM plugin sent it; the server uses it as the TTS voice.
+            auto voiceName = Text::from(voice->GetFormEditorID());
+            voiceName.erase(0, voiceName.find_first_not_of(" 	"));
+            voiceName.erase(voiceName.find_last_not_of(" 	") + 1);
+            std::transform(voiceName.begin(), voiceName.end(), voiceName.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+            agent.voiceId = Text::limit(voiceName, MAX_DETAIL_LENGTH);
+            agent.voiceTypeRid = ReferenceResolver::toRid(voice->GetFormID());
+        }
         return agent;
     }
 
@@ -157,6 +166,10 @@ namespace chim {
         }
         if (!argAgent.className.empty()) {
             npc["class"] = argAgent.className;
+        }
+        if (!argAgent.voiceId.empty()) {
+            npc[VOICE_FIELD] = argAgent.voiceId;
+            npc[VOICE_TYPE_FIELD] = argAgent.voiceTypeRid;
         }
 
         // An NPC met during a load has no time yet; it is placed at the moment it is first sent.

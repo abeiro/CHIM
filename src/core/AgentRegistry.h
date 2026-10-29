@@ -28,6 +28,9 @@ namespace chim {
         std::string   race;
         std::string   gender;
         std::string   className;
+        // Voice type editor ID in lowercase (such as "femaleeventoned") and its rid; empty when none.
+        std::string   voiceId;
+        std::string   voiceTypeRid;
         // In-game time the NPC was first seen this session, in the server's gamets scale.
         std::int64_t  gamets = 0;
         State         state = State::UNSENT;

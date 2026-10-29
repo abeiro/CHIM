@@ -16,6 +16,9 @@ namespace chim {
         static constexpr auto ADD_PATH = "/api/v1/npc/add";
         static constexpr std::size_t MAX_NAME_LENGTH = 255;
         static constexpr std::size_t MAX_DETAIL_LENGTH = 128;
+        // npc.add fields for the NPC's voice (voice type editor ID and its rid). Names agreed with CHEVO.
+        static constexpr auto VOICE_FIELD = "voice_id";
+        static constexpr auto VOICE_TYPE_FIELD = "voice_type_rid";
 
         // An actor's 3D was loaded (game thread). A new NPC is added to AgentRegistry and npc.add is
         // queued; an NPC already known this session is skipped.
