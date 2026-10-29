@@ -74,8 +74,7 @@
     // Sends the line and clears the box; empty lines are not sent. Line breaks pasted into the box
     // become spaces.
     function submitLine() {
-        var text = input.value.replace(/[
-]+/g, ' ').trim();
+        var text = input.value.replace(/[\r\n]+/g, ' ').trim();
         if (text !== '') {
             sendCommand({action: 'send', text: text});
             input.value = '';
