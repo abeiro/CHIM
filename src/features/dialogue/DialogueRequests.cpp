@@ -51,13 +51,9 @@ namespace chim {
         const auto playerName = Text::from(player->GetDisplayFullName());
         const auto listenerName = Text::from(listener->GetDisplayFullName());
         NpcRegistration::onActorLoaded(listener);
-        // One chain per conversation: it ends when the listener changes or after CHAIN_IDLE_TIMEOUT of silence.
-        const auto now = std::chrono::steady_clock::now();
-        if (chainId.empty() || chainListener != listener->GetFormID() || now - lastLineTime > CHAIN_IDLE_TIMEOUT) {
-            chainId = Uuid::random();
-            chainListener = listener->GetFormID();
-        }
-        lastLineTime = now;
+        // Every player line starts a new chain: the NPC replies, and later rechat lines between NPCs
+        // (player -> NPC1 -> NPC2 -> NPC1...), share it.
+        const auto chainId = Uuid::random();
 
         nlohmann::json body = {{"type", "dialogue.request"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
             {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround()},
@@ -93,12 +89,6 @@ namespace chim {
         } else {
             tellPlayer("The server queue is full; try again.");
         }
-    }
-
-    void DialogueRequests::resetChain() {
-        // The next line starts a new conversation.
-        chainId.clear();
-        chainListener = 0;
     }
 
     std::string DialogueRequests::describeTarget() {

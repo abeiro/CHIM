@@ -19,6 +19,9 @@
 #include <thread>
 
 namespace chim {
+    // How a line ended, reported to SpeechLine::onEnded.
+    enum class SpeechOutcome { SPOKEN, INTERRUPTED, SKIPPED };
+
     // One line to speak, as the server describes it.
     struct SpeechLine {
         // Reference that speaks: an NPC, PLAYER_ID for the player, or NARRATOR_ID for the narrator.
@@ -41,6 +44,9 @@ namespace chim {
         std::int64_t messageId = 0;
         // Extra loudness for the line, such as 1.3 for shouting.
         float       volumeBoost = 1.0f;
+        // Called on the speaker's worker thread when the line ends (played, stopped part way, or never
+        // played). Optional; must not touch game objects.
+        std::function<void(SpeechOutcome)> onEnded;
 
         static constexpr RE::FormID PLAYER_ID = 0x14;
         static constexpr RE::FormID NARRATOR_ID = 0;
@@ -95,6 +101,9 @@ namespace chim {
 
         // Speaks one line from start to end (worker thread).
         void speak(const SpeechLine& argLine);
+
+        // Calls argLine.onEnded with argOutcome, when set.
+        static void report(const SpeechLine& argLine, SpeechOutcome argOutcome);
 
         // Downloads and parses the line's WAV, or returns nullptr for a text-only or failed line.
         std::shared_ptr<const WavData> download(const SpeechLine& argLine) const;

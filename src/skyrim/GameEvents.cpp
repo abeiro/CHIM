@@ -77,7 +77,6 @@ namespace chim {
                 AgentRegistry::get().clear();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
                 SpeakerManager::get().stopAll();
-                DialogueRequests::resetChain();
                 break;
             case SKSE::MessagingInterface::kNewGame:
                 // The save timeline message goes first, so every later request belongs to this game.

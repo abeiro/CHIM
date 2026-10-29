@@ -3,6 +3,9 @@
 
 #include "features/dialogue/DialogueResults.h"
 
+#include "features/context/ContextEvents.h"
+#include "features/saves/SaveState.h"
+
 
 #include <algorithm>
 #include <cctype>
@@ -67,9 +70,38 @@ namespace chim {
             return;
         }
         line->messageId = argMessageId;
+        line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId](SpeechOutcome argOutcome) {
+            reportSpoken(argMessageId, requestId, chainId, argOutcome);
+        };
         line->utteranceId = "message-" + std::to_string(argMessageId);
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={}", argMessageId, line->speakerId, line->audioPath);
         SpeakerManager::get().say(std::move(*line));
+    }
+
+    void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome) {
+        // Speaker thread: the playthrough and the game time are read on the game thread, then the
+        // request is queued like any other.
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            return;
+        }
+        const char* status = argOutcome == SpeechOutcome::SPOKEN ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
+        tasks->AddTask([argMessageId, argRequestId, argChainId, status]() {
+            if (SaveState::playthroughId().empty()) {
+                return;
+            }
+            nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", SaveState::playthroughId()}, {"message_id", argMessageId},
+                {"request_id", argRequestId}, {"chain_id", argChainId}, {"status", status}, {"gamets", SaveState::currentGamets()},
+                {"gametm", ContextEvents::currentGametm()}};
+            ApiClient::get().post(SPOKEN_PATH, std::move(body), [argMessageId, status](const ApiResponse& argResponse) {
+                if (argResponse.status == 200) {
+                    spdlog::info("dialogue_spoken_recorded message_id={} status={}", argMessageId, status);
+                } else {
+                    spdlog::warn("dialogue_spoken_failed message_id={} status={} http_status={} answer={}", argMessageId, status, argResponse.status,
+                        argResponse.body.dump());
+                }
+            });
+        });
     }
 
     std::optional<SpeechLine> DialogueResults::toSpeechLine(const nlohmann::json& argPayload) {

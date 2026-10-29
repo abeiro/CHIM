@@ -1,6 +1,6 @@
 # Request to the server: tell CHEVO when an AI line was spoken
 
-Status: proposal from the DLL side, 2026-10-28. Based on a read of CHEVO's dialogue flow
+Status: DLL side implemented 2026-10-29 (features/dialogue/DialogueResults::reportSpoken); server side requested. Based on a read of CHEVO's dialogue flow
 (`api/v1/dialogue/request.php`, `managers/ContextManager/`); nothing here exists yet.
 
 ## Why

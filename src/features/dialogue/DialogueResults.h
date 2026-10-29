@@ -19,6 +19,7 @@ namespace chim {
     class DialogueResults {
     public:
         static constexpr auto MESSAGES_PATH = "/api/v1/messages/";
+        static constexpr auto SPOKEN_PATH = "/api/v1/dialogue/spoken";
 
         // A message_available frame (socket thread). Dialogue messages are fetched; others are ignored.
         static void onMessageAvailable(const nlohmann::json& argFrame);
@@ -28,6 +29,10 @@ namespace chim {
         static std::optional<SpeechLine> toSpeechLine(const nlohmann::json& argPayload);
 
     private:
+        // Tells the server how a reply ended (spoken, interrupted or skipped), so its context marks the
+        // NPC line spoken or drops it. Called on the speaker's worker thread.
+        static void reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome);
+
         // API worker: the answer to GET /api/v1/messages/{id}.
         static void onMessageFetched(std::int64_t argMessageId, const ApiResponse& argResponse);
 

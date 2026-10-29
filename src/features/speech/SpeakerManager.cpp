@@ -129,10 +129,12 @@ namespace chim {
         auto began = std::make_shared<std::atomic<bool>>(false);
         if (!runOnGameThread([began, line = argLine]() { *began = beginOnGameThread(line); })) {
             spdlog::warn("speech_line_skipped reason=game_thread_timeout utterance_id={}", argLine.utteranceId);
+            report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
         if (!*began) {
             spdlog::info("speech_line_skipped reason=speaker_unavailable utterance_id={} speaker={:08X}", argLine.utteranceId, argLine.speakerId);
+            report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
 
@@ -222,24 +224,38 @@ namespace chim {
             }
         }
 
-        // Close the mouth and hand the face back to the engine.
-        if (moveMouth) {
-            const auto speakerId = argLine.speakerId;
-            runOnGameThread([speakerId]() {
-                if (auto* actor = speakerActor(speakerId)) {
-                    actor->GetActorRuntimeData().voiceTimer = 0.0f;
-                    if (auto* face = actor->GetFaceGenAnimationData()) {
-                        LipSync::reset(*face);
-                    }
+        // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
+        const auto speakerId = argLine.speakerId;
+        runOnGameThread([speakerId, moveMouth]() {
+            auto* actor = speakerActor(speakerId);
+            if (!actor) {
+                return;
+            }
+            Subtitles::clear(actor);
+            if (moveMouth) {
+                actor->GetActorRuntimeData().voiceTimer = 0.0f;
+                if (auto* face = actor->GetFaceGenAnimationData()) {
+                    LipSync::reset(*face);
                 }
-            });
-        }
+            }
+        });
         if (lineId && player.playingId() == lineId) {
             player.stop();
         }
-        // The server cannot be told yet that the line was heard: it has no endpoint for it
-        // (docs/server-requests/dialogue-spoken.md). When it exists, report spoken or interrupted here.
         spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
+        report(argLine, aborted ? SpeechOutcome::INTERRUPTED : SpeechOutcome::SPOKEN);
+    }
+
+    void SpeakerManager::report(const SpeechLine& argLine, SpeechOutcome argOutcome) {
+        // A failing callback must not stop the worker from serving the next line.
+        if (!argLine.onEnded) {
+            return;
+        }
+        try {
+            argLine.onEnded(argOutcome);
+        } catch (const std::exception& argError) {
+            spdlog::error("speech_line_report_failed utterance_id={} error={}", argLine.utteranceId, argError.what());
+        }
     }
 
     std::shared_ptr<const WavData> SpeakerManager::download(const SpeechLine& argLine) const {
