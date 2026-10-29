@@ -12,6 +12,7 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "ui/ChatView.h"
 
@@ -94,6 +95,26 @@ namespace chim {
         } else {
             tellPlayer("The server queue is full; try again.");
         }
+    }
+
+    void DialogueRequests::cancelReplies() {
+        // Local playback stops at once; the server cancels the requests still being prepared, so their
+        // replies never arrive. Without a request id or chain every pending player request is dropped.
+        SpeakerManager::get().stopAll();
+        ChatView::setStatus({});
+        tellPlayer("Reply cancelled.");
+        if (SaveState::playthroughId().empty()) {
+            return;
+        }
+        nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
+            {"gametm", ContextEvents::currentGametm()}, {"reason", "player_cancel"}};
+        ApiClient::get().post(CANCEL_PATH, std::move(body), [](const ApiResponse& argResponse) {
+            if (argResponse.status == 200) {
+                spdlog::info("dialogue_cancelled answer={}", argResponse.body.dump());
+            } else {
+                spdlog::warn("dialogue_cancel_failed status={} error={} answer={}", argResponse.status, argResponse.error, argResponse.body.dump());
+            }
+        });
     }
 
     std::string DialogueRequests::describeTarget() {

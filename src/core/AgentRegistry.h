@@ -31,6 +31,11 @@ namespace chim {
         // Voice type editor ID in lowercase (such as "femaleeventoned") and its rid; empty when none.
         std::string   voiceId;
         std::string   voiceTypeRid;
+        // "manual" when the player asked to activate this NPC (npc.activation); empty for the server's policy.
+        std::string   activation;
+        // Whether the server made the NPC AI-driven, and why (npc.add.result active, activation_reason).
+        bool          active = false;
+        std::string   activationReason;
         // In-game time the NPC was first seen this session, in the server's gamets scale.
         std::int64_t  gamets = 0;
         State         state = State::UNSENT;
@@ -58,6 +63,12 @@ namespace chim {
         // Stores the server answer for argRid: its state, character_id, manager and reason.
         void setResult(const std::string& argRid, Agent::State argState, std::int64_t argCharacterId, const std::string& argManagedBy,
             const std::string& argReason);
+
+        // Marks argRid as manually activated, so this and later npc.add requests carry activation "manual".
+        void setManualActivation(const std::string& argRid);
+
+        // Stores whether the server activated argRid and its reason.
+        void setActivationResult(const std::string& argRid, bool argActive, const std::string& argReason);
 
         // Returns copies of all agents in argState.
         std::vector<Agent> withState(Agent::State argState) const;

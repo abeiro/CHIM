@@ -168,3 +168,19 @@ body {
     font-size: 13px;
     font-style: italic;
 }
+
+.chat-cancel {
+    padding: 0 14px;
+    font: inherit;
+    color: #f2d6b0;
+    background: transparent;
+    border: 1px solid #6b5a44;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.chat-cancel:hover,
+.chat-cancel:focus-visible {
+    border-color: #f0a040;
+    color: #f0a040;
+}

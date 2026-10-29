@@ -19,6 +19,9 @@ namespace chim {
         // npc.add fields for the NPC's voice (voice type editor ID and its rid). Names agreed with CHEVO.
         static constexpr auto VOICE_FIELD = "voice_id";
         static constexpr auto VOICE_TYPE_FIELD = "voice_type_rid";
+        // npc.add activation: "manual" when the player asked for it (the server then always activates).
+        static constexpr auto ACTIVATION_FIELD = "activation";
+        static constexpr auto MANUAL_ACTIVATION = "manual";
 
         // An actor's 3D was loaded (game thread). A new NPC is added to AgentRegistry and npc.add is
         // queued; an NPC already known this session is skipped.
@@ -37,15 +40,24 @@ namespace chim {
         // while disconnected is never delivered later.
         static void sendUnfinished();
 
+        // The player asked to make argActor AI-driven (manual activation key, game thread): registers it if
+        // needed and sends npc.add with activation "manual". Any kind of actor is accepted.
+        static void activateManually(RE::Actor* argActor);
+
         // True when argActor is a kind of actor the plugin manages, by the [Npcs] keyword and race
         // lists in chim.ini (game thread).
         static bool isAllowedKind(RE::Actor* argActor);
 
     private:
-        // Reads the fields npc.add needs from argActor (game thread). Returns nothing for the player,
+        // Reads the fields npc.add needs from argActor (game thread). argAnyKind skips the [Npcs] kind
+        // policy (manual activation). Returns nothing for the player,
         // dead or nameless actors, and actors created at run time (FF prefix), which have no
         // plugin and would only be rejected.
-        static std::optional<Agent> readActor(RE::Actor* argActor);
+        static std::optional<Agent> readActor(RE::Actor* argActor, bool argAnyKind);
+
+        // Socket thread: stores npc.add.result active and activation_reason, and tells the player the
+        // outcome of a manual activation.
+        static void reportActivation(const nlohmann::json& argNpc, const std::string& argRid);
 
         // Queues npc.add for argAgent and records SENT, or UNSENT again when it cannot be sent.
         static void send(const Agent& argAgent);

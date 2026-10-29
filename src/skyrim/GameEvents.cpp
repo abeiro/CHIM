@@ -70,7 +70,8 @@ namespace chim {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
                 registerScriptEvents();
-                ChatView::init(static_cast<std::uint32_t>(Config::get().chatToggleKey), DialogueRequests::sendPlayerLine, DialogueRequests::describeTarget);
+                ChatView::init(static_cast<std::uint32_t>(Config::get().chatToggleKey), DialogueRequests::sendPlayerLine, DialogueRequests::describeTarget,
+                    DialogueRequests::cancelReplies);
                 ReferenceResolver::sendPluginManifest();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
@@ -128,6 +129,29 @@ namespace chim {
         listen<RE::TESTopicInfoEvent>([](const RE::TESTopicInfoEvent& argEvent) {
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
         });
+
+        // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
+        const auto activateKey = static_cast<std::uint32_t>(Config::get().npcActivateKey);
+        auto*      input = RE::BSInputDeviceManager::GetSingleton();
+        if (activateKey != 0 && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([activateKey](RE::InputEvent* const& argEvents) {
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    auto*       ui = RE::UI::GetSingleton();
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != activateKey ||
+                        (ui && ui->GameIsPaused())) {
+                        continue;
+                    }
+                    auto*      pick = RE::CrosshairPickData::GetSingleton();
+                    const auto target = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+                    if (auto* actor = target ? target->As<RE::Actor>() : nullptr) {
+                        NpcRegistration::activateManually(actor);
+                    } else {
+                        RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
+                    }
+                }
+            }));
+        }
 
         // The dialogue menu opened: a new vanilla conversation starts. The UI sends this on the main thread.
         if (auto* ui = RE::UI::GetSingleton()) {

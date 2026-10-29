@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <string>
 
 namespace chim {
@@ -25,7 +26,7 @@ namespace chim {
         // AgentRegistry decides whether the NPC is new, so a second load of the same actor costs
         // only the field reads. Until the server knows which save is played (during a load), a new
         // NPC stays UNSENT and sendUnfinished() sends it once save/loaded is queued.
-        auto agent = readActor(argActor);
+        auto agent = readActor(argActor, false);
         if (agent && SaveState::isTimelineReady()) {
             agent->gamets = SaveState::currentGamets();
         }
@@ -63,9 +64,11 @@ namespace chim {
             const auto characterId = id != npc->end() && id->is_number_integer() ? id->get<std::int64_t>() : 0;
             AgentRegistry::get().setResult(rid, Agent::State::MANAGED, characterId, text(*npc, "managed_by"), {});
             spdlog::info("npc_managed rid={} character_id={} created={}", rid, characterId, npc->value("created", false));
+            reportActivation(*npc, rid);
         } else if (status == "rejected") {
             const auto reason = text(argData, "reason");
             AgentRegistry::get().setResult(rid, Agent::State::REJECTED, 0, {}, reason);
+            reportActivation(*npc, rid);
             // received_plugin is what the DLL sent; reported_plugin is the manifest owner of the rid.
             spdlog::warn("npc_rejected rid={} reason={} received_plugin={} reported_plugin={}", rid, reason, text(*npc, "received_plugin"),
                 text(*npc, "reported_plugin"));
@@ -90,7 +93,44 @@ namespace chim {
         }
     }
 
-    std::optional<Agent> NpcRegistration::readActor(RE::Actor* argActor) {
+    void NpcRegistration::activateManually(RE::Actor* argActor) {
+        // Any kind of actor may be activated by hand (the [Npcs] race policy only filters automatic
+        // registration). The request is sent even for an NPC already registered: "manual" makes the
+        // server activate it, also on a repeat.
+        auto agent = readActor(argActor, true);
+        if (!agent) {
+            RE::DebugNotification("CHIM: this actor cannot be activated.", nullptr, false);
+            return;
+        }
+        agent->activation = MANUAL_ACTIVATION;
+        agent->gamets = SaveState::currentGamets();
+        if (!AgentRegistry::get().add(*agent)) {
+            AgentRegistry::get().setManualActivation(agent->rid);
+        }
+        if (!SaveState::isTimelineReady()) {
+            RE::DebugNotification("CHIM is not connected to a game session yet.", nullptr, false);
+            return;
+        }
+        send(*agent);
+        RE::DebugNotification(std::format("CHIM: activating {}...", agent->name).c_str(), nullptr, false);
+    }
+
+    void NpcRegistration::reportActivation(const nlohmann::json& argNpc, const std::string& argRid) {
+        // Socket thread: stored at once; only a manual request is answered on screen, from the game thread.
+        const auto active = argNpc.value("active", false);
+        const auto reason = text(argNpc, "activation_reason");
+        AgentRegistry::get().setActivationResult(argRid, active, reason);
+        spdlog::info("npc_activation rid={} active={} reason={}", argRid, active, reason);
+        const auto agent = AgentRegistry::get().find(argRid);
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!agent || agent->activation != MANUAL_ACTIVATION || !tasks) {
+            return;
+        }
+        const auto message = active ? std::format("CHIM: {} is now AI-driven.", agent->name) : std::format("CHIM: {} was not activated ({}).", agent->name, reason);
+        tasks->AddTask([message]() { RE::DebugNotification(message.c_str(), nullptr, false); });
+    }
+
+    std::optional<Agent> NpcRegistration::readActor(RE::Actor* argActor, bool argAnyKind) {
         // Only engine reads on the game thread. The owning plugin comes from the rid prefix, the same
         // rule the server uses; a plugin that only overrides the reference does not own it.
         if (!argActor || argActor->IsPlayerRef() || argActor->IsDead()) {
@@ -103,7 +143,7 @@ namespace chim {
         const auto* base = argActor->GetActorBase();
         const char* name = argActor->GetDisplayFullName();
         const auto plugin = ReferenceResolver::owningPlugin(formId);
-        if (!base || plugin.empty() || !name || !*name || !isAllowedKind(argActor)) {
+        if (!base || plugin.empty() || !name || !*name || (!argAnyKind && !isAllowedKind(argActor))) {
             return std::nullopt;
         }
 
@@ -166,6 +206,9 @@ namespace chim {
         }
         if (!argAgent.className.empty()) {
             npc["class"] = argAgent.className;
+        }
+        if (!argAgent.activation.empty()) {
+            npc[ACTIVATION_FIELD] = argAgent.activation;
         }
         if (!argAgent.voiceId.empty()) {
             npc[VOICE_FIELD] = argAgent.voiceId;

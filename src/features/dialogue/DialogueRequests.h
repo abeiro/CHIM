@@ -17,6 +17,7 @@ namespace chim {
         static constexpr float MAX_LISTENER_DISTANCE = 1024.0f;
         // routing.source: names this routing rule for the server's records.
         static constexpr auto ROUTING_SOURCE = "chim4_nearest_npc";
+        static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
 
         // Sends argText as said by the player to the NPC under the crosshair, or else the nearest NPC.
         // When nobody can answer, or the server
@@ -25,6 +26,10 @@ namespace chim {
 
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
+
+        // The player pressed Cancel reply: stops any line being spoken and asks the server to drop every
+        // pending reply to the player (POST /api/v1/dialogue/cancel). Game thread.
+        static void cancelReplies();
 
     private:
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.

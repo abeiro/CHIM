@@ -4,6 +4,7 @@
  * Web -> native: window.chim4ChatCommand(json), registered by the plugin, with
  *   {"action": "send", "text": "..."}  the player's line (Enter or the Send button)
  *   {"action": "close"}                Esc or the close button
+ *   {"action": "cancel"}               the Cancel reply button
  * Native -> web:
  *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system"}
  *   window.chim4ChatSetTarget(json) {"name"}  who answers, shown when the window opens
@@ -16,7 +17,7 @@
     var MAX_LINES = 100;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 3;
+    window.chim4ChatVersion = 4;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
@@ -24,6 +25,7 @@
     var target = document.getElementById('chat-target');
     var closeButton = document.getElementById('chat-close');
     var status = document.getElementById('chat-status');
+    var cancelButton = document.getElementById('chat-cancel');
 
     // Sends a command to the plugin; outside the game (a browser preview) it only logs it.
     function sendCommand(command) {
@@ -115,5 +117,11 @@
 
     closeButton.addEventListener('click', function () {
         sendCommand({action: 'close'});
+    });
+
+    // Stops the pending reply: the plugin cancels it on the server and stops any line being spoken.
+    cancelButton.addEventListener('click', function () {
+        sendCommand({action: 'cancel'});
+        input.focus();
     });
 }());

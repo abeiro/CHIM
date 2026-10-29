@@ -46,6 +46,23 @@ namespace chim {
         }
     }
 
+    void AgentRegistry::setManualActivation(const std::string& argRid) {
+        // Unknown rids are ignored, like setState.
+        std::lock_guard lock(mutex);
+        if (const auto found = agents.find(argRid); found != agents.end()) {
+            found->second.activation = "manual";
+        }
+    }
+
+    void AgentRegistry::setActivationResult(const std::string& argRid, bool argActive, const std::string& argReason) {
+        // Unknown rids are ignored, like setState.
+        std::lock_guard lock(mutex);
+        if (const auto found = agents.find(argRid); found != agents.end()) {
+            found->second.active = argActive;
+            found->second.activationReason = argReason;
+        }
+    }
+
     std::vector<Agent> AgentRegistry::withState(Agent::State argState) const {
         // Copies under the lock; the caller works on the copies after it is released.
         std::lock_guard    lock(mutex);

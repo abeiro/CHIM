@@ -70,6 +70,8 @@ namespace chim {
                 number(key, value, 0.0f, 2.0f, config.audio.preClip);
             } else if (section == "audio" && key == "postclip") {
                 number(key, value, 0.0f, 2.0f, config.audio.postClip);
+            } else if (section == "npcs" && key == "activatekey") {
+                number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
             } else if (section == "lipsync" && key == "resolution") {
