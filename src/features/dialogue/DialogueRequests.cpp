@@ -42,7 +42,8 @@ namespace chim {
             tellPlayer("Not connected to a game session yet.");
             return;
         }
-        auto* listener = nearestListener();
+        const char* reason = "nearest";
+        auto*       listener = chooseListener(reason);
         if (!listener) {
             tellPlayer("Nobody is close enough to hear you.");
             return;
@@ -60,7 +61,7 @@ namespace chim {
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", "standard"}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listener->GetFormID())}, {"listener_name", listenerName},
-                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", "nearest"}}}};
+                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", reason}}}};
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             if (const auto target = pick->target.get()) {
                 const auto* base = target->GetBaseObject();
@@ -81,11 +82,15 @@ namespace chim {
             const auto error = argResponse.body.is_object() && argResponse.body.contains("error") ? argResponse.body["error"].dump() : argResponse.error;
             spdlog::warn("dialogue_request_failed status={} error={}", argResponse.status, error);
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([listenerName]() { tellPlayer(listenerName + " did not get your words (server error)."); });
+                tasks->AddTask([listenerName]() {
+                    ChatView::setStatus({});
+                    tellPlayer(listenerName + " did not get your words (server error).");
+                });
             }
         });
         if (queued) {
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={}", listener->GetFormID(), chainId);
+            ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
             tellPlayer("The server queue is full; try again.");
         }
@@ -93,8 +98,23 @@ namespace chim {
 
     std::string DialogueRequests::describeTarget() {
         // Shown in the chat header when it opens.
-        auto* listener = nearestListener();
+        const char* reason = nullptr;
+        auto*       listener = chooseListener(reason);
         return listener ? Text::from(listener->GetDisplayFullName()) : std::string("nobody nearby");
+    }
+
+    RE::Actor* DialogueRequests::chooseListener(const char*& argReason) {
+        // The NPC the player is looking at answers; without one, the nearest NPC does.
+        if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
+            const auto target = pick->target.get();
+            auto*      actor = target ? target->As<RE::Actor>() : nullptr;
+            if (canListen(actor) && distanceToPlayer(actor) <= MAX_LISTENER_DISTANCE) {
+                argReason = "crosshair";
+                return actor;
+            }
+        }
+        argReason = "nearest";
+        return nearestListener();
     }
 
     RE::Actor* DialogueRequests::nearestListener() {

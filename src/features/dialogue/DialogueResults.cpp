@@ -5,6 +5,7 @@
 
 #include "features/context/ContextEvents.h"
 #include "features/saves/SaveState.h"
+#include "ui/ChatView.h"
 
 
 #include <algorithm>
@@ -83,6 +84,12 @@ namespace chim {
         }
         line->utteranceId = "message-" + std::to_string(argMessageId);
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={}", argMessageId, line->speakerId, line->audioPath);
+        // The NPC's answer ends the wait shown in the chat.
+        if (!isPlayerLine) {
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([]() { ChatView::setStatus({}); });
+            }
+        }
         SpeakerManager::get().say(std::move(*line));
     }
 

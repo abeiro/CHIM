@@ -19,9 +19,10 @@ namespace chim {
         static constexpr auto COMMAND_FUNCTION = "chim4ChatCommand";
         static constexpr auto ADD_LINE_FUNCTION = "chim4ChatAddLine";
         static constexpr auto SET_TARGET_FUNCTION = "chim4ChatSetTarget";
+        static constexpr auto SET_STATUS_FUNCTION = "chim4ChatSetStatus";
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "2";
+        static constexpr auto PAGE_VERSION = "3";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion)";
 
         // Receives the text the player sent.
@@ -35,6 +36,9 @@ namespace chim {
 
         // Appends a line to the window's log. argKind is "player", "npc" or "system".
         static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind);
+
+        // Shows argText as the status line under the conversation; an empty text hides it.
+        static void setStatus(const std::string& argText);
 
     private:
         // Shows and focuses the window, or hides it when it is open.

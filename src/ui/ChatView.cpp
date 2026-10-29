@@ -103,6 +103,11 @@ namespace chim {
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
+    void ChatView::setStatus(const std::string& argText) {
+        // Like the log, the status is kept while the window is hidden.
+        callPage(SET_STATUS_FUNCTION, nlohmann::json{{"text", Text::limit(argText, MAX_LINE_LENGTH)}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
     void ChatView::toggle() {
         // Ignored while a game menu is open, so the key does not fight the inventory or the console.
         if (isOpen) {

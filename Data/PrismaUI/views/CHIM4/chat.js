@@ -7,6 +7,7 @@
  * Native -> web:
  *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system"}
  *   window.chim4ChatSetTarget(json) {"name"}  who answers, shown when the window opens
+ *   window.chim4ChatSetStatus(json) {"text"}  a status line such as "Waiting for Lydia..."; "" hides it
  */
 (function () {
     'use strict';
@@ -15,13 +16,14 @@
     var MAX_LINES = 100;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 2;
+    window.chim4ChatVersion = 3;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
     var input = document.getElementById('chat-input');
     var target = document.getElementById('chat-target');
     var closeButton = document.getElementById('chat-close');
+    var status = document.getElementById('chat-status');
 
     // Sends a command to the plugin; outside the game (a browser preview) it only logs it.
     function sendCommand(command) {
@@ -69,6 +71,12 @@
         var data = parse(json);
         target.textContent = data && typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
         input.focus();
+    };
+
+    // Shows or hides the status line under the conversation.
+    window.chim4ChatSetStatus = function (json) {
+        var data = parse(json);
+        status.textContent = data && typeof data.text === 'string' ? data.text : '';
     };
 
     // Sends the line and clears the box; empty lines are not sent. Line breaks pasted into the box
