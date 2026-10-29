@@ -3,6 +3,8 @@
 
 #include "features/speech/SpeakerManager.h"
 
+#include "features/speech/FacialAnimation.h"
+
 #include "core/Config.h"
 #include "core/Text.h"
 #include "net/ApiClient.h"
@@ -155,6 +157,19 @@ namespace chim {
                  profile, Config::get().lipSync.intensity);
 
         auto&      player = AudioManager::get();
+        // Better Facial Animations, when enabled and installed (flat Skyrim only), gets a copy of the WAV
+        // before playback. Our own lip sync keeps writing until BFA reports it is animating, and takes
+        // over again if BFA stops early. The FacialLine is only touched in game-thread tasks.
+        auto facial = std::make_shared<FacialLine>();
+        if (wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
+            const auto prepareSpeaker = argLine.speakerId;
+            runOnGameThread([facial, prepareSpeaker, wav]() {
+                if (auto* actor = speakerActor(prepareSpeaker)) {
+                    FacialAnimation::prepare(*facial, actor->GetFormID(), wav->fileBytes());
+                }
+            });
+        }
+
         const auto lineId = wav ? player.play(wav, volume) : 0;
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration);
@@ -212,8 +227,15 @@ namespace chim {
                 }
                 const auto speakerId = argLine.speakerId;
                 const bool writeMouth = moveMouth && !paused;
-                tasks->AddTask([state, speakerId, writeMouth, frame]() {
-                    const auto read = tickOnGameThread(speakerId, writeMouth, frame);
+                const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
+                tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds]() {
+                    // BFA follows the audio clock; while it animates, our own mouth frames are not written.
+                    if (facial->utterance != 0) {
+                        FacialAnimation::observe(*facial);
+                        FacialAnimation::sync(*facial, audioSeconds);
+                    }
+                    const bool bfaAnimating = facial->startedSeen && !facial->terminalSeen;
+                    const auto read = tickOnGameThread(speakerId, writeMouth && !bfaAnimating, frame);
                     {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = read;
@@ -226,7 +248,9 @@ namespace chim {
 
         // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
         const auto speakerId = argLine.speakerId;
-        runOnGameThread([speakerId, moveMouth]() {
+        runOnGameThread([speakerId, moveMouth, facial, aborted]() {
+            // BFA hands the face back to the engine when its utterance ends.
+            FacialAnimation::end(*facial, !aborted);
             auto* actor = speakerActor(speakerId);
             if (!actor) {
                 return;

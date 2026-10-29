@@ -76,6 +76,8 @@ namespace chim {
                 number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
             } else if (section == "lipsync" && key == "intensity") {
                 number(key, value, 0.0f, 5.0f, config.lipSync.intensity);
+            } else if (section == "lipsync" && key == "betterfacialanimations") {
+                config.lipSync.betterFacialAnimations = flag(value);
             }
         }
         spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} listen_distance={}", argPath.string(), config.apiUrl, config.socketUrl,

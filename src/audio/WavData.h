@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace chim {
@@ -35,6 +36,9 @@ namespace chim {
         // Pointer to the first sample byte and the number of sample bytes.
         const std::uint8_t* samples() const { return reinterpret_cast<const std::uint8_t*>(bytes.data()) + dataOffset; }
         std::size_t sampleBytes() const { return dataSize; }
+
+        // The whole file as received, header included (Better Facial Animations reads it itself).
+        std::string_view fileBytes() const { return bytes; }
 
         std::uint16_t channels() const { return channelCount; }
         std::uint32_t sampleRate() const { return samplesPerSecond; }
