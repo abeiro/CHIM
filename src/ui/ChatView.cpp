@@ -136,7 +136,8 @@ namespace chim {
         callPage(SET_TARGET_FUNCTION, nlohmann::json{{"name", describeTarget ? describeTarget() : std::string()}}.dump(-1, ' ', false,
                                                                                                             nlohmann::json::error_handler_t::replace));
         api(prisma)->Show(view);
-        if (!api(prisma)->Focus(view, false, false)) {
+        // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
+        if (!api(prisma)->Focus(view, true, false)) {
             api(prisma)->Hide(view);
             spdlog::warn("chat_open_failed reason=focus_refused");
             return;

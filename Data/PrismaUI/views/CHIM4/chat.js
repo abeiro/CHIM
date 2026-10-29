@@ -71,15 +71,31 @@
         input.focus();
     };
 
-    // Enter (or Send) sends the line and clears the box; empty lines are not sent.
-    form.addEventListener('submit', function (event) {
-        event.preventDefault();
-        var text = input.value.trim();
+    // Sends the line and clears the box; empty lines are not sent. Line breaks pasted into the box
+    // become spaces.
+    function submitLine() {
+        var text = input.value.replace(/[
+]+/g, ' ').trim();
         if (text !== '') {
             sendCommand({action: 'send', text: text});
             input.value = '';
         }
         input.focus();
+    }
+
+    // The Send button submits the form.
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        submitLine();
+    });
+
+    // Enter sends too. Handled here as well because the in-game browser does not always submit
+    // the form on Enter.
+    input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.keyCode === 13) {
+            event.preventDefault();
+            submitLine();
+        }
     });
 
     // Esc closes the window anywhere on the page.
