@@ -2,8 +2,8 @@
 (function () {
     'use strict';
     var root = document.documentElement;
-    var sources = ['default', 'ini', 'invalid_default'];
-    var sourceLabels = {default: 'default', ini: 'INI', invalid_default: 'invalid setting; default used'};
+    var sources = ['default', 'ini', 'mcm', 'invalid_default'];
+    var sourceLabels = {default: 'default', ini: 'chim.ini', mcm: 'CHIM MCM', invalid_default: 'invalid setting; default used'};
 
     // Accept only the closed native presentation object; never interpret CSS, URLs or markup from it.
     // A malformed update restores the original appearance instead of retaining misleading partial settings.
@@ -26,7 +26,7 @@
         if (note) {
             note.textContent = valid
                 ? 'Local appearance: ' + (theme === 'chim' ? 'CHIM' : 'SkyUI-inspired') + ' (' + sourceLabels[value.themeSource] + '), surface opacity '
-                    + opacity + '% (' + sourceLabels[value.opacitySource] + '). Edit [Appearance] in chim.ini while Skyrim is stopped, then restart. Presentation only.'
+                    + opacity + '% (' + sourceLabels[value.opacitySource] + '). MCM values take priority over [Appearance] in chim.ini. Fully restart Skyrim after changes. Presentation only.'
                 : 'Appearance: CHIM default. Invalid native appearance metadata; defaults restored.';
         }
         return !!valid;

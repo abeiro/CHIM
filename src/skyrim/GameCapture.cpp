@@ -247,8 +247,10 @@ namespace chim {
             } else if (sex == RE::SEX::kFemale) {
                 snap.sex = "female";
             }
-            // Optional: the voice type's editor ID, copied as text on this thread.
-            if (const auto* voiceType = base->GetObjectVoiceType()) {
+            // Optional: the voice type's editor ID, copied as text on this thread. Read the
+            // VTCK field directly: the pinned GetObjectVoiceType() is not engine-safe, because
+            // MSVC places it two vtable slots after the engine's (0x4B, not 0x49).
+            if (const auto* voiceType = base->voiceType) {
                 const char* editorId = voiceType->GetFormEditorID();
                 if (editorId && validVoiceType(editorId)) {
                     snap.voiceType = std::string(editorId);
@@ -333,22 +335,25 @@ namespace chim {
         if (std::chrono::steady_clock::now() >= argDeadline) {
             return refuse("EXPIRED");
         }
-        auto* form = RE::TESForm::LookupByID(argRid);
-        auto* actor = form ? form->As<RE::Actor>() : nullptr;
-        if (!actor) {
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        auto*       form = RE::TESForm::LookupByID(argRid);
+        auto*       actor = form ? form->As<RE::Actor>() : nullptr;
+        if (!player || !actor || actor == player) {
+            return refuse("TARGET_UNAVAILABLE");
+        }
+        // Availability first, in the same order as captureDialogue(), so the plugin file and
+        // position are never read from a dead, disabled, deleted or unloaded reference. A
+        // target that is both unavailable and changed is therefore reported as unavailable.
+        if (actor->IsDead() || actor->IsDisabled() || actor->IsDeleted() || !actor->Is3DLoaded() || !actor->GetParentCell()) {
+            return refuse("TARGET_UNAVAILABLE");
+        }
+        if (ActorTargeting::targetReach(player, actor) < 0.0f) {
             return refuse("TARGET_UNAVAILABLE");
         }
         ReferenceProvenance current;
         if (ActorTargeting::referenceProvenance(actor, current) != nullptr || DisplayText::asciiLower(current.plugin) != DisplayText::asciiLower(argExpected.plugin) ||
             current.localFormId != argExpected.localFormId) {
             return refuse("TARGET_CHANGED");
-        }
-        if (actor->IsDead() || actor->IsDisabled() || actor->IsDeleted() || !actor->Is3DLoaded()) {
-            return refuse("TARGET_UNAVAILABLE");
-        }
-        const auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || actor == player || ActorTargeting::targetReach(player, actor) < 0.0f) {
-            return refuse("TARGET_UNAVAILABLE");
         }
         // A chat turn is shown only in the panel that owns it, never on the HUD.
         if (isChatTurn(argFences.turnId)) {
@@ -377,21 +382,37 @@ namespace chim {
         return outcome;
     }
 
+    // The checks run in a fixed order and only the last two have effects: the panel must
+    // still own the turn before beginTurn() makes it active, and only then is it shown.
+    PresentOutcome GameDialogueSource::presentNarratorText(const TurnFences& argFences, const NarratorTarget& argTarget,
+        const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argDeadline) {
+        if (memberContext.snapshot().instanceId != argFences.instanceId) {
+            return {false, false, "CONTEXT_CHANGED"};
+        }
+        if (!memberState.gameLoaded() || GameState::blockingMenuOpen() || !memberContext.isCurrent(argFences.contextRevision)) {
+            return {false, false, "CONTEXT_CHANGED"};
+        }
+        if (std::chrono::steady_clock::now() >= argDeadline) {
+            return {false, false, "EXPIRED"};
+        }
+        if (!memberChat.ownsNarratorTurn(argFences.turnId, argTarget)) {
+            return {false, false, "CANCELLED"};
+        }
+        if (!memberContext.beginTurn(argFences.turnRevision, argFences.contextRevision)) {
+            return {false, false, "TURN_SUPERSEDED"};
+        }
+        return memberChat.presentNarrator(argFences, argTarget, argSpeaker, argText);
+    }
+
     // Actor-free text claims the original current-load turn only in its exact owning panel.
     // The task owns every argument and cannot fall back to actor targeting or HUD output.
-    PresentOutcome GameDialogueSource::presentNarratorTurn(const TurnFences& fences, const NarratorTarget& target,
-        const std::string& speaker, const std::string& text, std::chrono::steady_clock::time_point deadline, std::chrono::milliseconds wait) {
+    PresentOutcome GameDialogueSource::presentNarratorTurn(const TurnFences& argFences, const NarratorTarget& argTarget,
+        const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argDeadline, std::chrono::milliseconds argWait) {
         PresentOutcome outcome;
-        const auto status = memberTasks.run([this, fences, target, speaker, text, deadline]() -> PresentOutcome {
-            if (memberContext.snapshot().instanceId != fences.instanceId) { return {false, false, "CONTEXT_CHANGED"}; }
-            if (!memberState.gameLoaded() || GameState::blockingMenuOpen() || !memberContext.isCurrent(fences.contextRevision)) {
-                return {false, false, "CONTEXT_CHANGED"};
-            }
-            if (std::chrono::steady_clock::now() >= deadline) { return {false, false, "EXPIRED"}; }
-            if (!memberChat.ownsNarratorTurn(fences.turnId, target)) { return {false, false, "CANCELLED"}; }
-            if (!memberContext.beginTurn(fences.turnRevision, fences.contextRevision)) { return {false, false, "TURN_SUPERSEDED"}; }
-            return memberChat.presentNarrator(fences, target, speaker, text);
-        }, wait, outcome);
+        const auto     present = [this, argFences, argTarget, argSpeaker, argText, argDeadline]() {
+            return presentNarratorText(argFences, argTarget, argSpeaker, argText, argDeadline);
+        };
+        const auto status = memberTasks.run(present, argWait, outcome);
         switch (status) {
         case GameTaskStatus::DONE: return outcome;
         case GameTaskStatus::NOT_RUN: return {false, false, "PRESENT_TIMEOUT"};

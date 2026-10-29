@@ -1,4 +1,5 @@
-// Parses the master menu page's commands and writes its snapshots (see MenuMessages.h).
+// The master menu model (see MenuMessages.h): parses the page's commands, derives page
+// cursors from the page answers and writes and fits the snapshots.
 
 #include "features/menu/MenuMessages.h"
 
@@ -159,7 +160,7 @@ namespace chim {
                 : binding.reason == ControlBinding::Reason::INVALID ? "invalid"
                 : binding.reason == ControlBinding::Reason::COLLISION ? "collision" : "bound";
             return nlohmann::json{{"configured", binding.configured ? nlohmann::json(*binding.configured) : nlohmann::json(nullptr)},
-                {"effective", binding.effective}, {"source", binding.fromIni ? "ini" : "default"}, {"reason", reason}};
+                {"effective", binding.effective}, {"source", PluginConfig::sourceName(binding.source)}, {"reason", reason}};
         };
         nlohmann::json snapshot = {
             { "revision", argView.revision },
@@ -175,11 +176,11 @@ namespace chim {
             { "activationEntry", argView.activationEntry },
             { "recent", recent },
             { "recentTruncated", argView.recentTruncated },
-            { "npc", npcPageJson(argView.npc) },
-            { "settings", settingsPageJson(argView.settings) },
-            { "history", historyPageJson(argView.history) },
-            { "diary", diaryPageJson(argView.diary) },
-            { "learned", learnedPageJson(argView.learned) },
+            { "npc", npcPageJson(argView.pages.npc) },
+            { "settings", settingsPageJson(argView.pages.settings) },
+            { "history", historyPageJson(argView.pages.history) },
+            { "diary", diaryPageJson(argView.pages.diary) },
+            { "learned", learnedPageJson(argView.pages.learned) },
             { "statusBar", { { "available", argView.statusBarAvailable }, { "enabled", argView.statusBarEnabled } } },
             { "miniHud", { { "available", argView.miniHudAvailable }, { "enabled", argView.miniHudEnabled } } },
         };
@@ -187,5 +188,121 @@ namespace chim {
             snapshot["recentDeferred"] = true;
         }
         return dumpJson(snapshot);
+    }
+
+    // Requesting one feature clears the others' answers, so at most one of NPC Details, Settings,
+    // History and Diary is filled; a ready Learned page also keeps its parent npc.details. That
+    // usually keeps the snapshot below MAX_RENDER_BYTES. A valid History page and the hidden
+    // Recent can each fit yet overflow together; Recent cannot change while the menu is open, so the page
+    // can reuse the copy it accepted earlier in this session, and the marker lets a page without
+    // that copy report it missing. Anything still too long drops the answers instead of sending
+    // a snapshot the page would refuse.
+    MenuRender MenuMessages::fitSnapshot(MenuView& argView, MenuPages& argPages, const RecentSnapshot& argRecent) {
+        MenuRender result;
+        result.json = renderJson(argView);
+        result.fullBytes = result.json.size();
+        if (result.json.size() > MAX_RENDER_BYTES && argPages.history.state == NpcDetailsState::READY && argPages.history.page
+            && !argView.recent.empty()) {
+            argView.recent.clear();
+            argView.recentTruncated = false;
+            argView.recentDeferred = true;
+            result.json = renderJson(argView);
+            result.recentDeferred = result.json.size() <= MAX_RENDER_BYTES;
+        }
+        if (result.json.size() > MAX_RENDER_BYTES) {
+            result.oversizedBytes = result.json.size();
+            dropOversizedAnswers(argPages);
+            // The dropped History answer no longer needs the room, so Recent is sent normally again.
+            if (argView.recentDeferred) {
+                argView.recent = argRecent.lines;
+                argView.recentTruncated = argRecent.truncated;
+                argView.recentDeferred = false;
+            }
+            argView.pages = argPages;
+            result.json = renderJson(argView);
+            if (result.json.size() > MAX_RENDER_BYTES) {
+                result.json.clear();
+            }
+        }
+        return result;
+    }
+
+    // Each filled page answer becomes a visible too_large state; the scope link of a dropped
+    // NPC Details answer goes with it, so no unknown Custom save is reported against it.
+    void MenuMessages::dropOversizedAnswers(MenuPages& argPages) {
+        if (argPages.learned.page) {
+            argPages.learned.state = NpcDetailsState::UNAVAILABLE;
+            argPages.learned.reason = "too_large";
+            argPages.learned.page.reset();
+        }
+        if (argPages.diary.page) {
+            argPages.diary.state = NpcDetailsState::UNAVAILABLE;
+            argPages.diary.reason = "too_large";
+            argPages.diary.page.reset();
+        }
+        if (argPages.npc.details) {
+            argPages.npc.state = NpcDetailsState::UNAVAILABLE;
+            argPages.npc.reason = "too_large";
+            argPages.npc.details.reset();
+            argPages.npc.customScope.clear();
+            argPages.npc.customUncertainRevision = 0;
+        }
+        if (argPages.settings.settings) {
+            argPages.settings.state = NpcDetailsState::UNAVAILABLE;
+            argPages.settings.reason = "too_large";
+            argPages.settings.settings.reset();
+        }
+        if (argPages.history.page) {
+            argPages.history.state = NpcDetailsState::UNAVAILABLE;
+            argPages.history.reason = "too_large";
+            argPages.history.page.reset();
+        }
+    }
+
+    // Only the cursor, revision and epoch of a ready page the server sent can be followed;
+    // nothing here comes from the page's command except which step it asked for.
+    MenuPageCursor MenuMessages::pageCursor(const MenuPages& argPages, MenuAction argAction) {
+        MenuPageCursor cursor;
+        if (argAction == MenuAction::LEARNED_OLDER) {
+            const auto& learned = argPages.learned;
+            if (learned.state != NpcDetailsState::READY || !learned.page || !learned.page->hasMore || !learned.page->older
+                || !learned.page->revision || !learned.page->epoch) {
+                cursor.refused = true;
+                return cursor;
+            }
+            cursor.before = learned.page->older;
+            cursor.revision = learned.page->revision;
+            cursor.epoch = learned.page->epoch;
+            cursor.pageIndex = learned.pageIndex + 1;
+        } else if (argAction == MenuAction::DIARY_OLDER) {
+            const auto& diary = argPages.diary;
+            if (diary.state != NpcDetailsState::READY || !diary.page || !diary.page->hasMore || !diary.page->older || !diary.page->revision) {
+                cursor.refused = true;
+                return cursor;
+            }
+            cursor.before = diary.page->older;
+            cursor.revision = diary.page->revision;
+            cursor.pageIndex = diary.pageIndex + 1;
+        } else if (argAction == MenuAction::HISTORY_OLDER) {
+            const auto& history = argPages.history;
+            if (history.state != NpcDetailsState::READY || !history.page || !history.page->hasMore || !history.page->nextBefore) {
+                cursor.refused = true;
+                return cursor;
+            }
+            cursor.historyBefore = history.page->nextBefore;
+            cursor.pageIndex = history.pageIndex < 0xFFFFFFFFu ? history.pageIndex + 1 : history.pageIndex;
+        } else if (argAction == MenuAction::HISTORY_RETRY && argPages.history.state != NpcDetailsState::IDLE) {
+            // The same request would be refused again, so it is not repeated.
+            const auto& reason = argPages.history.reason;
+            if (reason == "bad_request" || reason == "identity_rejected") {
+                cursor.refused = true;
+                return cursor;
+            }
+            if (reason != "invalid_cursor") {
+                cursor.historyBefore = argPages.historyBefore;
+                cursor.pageIndex = argPages.history.pageIndex;
+            }
+        }
+        return cursor;
     }
 }

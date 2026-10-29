@@ -3,9 +3,10 @@
  *
  * Native -> web: window.chim4ChatRender(json) with a complete snapshot
  *   { revision, session, visible, target: null | { rid, name }, status,
- *     message, messages: [{ id, role, speaker, text }], canSend, canCancel }
+ *     message, messages: [{ id, role, speaker, text }], canSend, canCancel,
+ *     canOpenMenu (omitted by older builds, which hides the Menu button) }
  * Web -> native: window.chim4ChatCommand(json) with
- *   { action: "send" | "cancel" | "close", session, text (send only) }
+ *   { action: "send" | "cancel" | "close" | "open_menu", session, text (send only) }
  *
  * Native state is authoritative. This view never fabricates replies and never
  * talks to the network.
@@ -30,6 +31,7 @@
         panel: document.getElementById('chat'),
         targetName: document.getElementById('chat-target-name'),
         close: document.getElementById('chat-close'),
+        menu: document.getElementById('chat-menu'), // null with an older chat.html
         log: document.getElementById('chat-log'),
         empty: document.getElementById('chat-empty'),
         status: document.getElementById('chat-status'),
@@ -62,6 +64,7 @@
         messages: [],
         canSend: false,
         canCancel: false,
+        canOpenMenu: null,       // null: native did not report it (older build)
         voiceInput: {busy: false, state: 'idle', reason: ''}
     };
 
@@ -75,6 +78,8 @@
     var autoTimer = 0;
     var autoNotice = '';
     var autoBlocked = false;
+    var menuPending = false;     // one open_menu was sent; typing and Menu wait for native
+    var menuTimer = 0;
 
     // Display tags are checked independently; they never replace the dialogue projection.
     function normalizeNarration(segments, dialogue) {
@@ -380,6 +385,7 @@
         var voiceInput = normalizeVoiceInput(data.voiceInput);
         var openMic = normalizeOpenMic(data.openMic);
         if (messages === null || voiceInput === null || openMic === false || (openMic && openMic.captureAutomatic && !voiceInput.busy)) { return null; }
+        if (data.canOpenMenu !== undefined && typeof data.canOpenMenu !== 'boolean') { return null; }
         return {
             revision: data.revision,
             session: data.session,
@@ -393,7 +399,8 @@
             canSend: supported && data.canSend === true,
             voiceInput: voiceInput,
             openMic: openMic,
-            canCancel: supported && data.canCancel === true
+            canCancel: supported && data.canCancel === true,
+            canOpenMenu: data.canOpenMenu === undefined ? null : supported && data.canOpenMenu
         };
     }
 
@@ -439,8 +446,21 @@
     }
 
     function canType() {
-        return hasSession() && hasBridge() && state.target !== null
+        return hasSession() && hasBridge() && state.target !== null && !menuPending
             && (!state.voiceInput.busy || (state.openMic && state.openMic.captureAutomatic));
+    }
+
+    // Native reports whether the panel is idle and a menu exists; the draft check happens on click.
+    function canOpenMenu() {
+        return el.menu !== null && hasSession() && hasBridge() && state.canOpenMenu === true && !menuPending && !submitting;
+    }
+
+    function clearMenuPending() {
+        menuPending = false;
+        if (menuTimer) {
+            clearTimeout(menuTimer);
+            menuTimer = 0;
+        }
     }
 
     function canSubmit(validation) {
@@ -453,6 +473,9 @@
         }
         if (!hasBridge()) {
             return 'Chat is unavailable: the CHIM game bridge is not connected.';
+        }
+        if (menuPending) {
+            return 'Opening the menu...';
         }
         if (!state.rendered) {
             return 'Waiting for CHIM...';
@@ -527,6 +550,13 @@
         el.send.disabled = !canSubmit(validation);
         el.cancel.disabled = !canCancel();
         el.close.disabled = !canClose();
+        if (el.menu) {
+            // Hidden for an older native build; disabled while busy or while one request is pending.
+            el.menu.hidden = state.canOpenMenu === null;
+            el.menu.disabled = !canOpenMenu();
+            el.menu.title = state.canOpenMenu === false ? 'Menu opens when no reply or voice input is in progress'
+                : 'Open the CHIM menu';
+        }
 
         el.count.textContent = validation.count + '/' + MAX_CHARS;
         el.count.className = validation.count > MAX_CHARS ? 'chat-count over' : 'chat-count';
@@ -620,6 +650,7 @@
             el.log.removeChild(el.log.firstChild);
         }
         clearSubmitting();
+        clearMenuPending();
     }
 
     // Clears the draft only when native reports a newly accepted player
@@ -675,6 +706,11 @@
         if (settlesSubmit(snap, reconcileDraft(snap))) {
             clearSubmitting();
         }
+        // A pending Menu request settles when native closes the panel or refuses with an error.
+        var menuRefused = menuPending && snap.visible && snap.session === state.session && snap.status === 'error';
+        if (menuPending && (!snap.visible || snap.session !== state.session || snap.status === 'error')) {
+            clearMenuPending();
+        }
         localNotice = '';
 
         state.rendered = true;
@@ -687,6 +723,7 @@
         state.messages = snap.messages;
         state.canSend = snap.canSend;
         state.canCancel = snap.canCancel;
+        state.canOpenMenu = snap.canOpenMenu;
         state.voiceInput = snap.voiceInput;
         state.openMic = snap.openMic;
         state.narratorSelector = snap.narratorSelector;state.narrators = snap.narrators;
@@ -722,7 +759,7 @@
         renderMessages();
         updateControls();
 
-        if (!wasShown && isShown()) {
+        if ((!wasShown && isShown()) || (menuRefused && isShown())) {
             focusDefault();
         }
         return true;
@@ -790,6 +827,40 @@
         }
     }
 
+    // An unsent draft is never discarded: the panel stays open with an instruction and the input
+    // keeps focus. Otherwise one open_menu is sent and typing waits until native closes the panel
+    // or refuses; a missing answer releases the lock after the guard without sending again.
+    function openMenu() {
+        if (!canOpenMenu()) {
+            updateControls();
+            return;
+        }
+        if (el.input.value !== '') {
+            localNotice = 'Send or clear your message before opening the menu.';
+            updateControls();
+            if (!el.input.disabled) {
+                el.input.focus();
+            }
+            return;
+        }
+        localNotice = '';
+        menuPending = true;
+        menuTimer = setTimeout(function () {
+            menuTimer = 0;
+            menuPending = false;
+            localNotice = 'CHIM did not open the menu. Try Menu again.';
+            updateControls();
+            focusDefault();
+        }, SUBMIT_GUARD_MS);
+        updateControls();
+        if (!sendCommand({ action: 'open_menu', session: state.session })) {
+            clearMenuPending();
+            localNotice = 'Could not reach CHIM to open the menu.';
+            updateControls();
+            focusDefault();
+        }
+    }
+
     function isComposing(event) {
         return event.isComposing === true || event.keyCode === 229;
     }
@@ -816,6 +887,9 @@
     });
 
     el.close.addEventListener('click', closeChat);
+    if (el.menu) {
+        el.menu.addEventListener('click', openMenu);
+    }
     el.autoArm.addEventListener('click', function () { automaticCommand('open_mic_arm'); });
     el.autoMute.addEventListener('click', function () { automaticCommand('open_mic_mute'); });
     el.autoDisarm.addEventListener('click', function () { automaticCommand('open_mic_disarm'); });

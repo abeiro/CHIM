@@ -410,7 +410,7 @@
             var b = value[names[i]];
             if (names[i] === 'voice') { b = voiceValue; }
             else if (names[i] === 'manual') { b = manualValue; }
-            if (!isObject(b) || Object.keys(b).length !== 4 || ['ini', 'default'].indexOf(b.source) === -1
+            if (!isObject(b) || Object.keys(b).length !== 4 || ['ini', 'mcm', 'default'].indexOf(b.source) === -1
                 || ['bound', 'unbound', 'invalid', 'collision'].indexOf(b.reason) === -1
                 || !Number.isInteger(b.effective) || b.effective < 0 || b.effective > 255
                 || (b.configured !== null && (!Number.isInteger(b.configured) || b.configured < -1 || b.configured > 255))) { return false; }
@@ -418,7 +418,7 @@
                 || (b.reason === 'bound' ? b.effective < 1 || b.effective !== b.configured : b.effective !== 0)
                 || (b.reason === 'unbound' && b.configured !== 0 && b.configured !== -1)
                 || (b.reason === 'collision' && (names[i] === 'chat' || b.configured < 1))
-                || (b.source === 'default' && b.configured !== ({chat: 66, menu: 67, voice: 0, manual: 0}[names[i]]))) { return false; }
+                || (b.source === 'default' && b.configured !== ({chat: 66, menu: 0, voice: 0, manual: 0}[names[i]]))) { return false; }
             result[names[i]] = {configured: b.configured, effective: b.effective, source: b.source, reason: b.reason};
         }
         if (result.menu.reason === 'collision' && (result.chat.effective === 0 || result.chat.effective !== result.menu.configured)) { return false; }
@@ -2110,6 +2110,7 @@
             ['Manual AI Activate', 'manual'], ['Soulgaze'], ['Legacy Text Chat']];
         var reasons = {bound: 'Bound', unbound: 'Unbound', invalid: 'Invalid value; action disabled',
             collision: 'Disabled: same key as a higher-priority control'};
+        var sources = {ini: 'chim.ini', mcm: 'CHIM MCM', default: 'Default'};
         for (var i = 0; i < rows.length; i++) {
             var label = document.createElement('dt');label.textContent = rows[i][0];
             var value = document.createElement('dd');
@@ -2118,7 +2119,7 @@
                 : !binding ? 'Unavailable: native binding details were not supplied'
                 : 'Configured: ' + (binding.configured === null ? 'Invalid' : binding.configured)
                     + ' · Effective: ' + (binding.effective === 0 ? 'None' : binding.effective)
-                    + ' · ' + (binding.source === 'ini' ? 'INI' : 'Default') + ' · ' + reasons[binding.reason];
+                    + ' · ' + sources[binding.source] + ' · ' + reasons[binding.reason];
             el.controlsList.appendChild(label);el.controlsList.appendChild(value);
         }
     }
@@ -2569,7 +2570,7 @@
         var browserMessages = {
             unsupported: 'Browser shortcut is unavailable with this client.',
             not_configured: 'Browser shortcut is not configured.',
-            invalid_url: 'Editor address is invalid. Only local HTTP editors are supported.',
+            invalid_url: 'Server address is not usable. Check Url in chim.ini.',
             worker_unavailable: 'Browser shortcut could not start. Restart the game to try again.',
             ready: 'Opens the character editor in your desktop browser.',
             opening: 'Browser open request is in progress. Windows may take time to respond.',

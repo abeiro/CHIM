@@ -1,5 +1,29 @@
 cmake_minimum_required(VERSION 3.24)
 
+# chim.dll must link spdlog and fmt statically. A dynamic or unspecified vcpkg
+# triplet yields a plugin importing spdlog.dll and fmt.dll, which the mod does
+# not ship, so Skyrim fails to load it. Checked before project() so the vcpkg
+# toolchain never installs unsupported manifest dependencies. The fallback
+# mirrors the CHIM_BUILD_PLUGIN default below on a Windows host.
+if(DEFINED CHIM_BUILD_PLUGIN)
+	set(chimPluginRequested ${CHIM_BUILD_PLUGIN})
+else()
+	set(chimPluginRequested ${CMAKE_HOST_WIN32})
+endif()
+if(chimPluginRequested AND NOT VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-static-md")
+	if(DEFINED VCPKG_TARGET_TRIPLET)
+		set(chimTripletDescription "\"${VCPKG_TARGET_TRIPLET}\"")
+	else()
+		set(chimTripletDescription "unspecified")
+	endif()
+	message(
+		FATAL_ERROR
+		"chim.dll requires -DVCPKG_TARGET_TRIPLET=x64-windows-static-md (got ${chimTripletDescription}). "
+		"Other triplets make chim.dll import spdlog.dll/fmt.dll, which are not shipped. "
+		"Use a fresh build directory, or pass -DCHIM_BUILD_PLUGIN=OFF for a chim_probe-only build."
+	)
+endif()
+
 project(CHIM VERSION 0.1.0 LANGUAGES CXX)
 
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
@@ -48,12 +72,17 @@ FetchContent_MakeAvailable(nlohmann_json)
 add_library(
 	chim_transport STATIC
 	src/transport.cpp src/transport.h
+	src/core/ServerUrl.cpp src/core/ServerUrl.h
+	src/core/ApiWire.cpp src/core/ApiWire.h
 	src/requests.cpp src/requests.h
 	src/context.cpp src/context.h
 	src/chat.cpp src/chat.h
 	src/voice.cpp src/voice.h
 	src/features/chat/RecentConversation.cpp src/features/chat/RecentConversation.h
 	src/features/chat/NarrationDisplay.cpp src/features/chat/NarrationDisplay.h
+	src/features/chat/DialogueTurnProtocol.cpp src/features/chat/DialogueTurnProtocol.h
+	src/features/chat/ChatTurnProtocol.cpp src/features/chat/ChatTurnProtocol.h
+	src/features/location/LocationQueryProtocol.cpp src/features/location/LocationQueryProtocol.h
 	src/features/menu/MenuMessages.cpp src/features/menu/MenuMessages.h
 	src/features/menu/BrowserShortcut.cpp src/features/menu/BrowserShortcut.h
 	src/features/npc/NpcDetails.cpp src/features/npc/NpcDetails.h
@@ -108,6 +137,11 @@ if(CHIM_BUILD_PLUGIN)
 		GIT_TAG b93280e832f263dbef44e44cbe2936622a02f91a
 	)
 	FetchContent_MakeAvailable(commonlibsse)
+	# CHIM's transport already targets Windows 10. Its memory audio backend uses
+	# the same system SDK; replace CommonLib's inherited Windows 7 header target.
+	get_target_property(chimCommonLibDefinitions CommonLibSSE INTERFACE_COMPILE_DEFINITIONS)
+	list(FILTER chimCommonLibDefinitions EXCLUDE REGEX "^(WINVER|_WIN32_WINNT)=")
+	set_property(TARGET CommonLibSSE PROPERTY INTERFACE_COMPILE_DEFINITIONS "${chimCommonLibDefinitions}")
 	include("${commonlibsse_SOURCE_DIR}/cmake/CommonLibSSE.cmake")
 
 	add_commonlibsse_plugin(
@@ -129,6 +163,9 @@ if(CHIM_BUILD_PLUGIN)
 			src/features/minihud/MiniHud.h
 			src/features/status/StatusBar.cpp
 			src/features/status/StatusBar.h
+			src/features/voice/BFA_API.h
+			src/features/voice/FacialAnimation.cpp
+			src/features/voice/FacialAnimation.h
 			src/features/voice/GameVoice.cpp
 			src/features/voice/GameVoice.h
 			src/features/voice/VoiceTurnOwner.h
@@ -152,10 +189,11 @@ if(CHIM_BUILD_PLUGIN)
 	# plugin precompiled header being present in every translation unit.
 	target_precompile_headers(chim PRIVATE src/PCH.h)
 	target_compile_features(chim PRIVATE cxx_std_23)
+	target_compile_definitions(chim PRIVATE WINVER=0x0A00 _WIN32_WINNT=0x0A00)
 	if(CHIM_INPUT_DIAGNOSTICS)
 		target_compile_definitions(chim PRIVATE CHIM_INPUT_DIAGNOSTICS=1)
 	endif()
-	target_link_libraries(chim PRIVATE chim_transport shell32 ole32 winmm)
+	target_link_libraries(chim PRIVATE chim_transport shell32 ole32 winmm xaudio2)
 	target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 	set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 

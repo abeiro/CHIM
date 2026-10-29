@@ -188,14 +188,18 @@ namespace chim {
     class VoiceTicket;
     struct VoiceJob;
     class ActionSource;
+    struct SegmentIdentity;
+    struct SegmentList;
 
     // Request IDs are 1-64 characters of A-Z a-z 0-9 _ - (the server's pattern).
     bool validRequestId(std::string_view argId);
 
-    // "ws://host[:port]/path" -> "http://host[:port]"; empty if not a plain ws:// URL.
+    // chim_probe only: "ws://host[:port][/prefix]/ws" -> "http://host[:port][/prefix]"; another path gives
+    // "http://host[:port]". Empty unless it is a valid plain ws:// URL (see core/ServerUrl.h).
     std::string apiBaseFromWsUrl(std::string_view argWsUrl);
 
-    // Validates an explicit "http://host[:port]" (optional trailing "/"); empty if invalid.
+    // Validates an explicit "http://host[:port][/prefix]" (optional trailing "/"), returned without the slash;
+    // empty if invalid. Only plain HTTP is built, so https:// is refused here.
     std::string validateApiBase(std::string_view argApiUrl);
 
     // Handles server notifications. The receive thread calls onConnection()
@@ -269,11 +273,6 @@ namespace chim {
             std::vector<RegisteredBinding> bindings;
         };
 
-        struct PostOutcome {
-            bool        acknowledged = false;
-            int         httpStatus = 0;
-        };
-
         // Worker-owned, bounded to one live turn and eight immutable line descriptions.
         struct ProgressiveTurn {
             std::shared_ptr<VoiceOutputHold> outputHold; // retains inhibition through inter-line and pre-first-line gaps
@@ -291,8 +290,16 @@ namespace chim {
         };
         // Starts following an explicitly segmented turn once; repeated hints cannot restart it.
         void beginSegments(const WorkItem& argItem);
-        // One bounded poll. Playback and receipts run on the separate voice worker.
+        // One bounded poll: fetches and reads the turn and its speeches list, accepts the new prefix, then
+        // settles the current line, finishes the sequence or presents the next line. Playback and receipts run
+        // on the separate voice worker.
         void pollSegments();
+        // Ticket and receipt agreement for the current line; false when this poll stops here (waiting or ended).
+        bool advanceSegmentTicket(const SegmentList& argList);
+        // Every line spoken: shows and reports any owed final role display, then ends the sequence once.
+        void finishSegments(const SegmentList& argList, const SegmentIdentity& argIdentity, const std::string& argListBody);
+        // Presents the next line under the retained voice claim and dispatches its audio.
+        void presentNextSegment(const SegmentList& argList, std::uint32_t argLoadGeneration);
         // Worker-loop poll boundary: a throw ends the sequence and logs segments_error with its turn ID.
         void pollSegmentsOrEnd();
         // Releases local output; an already-confirmed final failure needs no second server cancellation.
@@ -360,15 +367,6 @@ namespace chim {
         // Posts one result body once, never retried, if the client and load are unchanged and
         // it can arrive before argResultDeadline.
         void reportActionResult(const ActionClaim& argClaim, const ActionOutcome& argOutcome, std::chrono::steady_clock::time_point argResultDeadline);
-
-        // Posts the same serialized body at most 3 times (transport error or
-        // 502/503/504) within argDeadline. Logs <argEvent>_posted, _ack_mismatch,
-        // _refused, _post_failed and _unacknowledged with argSummary. argEchoesTurn
-        // reads an acknowledgement that echoes the whole turn up to MAX_TURN_RESPONSE_BYTES;
-        // a larger one logs _response_too_large and is never retried.
-        template <class AckCheck>
-        PostOutcome postWithRetry(const std::string& argPath, const std::string& argSerialized, std::chrono::steady_clock::time_point argDeadline,
-            const std::string& argEvent, const std::string& argSummary, AckCheck argAcknowledges, bool argEchoesTurn = false);
 
         std::string             memberApiBase;
         Log&                    memberLog;

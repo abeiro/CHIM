@@ -1,6 +1,7 @@
 // Chat panel support that does not touch the game: chat command parsing and text
-// validation, the render snapshot sent to the page, and ChatWorker, which submits one
-// player line to the server and follows its turn until it settles.
+// validation, the render snapshot sent to the page, the panel's turn and transcript
+// model (ChatPanelModel), and ChatWorker, which submits one player line to the server
+// and follows its turn until it settles.
 
 #pragma once
 
@@ -49,6 +50,7 @@ namespace chim {
         SEND,
         CANCEL,
         CLOSE,
+        OPEN_MENU, // close an idle panel and open the master menu; carries only the session
         SELECT_NARRATOR,
         REFRESH_NARRATORS,
         OPEN_MIC_ARM,
@@ -115,6 +117,7 @@ namespace chim {
         std::deque<ChatLine> lines;
         bool                 canSend = false;
         bool                 canCancel = false;
+        bool                 canOpenMenu = false; // the master menu exists and the panel owns no turn or speech
         VoiceInputView       voiceInput;
         OpenMicView          openMic;
         std::optional<NarratorTarget> narrator;
@@ -150,6 +153,120 @@ namespace chim {
         std::uint64_t turnRevision = 0;
         std::string   outcome;
         std::string   detail;  // server error code or status, allowlisted characters only
+    };
+
+    // The chat panel's turn and transcript state, and every transition of it except the
+    // narrator catalog's loading and result notices, which ChatPanel writes to message: session
+    // open, narrator selection and close, turn start, Cancel, worker results, reply checks and
+    // records, voice playback start and end, refusals and the Send/Cancel view. It makes no
+    // game, Prisma, worker, context or voice call and has no lock: ChatPanel keeps the
+    // session token, target identity, fences, narrator catalog, Prisma view and focus,
+    // guards this state with its own mutex, and makes those calls itself with what these
+    // transitions return. Text stored here is already display-safe; the panel copies
+    // untrusted text first.
+    struct ChatPanelModel {
+        std::string          playerName;  // display-safe, set when the panel opens
+        std::string          status = "idle";
+        std::string          message;
+        std::deque<ChatLine> lines;  // at most chim::MAX_CHAT_LINES
+        bool                 linesDropped = false;  // older lines of this session were dropped
+        std::uint64_t        nextLine = 1;
+        // The single live turn this panel owns; presentation requires an exact match.
+        std::string          activeTurn;
+        std::string          activeText;  // passed validChatText, so it is already display-safe
+        bool                 activeFromVoice = false;
+        std::uint64_t        activeRevision = 0;  // 0 until the server accepted it
+        std::string          cancellingTurn;      // cancelled in this session, not yet settled
+        std::string          workerTurn;          // still held by the worker, from any session
+        // The owned turn whose reply text is shown and is now being spoken. It
+        // keeps activeTurn (Cancel, no Send) until the local playback settled.
+        std::string          voiceTurn;
+        bool                 voiceSpeaking = false;  // playback of voiceTurn was observed
+        std::uint64_t        roleLineId = 0;  // only the current turn may grow this one existing transcript row
+        std::string          roleSpeaker;
+
+        // The live turn Cancel took from the panel, for the panel's worker, context and voice calls.
+        struct CancelledTurn {
+            std::string   turnId;
+            std::uint64_t turnRevision = 0;  // 0 when the server had not accepted it
+            bool          voiced = false;    // its reply was being spoken here
+        };
+
+        // What closeSession() took from the panel, for its worker, context, voice and
+        // recent-conversation calls.
+        struct ClosedSession {
+            std::string          turnId;  // the live turn, or empty
+            std::uint64_t        turnRevision = 0;  // 0 when the server had not accepted it
+            std::string          voiceTurnId;  // the turn being spoken, or empty
+            std::deque<ChatLine> lines;
+            bool                 linesDropped = false;
+        };
+
+        // Starts an actor or selector session for argPlayerName (display-safe). Line IDs keep
+        // counting, and a turn the worker still holds keeps Send off.
+        void openSession(std::string argPlayerName);
+
+        // Restarts the transcript at line 1 for a newly selected narrator. The worker turn is kept.
+        void selectNarrator();
+
+        // Takes the live turn, the voice turn and the transcript; line IDs and the worker turn are kept.
+        [[nodiscard]] ClosedSession closeSession();
+
+        // Owns a new turn before the worker gets it. argText passed validChatText, so it is display-safe.
+        void beginTurn(const std::string& argTurnId, const std::string& argText, bool argFromVoice);
+
+        // Forgets a turn the worker refused to take.
+        void withdrawTurn() noexcept;
+
+        // Shows argMessage as an error until the next command or result.
+        void showError(const char* argMessage);
+
+        // Shows "Speaking..." when argTurnId is the reply being prepared; false when it is not.
+        [[nodiscard]] bool startSpeaking(const std::string& argTurnId);
+
+        // The playback of voiceTurn (argTurnId) settled: ends the voice turn and, when it is still
+        // the live turn, the turn too. argWorkerMessage, when not empty, replaces argMessage while
+        // the worker still holds a turn. The strings are built by the caller, so this cannot throw.
+        void endVoice(const std::string& argTurnId, std::string argStatus, std::string argMessage, std::string argWorkerMessage) noexcept;
+
+        // Appends one display-safe line, keeping at most MAX_CHAT_LINES.
+        void appendLine(bool argNpc, std::string argSpeaker, std::string argText, bool argFromVoice = false);
+
+        // Forgets the live turn, its text and its server revision; worker and voice turns are separate.
+        void clearActiveTurn() noexcept;
+
+        // True while a live, cancelling or worker-held turn refuses a new send.
+        [[nodiscard]] bool busy() const;
+
+        // True while no turn is owned at all, including a reply still being spoken.
+        [[nodiscard]] bool idle() const;
+
+        // Fills status, message, history and the Send/Cancel states; argView.hasTarget is set first.
+        void fillView(ChatView& argView, bool argInputBusy) const;
+
+        // Takes the live turn for Cancel, or nothing when no request is being sent.
+        [[nodiscard]] std::optional<CancelledTurn> cancelActiveTurn();
+
+        // Applies one worker result; returns a server revision to fence locally, or 0.
+        [[nodiscard]] std::uint64_t applyResult(const ChatResult& argResult, bool argSessionOpen);
+
+        // Before the presentation claim: nullptr when this reply may be recorded, otherwise the
+        // not_presented reason. argRoleLine is the transcript row a continuation grows, or nullptr;
+        // it points into lines, so the caller holds its lock from here to recordReply() and nothing
+        // appends, pops or clears lines in between. The reason is a string literal.
+        [[nodiscard]] const char* checkReply(const TurnFences& argFences, const std::string& argSpeaker, const std::string& argText, bool argVoiced,
+            bool argContinuation, const std::vector<DisplaySegment>& argSegments, ChatLine*& argRoleLine);
+
+        // After a successful claim, under the same lock as checkReply(): records the reply it
+        // checked. argSpeaker is the original speaker the next continuation must match; the
+        // display copies are shown (argDisplaySpeaker is unused when argRoleLine is set).
+        void recordReply(ChatLine* argRoleLine, const TurnFences& argFences, const std::string& argSpeaker, std::string argDisplaySpeaker,
+            std::string argDisplayText, bool argVoiced, const std::vector<DisplaySegment>& argSegments);
+
+    private:
+        // Clears the transcript and every turn but the voice and worker turns; the message is
+        // argIdleMessage, or the previous request's notice while the worker still holds a turn.
+        void restartTranscript(const char* argIdleMessage);
     };
 
     // The single native chat worker. It owns at most one submission at a time

@@ -1,5 +1,6 @@
-// The PrismaUI master menu (see MasterMenu.h): menu state, view and focus, the menu key,
-// page commands and the hand-over to the chat panel.
+// The PrismaUI master menu (see MasterMenu.h): the menu session, view and focus, the menu
+// key, the native context and target checks, the routing of page commands to the feature
+// workers and the hand-over to the chat panel. Page answers and their conversions are in MenuMessages.
 
 #include "features/menu/MasterMenu.h"
 
@@ -57,17 +58,46 @@ namespace chim {
         }
     }
 
+    // Game thread: forwards to the one instance.
+    void MasterMenu::openFromChatCallback(std::uint64_t argContextRevision, std::uint32_t argLoadGeneration) {
+        if (memberInstance) {
+            memberInstance->openFromChat(argContextRevision, argLoadGeneration);
+        }
+    }
+
+    // Game thread, in the one task the chat panel queued before it closed. Deferred work runs first,
+    // so a stale context is settled before the check. An open menu is kept, and a context or load that
+    // changed since the panel was opened refuses the request. The panel has already closed, so a view
+    // that still holds focus gets one visible notice; nothing is retried. openMenu() keeps all of its
+    // own checks, including the refusal over a chat panel that was opened again meanwhile.
+    void MasterMenu::openFromChat(std::uint64_t argContextRevision, std::uint32_t argLoadGeneration) {
+        memberRunDeferred();
+        if (memberOpen.load()) {
+            memberLog.write("menu_open_skipped", "reason=already_open source=chat");
+            return;
+        }
+        if (memberContext.revision() != argContextRevision || memberGameState.loadGeneration() != argLoadGeneration) {
+            memberLog.write("menu_open_refused", "reason=stale_context source=chat");
+            return;
+        }
+        if (memberPrisma && memberPrisma->HasAnyActiveFocus()) {
+            memberLog.write("menu_open_refused", "reason=other_view_focused source=chat");
+            RE::DebugNotification("CHIM menu cannot open while another view has focus.", nullptr, false);
+            return;
+        }
+        openMenu();
+    }
+
     // Game thread. Sends one complete snapshot; the revision only increases. A closed
     // menu is sent as session 0 and not visible, so the page cannot keep a stale menu.
-    // Only one fetched answer is ever filled (requesting one feature clears the others),
-    // which keeps the snapshot below MAX_RENDER_BYTES; should it still be longer, the
-    // answers are dropped as unavailable/too_large instead of sending a snapshot the page
-    // would refuse. A ready History page is first retried with Recent deferred (see below).
+    // MenuMessages::fitSnapshot keeps it within MAX_RENDER_BYTES and may drop the answers
+    // in memberPages as too_large. A ready Learned or Diary page is fenced again here,
+    // just before it is published.
     void MasterMenu::render() {
         if (!memberPrisma || !memberView || !memberDomReady) {
             return;
         }
-        memberRevision = (std::min)(memberRevision + 1, MenuMessages::MAX_TOKEN);
+        MenuMessages::nextToken(memberRevision);
         MenuView view;
         view.revision = memberRevision;
         view.session = memberSession;
@@ -90,15 +120,11 @@ namespace chim {
             view.recent = memberRecent.lines;
             view.recentTruncated = memberRecent.truncated;
             // Only the shown ready view of exactly the same scope reports an earlier unknown save.
-            const bool scoped = memberNpc.state == NpcDetailsState::READY && memberNpc.details && !memberNpc.customScope.empty();
-            memberNpc.customUncertainRevision = scoped ? memberCustomUncertainty.highestUnknown(memberDetailsScope) : 0;
-            view.npc = memberNpc;
-            view.settings = memberSettings;
-            view.history = memberHistory;
-            view.diary = memberDiary;
-            view.learned = memberLearned;
+            const bool scoped = memberPages.npc.state == NpcDetailsState::READY && memberPages.npc.details && !memberPages.npc.customScope.empty();
+            memberPages.npc.customUncertainRevision = scoped ? memberCustomUncertainty.highestUnknown(memberDetailsScope) : 0;
+            view.pages = memberPages;
             // Keep the parent Details/draft intact; the hidden recent panel is restored from its unchanged buffer on Back.
-            if (memberLearned.request != 0) {
+            if (memberPages.learned.request != 0) {
                 view.recent.clear();
                 view.recentTruncated = memberRecent.truncated || !memberRecent.lines.empty();
             }
@@ -107,55 +133,29 @@ namespace chim {
             view.miniHudAvailable = memberMiniHud.isAvailable();
             view.miniHudEnabled = view.miniHudAvailable && memberMiniHud.isEnabled();
         }
-        auto json = MenuMessages::renderJson(view);
-        // A valid History page and the hidden Recent can each fit yet overflow together. Recent
-        // cannot change while the menu is open, so the page can reuse an earlier copy from this
-        // session when it exists. The marker also lets a page without that copy report it missing.
-        if (json.size() > MenuMessages::MAX_RENDER_BYTES && memberHistory.state == NpcDetailsState::READY && memberHistory.page
-            && !view.recent.empty()) {
-            const auto fullBytes = json.size();
-            view.recent.clear();
-            view.recentTruncated = false;
-            view.recentDeferred = true;
-            json = MenuMessages::renderJson(view);
-            if (json.size() <= MenuMessages::MAX_RENDER_BYTES) {
-                memberLog.write("menu_render_recent_deferred", "bytes=" + std::to_string(fullBytes) + " sent=" + std::to_string(json.size()));
-            }
+        const auto fitted = MenuMessages::fitSnapshot(view, memberPages, memberRecent);
+        if (fitted.recentDeferred) {
+            memberLog.write("menu_render_recent_deferred", "bytes=" + std::to_string(fitted.fullBytes) + " sent=" + std::to_string(fitted.json.size()));
         }
-        if (json.size() > MenuMessages::MAX_RENDER_BYTES) {
-            memberLog.write("menu_render_oversized", "bytes=" + std::to_string(json.size()));
-            dropOversizedAnswers();
-            // The dropped History answer no longer needs the room, so Recent is sent normally again.
-            if (view.recentDeferred) {
-                view.recent = memberRecent.lines;
-                view.recentTruncated = memberRecent.truncated;
-                view.recentDeferred = false;
-            }
-            view.npc = memberNpc;
-            view.settings = memberSettings;
-            view.history = memberHistory;
-            view.diary = memberDiary;
-            view.learned = memberLearned;
-            json = MenuMessages::renderJson(view);
-            if (json.size() > MenuMessages::MAX_RENDER_BYTES) {
-                return;
-            }
+        if (fitted.oversizedBytes != 0) {
+            memberLog.write("menu_render_oversized", "bytes=" + std::to_string(fitted.oversizedBytes));
+        }
+        if (fitted.json.empty()) {
+            return;
         }
         // A ready learned answer stays bound to its retained parent Details view until the actual publication.
-        if (memberSession != 0 && memberLearned.state == NpcDetailsState::READY
-            && (!memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration
-                || memberLearnedParent != memberNpc.request || !activationTargetCurrent())) {
+        if (memberSession != 0 && memberPages.learned.state == NpcDetailsState::READY
+            && (!sessionCurrent() || memberPages.learnedParent != memberPages.npc.request || !activationTargetCurrent())) {
             close("learned_view_stale");
             return;
         }
         // Last game-thread fence immediately before publishing a ready diary page to Prisma.
-        if (memberSession != 0 && memberDiary.state == NpcDetailsState::READY
-            && (!memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration || !activationTargetCurrent())) {
+        if (memberSession != 0 && memberPages.diary.state == NpcDetailsState::READY && (!sessionCurrent() || !activationTargetCurrent())) {
             close("diary_view_stale");
             return;
         }
         if (!memberAppearance.empty()) { memberPrisma->InteropCall(memberView, "chim4AppearanceRender", memberAppearance.c_str()); }
-        memberPrisma->InteropCall(memberView, MENU_RENDER_FUNCTION, json.c_str());
+        memberPrisma->InteropCall(memberView, MENU_RENDER_FUNCTION, fitted.json.c_str());
     }
 
     // Game thread. Releases only the focus this plugin took.
@@ -185,26 +185,26 @@ namespace chim {
         memberCanOpenChat = false;
         memberRecent = RecentSnapshot();
         // A later NPC Details answer of this session is dropped by the worker and by its generation.
-        if (memberDetailsWorker && memberNpc.request != 0) {
-            memberDetailsWorker->cancel(memberNpc.request);
+        if (memberDetailsWorker && memberPages.npc.request != 0) {
+            memberDetailsWorker->cancel(memberPages.npc.request);
         }
-        if (memberActivationWorker && memberNpc.activationRequest != 0) {
-            memberActivationWorker->cancel(memberNpc.activationRequest);
+        if (memberActivationWorker && memberPages.npc.activationRequest != 0) {
+            memberActivationWorker->cancel(memberPages.npc.activationRequest);
         }
-        if (memberCustomWorker && memberNpc.customRequest != 0) { memberCustomWorker->cancel(memberNpc.customRequest); }
-        memberNpc = NpcPageView();
-        if (memberSettingsWorker && memberSettings.request != 0) {
-            memberSettingsWorker->cancel(memberSettings.request);
+        if (memberCustomWorker && memberPages.npc.customRequest != 0) { memberCustomWorker->cancel(memberPages.npc.customRequest); }
+        memberPages.npc = NpcPageView();
+        if (memberSettingsWorker && memberPages.settings.request != 0) {
+            memberSettingsWorker->cancel(memberPages.settings.request);
         }
         clearSettingsAnswer();
-        memberSettings = SettingsPageView();
-        if (memberHistoryWorker && memberHistory.request != 0) {
-            memberHistoryWorker->cancel(memberHistory.request);
+        memberPages.settings = SettingsPageView();
+        if (memberHistoryWorker && memberPages.history.request != 0) {
+            memberHistoryWorker->cancel(memberPages.history.request);
         }
         clearDiaryAnswer();
         clearLearnedAnswer();
-        memberHistory = HistoryPageView();
-        memberHistoryBefore.reset();
+        memberPages.history = HistoryPageView();
+        memberPages.historyBefore.reset();
         memberOpen = false;
         releaseFocus();
         render();
@@ -223,6 +223,19 @@ namespace chim {
         } else if (GameState::blockingMenuOpen()) {
             close("menu");
         }
+    }
+
+    // Game thread: argContext is a fresh snapshot taken by the caller, so a request is built
+    // from the same context it was checked against.
+    bool MasterMenu::contextMatches(const ContextSnapshot& argContext) const {
+        return memberSession != 0 && argContext.ready && argContext.revision == memberContextRevision
+            && memberGameState.loadGeneration() == memberLoadGeneration;
+    }
+
+    // Game thread: a late worker result can belong to a closed session, an older context or
+    // an earlier load; each is dropped here before its own request generation is compared.
+    bool MasterMenu::sessionCurrent() const {
+        return memberSession != 0 && memberContext.isCurrent(memberContextRevision) && memberGameState.loadGeneration() == memberLoadGeneration;
     }
 
     // Any thread (GameContext listener). At most one check task is queued.
@@ -312,14 +325,14 @@ namespace chim {
         // It is copied before the session is assigned, so a failed copy leaves the menu closed.
         memberRecent = memberChatPanel.recentConversation();
         // Captured while the crosshair still shows the person; focus hides it.
-        if (memberCustomWorker && memberNpc.customRequest != 0) { memberCustomWorker->cancel(memberNpc.customRequest); }
-        memberNpc = NpcPageView();
-        memberNpc.target = captureTarget();
-        memberSettings = SettingsPageView();
+        if (memberCustomWorker && memberPages.npc.customRequest != 0) { memberCustomWorker->cancel(memberPages.npc.customRequest); }
+        memberPages.npc = NpcPageView();
+        memberPages.npc.target = captureTarget();
+        memberPages.settings = SettingsPageView();
         clearDiaryAnswer();
         clearLearnedAnswer();
-        memberHistory = HistoryPageView();
-        memberHistoryBefore.reset();
+        memberPages.history = HistoryPageView();
+        memberPages.historyBefore.reset();
         memberSessionCounter = memberSessionCounter >= MenuMessages::MAX_TOKEN ? 1 : memberSessionCounter + 1;
         memberSession = memberSessionCounter;
         memberActivationEntry = argActivation;
@@ -350,7 +363,7 @@ namespace chim {
         }
         memberLog.write("menu_opened", "session=" + std::to_string(memberSession) + " context_revision=" + std::to_string(context.revision) +
                                        " chat=" + (memberCanOpenChat ? "1" : "0") + " recent_lines=" + std::to_string(memberRecent.lines.size()) +
-                                       " npc_target=" + NpcDetailsMessages::targetName(memberNpc.target.status));
+                                       " npc_target=" + NpcDetailsMessages::targetName(memberPages.npc.target.status));
     }
 
     // Game thread: a person counts only when loaded and within reach; a dynamic (FF) or
@@ -384,45 +397,37 @@ namespace chim {
     void MasterMenu::requestDetails() {
         clearDiaryAnswer();
         const auto context = memberContext.snapshot();
-        if (context.revision != memberContextRevision || !context.ready || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!contextMatches(context)) {
             close("context_changed");
             return;
         }
         clearSettingsAnswer();
         clearHistoryAnswer();
         clearDetailsAnswer();
-        memberDetailsGeneration = (std::min)(memberDetailsGeneration + 1, MenuMessages::MAX_TOKEN);
-        memberNpc.request = memberDetailsGeneration;
-        memberNpc.details.reset();
-        memberNpc.reason.clear();
+        memberPages.npc.request = MenuMessages::nextToken(memberDetailsGeneration);
+        memberPages.npc.details.reset();
+        memberPages.npc.reason.clear();
         memberDetailsScopeRequest = 0;
-        if (memberNpc.target.status != NpcTargetStatus::OK) {
-            memberNpc.state = NpcDetailsState::IDLE;
+        if (memberPages.npc.target.status != NpcTargetStatus::OK) {
+            memberPages.npc.state = NpcDetailsState::IDLE;
         } else if (!memberDetailsWorker) {
-            memberNpc.state = NpcDetailsState::UNAVAILABLE;
-            memberNpc.reason = "no_worker";
+            memberPages.npc.state = NpcDetailsState::UNAVAILABLE;
+            memberPages.npc.reason = "no_worker";
         } else if (context.clientId.empty()) {
-            memberNpc.state = NpcDetailsState::OFFLINE;
-            memberNpc.reason = "not_connected";
+            memberPages.npc.state = NpcDetailsState::OFFLINE;
+            memberPages.npc.reason = "not_connected";
         } else {
-            NpcDetailsRequest request;
-            request.instanceId = context.instanceId;
-            request.clientId = context.clientId;
-            request.contextRevision = context.revision;
-            request.loadGeneration = context.loadGeneration;
-            request.rid = memberNpc.target.rid;
-            request.provenance = memberNpc.target.provenance;
-            request.requestGeneration = memberNpc.request;
+            const auto request = MenuMessages::targetRequest<NpcDetailsRequest>(context, memberPages.npc.target, memberPages.npc.request);
             const bool submitted = memberDetailsWorker->submit(request);
-            memberNpc.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
-            memberNpc.reason = submitted ? "" : "not_submitted";
+            memberPages.npc.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
+            memberPages.npc.reason = submitted ? "" : "not_submitted";
             if (submitted) {
                 memberDetailsScope = NpcCustomUncertainty::scopeOf(request, 0);
-                memberDetailsScopeRequest = memberNpc.request;
+                memberDetailsScopeRequest = memberPages.npc.request;
             }
         }
-        memberLog.write("npc_details_requested", "session=" + std::to_string(memberSession) + " request_generation=" + std::to_string(memberNpc.request) +
-                                                     " state=" + NpcDetailsMessages::stateName(memberNpc.state));
+        memberLog.write("npc_details_requested", "session=" + std::to_string(memberSession) + " request_generation=" + std::to_string(memberPages.npc.request) +
+                                                     " state=" + NpcDetailsMessages::stateName(memberPages.npc.state));
         requestActivation();
         render();
     }
@@ -430,18 +435,10 @@ namespace chim {
     // Game thread. The worker already checked the echoed context and the reference against
     // the request; here the answer must belong to the newest request of the open session in
     // the context the menu was opened in.
+    // The browser, Learned, Diary, Custom and activation results share this one task; each is
+    // checked by its own apply step first.
     void MasterMenu::applyDetailsResult() {
-        if (memberBrowserOwed.exchange(false) && memberBrowser) {
-            const auto result = memberBrowser->takeResult();
-            checkContext();
-            if (result && memberOpen.load() && result->session == memberSession && result->generation == memberBrowserGeneration &&
-                memberContext.isCurrent(memberContextRevision) && memberGameState.loadGeneration() == memberLoadGeneration) {
-                memberBrowserOutcome = result->opened ? "opened" : "open_failed";
-                memberLog.write("menu_browser_result", "state=" + memberBrowserOutcome);
-            }
-            // A cancelled old result may only release the global busy indication in the current fresh view.
-            render();
-        }
+        applyBrowserResult();
         applyLearnedResult();
         applyDiaryResult();
         applyCustomResult();
@@ -465,19 +462,18 @@ namespace chim {
                                                               " settled=" + std::to_string(settled));
             }
         }
-        if (memberSession == 0 || memberNpc.state != NpcDetailsState::LOADING || result->requestGeneration != memberNpc.request ||
-            !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!sessionCurrent() || memberPages.npc.state != NpcDetailsState::LOADING || result->requestGeneration != memberPages.npc.request) {
             memberLog.write("npc_details_discarded", "request_generation=" + std::to_string(result->requestGeneration));
             if (settled != 0 && memberSession != 0) {
                 render();
             }
             return;
         }
-        memberNpc.state = result->state;
-        memberNpc.reason = result->reason;
-        memberNpc.details = std::move(result->details);
-        if (memberNpc.state == NpcDetailsState::READY && memberNpc.details && memberDetailsScopeRequest == memberNpc.request) {
-            memberNpc.customScope = NpcCustomUncertainty::scopeKey(memberDetailsScope);
+        memberPages.npc.state = result->state;
+        memberPages.npc.reason = result->reason;
+        memberPages.npc.details = std::move(result->details);
+        if (memberPages.npc.state == NpcDetailsState::READY && memberPages.npc.details && memberDetailsScopeRequest == memberPages.npc.request) {
+            memberPages.npc.customScope = NpcCustomUncertainty::scopeKey(memberDetailsScope);
         }
         render();
     }
@@ -486,25 +482,25 @@ namespace chim {
     // answer loses nothing; idle makes a late result of the cancelled request discarded.
     void MasterMenu::clearDetailsAnswer() {
         clearLearnedAnswer();
-        if (memberDetailsWorker && memberNpc.request != 0) {
-            memberDetailsWorker->cancel(memberNpc.request);
+        if (memberDetailsWorker && memberPages.npc.request != 0) {
+            memberDetailsWorker->cancel(memberPages.npc.request);
         }
-        if (memberCustomWorker && memberNpc.customRequest != 0) { memberCustomWorker->cancel(memberNpc.customRequest); }
-        memberNpc.customState = NpcDetailsState::IDLE;
-        memberNpc.customReason.clear();
-        memberNpc.customRequest = 0;
+        if (memberCustomWorker && memberPages.npc.customRequest != 0) { memberCustomWorker->cancel(memberPages.npc.customRequest); }
+        memberPages.npc.customState = NpcDetailsState::IDLE;
+        memberPages.npc.customReason.clear();
+        memberPages.npc.customRequest = 0;
         // The unknown-save records stay; only this view's link to them is dropped.
-        memberNpc.customScope.clear();
-        memberNpc.customUncertainRevision = 0;
-        memberNpc.state = NpcDetailsState::IDLE;
-        memberNpc.reason.clear();
-        memberNpc.details.reset();
-        if (memberActivationWorker && memberNpc.activationRequest != 0) {
-            memberActivationWorker->cancel(memberNpc.activationRequest);
+        memberPages.npc.customScope.clear();
+        memberPages.npc.customUncertainRevision = 0;
+        memberPages.npc.state = NpcDetailsState::IDLE;
+        memberPages.npc.reason.clear();
+        memberPages.npc.details.reset();
+        if (memberActivationWorker && memberPages.npc.activationRequest != 0) {
+            memberActivationWorker->cancel(memberPages.npc.activationRequest);
         }
-        memberNpc.activationState = NpcDetailsState::IDLE;
-        memberNpc.activationReason.clear();
-        memberNpc.activation.reset();
+        memberPages.npc.activationState = NpcDetailsState::IDLE;
+        memberPages.npc.activationReason.clear();
+        memberPages.npc.activation.reset();
     }
 
     // Game thread: only native-held identity/revision can accompany the page's explicit text.
@@ -513,16 +509,15 @@ namespace chim {
     // a new result token and a not_sent_* or not_submitted reason: nothing reached the server.
     void MasterMenu::requestCustom(const MenuCommand& argCommand) {
         const auto context = memberContext.snapshot();
-        if (memberSession == 0 || context.revision != memberContextRevision || !context.ready
-            || memberGameState.loadGeneration() != memberLoadGeneration) { close("context_changed"); return; }
-        if (memberNpc.customState == NpcDetailsState::LOADING || memberNpc.customState == NpcDetailsState::STALE
-            || memberNpc.customState == NpcDetailsState::UNAVAILABLE || memberNpc.customState == NpcDetailsState::OFFLINE
-            || argCommand.detailsRequest != memberNpc.request || memberNpc.state != NpcDetailsState::READY || !memberNpc.details) {
+        if (!contextMatches(context)) { close("context_changed"); return; }
+        if (memberPages.npc.customState == NpcDetailsState::LOADING || memberPages.npc.customState == NpcDetailsState::STALE
+            || memberPages.npc.customState == NpcDetailsState::UNAVAILABLE || memberPages.npc.customState == NpcDetailsState::OFFLINE
+            || argCommand.detailsRequest != memberPages.npc.request || memberPages.npc.state != NpcDetailsState::READY || !memberPages.npc.details) {
             memberLog.write("npc_custom_rejected", "details_request=" + std::to_string(argCommand.detailsRequest) +
                                                    " reason=view_not_ready_or_busy");
             return;
         }
-        const auto& details = *memberNpc.details;
+        const auto& details = *memberPages.npc.details;
         std::string refusal;
         if (!memberCustomWorker) {
             refusal = "not_sent_no_worker";
@@ -532,26 +527,18 @@ namespace chim {
         } else if (!activationTargetCurrent()) {
             refusal = "not_sent_target";
         }
-        NpcDetailsRequest request;
-        request.instanceId = context.instanceId;
-        request.clientId = context.clientId;
-        request.contextRevision = context.revision;
-        request.loadGeneration = context.loadGeneration;
-        request.rid = memberNpc.target.rid;
-        request.provenance = memberNpc.target.provenance;
+        auto request = MenuMessages::targetRequest<NpcDetailsRequest>(context, memberPages.npc.target, MenuMessages::nextToken(memberCustomGeneration));
         request.customEdit = true;
         request.characterId = details.characterId;
         request.expectedRevision = details.profileRevision;
         request.custom = argCommand.custom;
-        memberCustomGeneration = (std::min)(memberCustomGeneration + 1, MenuMessages::MAX_TOKEN);
-        request.requestGeneration = memberCustomGeneration;
-        memberNpc.customRequest = memberCustomGeneration;
-        memberCustomDetailsRequest = memberNpc.request;
+        memberPages.npc.customRequest = memberCustomGeneration;
+        memberCustomDetailsRequest = memberPages.npc.request;
         if (refusal.empty() && !memberCustomWorker->submit(request)) { refusal = "not_submitted"; }
         // Accepted by the worker only: it may never have been sent, or may commit after a timeout.
         if (refusal.empty()) {
-            memberNpc.customState = NpcDetailsState::LOADING;
-            memberNpc.customReason.clear();
+            memberPages.npc.customState = NpcDetailsState::LOADING;
+            memberPages.npc.customReason.clear();
             const auto records = memberCustomUncertainty.recordAttempt(NpcCustomUncertainty::scopeOf(request, request.characterId),
                 request.expectedRevision, request.requestGeneration);
             memberLog.write("npc_custom_queued", "request_generation=" + std::to_string(request.requestGeneration) +
@@ -559,8 +546,8 @@ namespace chim {
                                                  " server_outcome=unknown unknown_revisions=" + std::to_string(records));
         } else {
             // Definitely not sent: no unknown-save record; earlier records and their report stay as they are.
-            memberNpc.customState = refusal == "not_sent_target" ? NpcDetailsState::STALE : NpcDetailsState::UNAVAILABLE;
-            memberNpc.customReason = refusal;
+            memberPages.npc.customState = refusal == "not_sent_target" ? NpcDetailsState::STALE : NpcDetailsState::UNAVAILABLE;
+            memberPages.npc.customReason = refusal;
             memberLog.write("npc_custom_not_sent", "request_generation=" + std::to_string(request.requestGeneration) +
                                                    " reason=" + refusal);
         }
@@ -579,21 +566,20 @@ namespace chim {
                                                           " request_generation=" + std::to_string(result->requestGeneration) +
                                                           " settled=" + std::to_string(settled));
         }
-        if (memberSession == 0 || memberNpc.customState != NpcDetailsState::LOADING
-            || result->requestGeneration != memberNpc.customRequest || memberCustomDetailsRequest != memberNpc.request
-            || !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!sessionCurrent() || memberPages.npc.customState != NpcDetailsState::LOADING
+            || result->requestGeneration != memberPages.npc.customRequest || memberCustomDetailsRequest != memberPages.npc.request) {
             if (settled != 0 && memberSession != 0) { render(); }
             return;
         }
         if (!activationTargetCurrent()) {
-            memberNpc.customState = NpcDetailsState::STALE;
-            memberNpc.customReason = "target_unavailable";
+            memberPages.npc.customState = NpcDetailsState::STALE;
+            memberPages.npc.customReason = "target_unavailable";
         } else {
-            memberNpc.customState = result->state;
-            memberNpc.customReason = result->reason;
-            if (result->custom && memberNpc.details) {
-                memberNpc.details->custom = result->custom->text;
-                memberNpc.details->profileRevision = result->custom->revision;
+            memberPages.npc.customState = result->state;
+            memberPages.npc.customReason = result->reason;
+            if (result->custom && memberPages.npc.details) {
+                memberPages.npc.details->custom = result->custom->text;
+                memberPages.npc.details->profileRevision = result->custom->revision;
             }
         }
         render();
@@ -601,57 +587,48 @@ namespace chim {
 
     // Game thread: verify the exact captured reference, never pick another same-named actor.
     bool MasterMenu::activationTargetCurrent() const {
-        if (memberNpc.target.status != NpcTargetStatus::OK) {
+        if (memberPages.npc.target.status != NpcTargetStatus::OK) {
             return false;
         }
-        auto* form = RE::TESForm::LookupByID(memberNpc.target.rid);
+        auto* form = RE::TESForm::LookupByID(memberPages.npc.target.rid);
         auto* actor = form ? form->As<RE::Actor>() : nullptr;
         const auto* player = RE::PlayerCharacter::GetSingleton();
         ReferenceProvenance provenance;
         return actor && player && actor != player && !actor->IsDisabled() && !actor->IsDeleted() && actor->Is3DLoaded()
             && ActorTargeting::targetReach(player, actor) >= 0.0f && ActorTargeting::referenceProvenance(actor, provenance) == nullptr
-            && DisplayText::asciiLower(provenance.plugin) == DisplayText::asciiLower(memberNpc.target.provenance.plugin)
-            && provenance.localFormId == memberNpc.target.provenance.localFormId;
+            && DisplayText::asciiLower(provenance.plugin) == DisplayText::asciiLower(memberPages.npc.target.provenance.plugin)
+            && provenance.localFormId == memberPages.npc.target.provenance.localFormId;
     }
 
     // Game thread: status does not discover; a preference uses only native-held identity and revision.
     void MasterMenu::requestActivation(std::optional<std::string> argPreference) {
         const auto context = memberContext.snapshot();
-        if (memberSession == 0 || context.revision != memberContextRevision || !context.ready
-            || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!contextMatches(context)) {
             close("context_changed");
             return;
         }
-        if (memberNpc.activationState == NpcDetailsState::LOADING || (argPreference
-            && (memberNpc.activationState != NpcDetailsState::READY || !memberNpc.activation))) {
+        if (memberPages.npc.activationState == NpcDetailsState::LOADING || (argPreference
+            && (memberPages.npc.activationState != NpcDetailsState::READY || !memberPages.npc.activation))) {
             return;
         }
         if (!activationTargetCurrent()) {
-            memberNpc.activationState = NpcDetailsState::STALE;
-            memberNpc.activationReason = "target_unavailable";
+            memberPages.npc.activationState = NpcDetailsState::STALE;
+            memberPages.npc.activationReason = "target_unavailable";
             render();
             return;
         }
-        if (memberActivationWorker && memberNpc.activationRequest != 0) {
-            memberActivationWorker->cancel(memberNpc.activationRequest);
+        if (memberActivationWorker && memberPages.npc.activationRequest != 0) {
+            memberActivationWorker->cancel(memberPages.npc.activationRequest);
         }
-        memberActivationGeneration = (std::min)(memberActivationGeneration + 1, MenuMessages::MAX_TOKEN);
-        memberNpc.activationRequest = memberActivationGeneration;
-        NpcDetailsRequest request;
-        request.instanceId = context.instanceId;
-        request.clientId = context.clientId;
-        request.contextRevision = context.revision;
-        request.loadGeneration = context.loadGeneration;
-        request.rid = memberNpc.target.rid;
-        request.provenance = memberNpc.target.provenance;
-        request.requestGeneration = memberNpc.activationRequest;
+        memberPages.npc.activationRequest = MenuMessages::nextToken(memberActivationGeneration);
+        auto request = MenuMessages::targetRequest<NpcDetailsRequest>(context, memberPages.npc.target, memberPages.npc.activationRequest);
         request.activation = true;
-        request.activationRequestId = context.instanceId + "_a" + std::to_string(memberNpc.activationRequest);
+        request.activationRequestId = context.instanceId + "_a" + std::to_string(memberPages.npc.activationRequest);
         request.preference = std::move(argPreference);
-        request.expectedRevision = memberNpc.activation ? memberNpc.activation->revision : 0;
+        request.expectedRevision = memberPages.npc.activation ? memberPages.npc.activation->revision : 0;
         const bool submitted = memberActivationWorker && memberActivationWorker->submit(request);
-        memberNpc.activationState = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
-        memberNpc.activationReason = submitted ? "" : "not_submitted";
+        memberPages.npc.activationState = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
+        memberPages.npc.activationReason = submitted ? "" : "not_submitted";
         render();
     }
 
@@ -661,19 +638,18 @@ namespace chim {
             return;
         }
         auto result = memberActivationWorker->takeResult();
-        if (!result || memberSession == 0 || memberNpc.activationState != NpcDetailsState::LOADING
-            || result->requestGeneration != memberNpc.activationRequest || !memberContext.isCurrent(memberContextRevision)
-            || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!result || !sessionCurrent() || memberPages.npc.activationState != NpcDetailsState::LOADING
+            || result->requestGeneration != memberPages.npc.activationRequest) {
             return;
         }
         if (!activationTargetCurrent()) {
-            memberNpc.activationState = NpcDetailsState::STALE;
-            memberNpc.activationReason = "target_unavailable";
+            memberPages.npc.activationState = NpcDetailsState::STALE;
+            memberPages.npc.activationReason = "target_unavailable";
         } else {
-            memberNpc.activationState = result->state;
-            memberNpc.activationReason = result->reason;
+            memberPages.npc.activationState = result->state;
+            memberPages.npc.activationReason = result->reason;
             if (result->activation) {
-                memberNpc.activation = std::move(result->activation);
+                memberPages.npc.activation = std::move(result->activation);
             }
         }
         render();
@@ -683,41 +659,14 @@ namespace chim {
     void MasterMenu::clearSettingsAnswer() {
         if (memberNarrationWorker) { memberNarrationWorker->cancel(memberNarrationGeneration); }
         memberNarrationView = 0;
-        memberSettings.narrationSaveState = "idle";
-        memberSettings.narrationSaveRequest = 0;
-        if (memberSettingsWorker && memberSettings.request != 0) {
-            memberSettingsWorker->cancel(memberSettings.request);
+        memberPages.settings.narrationSaveState = "idle";
+        memberPages.settings.narrationSaveRequest = 0;
+        if (memberSettingsWorker && memberPages.settings.request != 0) {
+            memberSettingsWorker->cancel(memberPages.settings.request);
         }
-        memberSettings.state = NpcDetailsState::IDLE;
-        memberSettings.reason.clear();
-        memberSettings.settings.reset();
-    }
-
-    // Game thread. A filled answer becomes unavailable/too_large; requests are kept.
-    void MasterMenu::dropOversizedAnswers() {
-        if (memberLearned.page) { memberLearned.state = NpcDetailsState::UNAVAILABLE;memberLearned.reason = "too_large";memberLearned.page.reset(); }
-        if (memberDiary.page) {
-            memberDiary.state = NpcDetailsState::UNAVAILABLE;
-            memberDiary.reason = "too_large";
-            memberDiary.page.reset();
-        }
-        if (memberNpc.details) {
-            memberNpc.state = NpcDetailsState::UNAVAILABLE;
-            memberNpc.reason = "too_large";
-            memberNpc.details.reset();
-            memberNpc.customScope.clear();
-            memberNpc.customUncertainRevision = 0;
-        }
-        if (memberSettings.settings) {
-            memberSettings.state = NpcDetailsState::UNAVAILABLE;
-            memberSettings.reason = "too_large";
-            memberSettings.settings.reset();
-        }
-        if (memberHistory.page) {
-            memberHistory.state = NpcDetailsState::UNAVAILABLE;
-            memberHistory.reason = "too_large";
-            memberHistory.page.reset();
-        }
+        memberPages.settings.state = NpcDetailsState::IDLE;
+        memberPages.settings.reason.clear();
+        memberPages.settings.settings.reset();
     }
 
     // Game thread. As requestDetails(), but a session without an identifiable target asks
@@ -725,42 +674,35 @@ namespace chim {
     // opening is never re-read.
     void MasterMenu::requestSettings() {
         // A save in flight cannot be refreshed or resubmitted. Back/Close can still cancel publication.
-        if (memberSettings.narrationSaveState == "pending") { return; }
+        if (memberPages.settings.narrationSaveState == "pending") { return; }
         clearDiaryAnswer();
         const auto context = memberContext.snapshot();
-        if (context.revision != memberContextRevision || !context.ready || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!contextMatches(context)) {
             close("context_changed");
             return;
         }
         clearDetailsAnswer();
         clearSettingsAnswer();
         clearHistoryAnswer();
-        memberSettingsGeneration = (std::min)(memberSettingsGeneration + 1, MenuMessages::MAX_TOKEN);
-        memberSettings.request = memberSettingsGeneration;
-        memberSettings.npcScope = memberNpc.target.status == NpcTargetStatus::OK;
+        memberPages.settings.request = MenuMessages::nextToken(memberSettingsGeneration);
+        memberPages.settings.npcScope = memberPages.npc.target.status == NpcTargetStatus::OK;
         if (!memberSettingsWorker) {
-            memberSettings.state = NpcDetailsState::UNAVAILABLE;
-            memberSettings.reason = "no_worker";
+            memberPages.settings.state = NpcDetailsState::UNAVAILABLE;
+            memberPages.settings.reason = "no_worker";
         } else if (context.clientId.empty()) {
-            memberSettings.state = NpcDetailsState::OFFLINE;
-            memberSettings.reason = "not_connected";
+            memberPages.settings.state = NpcDetailsState::OFFLINE;
+            memberPages.settings.reason = "not_connected";
         } else {
-            SettingsRequest request;
-            request.instanceId = context.instanceId;
-            request.clientId = context.clientId;
-            request.contextRevision = context.revision;
-            request.loadGeneration = context.loadGeneration;
-            request.hasTarget = memberSettings.npcScope;
-            request.rid = memberNpc.target.rid;
-            request.provenance = memberNpc.target.provenance;
-            request.requestGeneration = memberSettings.request;
+            // Without an identifiable target the same members are sent with hasTarget false.
+            auto request = MenuMessages::targetRequest<SettingsRequest>(context, memberPages.npc.target, memberPages.settings.request);
+            request.hasTarget = memberPages.settings.npcScope;
             const bool submitted = memberSettingsWorker->submit(request);
-            memberSettings.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
-            memberSettings.reason = submitted ? "" : "not_submitted";
+            memberPages.settings.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
+            memberPages.settings.reason = submitted ? "" : "not_submitted";
         }
-        memberLog.write("settings_requested", "session=" + std::to_string(memberSession) + " request_generation=" + std::to_string(memberSettings.request) +
-                                                  " scope=" + (memberSettings.npcScope ? "npc" : "global") +
-                                                  " state=" + NpcDetailsMessages::stateName(memberSettings.state));
+        memberLog.write("settings_requested", "session=" + std::to_string(memberSession) + " request_generation=" + std::to_string(memberPages.settings.request) +
+                                                  " scope=" + (memberPages.settings.npcScope ? "npc" : "global") +
+                                                  " state=" + NpcDetailsMessages::stateName(memberPages.settings.state));
         render();
     }
 
@@ -775,17 +717,16 @@ namespace chim {
         if (!result) {
             return;
         }
-        if (memberSession == 0 || memberSettings.state != NpcDetailsState::LOADING || result->requestGeneration != memberSettings.request ||
-            !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!sessionCurrent() || memberPages.settings.state != NpcDetailsState::LOADING || result->requestGeneration != memberPages.settings.request) {
             memberLog.write("settings_discarded", "request_generation=" + std::to_string(result->requestGeneration));
             return;
         }
-        memberSettings.state = result->state;
-        memberSettings.reason = result->reason;
-        memberSettings.settings = std::move(result->settings);
-        if (memberSettings.settings && !memberNarrationWorker) {
-            memberSettings.settings->narrationRevision.reset();
-            memberSettings.settings->narrationSavedMode.reset();
+        memberPages.settings.state = result->state;
+        memberPages.settings.reason = result->reason;
+        memberPages.settings.settings = std::move(result->settings);
+        if (memberPages.settings.settings && !memberNarrationWorker) {
+            memberPages.settings.settings->narrationRevision.reset();
+            memberPages.settings.settings->narrationSavedMode.reset();
         }
         render();
     }
@@ -793,17 +734,17 @@ namespace chim {
     // Game thread: serialize one explicit edit using only current native-held fences and revision.
     void MasterMenu::requestNarration(const MenuCommand& argCommand) {
         const auto context = memberContext.snapshot();
-        if (memberSession == 0 || !context.ready || context.revision != memberContextRevision ||
-            memberGameState.loadGeneration() != memberLoadGeneration || !memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
+        if (!contextMatches(context) || !memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
             close("context_changed");
             return;
         }
-        if (!memberNarrationWorker || memberSettings.state != NpcDetailsState::READY || !memberSettings.settings ||
-            argCommand.settingsRequest != memberSettings.request || memberSettings.narrationSaveState == "pending" ||
-            memberSettings.narrationSaveState == "refresh_required") { return; }
-        const auto& settings = *memberSettings.settings;
+        if (!memberNarrationWorker || memberPages.settings.state != NpcDetailsState::READY || !memberPages.settings.settings ||
+            argCommand.settingsRequest != memberPages.settings.request || memberPages.settings.narrationSaveState == "pending" ||
+            memberPages.settings.narrationSaveState == "refresh_required") { return; }
+        const auto& settings = *memberPages.settings.settings;
         if (!settings.narrationRevision || !settings.narrationSavedMode || *settings.narrationSavedMode == argCommand.narrationMode ||
             memberNarrationGeneration >= MenuMessages::MAX_TOKEN) { return; }
+        // A global write with no target: only the SettingsRequest session fences apply, not targetRequest().
         SettingsRequest request;
         request.instanceId = context.instanceId;
         request.clientId = context.clientId;
@@ -813,9 +754,9 @@ namespace chim {
         request.expectedGlobalRevision = *settings.narrationRevision;
         request.narrationWriteMode = argCommand.narrationMode;
         memberNarrationGeneration = request.requestGeneration;
-        memberNarrationView = memberSettings.request;
-        memberSettings.narrationSaveRequest = memberNarrationGeneration;
-        memberSettings.narrationSaveState = memberNarrationWorker->submit(request) ? "pending" : "refresh_required";
+        memberNarrationView = memberPages.settings.request;
+        memberPages.settings.narrationSaveRequest = memberNarrationGeneration;
+        memberPages.settings.narrationSaveState = memberNarrationWorker->submit(request) ? "pending" : "refresh_required";
         render();
     }
 
@@ -823,16 +764,15 @@ namespace chim {
     void MasterMenu::applyNarrationResult() {
         if (!memberNarrationWorker) { return; }
         auto result = memberNarrationWorker->takeResult();
-        if (!result || memberSession == 0 || memberSettings.narrationSaveState != "pending" ||
-            result->requestGeneration != memberNarrationGeneration || memberNarrationView != memberSettings.request ||
-            !memberSettings.settings || !memberContext.isCurrent(memberContextRevision) ||
-            memberGameState.loadGeneration() != memberLoadGeneration) { return; }
-        memberSettings.narrationSaveState = "refresh_required";
+        if (!result || !sessionCurrent() || memberPages.settings.narrationSaveState != "pending" ||
+            result->requestGeneration != memberNarrationGeneration || memberNarrationView != memberPages.settings.request ||
+            !memberPages.settings.settings) { return; }
+        memberPages.settings.narrationSaveState = "refresh_required";
         if (result->state == NpcDetailsState::READY && result->savedMode) {
-            memberSettings.settings->narrationRevision = result->globalRevision;
-            memberSettings.settings->narrationSavedMode = result->savedMode;
-            if (memberSettings.settings->narrationMode) { memberSettings.settings->narrationMode = result->savedMode; }
-            memberSettings.narrationSaveState = "saved";
+            memberPages.settings.settings->narrationRevision = result->globalRevision;
+            memberPages.settings.settings->narrationSavedMode = result->savedMode;
+            if (memberPages.settings.settings->narrationMode) { memberPages.settings.settings->narrationMode = result->savedMode; }
+            memberPages.settings.narrationSaveState = "saved";
         }
         render();
     }
@@ -840,27 +780,16 @@ namespace chim {
     // Game thread: explicit read navigation for the exact target captured when this session opened.
     void MasterMenu::requestLearned(const MenuCommand& argCommand) {
         const auto context = memberContext.snapshot();
-        if (memberSession == 0 || context.revision != memberContextRevision || !context.ready ||
-            memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!contextMatches(context)) {
             close("context_changed");
             return;
         }
-        std::optional<std::string> before;
-        std::optional<std::uint64_t> revision;
-        std::optional<std::uint64_t> epoch;
-        std::uint32_t pageIndex = 1;
-        if (argCommand.action == MenuAction::LEARNED_OLDER) {
-            if (memberLearned.state != NpcDetailsState::READY || !memberLearned.page || !memberLearned.page->hasMore ||
-                !memberLearned.page->older || !memberLearned.page->revision || !memberLearned.page->epoch) {
-                render();
-                return;
-            }
-            before = memberLearned.page->older;
-            revision = memberLearned.page->revision;
-            epoch = memberLearned.page->epoch;
-            pageIndex = memberLearned.pageIndex + 1;
+        const auto cursor = MenuMessages::pageCursor(memberPages, argCommand.action);
+        if (cursor.refused) {
+            render();
+            return;
         }
-        if (argCommand.detailsRequest != memberNpc.request || memberNpc.state != NpcDetailsState::READY || !memberNpc.details) {
+        if (argCommand.detailsRequest != memberPages.npc.request || memberPages.npc.state != NpcDetailsState::READY || !memberPages.npc.details) {
             return;
         }
         if (argCommand.action == MenuAction::LEARNED_BACK) {
@@ -872,35 +801,27 @@ namespace chim {
         clearHistoryAnswer();
         clearDiaryAnswer();
         clearLearnedAnswer();
-        memberLearnedGeneration = (std::min)(memberLearnedGeneration + 1, MenuMessages::MAX_TOKEN);
-        memberLearned.request = memberLearnedGeneration;
-        memberLearned.pageIndex = pageIndex;
-        memberLearnedParent = memberNpc.request;
-        if (memberNpc.target.status != NpcTargetStatus::OK || !activationTargetCurrent()) {
-            memberLearned.state = NpcDetailsState::STALE;
-            memberLearned.reason = "target_unavailable";
+        memberPages.learned.request = MenuMessages::nextToken(memberLearnedGeneration);
+        memberPages.learned.pageIndex = cursor.pageIndex;
+        memberPages.learnedParent = memberPages.npc.request;
+        if (memberPages.npc.target.status != NpcTargetStatus::OK || !activationTargetCurrent()) {
+            memberPages.learned.state = NpcDetailsState::STALE;
+            memberPages.learned.reason = "target_unavailable";
         } else if (!memberLearnedWorker) {
-            memberLearned.state = NpcDetailsState::UNAVAILABLE;
-            memberLearned.reason = "unsupported";
+            memberPages.learned.state = NpcDetailsState::UNAVAILABLE;
+            memberPages.learned.reason = "unsupported";
         } else if (context.clientId.empty()) {
-            memberLearned.state = NpcDetailsState::OFFLINE;
-            memberLearned.reason = "unreachable";
+            memberPages.learned.state = NpcDetailsState::OFFLINE;
+            memberPages.learned.reason = "unreachable";
         } else {
-            LearnedRequest request;
-            request.instanceId = context.instanceId;
-            request.clientId = context.clientId;
-            request.contextRevision = context.revision;
-            request.loadGeneration = context.loadGeneration;
-            request.rid = memberNpc.target.rid;
-            request.provenance = memberNpc.target.provenance;
-            request.before = before;
-            request.expectedRevision = revision;
-            request.expectedEpoch = epoch;
-            request.characterId = memberNpc.details->characterId;
-            request.requestGeneration = memberLearned.request;
+            auto request = MenuMessages::targetRequest<LearnedRequest>(context, memberPages.npc.target, memberPages.learned.request);
+            request.before = cursor.before;
+            request.expectedRevision = cursor.revision;
+            request.expectedEpoch = cursor.epoch;
+            request.characterId = memberPages.npc.details->characterId;
             const bool submitted = memberLearnedWorker->submit(request);
-            memberLearned.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
-            memberLearned.reason = submitted ? "" : "unavailable";
+            memberPages.learned.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
+            memberPages.learned.reason = submitted ? "" : "unavailable";
         }
         render();
     }
@@ -911,81 +832,63 @@ namespace chim {
             return;
         }
         auto result = memberLearnedWorker->takeResult();
-        if (!result || memberSession == 0 || memberLearned.state != NpcDetailsState::LOADING ||
-            result->requestGeneration != memberLearned.request || memberLearnedParent != memberNpc.request || !memberContext.isCurrent(memberContextRevision) ||
-            memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!result || !sessionCurrent() || memberPages.learned.state != NpcDetailsState::LOADING ||
+            result->requestGeneration != memberPages.learned.request || memberPages.learnedParent != memberPages.npc.request) {
             return;
         }
         if (!activationTargetCurrent()) {
-            memberLearned.state = NpcDetailsState::STALE;
-            memberLearned.reason = "target_unavailable";
+            memberPages.learned.state = NpcDetailsState::STALE;
+            memberPages.learned.reason = "target_unavailable";
         } else {
-            memberLearned.state = result->state;
-            memberLearned.reason = result->reason;
-            memberLearned.page = std::move(result->page);
+            memberPages.learned.state = result->state;
+            memberPages.learned.reason = result->reason;
+            memberPages.learned.page = std::move(result->page);
         }
         render();
     }
 
     // Cancels only result publication; reads never enqueue or mutate learned work.
     void MasterMenu::clearLearnedAnswer() {
-        if (memberLearnedWorker && memberLearned.request != 0) {
-            memberLearnedWorker->cancel(memberLearned.request);
+        if (memberLearnedWorker && memberPages.learned.request != 0) {
+            memberLearnedWorker->cancel(memberPages.learned.request);
         }
-        memberLearned = LearnedPageView();
+        memberPages.learned = LearnedPageView();
     }
 
     // Game thread: explicit read navigation for the exact target captured when this session opened.
     void MasterMenu::requestDiary(MenuAction argAction) {
         const auto context = memberContext.snapshot();
-        if (memberSession == 0 || context.revision != memberContextRevision || !context.ready ||
-            memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!contextMatches(context)) {
             close("context_changed");
             return;
         }
-        std::optional<std::string> before;
-        std::optional<std::uint64_t> revision;
-        std::uint32_t pageIndex = 1;
-        if (argAction == MenuAction::DIARY_OLDER) {
-            if (memberDiary.state != NpcDetailsState::READY || !memberDiary.page || !memberDiary.page->hasMore ||
-                !memberDiary.page->older || !memberDiary.page->revision) {
-                render();
-                return;
-            }
-            before = memberDiary.page->older;
-            revision = memberDiary.page->revision;
-            pageIndex = memberDiary.pageIndex + 1;
+        const auto cursor = MenuMessages::pageCursor(memberPages, argAction);
+        if (cursor.refused) {
+            render();
+            return;
         }
         clearDetailsAnswer();
         clearSettingsAnswer();
         clearHistoryAnswer();
         clearDiaryAnswer();
-        memberDiaryGeneration = (std::min)(memberDiaryGeneration + 1, MenuMessages::MAX_TOKEN);
-        memberDiary.request = memberDiaryGeneration;
-        memberDiary.pageIndex = pageIndex;
-        if (memberNpc.target.status != NpcTargetStatus::OK || !activationTargetCurrent()) {
-            memberDiary.state = NpcDetailsState::STALE;
-            memberDiary.reason = "target_unavailable";
+        memberPages.diary.request = MenuMessages::nextToken(memberDiaryGeneration);
+        memberPages.diary.pageIndex = cursor.pageIndex;
+        if (memberPages.npc.target.status != NpcTargetStatus::OK || !activationTargetCurrent()) {
+            memberPages.diary.state = NpcDetailsState::STALE;
+            memberPages.diary.reason = "target_unavailable";
         } else if (!memberDiaryWorker) {
-            memberDiary.state = NpcDetailsState::UNAVAILABLE;
-            memberDiary.reason = "unsupported";
+            memberPages.diary.state = NpcDetailsState::UNAVAILABLE;
+            memberPages.diary.reason = "unsupported";
         } else if (context.clientId.empty()) {
-            memberDiary.state = NpcDetailsState::OFFLINE;
-            memberDiary.reason = "unreachable";
+            memberPages.diary.state = NpcDetailsState::OFFLINE;
+            memberPages.diary.reason = "unreachable";
         } else {
-            DiaryRequest request;
-            request.instanceId = context.instanceId;
-            request.clientId = context.clientId;
-            request.contextRevision = context.revision;
-            request.loadGeneration = context.loadGeneration;
-            request.rid = memberNpc.target.rid;
-            request.provenance = memberNpc.target.provenance;
-            request.before = before;
-            request.expectedRevision = revision;
-            request.requestGeneration = memberDiary.request;
+            auto request = MenuMessages::targetRequest<DiaryRequest>(context, memberPages.npc.target, memberPages.diary.request);
+            request.before = cursor.before;
+            request.expectedRevision = cursor.revision;
             const bool submitted = memberDiaryWorker->submit(request);
-            memberDiary.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
-            memberDiary.reason = submitted ? "" : "unavailable";
+            memberPages.diary.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
+            memberPages.diary.reason = submitted ? "" : "unavailable";
         }
         render();
     }
@@ -996,28 +899,27 @@ namespace chim {
             return;
         }
         auto result = memberDiaryWorker->takeResult();
-        if (!result || memberSession == 0 || memberDiary.state != NpcDetailsState::LOADING ||
-            result->requestGeneration != memberDiary.request || !memberContext.isCurrent(memberContextRevision) ||
-            memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!result || !sessionCurrent() || memberPages.diary.state != NpcDetailsState::LOADING ||
+            result->requestGeneration != memberPages.diary.request) {
             return;
         }
         if (!activationTargetCurrent()) {
-            memberDiary.state = NpcDetailsState::STALE;
-            memberDiary.reason = "target_unavailable";
+            memberPages.diary.state = NpcDetailsState::STALE;
+            memberPages.diary.reason = "target_unavailable";
         } else {
-            memberDiary.state = result->state;
-            memberDiary.reason = result->reason;
-            memberDiary.page = std::move(result->page);
+            memberPages.diary.state = result->state;
+            memberPages.diary.reason = result->reason;
+            memberPages.diary.page = std::move(result->page);
         }
         render();
     }
 
     // Cancels only result publication; reads never enqueue or mutate diary work.
     void MasterMenu::clearDiaryAnswer() {
-        if (memberDiaryWorker && memberDiary.request != 0) {
-            memberDiaryWorker->cancel(memberDiary.request);
+        if (memberDiaryWorker && memberPages.diary.request != 0) {
+            memberDiaryWorker->cancel(memberPages.diary.request);
         }
-        memberDiary = DiaryPageView();
+        memberPages.diary = DiaryPageView();
     }
 
     // Any thread. At most one task is queued; if it cannot be, the recovery step applies it.
@@ -1046,72 +948,48 @@ namespace chim {
     }
 
     // Game thread. As requestDetails(), for the same pinned target; the target captured at
-    // opening is never re-read. Older is refused unless the page on screen is a ready answer
-    // with an older cursor, so the page cannot invent or replay a cursor; a refused Older
-    // keeps the page as it is and only re-renders it. Retry repeats the last cursor, except
-    // that a refused cursor recovers with the newest page and a refused request or identity
-    // is not repeated, because the same request would be refused again.
+    // opening is never re-read. MenuMessages::pageCursor picks the page from the one on
+    // screen; a refused Older or Retry keeps that page as it is and only re-renders it.
     void MasterMenu::requestHistory(MenuAction argAction) {
         clearDiaryAnswer();
         const auto context = memberContext.snapshot();
-        if (context.revision != memberContextRevision || !context.ready || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!contextMatches(context)) {
             close("context_changed");
             return;
         }
-        std::optional<std::uint64_t> before;
-        std::uint32_t                pageIndex = 1;
-        if (argAction == MenuAction::HISTORY_OLDER) {
-            const auto& page = memberHistory.page;
-            if (memberHistory.state != NpcDetailsState::READY || !page || !page->hasMore || !page->nextBefore) {
+        const auto cursor = MenuMessages::pageCursor(memberPages, argAction);
+        if (cursor.refused) {
+            if (argAction == MenuAction::HISTORY_OLDER) {
                 memberLog.write("history_older_refused", "session=" + std::to_string(memberSession));
-                render();
-                return;
+            } else {
+                memberLog.write("history_retry_refused", "session=" + std::to_string(memberSession) + " reason=" + memberPages.history.reason);
             }
-            before = page->nextBefore;
-            pageIndex = memberHistory.pageIndex < 0xFFFFFFFFu ? memberHistory.pageIndex + 1 : memberHistory.pageIndex;
-        } else if (argAction == MenuAction::HISTORY_RETRY && memberHistory.state != NpcDetailsState::IDLE) {
-            const auto& reason = memberHistory.reason;
-            if (reason == "bad_request" || reason == "identity_rejected") {
-                memberLog.write("history_retry_refused", "session=" + std::to_string(memberSession) + " reason=" + reason);
-                render();
-                return;
-            }
-            if (reason != "invalid_cursor") {
-                before = memberHistoryBefore;
-                pageIndex = memberHistory.pageIndex;
-            }
+            render();
+            return;
         }
         clearDetailsAnswer();
         clearSettingsAnswer();
         clearHistoryAnswer();
-        memberHistoryGeneration = (std::min)(memberHistoryGeneration + 1, MenuMessages::MAX_TOKEN);
-        memberHistory.request = memberHistoryGeneration;
-        memberHistory.pageIndex = pageIndex;
-        memberHistoryBefore = before;
-        if (memberNpc.target.status != NpcTargetStatus::OK) {
-            memberHistory.state = NpcDetailsState::IDLE;
+        memberPages.history.request = MenuMessages::nextToken(memberHistoryGeneration);
+        memberPages.history.pageIndex = cursor.pageIndex;
+        memberPages.historyBefore = cursor.historyBefore;
+        if (memberPages.npc.target.status != NpcTargetStatus::OK) {
+            memberPages.history.state = NpcDetailsState::IDLE;
         } else if (!memberHistoryWorker) {
-            memberHistory.state = NpcDetailsState::UNAVAILABLE;
-            memberHistory.reason = "no_worker";
+            memberPages.history.state = NpcDetailsState::UNAVAILABLE;
+            memberPages.history.reason = "no_worker";
         } else if (context.clientId.empty()) {
-            memberHistory.state = NpcDetailsState::OFFLINE;
-            memberHistory.reason = "not_connected";
+            memberPages.history.state = NpcDetailsState::OFFLINE;
+            memberPages.history.reason = "not_connected";
         } else {
-            HistoryRequest request;
-            request.instanceId = context.instanceId;
-            request.clientId = context.clientId;
-            request.contextRevision = context.revision;
-            request.loadGeneration = context.loadGeneration;
-            request.rid = memberNpc.target.rid;
-            request.provenance = memberNpc.target.provenance;
-            request.before = before;
-            request.requestGeneration = memberHistory.request;
+            auto request = MenuMessages::targetRequest<HistoryRequest>(context, memberPages.npc.target, memberPages.history.request);
+            request.before = cursor.historyBefore;
             const bool submitted = memberHistoryWorker->submit(request);
-            memberHistory.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
-            memberHistory.reason = submitted ? "" : "not_submitted";
+            memberPages.history.state = submitted ? NpcDetailsState::LOADING : NpcDetailsState::UNAVAILABLE;
+            memberPages.history.reason = submitted ? "" : "not_submitted";
         }
-        memberLog.write("history_requested", "session=" + std::to_string(memberSession) + " request_generation=" + std::to_string(memberHistory.request) +
-                                                 " page=" + std::to_string(memberHistory.pageIndex) + " state=" + NpcDetailsMessages::stateName(memberHistory.state));
+        memberLog.write("history_requested", "session=" + std::to_string(memberSession) + " request_generation=" + std::to_string(memberPages.history.request) +
+                                                 " page=" + std::to_string(memberPages.history.pageIndex) + " state=" + NpcDetailsMessages::stateName(memberPages.history.state));
         render();
     }
 
@@ -1125,28 +1003,27 @@ namespace chim {
         if (!result) {
             return;
         }
-        if (memberSession == 0 || memberHistory.state != NpcDetailsState::LOADING || result->requestGeneration != memberHistory.request ||
-            !memberContext.isCurrent(memberContextRevision) || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!sessionCurrent() || memberPages.history.state != NpcDetailsState::LOADING || result->requestGeneration != memberPages.history.request) {
             memberLog.write("history_discarded", "request_generation=" + std::to_string(result->requestGeneration));
             return;
         }
-        memberHistory.state = result->state;
-        memberHistory.reason = result->reason;
-        memberHistory.page = std::move(result->page);
+        memberPages.history.state = result->state;
+        memberPages.history.reason = result->reason;
+        memberPages.history.page = std::move(result->page);
         render();
     }
 
     // Game thread. As clearDetailsAnswer(); the page asks for the newest page again when
     // it opens, so the cursor is dropped with the answer.
     void MasterMenu::clearHistoryAnswer() {
-        if (memberHistoryWorker && memberHistory.request != 0) {
-            memberHistoryWorker->cancel(memberHistory.request);
+        if (memberHistoryWorker && memberPages.history.request != 0) {
+            memberHistoryWorker->cancel(memberPages.history.request);
         }
-        memberHistory.state = NpcDetailsState::IDLE;
-        memberHistory.reason.clear();
-        memberHistory.page.reset();
-        memberHistory.pageIndex = 1;
-        memberHistoryBefore.reset();
+        memberPages.history.state = NpcDetailsState::IDLE;
+        memberPages.history.reason.clear();
+        memberPages.history.page.reset();
+        memberPages.history.pageIndex = 1;
+        memberPages.historyBefore.reset();
     }
 
     // Any thread. At most one task is queued; if it cannot be, the recovery step applies it.
@@ -1217,7 +1094,7 @@ namespace chim {
     // panel to open for the actor under the crosshair, fenced to the same context.
     void MasterMenu::openChat(bool argNarrators) {
         const auto context = memberContext.snapshot();
-        if (context.revision != memberContextRevision || !context.ready || memberGameState.loadGeneration() != memberLoadGeneration) {
+        if (!contextMatches(context)) {
             close("context_changed");
             return;
         }
@@ -1267,63 +1144,118 @@ namespace chim {
             memberLog.write("menu_command_rejected", "reason=stale_session");
             return;
         }
-        if (command.action == MenuAction::NARRATION_SAVE) {
-            requestNarration(command);
-        } else if (command.action == MenuAction::SETTINGS_BACK) {
-            if (command.settingsRequest == memberSettings.request) { clearSettingsAnswer();render(); }
-        } else if (command.action == MenuAction::NPC_CUSTOM_SAVE) {
-            requestCustom(command);
-        } else if (command.action == MenuAction::OPEN_BROWSER) {
-            const auto context = memberContext.snapshot();
-            if (!memberOpen.load() || !context.ready || context.revision != memberContextRevision ||
-                memberGameState.loadGeneration() != memberLoadGeneration || !memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
-                close("context_changed");
-                return;
-            }
-            if (memberBrowser) {
-                const auto generation = memberBrowserGeneration + 1;
-                if (memberBrowser->submit(command.session, memberSession, generation, true)) {
-                    memberBrowserGeneration = generation;
+        // Each intent names only what the player asked for; every identity, cursor and revision
+        // comes from native state in the method it reaches.
+        switch (command.action) {
+            case MenuAction::OPEN_CHAT:
+                openChat();
+                break;
+            case MenuAction::OPEN_NARRATORS:
+                openChat(true);
+                break;
+            case MenuAction::OPEN_BROWSER:
+                requestBrowser(command);
+                break;
+            case MenuAction::NPC_DETAILS:
+                requestDetails();
+                break;
+            case MenuAction::NPC_CUSTOM_SAVE:
+                requestCustom(command);
+                break;
+            case MenuAction::NPC_ACTIVATION_REFRESH:
+                requestActivation();
+                break;
+            case MenuAction::NPC_ACTIVATION_SET:
+                requestActivation(command.preference);
+                break;
+            case MenuAction::SETTINGS:
+                requestSettings();
+                break;
+            case MenuAction::SETTINGS_BACK:
+                // Only Back from the Settings view on screen cancels its answer.
+                if (command.settingsRequest == memberPages.settings.request) {
+                    clearSettingsAnswer();
+                    render();
                 }
-                memberLog.write("menu_browser_requested", "state=" + memberBrowser->state(memberSession));
-            }
-            render();
-        } else if (command.action == MenuAction::OPEN_CHAT) {
-            openChat();
-        } else if (command.action == MenuAction::OPEN_NARRATORS) {
-            openChat(true);
-        } else if (command.action == MenuAction::NPC_DETAILS) {
-            requestDetails();
-        } else if (command.action == MenuAction::NPC_ACTIVATION_REFRESH) {
-            requestActivation();
-        } else if (command.action == MenuAction::NPC_ACTIVATION_SET) {
-            requestActivation(command.preference);
-        } else if (command.action == MenuAction::SETTINGS) {
-            requestSettings();
-        } else if (command.action == MenuAction::LEARNED_NEWEST || command.action == MenuAction::LEARNED_OLDER
-            || command.action == MenuAction::LEARNED_REFRESH || command.action == MenuAction::LEARNED_BACK) {
-            requestLearned(command);
-        } else if (command.action == MenuAction::DIARY_BACK) {
-            clearDiaryAnswer();render();
-        } else if (command.action == MenuAction::DIARY_NEWEST || command.action == MenuAction::DIARY_OLDER || command.action == MenuAction::DIARY_REFRESH) {
-            requestDiary(command.action);
-        } else if (command.action == MenuAction::HISTORY_NEWEST || command.action == MenuAction::HISTORY_OLDER || command.action == MenuAction::HISTORY_RETRY) {
-            requestHistory(command.action);
-        } else if (command.action == MenuAction::STATUS_BAR) {
-            // The switch only changes this game process; an unavailable bar stays off.
-            memberStatusBar.setEnabled(!memberStatusBar.isEnabled());
-            render();
-        } else if (command.action == MenuAction::MINIHUD) {
-            // Process only, like the status bar; switching on captures the nearby people once.
-            memberMiniHud.setEnabled(!memberMiniHud.isEnabled());
-            render();
-        } else if (command.action == MenuAction::MINIHUD_REFRESH) {
-            // The only other capture: an explicit request while the MiniHUD is on.
-            memberMiniHud.refresh();
-            render();
-        } else {
-            close("ui_close");
+                break;
+            case MenuAction::NARRATION_SAVE:
+                requestNarration(command);
+                break;
+            case MenuAction::LEARNED_NEWEST:
+            case MenuAction::LEARNED_OLDER:
+            case MenuAction::LEARNED_REFRESH:
+            case MenuAction::LEARNED_BACK:
+                requestLearned(command);
+                break;
+            case MenuAction::DIARY_BACK:
+                clearDiaryAnswer();
+                render();
+                break;
+            case MenuAction::DIARY_NEWEST:
+            case MenuAction::DIARY_OLDER:
+            case MenuAction::DIARY_REFRESH:
+                requestDiary(command.action);
+                break;
+            case MenuAction::HISTORY_NEWEST:
+            case MenuAction::HISTORY_OLDER:
+            case MenuAction::HISTORY_RETRY:
+                requestHistory(command.action);
+                break;
+            case MenuAction::STATUS_BAR:
+                // The switch only changes this game process; an unavailable bar stays off.
+                memberStatusBar.setEnabled(!memberStatusBar.isEnabled());
+                render();
+                break;
+            case MenuAction::MINIHUD:
+                // Process only, like the status bar; switching on captures the nearby people once.
+                memberMiniHud.setEnabled(!memberMiniHud.isEnabled());
+                render();
+                break;
+            case MenuAction::MINIHUD_REFRESH:
+                // The only other capture: an explicit request while the MiniHUD is on.
+                memberMiniHud.refresh();
+                render();
+                break;
+            case MenuAction::CLOSE:
+            default:
+                close("ui_close");
+                break;
         }
+    }
+
+    // Game thread: the page names no URL; the shortcut opens only its configured destination.
+    // A request it refuses keeps the earlier generation, so no later result can claim it.
+    void MasterMenu::requestBrowser(const MenuCommand& argCommand) {
+        const auto context = memberContext.snapshot();
+        if (!memberOpen.load() || !contextMatches(context) || !memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
+            close("context_changed");
+            return;
+        }
+        if (memberBrowser) {
+            const auto generation = memberBrowserGeneration + 1;
+            if (memberBrowser->submit(argCommand.session, memberSession, generation, true)) {
+                memberBrowserGeneration = generation;
+            }
+            memberLog.write("menu_browser_requested", "state=" + memberBrowser->state(memberSession));
+        }
+        render();
+    }
+
+    // Game thread: the context check runs first, so a stale menu closes before an outcome is kept.
+    // Any owed result renders once, because a cancelled old result may only release the busy
+    // indication in the current view.
+    void MasterMenu::applyBrowserResult() {
+        if (!memberBrowserOwed.exchange(false) || !memberBrowser) {
+            return;
+        }
+        const auto result = memberBrowser->takeResult();
+        checkContext();
+        if (result && memberOpen.load() && result->session == memberSession && result->generation == memberBrowserGeneration
+            && sessionCurrent()) {
+            memberBrowserOutcome = result->opened ? "opened" : "open_failed";
+            memberLog.write("menu_browser_result", "state=" + memberBrowserOutcome);
+        }
+        render();
     }
 
     // Prisma listener thread: copies at most MAX_COMMAND_BYTES and queues at most
@@ -1411,17 +1343,18 @@ namespace chim {
         return RE::BSEventNotifyControl::kContinue;
     }
 
-    // Game thread, at DataLoaded. Two disabled keys register nothing and create no view.
-    // Otherwise one key sink is registered even without PrismaUI, so either key can
-    // explain why the menu is unavailable.
+    // Game thread, at DataLoaded. The view is created even with no key, because the chat panel's
+    // Menu button opens it. The key sink is registered only for a bound menu or activation key,
+    // even without PrismaUI, so that key can explain why the menu is unavailable. The chat panel
+    // gets its Menu button only after the view was created.
     void MasterMenu::init(std::uint32_t argToggleKey) {
-        if (argToggleKey == 0 && memberManualActivationBinding.effective == 0) {
-            memberLog.write("menu_disabled", "reason=no_key");
-            return;
-        }
         memberToggleKey = argToggleKey;
-        if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
-            input->AddEventSink<RE::InputEvent*>(&memberKeySink);
+        if (argToggleKey != 0 || memberManualActivationBinding.effective != 0) {
+            if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+                input->AddEventSink<RE::InputEvent*>(&memberKeySink);
+            }
+        } else {
+            memberLog.write("menu_key_unbound", "open_from=chat");
         }
         memberSessionCounter = std::random_device{}() & 0x3FFFFFFFu;
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
@@ -1439,6 +1372,7 @@ namespace chim {
         }
         memberPrisma->Hide(memberView);
         memberPrisma->RegisterJSListener(memberView, MENU_COMMAND_FUNCTION, commandCallback);
+        memberChatPanel.setMenuOpener(&MasterMenu::openFromChatCallback);
         memberLog.write("menu_view_created", "toggle_key=" + std::to_string(argToggleKey));
     }
 

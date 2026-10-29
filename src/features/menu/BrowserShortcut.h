@@ -1,4 +1,4 @@
-// Trusted local editor destination and one explicit opener attempt per menu session.
+// The configured editor destination and one explicit opener attempt per menu session.
 #pragma once
 
 #include <cstdint>
@@ -20,15 +20,17 @@ namespace chim {
             bool opened = false;
         };
 
-        // Parses configuration once; an absent or invalid destination never falls back to another URL.
-        BrowserShortcut(std::string_view argBase, Opener argOpener, std::function<void()> argNotify);
+        // Checks the resolved destination once; argConfigured tells a refused address apart from none.
+        // An absent or invalid destination never falls back to another URL.
+        BrowserShortcut(std::string_view argDestination, bool argConfigured, Opener argOpener, std::function<void()> argNotify);
         // Test/standalone ownership only: stop joins and may wait indefinitely for an already dispatched OS call.
         // The plugin deliberately keeps this owner alive until process exit and never joins under the loader lock.
         ~BrowserShortcut();
         BrowserShortcut(const BrowserShortcut&) = delete;
         BrowserShortcut& operator=(const BrowserShortcut&) = delete;
-        // Closed parser: no DNS, path, user information, escapes or shell command syntax.
-        static std::string editorDestination(std::string_view argBase);
+        // Canonical http:// destination from the shared ServerUrl parser, or empty. No DNS, user information,
+        // query, escapes or shell command syntax can pass.
+        static std::string editorDestination(std::string_view argDestination);
         // The native owner supplies current session/context validity; repeated commands cannot reopen a tab.
         bool submit(std::uint64_t argSession, std::uint64_t argCurrentSession, std::uint64_t argGeneration, bool argCurrent);
         // Creates the single feature thread, without opening a browser or making a network request.

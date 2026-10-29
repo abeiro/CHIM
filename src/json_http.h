@@ -8,15 +8,62 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace chim {
     // nlohmann parse with a nesting-depth bound (16); discarded on any failure. Defined in transport.cpp.
     nlohmann::json parseBoundedJson(const std::string& argText);
 
-    // Bounded loopback API client: 2 s connect, 2 s per read/write, argMaxTimeout
-    // in total, 16 KiB response, no keep-alive, no redirects. Defined in requests.cpp.
-    httplib::Client makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout);
+    // One bounded HTTP client for the configured API base. The base may sit below a path prefix such as
+    // "/ChimServer", which the library client cannot hold, so each root-relative route ("/api/v1/...") is
+    // joined below the prefix here. Get, Post, Patch and set_payload_max_length keep the library's names and
+    // arguments, so existing callers stay unchanged. Defined in core/ApiWire.cpp.
+    class ApiClient {
+    public:
+        // Connects to argOrigin ("http://host[:port]") with the waits described at makeApiClient. An empty
+        // origin makes a client that never connects: every request fails at once with a connection error.
+        ApiClient(const std::string& argOrigin, std::string argPrefix, std::chrono::milliseconds argMaxTimeout);
+
+        // GET of argPath below the prefix; the remaining arguments go to the library unchanged.
+        template <typename... Args>
+        httplib::Result Get(const std::string& argPath, Args&&... argArgs) {
+            return memberClient ? memberClient->Get(memberPrefix + argPath, std::forward<Args>(argArgs)...) : refused();
+        }
+
+        // POST of argPath below the prefix; the remaining arguments go to the library unchanged.
+        template <typename... Args>
+        httplib::Result Post(const std::string& argPath, Args&&... argArgs) {
+            return memberClient ? memberClient->Post(memberPrefix + argPath, std::forward<Args>(argArgs)...) : refused();
+        }
+
+        // PATCH of argPath below the prefix; the remaining arguments go to the library unchanged.
+        template <typename... Args>
+        httplib::Result Patch(const std::string& argPath, Args&&... argArgs) {
+            return memberClient ? memberClient->Patch(memberPrefix + argPath, std::forward<Args>(argArgs)...) : refused();
+        }
+
+        // Replaces the response size limit for this client only.
+        void set_payload_max_length(std::size_t argLength) {
+            if (memberClient) {
+                memberClient->set_payload_max_length(argLength);
+            }
+        }
+
+    private:
+        // The result of a request that was never sent because the base was refused.
+        static httplib::Result refused() { return httplib::Result(nullptr, httplib::Error::Connection); }
+
+        std::unique_ptr<httplib::Client> memberClient; // null when the base was refused
+        std::string                      memberPrefix;
+    };
+
+    // Bounded API client: 2 s connect, 2 s per read/write, argMaxTimeout in total, 16 KiB response,
+    // no keep-alive, no redirects, every route below the base's path prefix. Defined in core/ApiWire.cpp.
+    ApiClient makeApiClient(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout);
 
     // Largest accepted body of GET /api/v1/dialogue/turns/{id}, GET .../speeches and every POST acknowledgement
     // that echoes the whole turn (dialogue request, turn snapshot, turn presentation and cancel). Every
@@ -42,17 +89,27 @@ namespace chim {
 
     // GETs one turn or speeches path with makeApiClient's waits and counts the body bytes itself, so an
     // oversized body is told apart from a lost connection whether or not the server sends Content-Length.
-    // Defined in requests.cpp.
+    // Defined in core/ApiWire.cpp.
     TurnResponse getTurnResource(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout, const std::string& argPath);
 
     // POSTs one body whose acknowledgement echoes the whole turn, with makeApiClient's waits, and counts the
     // acknowledgement bytes the same way. A body above the limit is tooLarge whatever its status. Callers choose
-    // this per route; every other POST keeps makeApiClient's general limit. Defined in requests.cpp.
+    // this per route; every other POST keeps makeApiClient's general limit. Defined in core/ApiWire.cpp.
     TurnResponse postTurnRequest(const std::string& argApiBase, std::chrono::milliseconds argMaxTimeout, const std::string& argPath,
         const std::string& argBody);
 
-    // Serializes JSON; invalid UTF-8 from game strings becomes U+FFFD instead of throwing. Defined in requests.cpp.
+    // Serializes JSON; invalid UTF-8 from game strings becomes U+FFFD instead of throwing. Defined in core/ApiWire.cpp.
     std::string dumpJson(const nlohmann::json& argValue);
+
+    // A runtime form ID as 8 uppercase hex digits, as the server expects. Defined in requests.cpp.
+    std::string formIdHex(std::uint32_t argId);
+
+    struct FormRef;
+    // A form as an object with "id" and "name"; a missing name is sent as null. Defined in requests.cpp.
+    nlohmann::json formJson(const FormRef& argForm);
+
+    // An optional game string as JSON text, or null when absent. Defined in requests.cpp.
+    nlohmann::json optionalText(const std::optional<std::string>& argText);
 
     struct NpcPageView;
     // The NPC Details part of a master menu snapshot. Defined in features/npc/NpcDetails.cpp.

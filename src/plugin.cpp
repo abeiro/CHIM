@@ -62,8 +62,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     static auto* gameState = new chim::GameState();
     static auto* gameTasks = new chim::GameTaskDispatcher(chim::SkseTasks::schedule, chim::SkseTasks::reportEnqueueFailure, chim::SkseTasks::TASK_GRACE);
 
-    const auto config = chim::PluginConfig::load(chim::PluginConfig::DEFAULT_INI_PATH, *log);
-    const auto apiBase = config.apiUrl.empty() ? chim::apiBaseFromWsUrl(config.url) : chim::validateApiBase(config.apiUrl);
+    // PluginConfig resolves and validates every server address; an empty one means that part stays off.
+    const auto  config = chim::PluginConfig::load(chim::PluginConfig::DEFAULT_INI_PATH, *log);
+    const auto& apiBase = config.apiBase;
 
     static auto* context = new chim::GameContext();
     log->write("game_instance", "game_instance_id=" + context->instanceId());
@@ -86,7 +87,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     miniHud->configureAppearance(config);
     // This feature owns one process-lifetime thread, matching the other plugin workers.
     // No destructor/join runs under the DLL loader lock; a blocked OS association is ended by process exit.
-    static auto* browserShortcut = new chim::BrowserShortcut(config.editorUrl, [](const std::string& destination) {
+    // [Connection] always names an editor page, so an empty one was refused and shows as invalid_url.
+    static auto* browserShortcut = new chim::BrowserShortcut(config.editorUrl, true, [](const std::string& destination) {
         const std::wstring url(destination.begin(), destination.end());
         const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         if (FAILED(initialized)) { return false; }
@@ -101,12 +103,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
         CoUninitialize();
         return opened;
     }, []() { masterMenu->onBrowserResult(); });
-    browserShortcut->start();
     masterMenu->setControls(config);
     chatPanel->setVoiceInput(nullptr, config.voiceKey);
     masterMenu->setBrowserShortcut(browserShortcut);
     static auto* gameEvents = new chim::GameEvents(*gameState, *context, *chatPanel, *masterMenu, *gameVoice, *statusBar, *miniHud, *log, config.chatKey,
         config.menuKey);
+    // Started after GameEvents is constructed, matching its documented order: the static instance is set before any worker starts.
+    browserShortcut->start();
 
     const auto* messaging = SKSE::GetMessagingInterface();
     const bool  listening = messaging && messaging->RegisterListener(chim::GameEvents::onSkseMessage);
@@ -116,7 +119,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     if (!listening) {
         log->write("requests_disabled", "reason=no_load_messages");
     } else if (apiBase.empty()) {
-        log->write("requests_disabled", "reason=api_url_must_be_plain_http_host_port");
+        log->write("requests_disabled", "reason=connection_url_refused");
     } else {
         static auto* location = new chim::GameLocationSource(*gameState, *gameTasks);
         static auto* dialogue = new chim::GameDialogueSource(*gameState, *context, *gameTasks, *chatPanel);
@@ -199,11 +202,16 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
             if (history->start()) {
                 masterMenu->setHistoryWorker(history);
             }
-            log->write("requests_enabled", "api_base=" + chim::escapeControls(apiBase));
+            log->write("requests_enabled");
         }
     }
 
-    static auto* client = new chim::NotificationClient(config.url, *log, "dll_received", requests);
+    // A refused Url leaves receipt off instead of trying the default server.
+    if (config.webSocketUrl.empty()) {
+        log->write("plugin_transport_disabled", "reason=connection_url_refused");
+        return true;
+    }
+    static auto* client = new chim::NotificationClient(config.webSocketUrl, *log, "dll_received", requests);
     if (!client->start()) {
         log->write("plugin_transport_disabled");
     }
