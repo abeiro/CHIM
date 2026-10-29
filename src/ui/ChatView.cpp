@@ -68,7 +68,22 @@ namespace chim {
             spdlog::warn("chat_disabled reason=prisma_missing");
             return;
         }
-        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) { domReady = true; });
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+            domReady = true;
+            // The page must be this plugin's chat.js: an older CHIM chat page (left in another mod or
+            // folder) never answers our commands and would keep keyboard focus with no way to close it.
+            onGameThread([]() {
+                api(prisma)->Invoke(view, PAGE_CHECK_SCRIPT, [](const char* argResult) {
+                    // The result may come back as plain text or as a JSON string.
+                    const std::string_view result = argResult ? argResult : "";
+                    pageCompatible = result == PAGE_VERSION || result == std::string("\"") + PAGE_VERSION + "\"";
+                    pageChecked = true;
+                    if (!pageCompatible) {
+                        spdlog::error("chat_disabled reason=page_version_mismatch expected={} found={}", PAGE_VERSION, argResult ? argResult : "none");
+                    }
+                });
+            });
+        });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("chat_disabled reason=view_create_failed path={}", VIEW_PATH);
             view = 0;
@@ -107,8 +122,12 @@ namespace chim {
             RE::DebugNotification("CHIM chat needs PrismaUI.", nullptr, false);
             return;
         }
-        if (!domReady) {
+        if (!domReady || !pageChecked) {
             RE::DebugNotification("CHIM chat is still loading.", nullptr, false);
+            return;
+        }
+        if (!pageCompatible) {
+            RE::DebugNotification("CHIM chat files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
             return;
         }
         if (api(prisma)->HasAnyActiveFocus()) {
@@ -150,9 +169,11 @@ namespace chim {
             close();
         } else if (action == "send") {
             const auto text = readText("text");
+            // The window closes once the line is sent, so the player can watch the reply in the game.
             if (!text.empty() && onSubmit) {
                 onSubmit(Text::limit(text, MAX_LINE_LENGTH));
             }
+            close();
         } else {
             spdlog::warn("chat_command_ignored action={}", action);
         }

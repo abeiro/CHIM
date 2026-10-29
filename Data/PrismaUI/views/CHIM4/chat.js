@@ -14,6 +14,9 @@
     // Oldest lines are removed beyond this many, so the page never grows without limit.
     var MAX_LINES = 100;
 
+    // Checked by the plugin before it opens the window: a page of another version is never focused.
+    window.chim4ChatVersion = 2;
+
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
     var input = document.getElementById('chat-input');

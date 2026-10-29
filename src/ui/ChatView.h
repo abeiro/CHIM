@@ -20,6 +20,9 @@ namespace chim {
         static constexpr auto ADD_LINE_FUNCTION = "chim4ChatAddLine";
         static constexpr auto SET_TARGET_FUNCTION = "chim4ChatSetTarget";
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
+        // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version.
+        static constexpr auto PAGE_VERSION = "2";
+        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion)";
 
         // Receives the text the player sent.
         using SubmitHandler = std::function<void(const std::string&)>;
@@ -48,6 +51,8 @@ namespace chim {
         static inline void*               prisma = nullptr;
         static inline std::uint64_t       view = 0;
         static inline std::atomic<bool>   domReady{false};
+        static inline std::atomic<bool>   pageCompatible{false};
+        static inline std::atomic<bool>   pageChecked{false};
         static inline bool                isOpen = false;
         static inline std::uint32_t       toggleKey = 0;
         static inline SubmitHandler       onSubmit;
