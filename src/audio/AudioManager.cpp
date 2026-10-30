@@ -79,7 +79,7 @@ namespace chim {
     }
 
     void AudioManager::run() {
-        // Opens the device, then loops for the whole process: copy the desired state, rebuild the
+        // Opens the device, then loops for the whole process (sleeping while nothing plays): copy the desired state, rebuild the
         // voice when the line changes, apply pause, volume (with fade-in) and position, and publish
         // the elapsed time. Without a device the loop still runs and reports nothing playing.
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -132,8 +132,14 @@ namespace chim {
         while (true) {
             Desired wanted;
             {
+                // While a voice plays the loop ticks every AUDIO_TICK; with nothing playing it sleeps
+                // until play() or stop() asks for another line.
                 std::unique_lock lock(mutex);
-                wakeUp.wait_for(lock, AUDIO_TICK);
+                if (voice) {
+                    wakeUp.wait_for(lock, AUDIO_TICK);
+                } else {
+                    wakeUp.wait(lock, [this, voiceId]() { return desired.lineId != voiceId; });
+                }
                 wanted = desired;
                 desired.placementChanged = false;
             }
