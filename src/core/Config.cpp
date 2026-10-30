@@ -21,6 +21,7 @@ namespace chim {
         std::ifstream file(argPath);
         if (!file) {
             spdlog::warn("config_default reason=file_not_found path={}", argPath.string());
+            get().socketUrl = socketUrlFrom(get().apiUrl);
             return;
         }
 
@@ -82,6 +83,9 @@ namespace chim {
                 config.lipSync.betterFacialAnimations = flag(value);
             }
         }
+        if (config.socketUrl.empty()) {
+            config.socketUrl = socketUrlFrom(config.apiUrl);
+        }
         spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} listen_distance={}", argPath.string(), config.apiUrl, config.socketUrl,
             fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.listenDistance);
         spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
@@ -102,6 +106,18 @@ namespace chim {
         } catch (const std::exception&) {
         }
         spdlog::warn("config_ignored key={} value={} allowed={}..{}", argKey, argValue, argMin, argMax);
+    }
+
+    std::string Config::socketUrlFrom(std::string argApiUrl) {
+        // Trailing slashes and an /api/v1 suffix are dropped before /ws is added.
+        while (!argApiUrl.empty() && argApiUrl.back() == '/') {
+            argApiUrl.pop_back();
+        }
+        constexpr std::string_view apiSuffix = "/api/v1";
+        if (argApiUrl.ends_with(apiSuffix)) {
+            argApiUrl.resize(argApiUrl.size() - apiSuffix.size());
+        }
+        return argApiUrl + "/ws";
     }
 
     bool Config::flag(const std::string& argValue) {
