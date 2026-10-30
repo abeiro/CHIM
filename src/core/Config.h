@@ -50,7 +50,7 @@ namespace chim {
 
         // [LipSync]: mouth animation while a line plays.
         struct LipSync {
-            float resolutionMicroseconds = 500.0f;  // Resolution: time between mouth updates (old _lip_res)
+            float resolutionMicroseconds = 16000.0f;  // Resolution: time between mouth updates, about one frame at 60 fps (old _lip_res was 500)
             float intensity = 1.0f;                 // Intensity: mouth movement strength (old _lip_int)
             bool  betterFacialAnimations = false;   // BetterFacialAnimations: let BFA animate the face when installed (old _bfa_dialogue)
         } lipSync;

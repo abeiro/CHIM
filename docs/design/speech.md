@@ -92,7 +92,7 @@ Papyrus `FakeDialogue` (needs our own scripts), BFA (can be added behind LipSync
 | `[Audio] DistanceScaler` | `_sound_ds` | 2.0 |
 | `[Audio] PauseWithMenus` | `_pause_dialogue_when_menu_open` | 0 |
 | `[Audio] PreClip` / `PostClip` | `_sound_preclip` / `_sound_postclip` (seconds) | 0.1 / 0.1 |
-| `[LipSync] Resolution` | `_lip_res` (µs between frames) | 500 |
+| `[LipSync] Resolution` | `_lip_res` (µs between frames) | 16000 (old 500; the game applies one update per frame) |
 | `[LipSync] Intensity` | `_lip_int` | 1.0 |
 
 Left for phase 3: `_enable_3d_audio_playback` (navmesh, door and line-of-sight muffling),
