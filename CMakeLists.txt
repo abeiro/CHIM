@@ -102,7 +102,10 @@ add_commonlibsse_plugin(
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
 		src/skyrim/MissingEvents.h
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
+		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
+		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
+		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h

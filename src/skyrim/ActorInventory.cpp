@@ -1,0 +1,70 @@
+// Actor inventory reading. See ActorInventory.h.
+
+#include "skyrim/ActorInventory.h"
+
+#include "core/Text.h"
+#include "features/references/ReferenceResolver.h"
+
+#include <utility>
+
+namespace chim {
+    InventorySnapshot ActorInventory::read(RE::Actor* argActor, std::size_t argLimit) {
+        // GetInventory merges the base container with the changes made in game, so the counts are the
+        // ones the player would see. Gold is reported apart, and non-playable weapons and armor (such
+        // as creature skins) are left out because no one can take or use them.
+        InventorySnapshot snapshot;
+        if (!argActor) {
+            return snapshot;
+        }
+        snapshot.gold = argActor->GetGoldAmount();
+
+        auto inventory = argActor->GetInventory();
+        for (const auto& [object, data] : inventory) {
+            const auto& [count, entry] = data;
+            if (!object || count <= 0 || object->IsGold() || object->IsDeleted()) {
+                continue;
+            }
+            if ((object->IsArmor() || object->IsWeapon() || object->IsAmmo()) && !object->GetPlayable()) {
+                continue;
+            }
+            if (snapshot.items.size() >= argLimit) {
+                snapshot.truncated = true;
+                break;
+            }
+
+            InventoryItem item;
+            item.formId = object->GetFormID();
+            item.plugin = ReferenceResolver::owningPlugin(item.formId);
+            // The entry's name includes a custom name, such as a renamed enchanted item.
+            item.name = entry ? Text::from(entry->GetDisplayName()) : std::string();
+            if (item.name.empty()) {
+                item.name = Text::from(object->GetName());
+            }
+            item.type = std::string(RE::FormTypeToString(object->GetFormType()));
+            item.count = count;
+            item.equipped = entry && entry->IsWorn();
+            item.value = entry ? entry->GetValue() : object->GetGoldValue();
+            item.weight = object->GetWeight();
+            snapshot.items.push_back(std::move(item));
+        }
+        return snapshot;
+    }
+
+    nlohmann::json ActorInventory::toJson(const InventorySnapshot& argSnapshot) {
+        // FormIDs use the server's rid text, like every other reference the plugin sends.
+        auto items = nlohmann::json::array();
+        for (const auto& item : argSnapshot.items) {
+            items.push_back({
+                {"rid", ReferenceResolver::toRid(item.formId)},
+                {"plugin", item.plugin},
+                {"name", item.name},
+                {"type", item.type},
+                {"count", item.count},
+                {"equipped", item.equipped},
+                {"value", item.value},
+                {"weight", item.weight},
+            });
+        }
+        return {{"items", std::move(items)}, {"gold", argSnapshot.gold}, {"truncated", argSnapshot.truncated}};
+    }
+}

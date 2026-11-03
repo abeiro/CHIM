@@ -50,7 +50,9 @@ namespace chim {
         onConnected = std::move(argOnConnected);
         try {
             worker = std::thread(&ServerSocket::run, this);
+            sender = std::thread(&ServerSocket::runSender, this);
         } catch (const std::system_error& argError) {
+            // The reader may already run; it is left alone, and sends stay refused.
             spdlog::error("socket_disabled reason=thread_start_failed code={}", argError.code().value());
             return false;
         }
@@ -89,6 +91,12 @@ namespace chim {
                     retryDelay = RETRY_INITIAL;
                     attempt = 0;
                     socket.set_read_timeout(READ_POLL);
+                    // Withdrawn again on every way out of this block, before the client is destroyed.
+                    setOpenSocket(&socket);
+                    struct OpenSocketGuard {
+                        ServerSocket& owner;
+                        ~OpenSocketGuard() { owner.setOpenSocket(nullptr); }
+                    } openSocketGuard{*this};
                     if (onConnected) {
                         onConnected();
                     }
@@ -154,5 +162,64 @@ namespace chim {
         // The only writer of currentClientId; readers use clientId().
         std::lock_guard lock(mutex);
         currentClientId = argClientId;
+    }
+
+    bool ServerSocket::send(nlohmann::json argMessage) {
+        // Only the queue is touched here; serializing and writing happen on the sender thread.
+        {
+            std::lock_guard lock(mutex);
+            if (!running) {
+                spdlog::warn("socket_send_refused reason=not_running");
+                return false;
+            }
+        }
+        {
+            std::lock_guard lock(sendQueueMutex);
+            if (sendQueue.size() >= MAX_QUEUED_SENDS) {
+                spdlog::warn("socket_send_refused reason=queue_full queued={}", sendQueue.size());
+                return false;
+            }
+            sendQueue.push_back(std::move(argMessage));
+        }
+        sendQueueReady.notify_one();
+        return true;
+    }
+
+    void ServerSocket::runSender() {
+        // One message at a time, in order. A write blocks for at most WRITE_TIMEOUT, and only this
+        // thread waits for it. Without a connection the message is dropped: the server forgot the
+        // calls of a closed connection anyway.
+        while (true) {
+            nlohmann::json message;
+            {
+                std::unique_lock lock(sendQueueMutex);
+                sendQueueReady.wait(lock, [this]() { return !sendQueue.empty(); });
+                message = std::move(sendQueue.front());
+                sendQueue.pop_front();
+            }
+            const auto type = message.is_object() ? message.value("type", std::string()) : std::string();
+            std::string frame;
+            try {
+                frame = message.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+            } catch (const std::exception& argError) {
+                spdlog::error("socket_send_failed reason=serialize type={} error={}", type, argError.what());
+                continue;
+            }
+
+            std::lock_guard lock(socketMutex);
+            if (!openSocket) {
+                spdlog::warn("socket_send_dropped reason=disconnected type={} bytes={}", type, frame.size());
+            } else if (!openSocket->send(frame)) {
+                spdlog::warn("socket_send_failed reason=write type={} bytes={}", type, frame.size());
+            } else {
+                spdlog::info("socket_sent type={} bytes={}", type, frame.size());
+            }
+        }
+    }
+
+    void ServerSocket::setOpenSocket(httplib::ws::WebSocketClient* argSocket) {
+        // Taking socketMutex also waits for a write in progress to finish before the reader closes.
+        std::lock_guard lock(socketMutex);
+        openSocket = argSocket;
     }
 }
