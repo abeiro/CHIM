@@ -70,7 +70,7 @@ Every `.psc` in `papyrus/Source` is compiled by the `papyrus` target, which `dep
 | `CHIM_PAPYRUS_IMPORT_DIRS` | `<CHIM_SKYRIM_DIR>/Data/Scripts/Source;<CHIM_SKYRIM_DIR>/Data/Source/Scripts` |
 | `CHIM_PAPYRUS_FLAGS` | `TESV_Papyrus_Flags.flg` (looked up in the import folders) |
 
-`papyrus/Source` is always searched first. The import folders must also hold the sources the scripts extend, such as `MCM_ConfigBase.psc` from MCM Helper for `CHIM_MCMConfig`; when MCM Helper is installed through MO2, add its `Source/Scripts` folder to `CHIM_PAPYRUS_IMPORT_DIRS`. A compile error fails the build. When the compiler is not found, configure says so and only the sources are deployed.
+`papyrus/Source` is always searched first and `papyrus/Imports` last. `papyrus/Imports` holds compile-time stand-ins for other mods' scripts, such as MCM Helper's `MCM_ConfigBase.psc`, so the scripts compile without those mods' sources; they are never compiled into the mod or deployed, and a real source in an import folder takes precedence. A compile error fails the build. When the compiler is not found, configure says so and only the sources are deployed.
 
 ## What a build does not prove
 

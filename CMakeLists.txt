@@ -129,7 +129,7 @@ set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 # compiler into the build folder, and the deploy step copies the .pex files to Scripts and the
 # sources to Source/Scripts. Without the compiler the scripts are not compiled (a message says
 # so) and only the sources are deployed. Import folders must hold the sources every script
-# extends, such as MCM_ConfigBase.psc from MCM Helper for CHIM_MCMConfig.
+# extends; papyrus/Imports supplies a stand-in for MCM Helper's MCM_ConfigBase.
 set(CHIM_SKYRIM_DIR "C:/Program Files (x86)/Steam/steamapps/common/Skyrim Special Edition" CACHE PATH "Skyrim Special Edition folder, used for the Papyrus compiler defaults.")
 set(CHIM_PAPYRUS_COMPILER "${CHIM_SKYRIM_DIR}/Papyrus Compiler/PapyrusCompiler.exe" CACHE FILEPATH "PapyrusCompiler.exe from the Creation Kit.")
 set(CHIM_PAPYRUS_IMPORT_DIRS "${CHIM_SKYRIM_DIR}/Data/Scripts/Source;${CHIM_SKYRIM_DIR}/Data/Source/Scripts" CACHE STRING "Folders with the Papyrus sources the CHIM scripts import or extend (semicolon-separated).")
@@ -142,8 +142,9 @@ foreach(papyrusSource IN LISTS papyrusSources)
 	list(APPEND papyrusOutputs "${CHIM_PAPYRUS_OUTPUT_DIR}/${papyrusScriptName}.pex")
 endforeach()
 if(EXISTS "${CHIM_PAPYRUS_COMPILER}" AND papyrusSources)
-	# The repository's own sources come first, so scripts can import each other.
-	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${CHIM_PAPYRUS_IMPORT_DIRS}")
+	# The repository's own sources come first, so scripts can import each other. papyrus/Imports
+	# (stand-ins for other mods' scripts, such as MCM_ConfigBase) comes last, so real sources win.
+	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${CHIM_PAPYRUS_IMPORT_DIRS};${PROJECT_SOURCE_DIR}/papyrus/Imports")
 	add_custom_command(
 		OUTPUT ${papyrusOutputs}
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIM_PAPYRUS_OUTPUT_DIR}"
