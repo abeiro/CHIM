@@ -100,6 +100,7 @@ add_commonlibsse_plugin(
 		src/skyrim/MissingEvents.h
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
+		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
@@ -124,8 +125,42 @@ target_link_libraries(chim PRIVATE chim_net chim_audio)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 
+# Papyrus scripts. Every .psc in papyrus/Source is compiled with the Creation Kit's Papyrus
+# compiler into the build folder, and the deploy step copies the .pex files to Scripts and the
+# sources to Source/Scripts. Without the compiler the scripts are not compiled (a message says
+# so) and only the sources are deployed. Import folders must hold the sources every script
+# extends, such as SKI_ConfigBase.psc from SkyUI for CHIM_MCMConfig.
+set(CHIM_SKYRIM_DIR "C:/Program Files (x86)/Steam/steamapps/common/Skyrim Special Edition" CACHE PATH "Skyrim Special Edition folder, used for the Papyrus compiler defaults.")
+set(CHIM_PAPYRUS_COMPILER "${CHIM_SKYRIM_DIR}/Papyrus Compiler/PapyrusCompiler.exe" CACHE FILEPATH "PapyrusCompiler.exe from the Creation Kit.")
+set(CHIM_PAPYRUS_IMPORT_DIRS "${CHIM_SKYRIM_DIR}/Data/Scripts/Source;${CHIM_SKYRIM_DIR}/Data/Source/Scripts" CACHE STRING "Folders with the Papyrus sources the CHIM scripts import or extend (semicolon-separated).")
+set(CHIM_PAPYRUS_FLAGS "TESV_Papyrus_Flags.flg" CACHE STRING "Papyrus flags file, looked up in the import folders.")
+set(CHIM_PAPYRUS_OUTPUT_DIR "${CMAKE_BINARY_DIR}/papyrus")
+file(GLOB papyrusSources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/papyrus/Source/*.psc")
+set(papyrusOutputs "")
+foreach(papyrusSource IN LISTS papyrusSources)
+	get_filename_component(papyrusScriptName "${papyrusSource}" NAME_WE)
+	list(APPEND papyrusOutputs "${CHIM_PAPYRUS_OUTPUT_DIR}/${papyrusScriptName}.pex")
+endforeach()
+if(EXISTS "${CHIM_PAPYRUS_COMPILER}" AND papyrusSources)
+	# The repository's own sources come first, so scripts can import each other.
+	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${CHIM_PAPYRUS_IMPORT_DIRS}")
+	add_custom_command(
+		OUTPUT ${papyrusOutputs}
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIM_PAPYRUS_OUTPUT_DIR}"
+		COMMAND "${CHIM_PAPYRUS_COMPILER}" "${PROJECT_SOURCE_DIR}/papyrus/Source" -all
+			"-f=${CHIM_PAPYRUS_FLAGS}" "-i=${papyrusImports}" "-o=${CHIM_PAPYRUS_OUTPUT_DIR}"
+		DEPENDS ${papyrusSources}
+		COMMENT "Compiling the CHIM Papyrus scripts into ${CHIM_PAPYRUS_OUTPUT_DIR}"
+		VERBATIM
+	)
+	add_custom_target(papyrus DEPENDS ${papyrusOutputs})
+else()
+	message(STATUS "Papyrus compiler not found at ${CHIM_PAPYRUS_COMPILER}: scripts are deployed as sources only. Set CHIM_PAPYRUS_COMPILER to compile them.")
+	add_custom_target(papyrus)
+endif()
+
 # The deploy target builds chim.dll and assembles a ready-to-install mod
-# folder from it, the repository's Data folder and the top-level files listed
+# folder from it, the compiled Papyrus scripts, the repository's Data folder and the top-level files listed
 # in cmake/Deploy.cmake. Run it with: cmake --build <dir> --config Release --target deploy
 # With CHIM_DEPLOY_ON_BUILD the mod folder is refreshed by every normal build.
 set(CHIM_DEPLOY_DIR "${CMAKE_BINARY_DIR}/deploy" CACHE PATH "Folder the deploy target fills with the CHIM mod layout.")
@@ -141,8 +176,9 @@ add_custom_target(
 		"-DCHIM_BINARY_DIR=${CMAKE_BINARY_DIR}"
 		"-DCHIM_DEPLOY_DIR=${CHIM_DEPLOY_DIR}"
 		"-DCHIM_PLUGIN_FILE=$<TARGET_FILE:chim>"
+		"-DCHIM_PAPYRUS_OUTPUT_DIR=${CHIM_PAPYRUS_OUTPUT_DIR}"
 		-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
 	COMMENT "Assembling the CHIM mod folder in ${CHIM_DEPLOY_DIR}"
 	VERBATIM
 )
-add_dependencies(deploy chim)
+add_dependencies(deploy chim papyrus)

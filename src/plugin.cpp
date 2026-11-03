@@ -10,10 +10,12 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/GameEvents.h"
+#include "skyrim/Papyrus.h"
 
 // Plugin entry point, called by SKSE on the main thread while the game starts. Opens the log,
-// reads chim.ini, starts the API worker, subscribes to game events and starts the server socket, then returns without
-// waiting for the network. Returns false only when the log cannot be opened.
+// reads chim.ini, starts the API worker, subscribes to game events, registers the Papyrus native
+// functions and starts the server socket, then returns without waiting for the network. Returns
+// false only when the log cannot be opened.
 SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     SKSE::Init(argSkse);
 
@@ -29,6 +31,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
     chim::GameEvents::start();
+    // Papyrus native functions (CHIM_Functions.psc) can only be registered while the plugin loads.
+    chim::Papyrus::install();
     // Game call methods are registered before the socket starts, so the first call already finds them.
     chim::InventoryRpc::install();
     // Without the socket the plugin still loads; it only stops receiving server messages.
