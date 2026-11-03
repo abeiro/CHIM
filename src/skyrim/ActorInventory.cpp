@@ -12,16 +12,25 @@ namespace chim {
         // GetInventory merges the base container with the changes made in game, so the counts are the
         // ones the player would see. Gold is reported apart, and non-playable weapons and armor (such
         // as creature skins) are left out because no one can take or use them.
+        // Gold is counted from the inventory itself (form 0xF) and not with Actor::GetGoldAmount: that
+        // call looks up the gold default object, which resolves to an invalid pointer on game 1.6.1170
+        // with this CommonLibSSE-NG build and crashes the game.
         InventorySnapshot snapshot;
         if (!argActor) {
             return snapshot;
         }
-        snapshot.gold = argActor->GetGoldAmount();
 
         auto inventory = argActor->GetInventory();
         for (const auto& [object, data] : inventory) {
             const auto& [count, entry] = data;
-            if (!object || count <= 0 || object->IsGold() || object->IsDeleted()) {
+            if (!object || count <= 0) {
+                continue;
+            }
+            if (object->IsGold()) {
+                snapshot.gold += count;
+                continue;
+            }
+            if (object->IsDeleted()) {
                 continue;
             }
             if ((object->IsArmor() || object->IsWeapon() || object->IsAmmo()) && !object->GetPlayable()) {
