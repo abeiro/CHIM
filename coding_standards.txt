@@ -57,21 +57,31 @@ Game Thread Safety: Respect Skyrim's thread-affinity requirements. Do not assume
 Singletons: Use a single shared instance for genuinely global managers and services. Ensure initialization and access are thread-safe where necessary.
 Dependencies: Avoid circular dependencies and unnecessary coupling between modules.
 Folder Structure
-Organize code by responsibility. Use the following as a guideline, adapting it to the existing project:
+Organize code by responsibility. The current layout of src/ is shown below; place new files by the same rules:
 src/
-├── core/               # Shared utilities, logging, configuration, common services
-├── skyrim/             # Skyrim engine integration, game APIs, game-specific types
-├── features/            # Individual mod functionalities
-│   ├── dialogue/
-│   ├── characters/
-│   └── world/
-├── interfaces/          # Shared interfaces, when genuinely needed
-└── main.cpp             # DLL entry point and initialization
-Core: Contains commonly accessed code shared across the project.
-Skyrim: Contains game-specific logic and engine integration.
-Features: Each distinct functionality belongs in its own subfolder when this improves organization.
-Interfaces: Use only when shared interfaces provide a real architectural benefit.
-Dependencies: Keep folder responsibilities clear and avoid circular dependencies.
+├── core/               # Code shared by the whole plugin, with no game pointers: Config, Log, AgentRegistry, Text, Uuid
+├── skyrim/             # Skyrim engine integration: GameEvents, ActorInventory, Subtitles, MissingEvents
+├── net/                # Server communication: ApiClient (HTTP) and ServerSocket (WebSocket)
+├── audio/              # Voice playback: AudioManager (XAudio2) and WavData
+├── ui/                 # PrismaUI views: ChatView and the PrismaUI SDK header
+├── features/           # One folder per mod functionality
+│   ├── context/        # ContextEvents, ActionEvents
+│   ├── dialogue/       # DialogueRequests, DialogueResults
+│   ├── npcs/           # NpcRegistration
+│   ├── references/     # ReferenceResolver
+│   ├── rpc/            # RpcDispatcher and one handler file per game method, such as InventoryRpc
+│   ├── saves/          # SaveState
+│   └── speech/         # SpeakerManager, LipSync, FacialAnimation and the BFA provider header
+├── PCH.h               # Precompiled header
+└── plugin.cpp          # DLL entry point: starts the modules in order
+Core: Contains code used across the project. It holds plain data only and never touches engine objects, so any thread may use it.
+Skyrim: Contains game-specific logic and engine integration. Reusable readers of game data, such as ActorInventory, live here so that any feature can use them; they know nothing about the server.
+Net, Audio and UI: Each holds one piece of shared infrastructure that features build on.
+Features: Each distinct functionality belongs in its own subfolder. A feature turns server messages into game actions, or game state into server messages; engine code that more than one feature needs moves to skyrim/.
+RPC: Server calls ("rpc.request") enter through RpcDispatcher. Each game method gets its own handler file in features/rpc/ that converts JSON to and from the skyrim/ reader it uses.
+Third-party API headers: Keep an external SDK header, unmodified, next to the code that uses it (for example ui/PrismaUI_API.h and features/speech/BFA_API.h). Do not create a separate interfaces folder unless shared interfaces provide a real architectural benefit.
+Entry point: plugin.cpp only starts the modules in order; each module owns its own work.
+Dependencies: Keep folder responsibilities clear and avoid circular dependencies. core/ depends on nothing else in src/, and net/, audio/ and ui/ depend only on core/. skyrim/GameEvents is the one place that subscribes to events and hands them to the features, so it is the expected link from skyrim/ to features/.
 Code Generation Rules
 When generating or modifying C++ code, the AI must:
 Inspect the existing project structure, C++ standard, build system, and conventions before making changes.
