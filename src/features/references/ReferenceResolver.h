@@ -5,7 +5,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace chim {
     // Sends the plugin manifest and formats runtime references.
@@ -30,6 +32,20 @@ namespace chim {
         // exactly as the server decodes a rid (FE xxx for light plugins). Empty for FF run-time forms
         // or an unknown prefix. Call on the game's main thread.
         static std::string owningPlugin(RE::FormID argFormId);
+
+        // Reads a rid or refid text: 1 to 8 hexadecimal digits, as toRid writes them. Returns nothing
+        // when the text is malformed.
+        static std::optional<RE::FormID> parseRid(std::string_view argText);
+
+        // Finds an actor by the plugin file name and the FormID local to it (its load order digits
+        // zeroed), as the server stores actors, so the server never needs the load order. Returns
+        // nullptr when the plugin is not loaded or the form is missing or not an actor. Call on the
+        // game's main thread.
+        static RE::Actor* findActor(std::string_view argPlugin, RE::FormID argLocalFormId);
+
+        // Finds an actor by its runtime FormID, for FF references that no plugin owns. Returns nullptr
+        // when the form is missing or not an actor. Call on the game's main thread.
+        static RE::Actor* findActor(RE::FormID argFormId);
 
     private:
         // Builds the manifest from TESDataHandler: normal plugins with compile_index and light

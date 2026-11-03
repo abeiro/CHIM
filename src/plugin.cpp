@@ -4,6 +4,7 @@
 
 #include "core/Config.h"
 #include "core/Log.h"
+#include "features/rpc/InventoryRpc.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
@@ -28,6 +29,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
     chim::GameEvents::start();
+    // Game call methods are registered before the socket starts, so the first call already finds them.
+    chim::InventoryRpc::install();
     // Without the socket the plugin still loads; it only stops receiving server messages.
     // AI voice lines: AudioManager (its own thread, XAudio2) and the SpeakerManager worker.
     chim::SpeakerManager::get().start();

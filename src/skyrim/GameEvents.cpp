@@ -10,6 +10,7 @@
 #include "features/dialogue/DialogueResults.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/MissingEvents.h"
@@ -41,12 +42,16 @@ namespace chim {
     }
 
     void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
-        // Messages are already logged by ServerSocket. Two shapes arrive: {"type":"message_available"}
-        // announces a queued message (AI dialogue) to fetch, and {"type":"notification","data":{"type":...}}
-        // carries a result; each data type is routed here. Handlers that touch the game must go through
-        // SKSE::GetTaskInterface()->AddTask.
+        // Messages are already logged by ServerSocket. Three shapes arrive: {"type":"message_available"}
+        // announces a queued message (AI dialogue) to fetch, {"type":"rpc.request"} is a game call the
+        // server waits on, and {"type":"notification","data":{"type":...}} carries a result; each data
+        // type is routed here. Handlers that touch the game must go through SKSE::GetTaskInterface()->AddTask.
         if (argMessage.value("type", nlohmann::json()) == "message_available") {
             DialogueResults::onMessageAvailable(argMessage);
+            return;
+        }
+        if (argMessage.value("type", nlohmann::json()) == RpcDispatcher::REQUEST_TYPE) {
+            RpcDispatcher::get().onRequest(argMessage);
             return;
         }
         const auto data = argMessage.find("data");

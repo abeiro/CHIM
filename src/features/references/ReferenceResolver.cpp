@@ -4,6 +4,7 @@
 
 #include "net/ApiClient.h"
 
+#include <charconv>
 #include <format>
 
 namespace chim {
@@ -59,6 +60,33 @@ namespace chim {
             file = dataHandler->LookupLoadedModByIndex(static_cast<std::uint8_t>(prefix));
         }
         return file ? std::string(file->GetFilename()) : std::string();
+    }
+
+    std::optional<RE::FormID> ReferenceResolver::parseRid(std::string_view argText) {
+        // from_chars accepts no sign or prefix, so "0x14" and "-1" are refused like other junk.
+        RE::FormID formId = 0;
+        if (argText.empty() || argText.size() > 8) {
+            return std::nullopt;
+        }
+        const auto [end, error] = std::from_chars(argText.data(), argText.data() + argText.size(), formId, 16);
+        if (error != std::errc() || end != argText.data() + argText.size()) {
+            return std::nullopt;
+        }
+        return formId;
+    }
+
+    RE::Actor* ReferenceResolver::findActor(std::string_view argPlugin, RE::FormID argLocalFormId) {
+        // LookupForm places the local FormID in the plugin's current load order slot, normal or light.
+        auto* dataHandler = RE::TESDataHandler::GetSingleton();
+        if (!dataHandler || argPlugin.empty()) {
+            return nullptr;
+        }
+        return dataHandler->LookupForm<RE::Actor>(argLocalFormId, argPlugin);
+    }
+
+    RE::Actor* ReferenceResolver::findActor(RE::FormID argFormId) {
+        // A runtime FormID is already complete; it only has to exist and be an actor.
+        return RE::TESForm::LookupByID<RE::Actor>(argFormId);
     }
 
     nlohmann::json ReferenceResolver::buildManifest() {

@@ -45,7 +45,7 @@ namespace chim {
         static void onServerConnected();
 
         // One JSON message from the server (socket thread). Routes each notification type, such as
-        // npc.add.result, to the feature that handles it.
+        // npc.add.result, to the feature that handles it, and game calls (rpc.request) to RpcDispatcher.
         static void onServerMessage(const nlohmann::json& argMessage);
 
     private:

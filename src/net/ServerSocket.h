@@ -1,15 +1,23 @@
 // WebSocket connection the CHIM server pushes messages through. One worker thread owns the
 // connection: it connects, reads messages, and reconnects with a growing delay when the link drops.
+// A second thread writes the messages the plugin sends back, such as answers to game calls.
 
 #pragma once
 
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
+
+namespace httplib::ws {
+    class WebSocketClient;
+}
 
 namespace chim {
     // Single shared WebSocket client. Received text frames are parsed as JSON and passed to the
@@ -25,6 +33,8 @@ namespace chim {
         static constexpr int MAX_MISSED_PONGS = 2;
         // Longest frame text copied into the log; the rest is cut.
         static constexpr std::size_t MAX_LOGGED_FRAME = 1024;
+        // Messages waiting to be written; further sends are refused instead of growing memory.
+        static constexpr std::size_t MAX_QUEUED_SENDS = 64;
 
         // Called on the socket thread for each JSON message. Must return quickly and must not touch
         // game objects; use the SKSE task interface to reach the game thread.
@@ -45,6 +55,11 @@ namespace chim {
         // disconnected or before the welcome arrives. Safe from any thread.
         std::string clientId() const;
 
+        // Queues argMessage to be written as one text frame and returns at once, so it is safe from
+        // any thread, the game thread included. Returns false, and logs why, when the client is not
+        // running or the queue is full. A message still queued when the link drops is discarded.
+        bool send(nlohmann::json argMessage);
+
     private:
         ServerSocket() = default;
 
@@ -57,6 +72,12 @@ namespace chim {
         // Sets or clears the current client_id under the lock.
         void setClientId(const std::string& argClientId);
 
+        // Sender loop: waits for queued messages and writes them on the current connection.
+        void runSender();
+
+        // Publishes the open connection to the sender, or withdraws it (nullptr) before it closes.
+        void setOpenSocket(httplib::ws::WebSocketClient* argSocket);
+
         mutable std::mutex mutex;
         std::string        currentClientId;
         std::thread        worker;
@@ -65,5 +86,15 @@ namespace chim {
         std::string        url;
         MessageHandler     onMessage;
         ConnectedHandler   onConnected;
+
+        // Outgoing messages, guarded by sendQueueMutex and drained by the sender thread.
+        std::mutex                 sendQueueMutex;
+        std::condition_variable    sendQueueReady;
+        std::deque<nlohmann::json> sendQueue;
+        std::thread                sender;
+        // The reader's open connection, guarded by socketMutex. The reader withdraws it under the
+        // lock before destroying it, so the sender never writes to a closed client.
+        std::mutex                    socketMutex;
+        httplib::ws::WebSocketClient* openSocket = nullptr;
     };
 }
