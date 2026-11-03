@@ -1,109 +1,27 @@
-// Parses a narrow HTTP editor address and gates the injected native browser opener.
+// Checks the configured editor destination with the shared address parser and gates the injected native browser opener.
 #include "features/menu/BrowserShortcut.h"
+
+#include "core/ServerUrl.h"
 
 #include <algorithm>
 #include <utility>
 
 namespace chim {
-    // All supported destinations are printable ASCII, so conversion to the Windows wide API is lossless.
-    // The base is http://host[:port][/path]. The scheme and host are compared in lower case; the path keeps
-    // its case, because web servers such as Apache on Linux treat paths as case-sensitive.
-    std::string BrowserShortcut::editorDestination(std::string_view argBase) {
-        if (argBase.empty() || argBase.size() > 255 ||
-            !std::all_of(argBase.begin(), argBase.end(), [](unsigned char c) { return c > 0x20 && c < 0x7F; })) {
+    // Re-checks the address PluginConfig resolved, so the opener only ever receives a canonical http:// URL; https://
+    // is refused like the other endpoints in this build. The parser accepts printable ASCII only, so conversion to the
+    // Windows wide API is lossless.
+    std::string BrowserShortcut::editorDestination(std::string_view argDestination) {
+        const auto url = ServerUrl::parse(argDestination);
+        if (!url || url->scheme() != ServerUrl::Scheme::HTTP) {
             return {};
         }
-        const auto toLower = [](std::string argText) {
-            std::transform(argText.begin(), argText.end(), argText.begin(),
-                           [](unsigned char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); });
-            return argText;
-        };
-        if (argBase.size() < 7 || toLower(std::string(argBase.substr(0, 7))) != "http://") {
-            return {};
-        }
-        const auto rest = argBase.substr(7);
-        const auto slash = rest.find('/');
-        const auto authority = toLower(std::string(rest.substr(0, slash)));
-        auto path = slash == std::string_view::npos ? std::string_view() : rest.substr(slash);
-        if (!path.empty() && path.back() == '/') {
-            path.remove_suffix(1);
-        }
-        // Every segment uses only unreserved URL characters and is never empty, "." or "..".
-        auto remaining = path;
-        while (!remaining.empty()) {
-            remaining.remove_prefix(1); // The "/" in front of each segment.
-            const auto segment = remaining.substr(0, remaining.find('/'));
-            const bool validCharacters = std::all_of(segment.begin(), segment.end(), [](unsigned char c) {
-                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '~' || c == '-';
-            });
-            if (segment.empty() || segment == "." || segment == ".." || !validCharacters) {
-                return {};
-            }
-            remaining.remove_prefix(segment.size());
-        }
-        std::string host;
-        std::string port;
-        if (!authority.empty() && authority.front() == '[') {
-            const auto end = authority.find(']');
-            if (end == std::string::npos) {
-                return {};
-            }
-            const auto literal = authority.substr(0, end + 1);
-            // These two documented IPv6 spellings are the entire supported IPv6 surface.
-            if (literal != "[::1]" && literal != "[0:0:0:0:0:0:0:1]") {
-                return {};
-            }
-            host = "[::1]";
-            if (end + 1 < authority.size()) {
-                if (authority[end + 1] != ':') {
-                    return {};
-                }
-                port = authority.substr(end + 2);
-                if (port.empty()) {
-                    return {};
-                }
-            }
-        } else {
-            const auto colon = authority.find(':');
-            host = authority.substr(0, colon);
-            if (colon != std::string::npos) {
-                port = authority.substr(colon + 1);
-                if (port.empty()) {
-                    return {};
-                }
-            }
-            // A host name or IPv4 address on the player's network, such as a separate server PC.
-            const bool validHost = !host.empty() && host.front() != '.' && host.front() != '-' &&
-                                   std::all_of(host.begin(), host.end(), [](unsigned char c) {
-                                       return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-';
-                                   });
-            if (!validHost) {
-                return {};
-            }
-            if (host == "localhost") {
-                host = "127.0.0.1"; // Never resolve even this name through DNS.
-            }
-        }
-        if (!port.empty()) {
-            if (port.size() > 5 || port.front() == '0' ||
-                !std::all_of(port.begin(), port.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
-                return {};
-            }
-            const auto number = std::stoul(port);
-            if (number > 65535) {
-                return {};
-            }
-            if (number == 80) {
-                port.clear();
-            }
-        }
-        return "http://" + host + (port.empty() ? "" : ":" + port) + std::string(path) + "/characters";
+        return url->text();
     }
 
     // Keep raw configuration out of state/logs, including malformed credentials and controls.
-    BrowserShortcut::BrowserShortcut(std::string_view argBase, Opener argOpener, std::function<void()> argNotify)
-        : memberDestination(editorDestination(argBase)), memberOpener(std::move(argOpener)), memberNotify(std::move(argNotify)) {
-        memberConfiguration = argBase.empty() ? "not_configured" : (memberDestination.empty() ? "invalid_url" : "ready");
+    BrowserShortcut::BrowserShortcut(std::string_view argDestination, bool argConfigured, Opener argOpener, std::function<void()> argNotify)
+        : memberDestination(editorDestination(argDestination)), memberOpener(std::move(argOpener)), memberNotify(std::move(argNotify)) {
+        memberConfiguration = !argConfigured ? "not_configured" : (memberDestination.empty() ? "invalid_url" : "ready");
     }
 
     // Standalone owners must release an injected blocking opener before destruction; plugin ownership is process lifetime.

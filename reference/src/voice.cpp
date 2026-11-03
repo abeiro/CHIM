@@ -12,6 +12,7 @@
 #include <exception>
 #include <fstream>
 #include <system_error>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -278,6 +279,7 @@ namespace chim {
                     return false;
                 }
                 info.dataBytes = static_cast<std::uint32_t>(size);
+                info.dataOffset = static_cast<std::uint32_t>(body);
                 haveData = true;
             }
             // Chunks are word-aligned; a pad byte must still be inside the file.
@@ -375,11 +377,11 @@ namespace chim {
 
     // Stores the job and its cache resource path; the ticket starts unclaimed and unsettled.
     VoiceTicket::VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence, std::optional<bool> argSequenceResult,
-        std::shared_ptr<VoiceOutputHold> argOutputHold) :
+        std::shared_ptr<VoiceOutputHold> argOutputHold, std::shared_ptr<VoiceTicket> argSequenceLine) :
         memberJob(std::move(argJob)),
         memberResourcePath(std::move(argResourcePath)),
         memberSequence(argSequence),
-        memberSequenceResult(argSequenceResult), memberOutputHold(std::move(argOutputHold)) {}
+        memberSequenceResult(argSequenceResult), memberOutputHold(std::move(argOutputHold)), memberSequenceLine(std::move(argSequenceLine)) {}
 
     // Records the first cancellation reason (an unknown reason becomes "cancelled") and wakes
     // waiters; ignored once the ticket is settled or already cancelled.
@@ -432,6 +434,18 @@ namespace chim {
     std::chrono::milliseconds VoiceTicket::duration() const {
         std::lock_guard lock(memberMutex);
         return memberDuration;
+    }
+
+    // Voice worker: stores the verified bytes; the caller checked them and the job's eligibility.
+    void VoiceTicket::keepAudio(std::string argAudio) {
+        std::lock_guard lock(memberMutex);
+        memberAudio = std::move(argAudio);
+    }
+
+    // Takes the kept bytes once; the ticket keeps none afterwards.
+    std::string VoiceTicket::takeAudio() {
+        std::lock_guard lock(memberMutex);
+        return std::exchange(memberAudio, std::string());
     }
 
     // Settles the ticket once. Spoken is accepted only when nobody cancelled and playback was
@@ -606,11 +620,13 @@ namespace chim {
         return ticket;
     }
 
-    // Ends the turn separately from its individual speech tickets; no download or receipt.
-    void VoicePlayer::endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceOutputHold> argOutputHold) {
+    // Ends the turn separately from its individual speech tickets; no download or receipt. The ending
+    // only retains the current line ticket, so the game thread can settle that exact line before it reports.
+    void VoicePlayer::endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceTicket> argLine,
+        std::shared_ptr<VoiceOutputHold> argOutputHold) {
         auto job = argLast;
         job.progressive = false;
-        auto ending = std::make_shared<VoiceTicket>(std::move(job), std::string(), 0, argSpoken, std::move(argOutputHold));
+        auto ending = std::make_shared<VoiceTicket>(std::move(job), std::string(), 0, argSpoken, std::move(argOutputHold), std::move(argLine));
         ending->finish(false, argReason); // no synthetic claim that another audio file played
         memberEngine.ended(ending);
     }
@@ -679,6 +695,12 @@ namespace chim {
                 process(ticket);
             } catch (...) {
                 error = std::current_exception();
+            }
+            try {
+                // Audio kept for a start task that never ran is not held while reporting.
+                ticket->takeAudio();
+            } catch (...) {
+                // Not taken: the bytes are released with the ticket instead.
             }
             const auto& speechId = ticket->job().speech.speechId;
             if (error) {
@@ -817,6 +839,9 @@ namespace chim {
                 argTicket->setDuration(std::chrono::milliseconds(wav.durationMs));
                 memberLog.write("voice_audio_ready", fields + " bytes=" + std::to_string(body.size()) + " channels=" + std::to_string(wav.channels) +
                                                     " sample_rate=" + std::to_string(wav.sampleRate) + " duration_ms=" + std::to_string(wav.durationMs));
+                // Generated files are absent from Skyrim's launch resource index. Hand the
+                // verified bytes to GameVoice for memory playback and optional BFA preparation.
+                argTicket->keepAudio(std::move(body));
                 body.clear();
                 body.shrink_to_fit();
                 if (!argTicket->cancelReason().empty()) {

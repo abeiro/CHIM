@@ -8,6 +8,14 @@
 #include <string>
 
 namespace chim {
+    // How an owned voice settled. STOP_UNCERTAIN means Play() was attempted, the handle was
+    // valid just before Stop and the stop could not be confirmed; it is never spoken.
+    enum class VoiceEnding {
+        SPOKEN,
+        NOT_SPOKEN,
+        STOP_UNCERTAIN
+    };
+
     // Implemented by the chat panel. Every method is called on the game thread only,
     // from GameVoice's start, state-check and ending tasks.
     class VoiceTurnOwner {
@@ -22,7 +30,8 @@ namespace chim {
         virtual void voiceStarted(const std::string& argTurnId) = 0;
 
         // The voice of argTurnId settled. Applies only to the panel session that
-        // still owns it; a closed or reopened panel is never touched.
-        virtual void voiceEnded(const std::string& argTurnId, bool argSpoken, const std::string& argReason) = 0;
+        // still owns it; a closed or reopened panel is never touched. argReason is
+        // empty for SPOKEN and may be empty for STOP_UNCERTAIN.
+        virtual void voiceEnded(const std::string& argTurnId, VoiceEnding argEnding, const std::string& argReason) = 0;
     };
 }

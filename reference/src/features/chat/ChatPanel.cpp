@@ -61,17 +61,6 @@ namespace chim {
         }
     }
 
-    // Keeps at most MAX_CHAT_LINES and records that older lines were dropped; the caller holds memberMutex.
-    void ChatPanel::addLine(ChatState& argState, bool argNpc, const std::string& argSpeaker, const std::string& argText, bool argFromVoice) {
-        argState.lines.push_back({ argState.nextLine++, argNpc, DisplayText::copy(argSpeaker, MAX_CHAT_SPEAKER_BYTES, true),
-            DisplayText::copy(argText, MAX_CHAT_LINE_BYTES, true) });
-        argState.lines.back().fromVoice = argFromVoice;
-        while (argState.lines.size() > MAX_CHAT_LINES) {
-            argState.lines.pop_front();
-            argState.linesDropped = true;
-        }
-    }
-
     // Game thread. Sends one complete snapshot; the revision only increases.
     // It copies the panel state under memberMutex and calls the page and the status bar
     // only after the lock is released. Every panel state change ends in a render, so the
@@ -87,6 +76,8 @@ namespace chim {
         view.openMic = openMicView();
         memberRenderedOpenMic = view.openMic;
         memberRenderedVoice = input;
+        // Read before the lock below, which idleForMenu() also takes; native checks it again on the command.
+        const bool menuAvailable = memberMenuOpener != nullptr && idleForMenu();
         ChatActivity       activity;
         std::exception_ptr activityError;
         std::exception_ptr chatError;
@@ -120,15 +111,13 @@ namespace chim {
                         view.narratorSelector = s.narratorSelector;view.narrator = s.narrator;view.narrators = s.narrators;
                         view.targetRid = s.rid;
                         view.targetName = s.name;
-                        view.status = s.status;
-                        view.message = s.message;
-                        view.lines = s.lines;
                         if (s.narratorSelector) {
                             view.voiceInput = VoiceInputView{};view.voiceInput.reason = "narrator_text_only";
                             view.openMic = OpenMicView{};view.openMic.reason = "narrator_text_only";
                         }
-                        view.canSend = view.hasTarget && s.activeTurn.empty() && s.cancellingTurn.empty() && s.workerTurn.empty() && s.voiceTurn.empty() && !input.busy;
-                        view.canCancel = input.busy || (!s.activeTurn.empty() && s.status == "sending");
+                        // Send/Cancel follow the real recorder state, not the narrator-only display above.
+                        s.fillView(view, input.busy);
+                        view.canOpenMenu = menuAvailable;
                     }
                 } catch (...) {
                     chatError = std::current_exception();
@@ -210,62 +199,45 @@ namespace chim {
     // while retaining cannot leave focus held or the turn running.
     void ChatPanel::close(const char* argReason) {
         cancelVoiceInput();
-        std::string          turn;
-        std::string          voice;
-        std::uint64_t        turnRevision = 0;
-        bool                 wasOpen = false;
-        bool wasNarrator = false;
-        const bool           shown = memberFocused;
-        std::deque<ChatLine> lines;
-        bool                 linesDropped = false;
-        RecentFence          fence;
+        ChatPanelModel::ClosedSession closed;
+        bool                          wasOpen = false;
+        bool                          wasNarrator = false;
+        const bool                    shown = memberFocused;
+        RecentFence                   fence;
         {
             std::lock_guard lock(memberMutex);
             auto&           s = memberChat;
             wasOpen = s.session != 0;
             wasNarrator = s.narratorSelector;
             s.narratorSelector = false;s.narrator.reset();s.narrators.clear();
-            turn = std::move(s.activeTurn);
-            turnRevision = s.activeRevision;
-            voice = std::move(s.voiceTurn);
-            s.voiceTurn.clear();
-            s.voiceSpeaking = false;
+            closed = s.closeSession();
             s.session = 0;
-            s.activeTurn.clear();
-            s.activeText.clear();
-            s.activeRevision = 0;
-            s.cancellingTurn.clear();
-            lines = std::move(s.lines);
-            s.lines.clear();
-            linesDropped = s.linesDropped;
-            s.linesDropped = false;
             fence = std::move(s.fence);
             s.fence = RecentFence();
-            s.status = "idle";
-            s.message.clear();
             s.rid = 0;
             s.name.clear();
         }
         memberOpen = false;
+        const auto& turn = closed.turnId;
         if (!turn.empty()) {
             if (memberWorker) {
                 memberWorker->cancel(turn);
             }
-            if (turnRevision != 0) {
+            if (closed.turnRevision != 0) {
                 // Only the player's hotkey and close button count as a cancellation. A blocking
                 // menu (Main Menu included) may precede a context change, and a failed view is a loss.
                 const std::string_view reason(argReason);
                 const bool byPlayer = reason == "hotkey" || reason == "ui_close";
-                memberContext.cancelTurn(turnRevision, byPlayer);
+                memberContext.cancelTurn(closed.turnRevision, byPlayer);
             }
         }
-        if (!voice.empty()) {
-            memberVoice.stopTurn(voice, "cancelled");
+        if (!closed.voiceTurnId.empty()) {
+            memberVoice.stopTurn(closed.voiceTurnId, "cancelled");
         }
         releaseFocus();
         render();
         if (wasOpen && shown && !wasNarrator) {
-            memberRecent.retain(fence, currentFence(), std::move(lines), linesDropped);
+            memberRecent.retain(fence, currentFence(), std::move(closed.lines), closed.linesDropped);
         }
         if (wasOpen) {
             memberLog.write("chat_closed", std::string("reason=") + argReason + " recent_lines=" + std::to_string(memberRecent.size()) +
@@ -412,15 +384,7 @@ namespace chim {
             state.session = memberSessionCounter;
             state.narrator = selected->first;
             state.name = DisplayText::copy(selected->second, MAX_CHAT_SPEAKER_BYTES, true);
-            state.lines.clear();
-            state.linesDropped = false;
-            state.nextLine = 1;
-            state.activeTurn.clear();
-            state.activeText.clear();
-            state.activeRevision = 0;
-            state.cancellingTurn.clear();
-            state.status = "idle";
-            state.message = state.workerTurn.empty() ? "Text only. Saved speech must be off." : "Finishing the previous request...";
+            state.selectNarrator();
         }
         render();
     }
@@ -490,17 +454,8 @@ namespace chim {
             s.narrators.clear();
             s.provenance = provenance;
             s.name = DisplayText::copy(name.value_or("Unknown"), MAX_CHAT_SPEAKER_BYTES, true);
-            s.playerName = playerName.value_or("You");
-            s.lines.clear();
-            s.linesDropped = false;
-            s.activeTurn.clear();
-            s.activeText.clear();
-            s.activeRevision = 0;
-            s.cancellingTurn.clear();
-            s.voiceTurn.clear();
-            s.voiceSpeaking = false;
-            s.status = "idle";
-            s.message = s.workerTurn.empty() ? std::string() : "Finishing the previous request...";
+            // The model adds the player's lines without copying again, so the name is stored display-safe.
+            s.openSession(DisplayText::copy(playerName.value_or("You"), MAX_CHAT_SPEAKER_BYTES, true));
         }
         memberOpen = true;
         // A context change between the snapshot and memberOpen was skipped by
@@ -607,8 +562,7 @@ namespace chim {
     void ChatPanel::refuse(const char* argMessage) {
         {
             std::lock_guard lock(memberMutex);
-            memberChat.status = "error";
-            memberChat.message = argMessage;
+            memberChat.showError(argMessage);
         }
         render();
     }
@@ -616,8 +570,23 @@ namespace chim {
     // Game thread: sends the player's text for the panel's target. The context, game state
     // and target identity are checked again first, and the panel owns the turn before the
     // worker gets it, so an immediate acceptance finds it. Any refusal keeps the panel open
-    // with an error message, and the page keeps the draft.
+    // with an error message, and the page keeps the draft. A late transcription during a turn
+    // is the exception: it is dropped with a native notice and the panel is not written.
     bool ChatPanel::send(const std::string& argText, bool argFromVoice) {
+        if (argFromVoice) {
+            bool busy = false;
+            {
+                std::lock_guard lock(memberMutex);
+                busy = memberChat.busy();
+            }
+            // Checked before focus: refuse() would turn the turn's "sending"/"cancelling" into "error" and disable Cancel.
+            if (busy) {
+                if (memberGameState.gameLoaded() && !GameState::blockingMenuOpen()) {
+                    RE::DebugNotification("Voice transcription was not sent. Finish or cancel the current request first.", nullptr, false);
+                }
+                return false;
+            }
+        }
         if (argFromVoice && !voiceFocus()) {
             refuse("Voice input lost focus. Press again for a new recording.");
             return false;
@@ -626,17 +595,6 @@ namespace chim {
             refuse("Finishing voice input. Send again when cleanup finishes.");
             return false;
         }
-        if (argFromVoice) {
-            bool busy = false;
-            {
-                std::lock_guard lock(memberMutex);
-                busy = !memberChat.activeTurn.empty() || !memberChat.cancellingTurn.empty() || !memberChat.workerTurn.empty();
-            }
-            if (busy) {
-                refuse("Voice transcription was not sent. Finish or cancel the current request first.");
-                return false;
-            }
-        }
         std::uint32_t       rid = 0;
         std::optional<NarratorTarget> narrator;
         bool selector = false;
@@ -644,7 +602,7 @@ namespace chim {
         std::uint64_t       opened = 0;
         {
             std::lock_guard lock(memberMutex);
-            if (!memberChat.activeTurn.empty() || !memberChat.cancellingTurn.empty() || !memberChat.workerTurn.empty()) {
+            if (memberChat.busy()) {
                 // Busy: the UI disables Send, so this is a stale or repeated command.
                 return false;
             }
@@ -685,21 +643,13 @@ namespace chim {
         {
             // Owned before submission, so an immediate acceptance finds it.
             std::lock_guard lock(memberMutex);
-            memberChat.activeTurn = submission.turnId;
-            memberChat.activeText = argText;
-            memberChat.activeFromVoice = argFromVoice;
-            memberChat.activeRevision = 0;
-            memberChat.workerTurn = submission.turnId;
-            memberChat.status = "sending";
-            memberChat.message = "Sending...";
+            memberChat.beginTurn(submission.turnId, argText, argFromVoice);
         }
         const auto turnId = submission.turnId;
         if (!memberWorker->submit(std::move(submission))) {
             {
                 std::lock_guard lock(memberMutex);
-                memberChat.activeTurn.clear();
-                memberChat.activeText.clear();
-                memberChat.workerTurn.clear();
+                memberChat.withdrawTurn();
             }
             refuse("Please wait for the current request to finish.");
             return false;
@@ -709,10 +659,9 @@ namespace chim {
         return true;
     }
 
-    // Game thread: cancels the panel's live turn at once. The worker is told to cancel it on
-    // the server, the turn is cancelled locally and its voice is stopped if it is playing.
-    // The panel shows "Cancelling..." until the worker settles, or "Request cancelled." when
-    // only the playback was left.
+    // Game thread: cancels the panel's live turn at once. The model takes the turn under the
+    // lock; then the worker is told to cancel it on the server, the turn is cancelled locally
+    // and its voice is stopped if it is playing, all after the lock is released.
     void ChatPanel::cancel() {
         disarmOpenMic("cancelled");
         render();
@@ -721,43 +670,78 @@ namespace chim {
             render();
             return;
         }
-        std::string   turn;
-        std::uint64_t turnRevision = 0;
-        bool          voiced = false;
+        std::optional<ChatPanelModel::CancelledTurn> cancelled;
         {
             std::lock_guard lock(memberMutex);
-            auto&           s = memberChat;
-            if (s.activeTurn.empty() || s.status != "sending") {
-                return;
-            }
-            turn = std::move(s.activeTurn);
-            turnRevision = s.activeRevision;
-            voiced = s.voiceTurn == turn;
-            s.activeTurn.clear();
-            s.activeText.clear();
-            s.activeRevision = 0;
-            s.voiceTurn.clear();
-            s.voiceSpeaking = false;
-            if (s.workerTurn == turn) {
-                s.cancellingTurn = turn;
-                s.status = "cancelling";
-                s.message = "Cancelling...";
-            } else {
-                // The worker already settled (a voiced reply whose status poll
-                // ended first): only the local playback remained.
-                s.status = "cancelled";
-                s.message = "Request cancelled.";
-            }
+            cancelled = memberChat.cancelActiveTurn();
         }
-        memberWorker->cancel(turn);
-        if (turnRevision != 0) {
-            memberContext.cancelTurn(turnRevision, true);
+        if (!cancelled) {
+            return;
         }
-        if (voiced) {
-            memberVoice.stopTurn(turn, "cancelled");
+        memberWorker->cancel(cancelled->turnId);
+        if (cancelled->turnRevision != 0) {
+            memberContext.cancelTurn(cancelled->turnRevision, true);
         }
-        memberLog.write("chat_cancelled", "turn_id=" + turn);
+        if (cancelled->voiced) {
+            memberVoice.stopTurn(cancelled->turnId, "cancelled");
+        }
+        memberLog.write("chat_cancelled", "turn_id=" + cancelled->turnId);
         render();
+    }
+
+    // Game thread: a held or pending push-to-talk, a busy recorder or any owned turn keeps the panel.
+    bool ChatPanel::idleForMenu() {
+        if (memberVoiceHeld || memberPendingManual || (memberVoiceInput && memberVoiceInput->view().busy)) {
+            return false;
+        }
+        return voiceIdle();
+    }
+
+    // Game thread, from the page's Menu button; applyCommand() already matched the session. The panel
+    // must still be idle and in the context, load and game state it was opened in. The menu task is
+    // queued before the panel closes, so a task that cannot be queued leaves the panel open with a
+    // message (the page then re-enables the button). The task runs after close() released focus, and
+    // the menu checks the context and focus again there. Nothing is retried later.
+    void ChatPanel::openMasterMenu() {
+        if (!memberMenuOpener) {
+            refuse("The CHIM menu is unavailable.");
+            return;
+        }
+        if (!idleForMenu()) {
+            refuse("Finish or cancel the current reply or voice input before opening the menu.");
+            return;
+        }
+        std::uint64_t opened = 0;
+        std::uint32_t load = 0;
+        {
+            std::lock_guard lock(memberMutex);
+            opened = memberChat.contextRevision;
+            load = memberChat.fence.loadGeneration;
+        }
+        if (memberContext.revision() != opened || !memberContext.ready() || memberGameState.loadGeneration() != load) {
+            close("context_changed");
+            return;
+        }
+        if (!memberGameState.gameLoaded() || GameState::blockingMenuOpen()) {
+            refuse("The game is not ready.");
+            return;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        bool        queued = false;
+        if (tasks) {
+            try {
+                tasks->AddTask([opener = memberMenuOpener, opened, load]() { opener(opened, load); });
+                queued = true;
+            } catch (...) {
+                SkseTasks::reportEnqueueFailure("chat_open_menu");
+            }
+        }
+        if (!queued) {
+            memberLog.write("chat_open_menu_refused", "reason=task_not_queued");
+            refuse("CHIM could not open the menu. Try again.");
+            return;
+        }
+        close("open_menu");
     }
 
     // Game thread: one copied UI command. Deferred work runs first, so a
@@ -805,6 +789,9 @@ namespace chim {
             break;
         case ChatAction::CANCEL:
             cancel();
+            break;
+        case ChatAction::OPEN_MENU:
+            openMasterMenu();
             break;
         default:
             close("ui_close");
@@ -880,86 +867,13 @@ namespace chim {
         }
     }
 
-    // Chat worker thread: an accepted result records the server revision and the player's
-    // line; a settled result releases the worker turn and sets the panel status and message.
-    // A voiced turn that is still being spoken is left to its playback.
+    // Chat worker thread: the model applies the result under the lock (see
+    // ChatPanelModel::applyResult); a turn it no longer owns is fenced locally afterwards.
     void ChatPanel::onWorkerResult(const ChatResult& argResult) {
         std::uint64_t suppressedRevision = 0;
         {
             std::lock_guard lock(memberMutex);
-            auto&           s = memberChat;
-            const bool      owned = !s.activeTurn.empty() && s.activeTurn == argResult.turnId;
-            if (argResult.stage == ChatResult::Stage::ACCEPTED) {
-                if (!owned) {
-                    // Cancelled or closed before acceptance: also fence it locally.
-                    suppressedRevision = argResult.turnRevision;
-                } else if (s.activeRevision == 0) {
-                    s.activeRevision = argResult.turnRevision;
-                    addLine(s, false, s.playerName, s.activeText, s.activeFromVoice);
-                    s.message = "Waiting for a reply...";
-                }
-            } else {
-                if (s.workerTurn == argResult.turnId) {
-                    s.workerTurn.clear();
-                }
-                const auto& outcome = argResult.outcome;
-                const auto  detail = argResult.detail.empty() ? std::string() : " (" + argResult.detail + ")";
-                if (owned && s.voiceTurn == argResult.turnId) {
-                    // The reply is still being spoken here: only the local playback
-                    // ends this turn, so a server status cannot re-enable Send.
-                } else if (owned) {
-                    s.activeTurn.clear();
-                    s.activeText.clear();
-                    s.activeRevision = 0;
-                    s.status = "error";
-                    if (outcome == "presented" || outcome == "spoken") {
-                        s.status = "idle";
-                        s.message.clear();
-                    } else if (outcome == "not_spoken") {
-                        s.message = "The reply could not be spoken" + detail + ".";
-                    } else if (outcome == "cancelled") {
-                        s.status = "cancelled";
-                        s.message = "Request cancelled.";
-                    } else if (outcome == "refused_rate") {
-                        s.message = "Too many messages. Wait a moment and send again.";
-                    } else if (outcome == "refused_stale") {
-                        s.message = "The game changed before the message was accepted. Send again.";
-                    } else if (argResult.detail == "NARRATOR_VOICE_UNAVAILABLE") {
-                        s.message = "Narrator voice is unavailable. Explicitly disable this character's speech setting in the editor for text-only chat. Saved settings were not changed.";
-                    } else if (argResult.detail == "NARRATOR_SETTINGS_UNAVAILABLE") {
-                        s.message = "This narrator's saved model/settings are unavailable. Check the character editor.";
-                    } else if (argResult.detail == "narrator_changed" || argResult.detail == "narrator_unavailable") {
-                        s.message = "The narrator changed or was archived. Refresh the narrator selection.";
-                    } else if (argResult.detail == "NARRATION_PROGRESSIVE_UNSUPPORTED") {
-                        s.message = "This server cannot combine narration with progressive speech. Update the server before sending again.";
-                    } else if (outcome == "refused") {
-                        s.message = "The server refused the message" + detail + ".";
-                    } else if (outcome == "unreachable") {
-                        s.message = "Could not reach the CHIM server.";
-                    } else if (outcome == "timeout") {
-                        s.message = "No reply arrived in time.";
-                    } else if (argResult.detail == "NARRATION_ACTION_UNSUPPORTED") {
-                        s.message = "Text-only narration cannot yet be combined with this action offer. No reply was generated.";
-                    } else if (argResult.detail == "STRUCTURED_OUTPUT_UNSUPPORTED") {
-                        s.message = "This provider endpoint does not support text-only narration. No reply was generated.";
-                    } else if (outcome == "failed" && argResult.detail == "response_too_large") {
-                        s.message = "The server reply was too large to process.";
-                    } else if (outcome == "failed") {
-                        s.message = "No reply was generated" + detail + ".";
-                    } else if (outcome == "not_presented") {
-                        s.message = "The reply could not be shown" + detail + ".";
-                    } else {
-                        s.message = "The request ended" + detail + ".";
-                    }
-                } else if (!s.cancellingTurn.empty() && s.cancellingTurn == argResult.turnId) {
-                    s.cancellingTurn.clear();
-                    s.status = "cancelled";
-                    s.message = "Request cancelled.";
-                } else if (s.session != 0 && s.activeTurn.empty() && s.cancellingTurn.empty() && s.status == "idle") {
-                    // A previous session's request settled: the panel can send now.
-                    s.message.clear();
-                }
-            }
+            suppressedRevision = memberChat.applyResult(argResult, memberChat.session != 0);
         }
         if (suppressedRevision != 0) {
             memberContext.cancelTurn(suppressedRevision);
@@ -986,40 +900,60 @@ namespace chim {
         {
             std::lock_guard lock(memberMutex);
             auto&           s = memberChat;
-            if (s.session == 0 || s.voiceTurn != argTurnId || s.status != "sending") {
+            if (s.session == 0 || !s.startSpeaking(argTurnId)) {
                 return;
             }
-            s.message = "Speaking...";
-            s.voiceSpeaking = true;
         }
         render();
     }
 
     // Game thread: the voice of argTurnId settled. Applies only to the panel
     // session that still owns it; a closed or reopened panel is never touched.
-    void ChatPanel::voiceEnded(const std::string& argTurnId, bool argSpoken, const std::string& argReason) {
+    // An unconfirmed stop gets its own error so it is never shown as finished.
+    // A stale ending returns at the first check without allocating, so it never throws or retries.
+    // For the owner, the terminal text is built outside the lock before any state changes, so a
+    // failure there keeps the exact voice ownership and GameVoice's single retry applies the whole
+    // ending. The commit rechecks the same session and turn. After it a retry finds no voice turn
+    // and returns, so a failed render is left owed instead; the recovery step that runs the retry
+    // sends the current snapshot after it, and ownership is never restored.
+    void ChatPanel::voiceEnded(const std::string& argTurnId, VoiceEnding argEnding, const std::string& argReason) {
+        std::uint64_t session = 0;
         {
             std::lock_guard lock(memberMutex);
-            auto&           s = memberChat;
+            const auto&     s = memberChat;
             if (s.session == 0 || s.voiceTurn.empty() || s.voiceTurn != argTurnId) {
                 return;
             }
-            s.voiceTurn.clear();
-            s.voiceSpeaking = false;
-            if (s.activeTurn == argTurnId) {
-                s.activeTurn.clear();
-                s.activeText.clear();
-                s.activeRevision = 0;
-                if (argSpoken) {
-                    s.status = "idle";
-                    s.message = s.workerTurn.empty() ? std::string() : "Finishing the previous request...";
-                } else {
-                    s.status = "error";
-                    s.message = "The reply could not be spoken (" + DisplayText::copy(argReason, 40) + ").";
-                }
-            }
+            session = s.session;
         }
-        render();
+        std::string endStatus = argEnding == VoiceEnding::SPOKEN ? "idle" : "error";
+        std::string endMessage;
+        std::string finishingMessage;
+        if (argEnding == VoiceEnding::SPOKEN) {
+            finishingMessage = "Finishing the previous request...";
+        } else if (argEnding == VoiceEnding::STOP_UNCERTAIN) {
+            endMessage = "CHIM could not confirm the reply sound stopped" +
+                (argReason.empty() ? std::string() : " (" + DisplayText::copy(argReason, 40) + ")") + ".";
+        } else {
+            endMessage = "The reply could not be spoken (" + DisplayText::copy(argReason, 40) + ").";
+        }
+        {
+            std::lock_guard lock(memberMutex);
+            auto&           s = memberChat;
+            // The panel may have closed, reopened or moved on while the text was built.
+            if (s.session != session || s.voiceTurn.empty() || s.voiceTurn != argTurnId) {
+                return;
+            }
+            // The model only clears and moves from here on, which cannot throw, so the ending is committed whole.
+            s.endVoice(argTurnId, std::move(endStatus), std::move(endMessage), std::move(finishingMessage));
+        }
+        try {
+            render();
+        } catch (...) {
+            // The committed ending stays owed to the page and the status bar; GameVoice logs the failure.
+            memberRenderOwed = true;
+            throw;
+        }
     }
 
     // Game thread, from presentDialogue() after its fence, deadline and
@@ -1072,30 +1006,13 @@ namespace chim {
                 outcome.reason = "CANCELLED";
                 return outcome;
             }
-            // Full cumulative prefixes always include dialogue; an aside-only delta never relaxes the full-reply reader.
-            auto roleLine = s.lines.end();
-            if (!argSegments.empty()) {
-                if (!readNarrationDisplay(narrationDisplayJson(argSegments), argText)) {
-                    outcome.reason = "INTERNAL_ERROR";
-                    return outcome;
-                }
-                if (argContinuation) {
-                    roleLine = std::find_if(s.lines.begin(), s.lines.end(), [&](const ChatLine& line) { return line.id == s.roleLineId; });
-                    if (!argVoiced || s.activeRevision != argFences.turnRevision || s.voiceTurn != argFences.turnId
-                        || roleLine == s.lines.end() || !roleLine->npc || s.roleSpeaker != argSpeaker
-                        || argSegments.size() < roleLine->segments.size()
-                        || !std::equal(roleLine->segments.begin(), roleLine->segments.end(), argSegments.begin(), [](const DisplaySegment& a, const DisplaySegment& b) {
-                            return a.kind == b.kind && a.text == b.text;
-                        })) {
-                        outcome.reason = "CANCELLED";
-                        return outcome;
-                    }
-                }
-            } else if (argContinuation && s.roleLineId != 0) {
-                outcome.reason = "CANCELLED";
+            // The model checks the reply against the turn and transcript it owns; the claim stays native.
+            ChatLine*  roleLine = nullptr;
+            const auto refusal = s.checkReply(argFences, argSpeaker, argText, argVoiced, argContinuation, argSegments, roleLine);
+            if (refusal) {
+                outcome.reason = refusal;
                 return outcome;
             }
-            const bool updateRoleLine = roleLine != s.lines.end();
             const auto claim = argVoiced ? memberContext.claimVoicedPresentation(argFences.contextRevision, argFences.turnRevision, argContinuation)
                                          : memberContext.claimPresentation(argFences.contextRevision, argFences.turnRevision);
             switch (claim) {
@@ -1111,35 +1028,9 @@ namespace chim {
                 outcome.reason = "CANCELLED";
                 return outcome;
             }
-            if (!updateRoleLine && s.activeRevision == 0) {
-                // The reply arrived before the acceptance result.
-                addLine(s, false, s.playerName, s.activeText, s.activeFromVoice);
-            }
-            if (updateRoleLine) {
-                // Keep the stable row ID; the page's existing keyed renderer updates inert tagged spans once.
-                roleLine->text = DisplayText::copy(argText, MAX_CHAT_LINE_BYTES, true);
-                roleLine->segments = argSegments;
-            } else {
-                addLine(s, true, argSpeaker, argText);
-                s.lines.back().segments = argSegments;
-                s.roleLineId = argSegments.empty() ? 0 : s.lines.back().id;
-                s.roleSpeaker = argSegments.empty() ? std::string() : argSpeaker;
-            }
-            if (argVoiced) {
-                // The panel keeps owning the turn (Cancel stays available, Send
-                // stays off) until the local playback settles.
-                s.activeRevision = argFences.turnRevision;
-                s.voiceTurn = argFences.turnId;
-                s.voiceSpeaking = false;
-                s.status = "sending";
-                s.message = "Preparing voice...";
-            } else {
-                s.activeTurn.clear();
-                s.activeText.clear();
-                s.activeRevision = 0;
-                s.status = "idle";
-                s.message.clear();
-            }
+            // roleLine is still valid: the lock has been held since checkReply() and nothing changed lines.
+            s.recordReply(roleLine, argFences, argSpeaker, roleLine ? std::string() : DisplayText::copy(argSpeaker, MAX_CHAT_SPEAKER_BYTES, true),
+                DisplayText::copy(argText, MAX_CHAT_LINE_BYTES, true), argVoiced, argSegments);
         }
         outcome.presented = true;
         render();
@@ -1192,8 +1083,7 @@ namespace chim {
     // Game thread: panel idleness is distinct from global native output quiescence.
     bool ChatPanel::voiceIdle() {
         std::lock_guard lock(memberMutex);
-        return memberChat.session != 0 && memberChat.activeTurn.empty() && memberChat.workerTurn.empty()
-            && memberChat.cancellingTurn.empty() && memberChat.voiceTurn.empty();
+        return memberChat.session != 0 && memberChat.idle();
     }
 
     // Game thread: copy only the stored panel target; no crosshair lookup or provider choice occurs here.
@@ -1264,7 +1154,9 @@ namespace chim {
     }
 
     // Generation invalidation precedes asynchronous cleanup; context/close cancellation affects both modes.
+    // A held key keeps its latch and is marked stale, so a resent key-down cannot start a new capture.
     void ChatPanel::cancelVoiceInput() {
+        if (memberVoiceHeld) { memberVoiceStale = true; }
         disarmOpenMic("interrupted");
         memberPendingManual.reset();
         if (memberVoiceTarget && memberCaptureGeneration < MAX_CHAT_TOKEN) { ++memberCaptureGeneration; }
@@ -1367,13 +1259,32 @@ namespace chim {
 
     // A press during automatic capture discards it first, then holds one original manual intent for at most2s.
     // No automatic PCM is reused, and a key-up before cleanup can never cause a delayed recording.
+    // A key-down on a stale hold pauses AUTO and explains once that a release is needed; it never starts PTT.
     void ChatPanel::voiceKey(bool down) {
         if (!down) {
             if (memberVoiceHeld && memberVoiceInput && memberVoiceTarget && memberVoiceTarget->request.mode == VoiceInputMode::PTT) {
                 memberVoiceInput->releaseOwner(memberVoiceTarget->request);
             }
             memberVoiceHeld = false;
+            memberVoiceStale = false;
+            memberVoiceStaleNotified = false;
             memberPendingManual.reset();
+            return;
+        }
+        if (memberVoiceHeld && memberVoiceStale) {
+            cancelAutomaticInput();
+            memberOpenMic.pause();
+            if (memberVoiceStaleNotified) { return; }
+            constexpr auto STALE_HOLD_GUIDANCE = "Voice input is unavailable. Release and press again.";
+            // The panel is written only when idle; refuse() would turn an active turn's "sending" into "error".
+            if (memberOpen.load() && voiceIdle()) {
+                memberVoiceStaleNotified = true;
+                refuse(STALE_HOLD_GUIDANCE);
+            } else if (memberGameState.gameLoaded() && !GameState::blockingMenuOpen()) {
+                // A hidden or busy panel is not written; the native notice is the only visible feedback.
+                memberVoiceStaleNotified = true;
+                RE::DebugNotification(STALE_HOLD_GUIDANCE, nullptr, false);
+            }
             return;
         }
         if (memberVoiceHeld) { return; }
@@ -1509,10 +1420,17 @@ namespace chim {
         }
     }
 
-    // Game thread: the render sends the current snapshot.
+    // Game thread: the render sends the current snapshot. A failing one is owed again for the
+    // next recovery step, which runs only on a later event, and never stops the other views'
+    // deferred work that follows it.
     void ChatPanel::applyDeferredRender() {
         if (memberRenderOwed.exchange(false)) {
-            render();
+            try {
+                render();
+            } catch (...) {
+                memberRenderOwed = true;
+                memberLog.writeFailure("chat_render_deferred_error", {}, {}, std::current_exception());
+            }
         }
     }
 }

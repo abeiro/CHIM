@@ -106,7 +106,7 @@ namespace chim {
             const auto close = authority.find(']');
             host = close == std::string_view::npos ? authority : authority.substr(0, close + 1);
         } else {
-            host = authority.substr(0, authority.find(':'));
+            host = authority.substr(0, authority.find_first_of(":/")); // a base may carry a path prefix
         }
         return host == "127.0.0.1" || host == "localhost" || host == "[::1]";
     }

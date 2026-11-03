@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -33,6 +34,9 @@ namespace chim {
     // capped at half the duration so one observed check never stands for a
     // short clip (see classifyVoice).
     constexpr std::chrono::milliseconds VOICE_COMPLETION_TOLERANCE{ 150 };
+    // Upper bound on the synthesized text a job keeps; it covers the reply and
+    // progressive line limits that are validated before any job is built.
+    constexpr std::size_t MAX_VOICE_TEXT_BYTES = 2048;
 
     // "speech_" + 32 lowercase hex characters.
     bool validSpeechId(std::string_view argId);
@@ -54,6 +58,7 @@ namespace chim {
         std::uint16_t channels = 0;
         std::uint32_t sampleRate = 0;
         std::uint32_t dataBytes = 0;
+        std::uint32_t dataOffset = 0;  // first PCM byte in the validated RIFF buffer
         std::uint32_t durationMs = 0;  // rounded up
     };
 
@@ -73,7 +78,7 @@ namespace chim {
     //    is not_spoken;
     //  - after it was observed: still playing continues. Not playing any more
     //    (stopped, or a handle the engine invalidated) is spoken only when the
-    //    proven playback (first to latest check that saw it playing) plus
+    //    proven playback (device samples, or first to latest playing check) plus
     //    min(VOICE_COMPLETION_TOLERANCE, duration / 2) covers the file's
     //    duration; anything shorter
     //    is an early stop and not_spoken. A stop is never inferred from time.
@@ -86,7 +91,7 @@ namespace chim {
         bool                      pastDeadline = false;
         std::chrono::milliseconds sinceStart{ 0 };
         std::chrono::milliseconds startupLimit{ 0 };
-        std::chrono::milliseconds playedFor{ 0 };  // latest minus first check that observed playing
+        std::chrono::milliseconds playedFor{ 0 };  // proven processed duration, never elapsed startup time
         std::chrono::milliseconds duration{ 0 };   // the validated file's duration
     };
     enum class VoiceStep {
@@ -108,6 +113,20 @@ namespace chim {
         SpeechMeta                            speech;
         bool                                  progressive = false; // the owner closes the whole sequence separately
         std::chrono::steady_clock::time_point deadline;  // the turn's local deadline (generation + TTS + playback)
+        // Exact text the audio was synthesized from, copied from the validated turn; never rebuilt from the displayed prefix.
+        std::string                           spokenText;
+        // True only when every role in this audio is dialogue; mixed audio still plays but is not eligible for mouth animation.
+        bool                                  spokenAllDialogue = false;
+
+        // Request worker, before dispatch. Keeps the text only when it is non-empty and within
+        // MAX_VOICE_TEXT_BYTES; otherwise nothing is kept and the audio is marked ineligible.
+        // Text is never truncated. Returns false when the text was refused so the caller can log it.
+        bool setSpokenText(std::string argText, bool argAllDialogue) {
+            const bool fits = !argText.empty() && argText.size() <= MAX_VOICE_TEXT_BYTES;
+            spokenText = fits ? std::move(argText) : std::string();
+            spokenAllDialogue = fits && argAllDialogue;
+            return fits;
+        }
     };
 
     // Thread-safe state shared by the voice worker and the game thread. The
@@ -117,16 +136,28 @@ namespace chim {
     class VoiceTicket {
     public:
         // Creates the ticket for one accepted job; argSequence orders tickets by dispatch.
+        // argSequenceLine is set only on a sequence ending: the progressive line that was current when it ended.
         VoiceTicket(VoiceJob argJob, std::string argResourcePath, std::uint64_t argSequence = 0, std::optional<bool> argSequenceResult = std::nullopt,
-            std::shared_ptr<VoiceOutputHold> argOutputHold = {});
+            std::shared_ptr<VoiceOutputHold> argOutputHold = {}, std::shared_ptr<VoiceTicket> argSequenceLine = {});
 
         // Game thread, after Stop: only a successful, valid and non-playing acknowledgement can allow AUTO.
-        void observeOutputStop(bool argStopped, bool argValid, bool argPlaying) const noexcept {
-            if ((!argStopped || !argValid || argPlaying) && memberOutputHold) { memberOutputHold->markUncertain(); }
+        // The stop is reported as unconfirmed only when Play() was attempted and argValidBefore
+        // (the handle was valid just before Stop); a never-played or already-invalid handle only keeps the hold.
+        void observeOutputStop(bool argStopped, bool argValid, bool argPlaying, bool argValidBefore) const noexcept {
+            if (!argStopped || !argValid || argPlaying) {
+                if (memberOutputHold) { memberOutputHold->markUncertain(); }
+                if (argValidBefore && memberPlayAttempted.load()) { memberStopUncertain = true; }
+            }
         }
+        // Game thread, immediately before Play(): later stops of this ticket's handle may be reported.
+        void markPlayAttempted() const noexcept { memberPlayAttempted = true; }
+        // True once a stop of this ticket's attempted sound could not be confirmed; it never clears.
+        [[nodiscard]] bool stopUncertain() const noexcept { return memberStopUncertain.load(); }
 
         // Present only on a control-only sequence ending; it is never audio playback evidence.
         [[nodiscard]] std::optional<bool> sequenceResult() const { return memberSequenceResult; }
+        // On a sequence ending only: the current progressive line it closes, or null. Never a receipt or playback evidence.
+        [[nodiscard]] const std::shared_ptr<VoiceTicket>& sequenceLine() const { return memberSequenceLine; }
 
         // The validated job; it never changes.
         [[nodiscard]] const VoiceJob&    job() const { return memberJob; }
@@ -152,6 +183,13 @@ namespace chim {
         void                      setDuration(std::chrono::milliseconds argDuration);
         [[nodiscard]] std::chrono::milliseconds duration() const;
 
+        // Voice worker, after size, SHA-256 and WAV checks: keeps at most MAX_SPEECH_BYTES
+        // for game-thread memory playback and, for eligible dialogue, mouth animation.
+        void                      keepAudio(std::string argAudio);
+        // Game-thread start task, or the voice worker once process() returned: moves the kept
+        // bytes out (empty when none). Playback owns them until its source voice is destroyed.
+        std::string               takeAudio();
+
         // First call wins. Returns true when this call settled the ticket.
         bool finish(bool argSpoken, std::string argReason);
         // The settled state; spoken() and reason() are final once ended() is true.
@@ -167,6 +205,9 @@ namespace chim {
         const std::uint64_t       memberSequence;
         const std::optional<bool> memberSequenceResult;
         const std::shared_ptr<VoiceOutputHold> memberOutputHold;
+        const std::shared_ptr<VoiceTicket> memberSequenceLine;  // immutable; set only on a sequence ending
+        mutable std::atomic<bool> memberPlayAttempted{ false };  // set only by markPlayAttempted; not guarded by memberMutex
+        mutable std::atomic<bool> memberStopUncertain{ false };  // set only by observeOutputStop; not guarded by memberMutex
         mutable std::mutex        memberMutex;
         std::condition_variable   memberCv;
         std::string               memberCancelReason;
@@ -176,6 +217,7 @@ namespace chim {
         bool                      memberSpoken = false;
         std::string               memberReason;
         std::chrono::milliseconds memberDuration{ 0 };
+        std::string               memberAudio;  // verified WAV bytes kept until the start task; guarded by memberMutex
     };
 
     // Game-side playback, implemented by the plugin. Every method only
@@ -225,7 +267,10 @@ namespace chim {
         // calling thread (bounded).
         std::shared_ptr<VoiceTicket> dispatch(VoiceJob argJob);
         // Request worker: releases sequence ownership without reporting another speech receipt.
-        void endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceOutputHold> argOutputHold = {});
+        // argLine is the sequence's current line ticket (may be null); the game thread stops or cancels
+        // that exact line before the ending is classified, and its unconfirmed stop makes the ending uncertain.
+        void endSequence(const VoiceJob& argLast, bool argSpoken, const std::string& argReason, std::shared_ptr<VoiceTicket> argLine,
+            std::shared_ptr<VoiceOutputHold> argOutputHold = {});
 
         // Shared native output lifetime; no sound/engine reads occur through this gate.
         VoiceOutputGate& outputGate() { return memberOutputGate; }

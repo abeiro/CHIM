@@ -1,40 +1,36 @@
 # Master Menu Browser shortcut
 
-Browser opens the existing local character editor at `/characters` on an
-explicit menu action. Configure only the editor BASE in the source example's
-existing `[Connection]` section:
+Browser opens the editor page below the `[Connection]` `Url` in `chim.ini`:
 
 ```ini
-EditorUrl=http://127.0.0.1:18082
+Url=http://172.16.1.111/ChimServer/
 ```
 
-The example port is not a detected/default port. Empty or unset disables Browser.
-No editor address is inferred from WebSocket/API URLs. This batch does not edit
-installed configuration, start the editor or add a server endpoint.
+opens `http://172.16.1.111/ChimServer/editor/`; without `Url` it opens
+`http://127.0.0.1/editor/`. The page must be served by ChimServer at that path
+(the paired server change, P1b, published together with this client change);
+this batch does not edit installed configuration, start the editor or add a
+server endpoint.
 
-Accepted bases use HTTP and a host name or IPv4 address made of lower-case
-letters, digits, `.` and `-` (for example `172.16.1.111` for a separate server
-PC), or exactly `[::1]` or `[0:0:0:0:0:0:0:1]`. The scheme and host are compared
-in lower case; localhost becomes 127.0.0.1 without DNS, expanded IPv6 becomes
-[::1], and explicit port 80 is omitted. Optional port is plain decimal 1–65535
-without leading zeros. An optional path such as `/ChimServer/editor` keeps its
-case; segments use only letters, digits and `. _ ~ -`, and are never empty, `.`
-or `..`. A trailing slash is dropped. No credentials, query, fragment, escapes,
-whitespace/control characters or custom scheme. Other IPv6 addresses are
-unsupported. The address comes only from the local INI, never from the server or
-the page.
-
-```ini
-EditorUrl=http://172.16.1.111/ChimServer/editor
-```
-Normal outer INI value whitespace is trimmed by the existing config reader;
-the destination parser itself rejects whitespace. Native appends `/characters`.
+Browser follows the same rules as the WebSocket and API: `PluginConfig`
+resolves the page and `BrowserShortcut` checks it again with the shared
+`ServerUrl` parser. Only plain `http://` is opened. A blank, invalid or
+`https://` `Url`, or an older `EditorUrl` that names a different base, turns the
+whole connection off and Browser reports `invalid_url`; nothing falls back to
+another address. A matching older `EditorUrl` (the base, or the base followed by
+`/characters` or `/editor`) is accepted and still opens `<base>/editor/`.
+Any host name, IPv4 or bracketed RFC 5952 IPv6 address (such as `[fd00::20]`;
+non-canonical spellings, IPv4 tails and IPv4-mapped `::ffff:0:0/96` addresses
+are refused) is accepted, and prefix
+segments use only letters, digits, `_` and `-`, as on the server; there is no
+localhost-only rule. Host names are never resolved by the plugin; the system
+browser does that when it opens the page.
 
 JavaScript sends only `{action:"open_browser",session:N}`. It never supplies a
 URL. Native checks the current menu session, context/load and game/menu readiness
 before submitting a canonical immutable URL and correlation to BrowserShortcut.
 The public snapshot contains only a bounded state/reason, never the URL. Config
-and opener logs do not print raw addresses, including malformed credentials.
+and opener logs do not print addresses, including malformed credentials.
 
 One feature thread owns one active OS invocation and one bounded waiting slot.
 At most one explicit attempt is accepted per menu session. While Windows is busy,

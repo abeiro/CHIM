@@ -1,11 +1,12 @@
-// Native voiced replies inside the game: plays the audio files chim::VoicePlayer
-// prepared as one engine sound at the speaking actor, re-checks the fences and the
+// Native voiced replies inside the game: plays the verified PCM chim::VoicePlayer
+// prepared as one memory-backed sound at the speaking actor, re-checks the fences and the
 // target while it plays, and settles each ticket on the game thread. One instance
 // is created at plugin load and never destroyed.
 
 #pragma once
 
 #include "context.h"
+#include "features/voice/FacialAnimation.h"
 #include "features/voice/VoiceTurnOwner.h"
 #include "skyrim/GameState.h"
 #include "transport.h"
@@ -20,21 +21,31 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <xaudio2.h>
+#include <x3daudio.h>
+
+// The Windows audio headers import GDI's alias, which collides with CommonLib's GetObject.
+#ifdef GetObject
+#undef GetObject
+#endif
 
 namespace chim {
     // chim::VoicePlayer downloads and verifies the audio on its own worker and
-    // writes it to Data/Sound/CHIM4/<speech_id>.wav. Everything here runs on
-    // the game thread unless a method says otherwise: the start task builds one
-    // file-backed engine sound, places it at the target and makes it follow the
-    // target's 3D, then plays it; a state check every 50 ms while it is active
+    // retains its bytes for playback. Everything here runs on the game thread
+    // unless a method says otherwise: the start task builds one XAudio2 source
+    // voice, places it at the target and makes it follow the actor, then plays it;
+    // a state check every 50 ms while it is active
     // (scheduled by the voice worker, at most one outstanding) re-checks the
     // fences and the target and reads the handle. The handle never leaves the
-    // game thread. "spoken" is reported only after IsPlaying() was observed
-    // true, later no longer playing, with no stop of ours and with observed
-    // playback covering the file's duration (see chim::classifyVoice).
+    // game thread. "spoken" requires the audio-device sample count to cover
+    // every frame and an empty buffer queue, with no cancellation or failure.
+    // Wall time bounds startup/playback; it never stands for processed audio.
+    // Optional mouth animation (FacialAnimation) follows the same line: it is
+    // prepared only for all-dialogue audio, never changes the audio or its
+    // receipt, and is ended whenever this line leaves the active slot.
     class GameVoice {
     public:
-        // Where VoicePlayer writes the audio files and the engine resource path that names them.
+        // Existing VoicePlayer cache location and identifier; playback uses verified memory.
         static constexpr auto VOICE_CACHE_DIR = "Data/Sound/CHIM4";
         static constexpr auto VOICE_RESOURCE_PREFIX = "Sound\\CHIM4\\";
 
@@ -64,7 +75,7 @@ namespace chim {
         // Missing output lifecycle or uncertain cleanup keeps AUTO unavailable.
         bool captureOutputReliable() const { return memberPlayer && memberPlayer->outputGate().reliable(); }
 
-        // Game thread: one state check of the active voice. Never waits.
+        // Game thread: one state check; terminal cleanup synchronizes with the audio reader.
         void step();
 
         // Game thread: a menu that closes the chat panel also stops any voice,
@@ -79,8 +90,40 @@ namespace chim {
         void applyDeferredEnds();
 
     private:
-        // Game thread: check the engine's stop result before releasing this handle's capture reservation.
-        static void stopHandle(RE::BSSoundHandle& argHandle, const std::shared_ptr<VoiceTicket>& argTicket);
+        // One source voice and its immutable verified WAV. The audio callback only records
+        // errors; all creation, observations, positioning and destruction use the game thread.
+        struct Playback final : IXAudio2VoiceCallback {
+            explicit Playback(std::string argBytes);
+            ~Playback();
+            Playback(const Playback&) = delete;
+            Playback& operator=(const Playback&) = delete;
+            // DestroyVoice synchronizes with audio processing before bytes/callback can die.
+            void destroy() noexcept;
+            // Processing passes require no game work; callbacks never call game APIs or log.
+            void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32) noexcept override {}
+            // The game-thread poll observes progress directly.
+            void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() noexcept override {}
+            // Completion uses the retained frame count, not an event delivered on another thread.
+            void STDMETHODCALLTYPE OnStreamEnd() noexcept override {}
+            // Submission ownership already retains the buffer.
+            void STDMETHODCALLTYPE OnBufferStart(void*) noexcept override {}
+            // The source retains bytes until its synchronized destruction.
+            void STDMETHODCALLTYPE OnBufferEnd(void*) noexcept override {}
+            // Speech never loops.
+            void STDMETHODCALLTYPE OnLoopEnd(void*) noexcept override {}
+            // Defer failure settlement to the game thread without logging or taking a lock.
+            void STDMETHODCALLTYPE OnVoiceError(void*, HRESULT argError) noexcept override { error = argError; }
+            std::string bytes;
+            WavInfo format;
+            IXAudio2SourceVoice* source = nullptr;
+            std::atomic<HRESULT> error{ S_OK };
+        };
+        static void stopHandle(Playback& argHandle, const std::shared_ptr<VoiceTicket>& argTicket) noexcept;
+
+        // Lazily creates the process-lifetime Windows audio endpoint, with no resource-file lookup.
+        HRESULT prepareAudio();
+        // Positions mono speech from the current actor and player, without a new update worker.
+        HRESULT positionAudio(Playback& argPlayback, RE::Actor& argActor);
 
         // Schedules game-thread work only; never waits.
         class Engine final : public VoiceEngine {
@@ -106,12 +149,13 @@ namespace chim {
         // The one sound being played and what the state checks observed of it.
         struct ActiveVoice {
             std::shared_ptr<VoiceTicket>          ticket;
-            RE::BSSoundHandle                     handle;
+            std::unique_ptr<Playback>             handle;
             std::chrono::steady_clock::time_point started;
-            // First and latest check that observed IsPlaying(); a delayed start is
-            // never counted as playback.
-            std::chrono::steady_clock::time_point firstPlaying{};
-            std::chrono::steady_clock::time_point lastPlaying{};
+            // True once destruction ran or playback ended on its own, so a cleanup that runs
+            // again after a later step threw never stops this handle a second time.
+            bool                                  stopped = false;
+            // The BFA line of this voice; empty when none was accepted. Ended once with the voice.
+            FacialLine                            facial{};
         };
 
         // Ended tickets kept while their game-thread task could not be queued.
@@ -127,6 +171,10 @@ namespace chim {
         // Game thread: settles and releases the active voice, stopping its handle.
         void endActive(const char* argReason);
 
+        // Game thread, from a state check that still sees the voice playing: drives the BFA clock
+        // from the observed playback and logs newly observed BFA events. Never affects the audio.
+        void followFacial(ActiveVoice& argVoice, double argPlayedSeconds) noexcept;
+
         // Game thread: the start task of one ticket.
         void startTicket(const std::shared_ptr<VoiceTicket>& argTicket);
 
@@ -136,6 +184,20 @@ namespace chim {
         // Any thread: keeps an ended ticket for applyDeferredEnds().
         void deferEnd(const std::shared_ptr<VoiceTicket>& argTicket);
 
+        // Any thread: stores argTicket in the bounded ending list, dropping the oldest when it is
+        // full. argRetried marks an ending whose settlement already failed once. True when one was dropped.
+        bool keepEnd(const std::shared_ptr<VoiceTicket>& argTicket, bool argRetried);
+
+        // Game thread, inside the catch of a start or state-check task: settles argTicket as
+        // playback_failed and, only while it is still the active voice, stops its handle and
+        // releases its voice turn. argTicket may be null when no voice was active.
+        void failVoiceTask(const char* argEvent, const std::shared_ptr<VoiceTicket>& argTicket) noexcept;
+
+        // Game thread, inside the catch after settling an ending threw: keeps the exact ticket
+        // for one retry in the next applyDeferredEnds(). When argRetried (that retry also threw),
+        // the ending is given up: only the capture hold is marked uncertain and it is logged once.
+        void retryEnd(const std::shared_ptr<VoiceTicket>& argTicket, bool argRetried) noexcept;
+
         GameState&                 memberState;
         GameContext&               memberContext;
         Log&                       memberLog;
@@ -143,6 +205,10 @@ namespace chim {
         VoiceTurnOwner*            memberTurnOwner = nullptr;  // bound once at plugin load
         VoicePlayer*               memberPlayer = nullptr;     // set once at plugin load; null without requests
         Engine                     memberEngine{ *this };
+        IXAudio2*                  memberAudio = nullptr;
+        IXAudio2MasteringVoice*     memberMaster = nullptr;
+        X3DAUDIO_HANDLE            memberSpatial{};
+        std::uint32_t              memberChannels = 0;
         std::optional<ActiveVoice> memberActiveVoice;  // game thread only
         std::atomic<bool>          memberPollQueued{ false };
 
@@ -152,6 +218,7 @@ namespace chim {
         // Guarded by memberDeferredMutex; drained by applyDeferredEnds().
         std::mutex                                                     memberDeferredMutex;
         std::array<std::shared_ptr<VoiceTicket>, MAX_DEFERRED_VOICE_ENDS> memberDeferredEnds;
+        std::array<bool, MAX_DEFERRED_VOICE_ENDS>                      memberDeferredRetried{};  // same index as memberDeferredEnds
         std::size_t                                                    memberDeferredCount = 0;
         std::atomic<bool>                                              memberEndsDeferred{ false };
     };

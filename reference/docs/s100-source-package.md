@@ -2,6 +2,8 @@
 
 Follow-up: [S101 compiler and Wait qualification](s101-papyrus-wait-qualification.md) records the later successful isolated scratch compilation, required assembler and remaining alias/authoring gate. Inventory and validation statements below describe S100.
 
+Later MCM authoring: [CHIM SkyUI settings](skyui-mcm.md) adds the first authoritative `plugin/CHIM.esp`, one authored PSC and its isolated compiled PEX. Package schema `/2` keeps the plugin-free path and admits the two exact MCM config files only together with both reviewed optional components. This does not qualify S101's separate gameplay-package or Wait ownership work.
+
 ## Authoring inventory — 24 October 2026
 
 At the start of S100, CHIM_4 had C++ in `src/` and maintained Prisma assets plus the intentional `chim.ini` template in `Data/`, with no authored `.psc`, compiled `.pex`, ESP, compiler wrapper, or package target. The workflow below now stages the current client. No empty ESP or example gameplay script is introduced to manufacture a pipeline demonstration.

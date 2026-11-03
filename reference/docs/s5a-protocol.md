@@ -40,7 +40,8 @@ No other kinds, commands, callback URLs or mutating actions exist.
 3. The client receives the unchanged relay wrapper
    `{"type":"notification","data":{"event":"request.ready","probe_id":"...","request_id":"..."}}`.
 4. The client fetches `GET {ApiBase}/api/v1/requests/{request_id}`. ApiBase comes only from local
-   configuration (`ApiUrl`, or derived from the WebSocket URL's host and port).
+   configuration: the `[Connection]` `Url` base (for an older `ws://.../ws` Url, the same host, port and
+   prefix). `/api/v1/...` routes are joined once below any prefix.
 5. `diagnostic.result`: the client logs `result_received request_id=... kind=diagnostic.result payload=...`.
 6. `game.player_location`: the client copies its load context (generation and loaded flag) when
    `request.ready` arrives, before the fetch. If `client_id` equals the current connection's

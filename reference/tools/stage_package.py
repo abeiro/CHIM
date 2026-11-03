@@ -287,10 +287,29 @@ class Package:
         if toolchain.get("vcpkg_manifest_sha256") != self.digest(self.blob("vcpkg.json")):
             raise ValueError("DLL source/toolchain input hashes are missing or changed")
         spec = json.loads(self.blob("packaging/assets.json"))
-        if not isinstance(spec, dict) or set(spec) != {"schema", "assets", "scripts", "plugin"} or spec["schema"] != "chim.package_assets/1":
+        if not isinstance(spec, dict) or spec.get("schema") not in {"chim.package_assets/1", "chim.package_assets/2"}:
             raise ValueError("unsupported package asset declaration")
+        expected_fields = {"schema", "assets", "scripts", "plugin"}
+        if spec["schema"] == "chim.package_assets/2":
+            expected_fields.add("mcm_assets")
+        if set(spec) != expected_fields:
+            raise ValueError("package asset declaration has unknown or missing fields")
         if not isinstance(spec["assets"], list) or not isinstance(spec["scripts"], list) or spec["plugin"] not in {None, "plugin/CHIM.esp"}:
             raise ValueError("asset/script lists and authoritative plugin declaration are malformed")
+        mcm_assets = spec.get("mcm_assets", [])
+        expected_mcm = {"Data/MCM/Config/CHIM/config.json", "Data/MCM/Config/CHIM/settings.ini"}
+        if mcm_assets and (not isinstance(mcm_assets, list) or len(mcm_assets) != 2 or set(mcm_assets) != expected_mcm
+            or spec["plugin"] != "plugin/CHIM.esp" or spec["scripts"] != ["papyrus/Source/CHIM_MCMConfig.psc"]):
+            raise ValueError("CHIM MCM assets require the exact menu, script and authored plugin")
+        if spec["schema"] == "chim.package_assets/2" and not mcm_assets:
+            raise ValueError("CHIM MCM asset declaration is missing")
+        if mcm_assets:
+            config = json.loads(self.blob("Data/MCM/Config/CHIM/config.json"))
+            if not isinstance(config, dict) or config.get("modName") != "CHIM":
+                raise ValueError("CHIM MCM modName must match CHIM.esp")
+            self.blob("Data/MCM/Config/CHIM/settings.ini")
+            if args.with_scripts != args.with_plugin:
+                raise ValueError("CHIM MCM script and plugin must be requested together")
         for name in spec["scripts"]:
             item = self.relative_name(name)
             if item.parent.as_posix() != "papyrus/Source" or not re.fullmatch(r"CHIM_[A-Za-z0-9_]+\.psc", item.name):
@@ -307,6 +326,11 @@ class Package:
             payloads.append((name, self.blob(name), "git:" + name, template))
         states, optional, provenance = self.optional(spec, args)
         payloads += optional
+        if mcm_assets:
+            states["mcm"] = "not_requested"
+            if args.with_scripts and args.with_plugin:
+                payloads.extend((name, self.blob(name), "git:" + name, False) for name in mcm_assets)
+                states["mcm"] = "verified_receipt_only"
         payloads.sort(key=lambda row: row[0])
         if len({row[0].casefold() for row in payloads}) != len(payloads):
             raise ValueError("case-insensitive filename collision in package")

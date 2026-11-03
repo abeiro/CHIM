@@ -97,10 +97,15 @@ namespace chim {
         SnapshotOutcome captureDialogue(const TurnFences& argFences, std::uint32_t argRid);
 
         // Game thread. Final guard, then presentation: the fences, the deadline and
-        // the target's provenance, cell and distance are re-checked before the
+        // the target's availability, distance and provenance are re-checked before the
         // presentation claim (see the definition for the claim's cut-off).
         PresentOutcome presentDialogue(const TurnFences& argFences, std::uint32_t argRid, const ReferenceProvenance& argExpected,
             const std::string& argSpeaker, const std::string& argText, std::chrono::steady_clock::time_point argDeadline, bool argVoiced, bool argContinuation, const std::vector<DisplaySegment>& argSegments);
+
+        // Game thread, run as presentNarratorTurn()'s task: re-checks the instance, load state,
+        // menus, context, deadline and panel ownership, then begins the turn and shows it in its panel.
+        PresentOutcome presentNarratorText(const TurnFences& argFences, const NarratorTarget& argTarget, const std::string& argSpeaker,
+            const std::string& argText, std::chrono::steady_clock::time_point argDeadline);
 
         // Runs presentDialogue() in one bounded game-thread task and maps the task status to an
         // outcome. A task that started but did not finish is reported as unknown, never as

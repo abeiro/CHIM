@@ -253,6 +253,24 @@ namespace chim {
             }
             return true;
         }
+
+        // The discover request with lower-cased plugin names, or null when the actors are not
+        // 1 to 32 objects with a string plugin. Built the same way for the body and its acknowledgement.
+        json discoverRequest(const NpcDiscovery& argDiscovery) {
+            auto actors = parseBoundedJson(argDiscovery.actors);
+            if (!actors.is_array() || actors.empty() || actors.size() > 32) {
+                return nullptr;
+            }
+            for (auto& actor : actors) {
+                if (!actor.is_object() || !actor.contains("plugin") || !actor["plugin"].is_string()) {
+                    return nullptr;
+                }
+                actor["plugin"] = asciiLower(actor["plugin"].get<std::string>());
+            }
+            return {{"request_id", argDiscovery.requestId}, {"game_instance_id", argDiscovery.instanceId},
+                {"client_id", argDiscovery.clientId}, {"context_revision", argDiscovery.contextRevision}, {"load_generation", argDiscovery.loadGeneration},
+                {"operation", "discover"}, {"actors", actors}};
+        }
     }
 
     // Strict serialization validates UTF-8 before counting its leading bytes; no replacement or trimming.
@@ -443,6 +461,63 @@ namespace chim {
         result.state = NpcDetailsState::READY;
         result.details = std::move(details);
         return result;
+    }
+
+    // Serialized once by the caller, so a retry re-sends these exact bytes.
+    std::string NpcDetailsMessages::discoverBody(const NpcDiscovery& argDiscovery) {
+        const auto request = discoverRequest(argDiscovery);
+        return request.is_null() ? std::string() : dumpJson(request);
+    }
+
+    // Compares against the request rebuilt from the same input, not a re-read of the sent text.
+    // Each answered actor must match a sent rid, plugin and local form ID once; an approved actor
+    // must be approved with an automatic or always_enabled preference, any other must be excluded.
+    std::optional<std::vector<std::string>> NpcDetailsMessages::readDiscoverAck(const NpcDiscovery& argDiscovery, const std::string& argAck) {
+        const auto request = discoverRequest(argDiscovery);
+        const auto ack = parseBoundedJson(argAck);
+        if (request.is_null()) {
+            return std::nullopt;
+        }
+        const auto& actors = request["actors"];
+        if (!ack.is_object() || !ack.contains("actors") || !ack["actors"].is_array() || ack["actors"].size() != actors.size()) {
+            return std::nullopt;
+        }
+        for (const auto* key : {"request_id", "game_instance_id", "client_id", "context_revision", "load_generation"}) {
+            if (!ack.contains(key) || ack[key] != request[key]) {
+                return std::nullopt;
+            }
+        }
+        std::vector<std::string> seen;
+        std::vector<std::string> approved;
+        for (const auto& actor : ack["actors"]) {
+            if (!actor.is_object() || !actor.contains("approved") || !actor["approved"].is_boolean()
+                || !actor.contains("rid") || !actor["rid"].is_string()) {
+                return std::nullopt;
+            }
+            if (!actor.contains("revision") || !actor["revision"].is_number_unsigned() || actor["revision"].get<std::uint64_t>() == 0
+                || !actor.contains("preference") || !actor.contains("reason")
+                || (actor["approved"].get<bool>() && (actor["reason"] != "approved"
+                    || (actor["preference"] != "automatic" && actor["preference"] != "always_enabled")))
+                || (!actor["approved"].get<bool>() && (actor["reason"] != "excluded" || actor["preference"] != "excluded"))) {
+                return std::nullopt;
+            }
+            const auto rid = actor["rid"].get<std::string>();
+            if (std::find(seen.begin(), seen.end(), rid) != seen.end()) {
+                return std::nullopt;
+            }
+            const auto match = std::find_if(actors.begin(), actors.end(), [&](const json& sent) {
+                return sent["rid"] == actor["rid"] && actor.contains("plugin") && sent["plugin"] == actor["plugin"]
+                    && actor.contains("local_form_id") && sent["local_form_id"] == actor["local_form_id"];
+            });
+            if (match == actors.end()) {
+                return std::nullopt;
+            }
+            seen.push_back(rid);
+            if (actor["approved"].get<bool>()) {
+                approved.push_back(rid);
+            }
+        }
+        return approved;
     }
 
     // The names the page and log use.
