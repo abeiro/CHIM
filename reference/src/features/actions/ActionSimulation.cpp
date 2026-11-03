@@ -99,7 +99,8 @@ namespace chim {
         if (argHttpBase.compare(0, scheme.size(), scheme) != 0) {
             return false;
         }
-        const std::string_view authority = std::string_view(argHttpBase).substr(scheme.size());
+        const std::string_view rest = std::string_view(argHttpBase).substr(scheme.size());
+        const std::string_view authority = rest.substr(0, rest.find('/'));
         std::string_view       host;
         if (!authority.empty() && authority.front() == '[') {
             const auto close = authority.find(']');

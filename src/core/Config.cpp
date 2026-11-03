@@ -1,0 +1,158 @@
+// Reads chim.ini. A small line reader is used instead of the Windows profile API, so relative
+// paths resolve against the game folder and no Windows header is needed here.
+
+#include "core/Config.h"
+
+#include <spdlog/fmt/ranges.h>
+
+#include <algorithm>
+#include <cctype>
+#include <fstream>
+
+namespace chim {
+    Config& Config::get() {
+        // Function-local static: created on first use, before any worker thread exists.
+        static Config instance;
+        return instance;
+    }
+
+    void Config::load(const std::filesystem::path& argPath) {
+        // Reads "key=value" lines; ";" and "#" start comments and "[name]" opens a section.
+        std::ifstream file(argPath);
+        if (!file) {
+            spdlog::warn("config_default reason=file_not_found path={}", argPath.string());
+            get().socketUrl = socketUrlFrom(get().apiUrl);
+            return;
+        }
+
+        auto&       config = get();
+        std::string section;
+        std::string line;
+        while (std::getline(file, line)) {
+            line = trim(line);
+            if (line.empty() || line.front() == ';' || line.front() == '#') {
+                continue;
+            }
+            if (line.front() == '[' && line.back() == ']') {
+                section = lower(trim(line.substr(1, line.size() - 2)));
+                continue;
+            }
+            const auto separator = line.find('=');
+            if (separator == std::string::npos) {
+                continue;
+            }
+            const auto key = lower(trim(line.substr(0, separator)));
+            const auto value = trim(line.substr(separator + 1));
+            if (section == "connection" && key == "apiurl") {
+                config.apiUrl = value;
+            } else if (section == "connection" && key == "socketurl") {
+                config.socketUrl = value;
+            } else if (section == "npcs" && key == "actorkeywords") {
+                config.npcKeywords = list(value);
+            } else if (section == "npcs" && key == "races") {
+                config.npcRaces = list(value);
+            } else if (section == "context" && key == "listendistance") {
+                number(key, value, 1.0f, 100000.0f, config.listenDistance);
+            } else if (section == "audio" && key == "volume") {
+                number(key, value, 0.0f, 500.0f, config.audio.volume);
+            } else if (section == "audio" && key == "headvoicevolume") {
+                number(key, value, 0.0f, 500.0f, config.audio.headVoiceVolume);
+            } else if (section == "audio" && key == "spatial") {
+                config.audio.spatial = flag(value);
+            } else if (section == "audio" && key == "cameraheading") {
+                config.audio.cameraHeading = flag(value);
+            } else if (section == "audio" && key == "invertheading") {
+                config.audio.invertHeading = flag(value);
+            } else if (section == "audio" && key == "distancescaler") {
+                number(key, value, 0.0f, 100.0f, config.audio.distanceScaler);
+            } else if (section == "audio" && key == "pausewithmenus") {
+                config.audio.pauseWithMenus = flag(value);
+            } else if (section == "audio" && key == "preclip") {
+                number(key, value, 0.0f, 2.0f, config.audio.preClip);
+            } else if (section == "audio" && key == "postclip") {
+                number(key, value, 0.0f, 2.0f, config.audio.postClip);
+            } else if (section == "npcs" && key == "activatekey") {
+                number(key, value, 0.0f, 255.0f, config.npcActivateKey);
+            } else if (section == "chat" && key == "togglekey") {
+                number(key, value, 0.0f, 255.0f, config.chatToggleKey);
+            } else if (section == "lipsync" && key == "resolution") {
+                number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
+            } else if (section == "lipsync" && key == "intensity") {
+                number(key, value, 0.0f, 5.0f, config.lipSync.intensity);
+            } else if (section == "lipsync" && key == "betterfacialanimations") {
+                config.lipSync.betterFacialAnimations = flag(value);
+            }
+        }
+        if (config.socketUrl.empty()) {
+            config.socketUrl = socketUrlFrom(config.apiUrl);
+        }
+        spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} listen_distance={}", argPath.string(), config.apiUrl, config.socketUrl,
+            fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.listenDistance);
+        spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
+                     "pre_clip={} post_clip={} lip_resolution_us={} lip_intensity={}",
+            config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
+            config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip, config.lipSync.resolutionMicroseconds,
+            config.lipSync.intensity);
+    }
+
+    void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {
+        // A value that is not a number, or is outside [argMin, argMax], keeps the default and is logged.
+        try {
+            const auto parsed = std::stof(argValue);
+            if (parsed >= argMin && parsed <= argMax) {
+                argTarget = parsed;
+                return;
+            }
+        } catch (const std::exception&) {
+        }
+        spdlog::warn("config_ignored key={} value={} allowed={}..{}", argKey, argValue, argMin, argMax);
+    }
+
+    std::string Config::socketUrlFrom(std::string argApiUrl) {
+        // Trailing slashes and an /api/v1 suffix are dropped before /ws is added.
+        while (!argApiUrl.empty() && argApiUrl.back() == '/') {
+            argApiUrl.pop_back();
+        }
+        constexpr std::string_view apiSuffix = "/api/v1";
+        if (argApiUrl.ends_with(apiSuffix)) {
+            argApiUrl.resize(argApiUrl.size() - apiSuffix.size());
+        }
+        return argApiUrl + "/ws";
+    }
+
+    bool Config::flag(const std::string& argValue) {
+        // 1, true, yes and on (any case) are true; everything else is false.
+        const auto text = lower(argValue);
+        return text == "1" || text == "true" || text == "yes" || text == "on";
+    }
+
+    std::string Config::trim(const std::string& argText) {
+        // Only ASCII whitespace is trimmed; the file is expected to be plain ASCII or UTF-8.
+        const auto first = argText.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) {
+            return {};
+        }
+        const auto last = argText.find_last_not_of(" \t\r\n");
+        return argText.substr(first, last - first + 1);
+    }
+
+    std::vector<std::string> Config::list(const std::string& argText) {
+        // Splits on commas, trims each item and drops empty ones, so "a, b,," gives {"a", "b"}.
+        std::vector<std::string> items;
+        std::size_t              start = 0;
+        while (start <= argText.size()) {
+            const auto end = (std::min)(argText.find(',', start), argText.size());
+            if (auto item = trim(argText.substr(start, end - start)); !item.empty()) {
+                items.push_back(std::move(item));
+            }
+            start = end + 1;
+        }
+        return items;
+    }
+
+    std::string Config::lower(std::string argText) {
+        // unsigned char cast avoids undefined behaviour for bytes above 127.
+        std::transform(argText.begin(), argText.end(), argText.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+        return argText;
+    }
+}

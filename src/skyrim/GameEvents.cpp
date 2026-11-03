@@ -1,170 +1,237 @@
-// Skyrim game events, context updates and the recovery step (see GameEvents.h).
+// Game event routing. See GameEvents.h.
 
 #include "skyrim/GameEvents.h"
 
-#include <string>
-#include <string_view>
+#include "core/AgentRegistry.h"
+#include "core/Config.h"
+#include "features/context/ActionEvents.h"
+#include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DialogueResults.h"
+#include "features/npcs/NpcRegistration.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/rpc/RpcDispatcher.h"
+#include "features/saves/SaveState.h"
+#include "features/speech/SpeakerManager.h"
+#include "skyrim/MissingEvents.h"
+#include "ui/ChatView.h"
 
 namespace chim {
-    GameEvents* GameEvents::memberInstance = nullptr;
-
-    // Called once, after the game voice, chat panel and master menu exist and before the
-    // SKSE listener is registered or any worker starts, so later readers see the pointer.
-    GameEvents::GameEvents(GameState& argGameState, GameContext& argContext, ChatPanel& argChatPanel, MasterMenu& argMenu, GameVoice& argVoice, StatusBar& argStatusBar,
-        MiniHud& argMiniHud, Log& argLog, std::uint32_t argChatKey, std::uint32_t argMenuKey) :
-        memberGameState(argGameState), memberContext(argContext), memberChatPanel(argChatPanel), memberMenu(argMenu), memberVoice(argVoice),
-        memberStatusBar(argStatusBar), memberMiniHud(argMiniHud), memberLog(argLog), memberChatKey(argChatKey), memberMenuKey(argMenuKey) {
-        memberInstance = this;
+    bool GameEvents::start() {
+        // SKSE delivers its lifecycle messages to this listener on the game's main thread.
+        const auto* messaging = SKSE::GetMessagingInterface();
+        if (!messaging || !messaging->RegisterListener(onSkseMessage)) {
+            spdlog::error("game_events_disabled reason=no_messaging_interface");
+            return false;
+        }
+        return true;
     }
 
-    // Forwards to the instance; SKSE only delivers messages after the listener was
-    // registered, which happens after the instance exists.
-    void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMsg) {
-        if (memberInstance && argMsg) {
-            memberInstance->handleMessage(*argMsg);
+    void GameEvents::onServerConnected() {
+        // TESDataHandler is engine data, so the manifest is built on the game thread. NPCs are
+        // resent in the same task, after the manifest, so the server knows the load order first.
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::error("plugin_manifest_skipped reason=no_task_interface");
+            return;
+        }
+        tasks->AddTask([]() {
+            ReferenceResolver::sendPluginManifestIfDataLoaded();
+            NpcRegistration::sendUnfinished();
+        });
+    }
+
+    void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
+        // Messages are already logged by ServerSocket. Three shapes arrive: {"type":"message_available"}
+        // announces a queued message (AI dialogue) to fetch, {"type":"rpc.request"} is a game call the
+        // server waits on, and {"type":"notification","data":{"type":...}} carries a result; each data
+        // type is routed here. Handlers that touch the game must go through SKSE::GetTaskInterface()->AddTask.
+        if (argMessage.value("type", nlohmann::json()) == "message_available") {
+            DialogueResults::onMessageAvailable(argMessage);
+            return;
+        }
+        if (argMessage.value("type", nlohmann::json()) == RpcDispatcher::REQUEST_TYPE) {
+            RpcDispatcher::get().onRequest(argMessage);
+            return;
+        }
+        const auto data = argMessage.find("data");
+        if (argMessage.value("type", nlohmann::json()) != "notification" || data == argMessage.end() || !data->is_object()) {
+            return;
+        }
+        const auto type = data->value("type", nlohmann::json());
+        if (type == "npc.add.result") {
+            NpcRegistration::onResult(*data);
         }
     }
 
-    // Any thread. The context calls one listener only, so this passes each change on to
-    // every view instead of letting one registration replace the other.
-    void GameEvents::onContextChanged() {
-        if (memberInstance) {
-            memberInstance->memberChatPanel.onContextChanged();
-            memberInstance->memberMenu.onContextChanged();
-            memberInstance->memberStatusBar.onContextChanged();
-            memberInstance->memberMiniHud.onContextChanged();
+    void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMessage) {
+        // The plugin manifest is sent when the load order is known and again for every new game or
+        // loaded save, so a restarted server learns it before the session sends any rid. Known NPCs
+        // are forgotten before each game starts, and the actors already loaded are scanned after it.
+        if (!argMessage) {
+            return;
+        }
+        switch (argMessage->type) {
+            case SKSE::MessagingInterface::kDataLoaded:
+                spdlog::info("game_data_loaded");
+                registerScriptEvents();
+                ChatView::init(static_cast<std::uint32_t>(Config::get().chatToggleKey), DialogueRequests::sendPlayerLine, DialogueRequests::describeTarget,
+                    DialogueRequests::cancelReplies);
+                ReferenceResolver::sendPluginManifest();
+                break;
+            case SKSE::MessagingInterface::kPreLoadGame:
+                AgentRegistry::get().clear();
+                // The server cancels pending dialogue on load; lines of the old game are not spoken.
+                SpeakerManager::get().stopAll();
+                break;
+            case SKSE::MessagingInterface::kNewGame:
+                // The save timeline message goes first, so every later request belongs to this game.
+                AgentRegistry::get().clear();
+                SpeakerManager::get().stopAll();
+                SaveState::onNewGame();
+                ReferenceResolver::sendPluginManifest();
+                NpcRegistration::sendUnfinished();
+                break;
+            case SKSE::MessagingInterface::kPostLoadGame:
+                // data is true when the save loaded; after a failed load the game state is unchanged.
+                if (!argMessage->data) {
+                    spdlog::warn("game_load_failed");
+                    break;
+                }
+                SaveState::onGameLoaded();
+                ReferenceResolver::sendPluginManifest();
+                NpcRegistration::sendUnfinished();
+                NpcRegistration::scanLoadedActors();
+                break;
+            default:
+                break;
         }
     }
 
-    // Forwards to the instance; nothing is owed before it exists.
-    void GameEvents::runDeferredGameWork() {
-        if (memberInstance) {
-            memberInstance->applyDeferredWork();
+    void GameEvents::registerScriptEvents() {
+        // Every script event the plugin listens to is added here, one line each.
+        if (!RE::ScriptEventSourceHolder::GetSingleton()) {
+            spdlog::error("script_events_disabled reason=no_event_source_holder");
+            return;
         }
-    }
 
-    // A changed or forced context records a new revision, then wakes the publisher,
-    // closes a stale chat panel and stops a reply that is being spoken.
-    void GameEvents::updateContext(const char* argReason, bool argForce) {
-        const bool ready = memberGameState.contextReady();
-        if (argForce || ready != memberContext.ready()) {
-            memberContext.change(ready, memberGameState.loadGeneration(), argReason);
-            memberLog.write("context_changed", "context_revision=" + std::to_string(memberContext.revision()) + " state=" + (ready ? "ready" : "not_ready") +
-                                               " reason=" + argReason + " load_generation=" + std::to_string(memberGameState.loadGeneration()));
-            if (memberPublisher) {
-                memberPublisher->wake();
+        // A reference's 3D was loaded: if it is an actor, it may be an NPC the player is meeting.
+        listen<RE::TESObjectLoadedEvent>([](const RE::TESObjectLoadedEvent& argEvent) {
+            if (argEvent.loaded) {
+                NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(argEvent.formID));
             }
-            // A changed context closes the chat panel and the menu before anything stale is shown.
-            memberChatPanel.checkContext();
-            memberMenu.checkContext();
-            // ...and stops a reply that is being spoken.
-            memberVoice.step();
-        }
-    }
+        });
 
-    // Menu events are frequent game-thread callbacks, so earlier work that could not be
-    // queued is applied here at the latest, before this menu change is handled.
-    RE::BSEventNotifyControl GameEvents::MenuSink::ProcessEvent(const RE::MenuOpenCloseEvent* argEvent, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) {
-        if (!argEvent) {
-            return RE::BSEventNotifyControl::kContinue;
-        }
-        memberOwner.applyDeferredWork();
-        const char*            raw = argEvent->menuName.c_str();
-        const std::string_view name = raw ? raw : "";
-        if (name == RE::MainMenu::MENU_NAME) {
-            memberOwner.memberGameState.setMainMenuOpen(argEvent->opening);
-            memberOwner.updateContext("main_menu", argEvent->opening);
-        } else if (name == RE::LoadingMenu::MENU_NAME) {
-            memberOwner.memberGameState.setLoadingMenuOpen(argEvent->opening);
-            // Opening invalidates at once; closing starts a new revision for the new area.
-            memberOwner.updateContext(argEvent->opening ? "loading" : "loaded", true);
-        }
-        memberOwner.memberChatPanel.onMenu(name, argEvent->opening);
-        memberOwner.memberMenu.onMenu(name, argEvent->opening);
-        memberOwner.memberVoice.onMenu(name, argEvent->opening);
-        memberOwner.memberStatusBar.onMenu(name, argEvent->opening);
-        memberOwner.memberMiniHud.onMenu(name, argEvent->opening);
-        return RE::BSEventNotifyControl::kContinue;
-    }
-
-    // Only a cell entry by the player that the load state accepts as a new cell counts.
-    RE::BSEventNotifyControl GameEvents::PlayerCellSink::ProcessEvent(const RE::BGSActorCellEvent* argEvent, RE::BSTEventSource<RE::BGSActorCellEvent>*) {
-        if (argEvent && argEvent->flags.get() == RE::BGSActorCellEvent::CellFlag::kEnter && memberOwner.memberGameState.enterCell(argEvent->cellID)) {
-            if (memberOwner.memberContext.ready()) {
-                memberOwner.updateContext("cell_changed", true);
+        // The player moved into another named location.
+        listen<RE::TESActorLocationChangeEvent>([](const RE::TESActorLocationChangeEvent& argEvent) {
+            if (argEvent.actor && argEvent.actor->IsPlayerRef()) {
+                ContextEvents::onPlayerLocationChanged(argEvent.newLoc);
             }
-        }
-        return RE::BSEventNotifyControl::kContinue;
-    }
+        });
 
-    // DataLoaded arrives once, so each sink is registered at most once. A missing UI or
-    // player singleton leaves that sink unregistered and is reported in the log line.
-    void GameEvents::registerEventSinks() {
-        bool menus = false;
-        bool cells = false;
+        // An actor began or finished a dialogue line: the moment to read dialogue menu lines and
+        // ambient subtitles.
+        listen<RE::TESTopicInfoEvent>([](const RE::TESTopicInfoEvent& argEvent) {
+            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
+        });
+
+        // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
+        const auto activateKey = static_cast<std::uint32_t>(Config::get().npcActivateKey);
+        auto*      input = RE::BSInputDeviceManager::GetSingleton();
+        if (activateKey != 0 && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([activateKey](RE::InputEvent* const& argEvents) {
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    auto*       ui = RE::UI::GetSingleton();
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != activateKey ||
+                        (ui && ui->GameIsPaused())) {
+                        continue;
+                    }
+                    auto*      pick = RE::CrosshairPickData::GetSingleton();
+                    const auto target = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+                    if (auto* actor = target ? target->As<RE::Actor>() : nullptr) {
+                        NpcRegistration::activateManually(actor);
+                    } else {
+                        RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
+                    }
+                }
+            }));
+        }
+
+        // The dialogue menu opened: a new vanilla conversation starts. The UI sends this on the main thread.
         if (auto* ui = RE::UI::GetSingleton()) {
-            memberGameState.setMainMenuOpen(ui->IsMenuOpen(RE::MainMenu::MENU_NAME));
-            memberGameState.setLoadingMenuOpen(ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME));
-            ui->AddEventSink<RE::MenuOpenCloseEvent>(&memberMenuSink);
-            menus = true;
+            ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
+                if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
+                    ContextEvents::onDialogueMenuOpened();
+                }
+            }));
+        } else {
+            spdlog::warn("menu_events_disabled reason=no_ui");
         }
-        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
-            player->AsBGSActorCellEventSource()->AddEventSink(&memberCellSink);
-            cells = true;
-        }
-        memberLog.write("context_events_registered", std::string("menus=") + (menus ? "1" : "0") + " cells=" + (cells ? "1" : "0"));
-    }
 
-    // DataLoaded registers the sinks, the chat panel, the master menu, the status bar, the
-    // MiniHUD and then the context listener; load and new-game messages move the load generation, log it and record a
-    // new context revision.
-    void GameEvents::handleMessage(const SKSE::MessagingInterface::Message& argMsg) {
-        switch (argMsg.type) {
-        case SKSE::MessagingInterface::kDataLoaded:
-            registerEventSinks();
-            memberChatPanel.init(memberChatKey);
-            memberMenu.init(memberMenuKey);
-            memberStatusBar.init();
-            memberMiniHud.init();
-            memberContext.setChangeListener(onContextChanged);
-            break;
-        case SKSE::MessagingInterface::kPreLoadGame:
-            memberGameState.beginLoad();
-            memberLog.write("game_load_started", "load_generation=" + std::to_string(memberGameState.loadGeneration()));
-            updateContext("load_started", true);
-            break;
-        case SKSE::MessagingInterface::kPostLoadGame:
-            // data is non-null when the load succeeded.
-            memberGameState.finishLoad(argMsg.data != nullptr);
-            memberLog.write("game_loaded", "load_generation=" + std::to_string(memberGameState.loadGeneration()) + " success=" + (memberGameState.gameLoaded() ? "1" : "0"));
-            updateContext("loaded", true);
-            break;
-        case SKSE::MessagingInterface::kNewGame:
-            memberGameState.beginNewGame();
-            memberLog.write("game_new", "load_generation=" + std::to_string(memberGameState.loadGeneration()));
-            updateContext("new_game", true);
-            break;
-        default:
-            break;
-        }
-    }
+        // Actions of the player and nearby NPCs (ActionEvents decides who is worth reporting).
+        listen<RE::TESDeathEvent>([](const RE::TESDeathEvent& argEvent) {
+            // dead is false at the moment of death and true when the body is processed later.
+            if (!argEvent.dead && argEvent.actorDying) {
+                ActionEvents::onDeath(argEvent.actorDying->As<RE::Actor>(), argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+            }
+        });
+        listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
+            const auto state = argEvent.newState.get();
+            if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
+                ActionEvents::onCombat(argEvent.actor->As<RE::Actor>(), argEvent.targetActor ? argEvent.targetActor->As<RE::Actor>() : nullptr,
+                    state == RE::ACTOR_COMBAT_STATE::kCombat);
+            }
+        });
+        listen<RE::TESEnterBleedoutEvent>([](const RE::TESEnterBleedoutEvent& argEvent) {
+            ActionEvents::onBleedout(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr);
+        });
+        listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) { ActionEvents::onSleep(true, false); });
+        listen<RE::TESSleepStopEvent>([](const RE::TESSleepStopEvent& argEvent) { ActionEvents::onSleep(false, argEvent.interrupted); });
+        listen<RE::TESWaitStartEvent>([](const RE::TESWaitStartEvent&) { ActionEvents::onWait(true, false); });
+        listen<RE::TESWaitStopEvent>([](const RE::TESWaitStopEvent& argEvent) { ActionEvents::onWait(false, argEvent.interrupted); });
+        listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
+            ActionEvents::onSpellCast(argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr, argEvent.spell);
+        });
+        listen<RE::TESFurnitureEvent>([](const RE::TESFurnitureEvent& argEvent) {
+            ActionEvents::onFurniture(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr, argEvent.targetFurniture.get(),
+                argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
+        });
+        listen<RE::TESLockChangedEvent>([](const RE::TESLockChangedEvent& argEvent) { ActionEvents::onLockChanged(argEvent.lockedObject.get()); });
+        listen<RE::TESBookReadEvent>([](const RE::TESBookReadEvent& argEvent) { ActionEvents::onBookRead(argEvent.baseFormID); });
+        listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) { ActionEvents::onFastTravel(argEvent.fastTravelEndHours); });
+        listen<RE::TESSwitchRaceCompleteEvent>([](const RE::TESSwitchRaceCompleteEvent& argEvent) {
+            ActionEvents::onRaceSwitched(argEvent.subject ? argEvent.subject->As<RE::Actor>() : nullptr);
+        });
 
-    // Applies the owed work in the order those tasks would have run. Called from menu
-    // events, the chat and menu keys, chat and menu commands and voice endings. Every item
-    // keeps its own checks: the DOM-ready only marks the current view, a voice ending
-    // touches only its exact turn, and the context checks and renders use the current state.
-    void GameEvents::applyDeferredWork() {
-        memberChatPanel.applyDeferredDomReady();
-        memberMenu.applyDeferredDomReady();
-        memberStatusBar.applyDeferredDomReady();
-        memberMiniHud.applyDeferredDomReady();
-        memberVoice.applyDeferredEnds();
-        memberChatPanel.applyDeferredCheck();
-        memberChatPanel.applyDeferredVoice();
-        memberMenu.applyDeferredCheck();
-        memberChatPanel.applyDeferredRender();
-        memberMenu.applyDeferredRender();
-        memberStatusBar.applyDeferredRender();
-        memberMiniHud.applyDeferredRender();
+        // Weapon draw and sheathe and shouts come from SKSE's action events, which the game may send
+        // from an animation thread. Only IDs are copied here; the actor is read later on the game thread.
+        if (auto* actions = SKSE::GetActionEventSource()) {
+            actions->AddEventSink(new CallbackEventSink<SKSE::ActionEvent>([](const SKSE::ActionEvent& argEvent) {
+                const auto type = argEvent.type.get();
+                const bool isWeapon = type == SKSE::ActionEvent::Type::kEndDraw || type == SKSE::ActionEvent::Type::kEndSheathe;
+                const bool isShout = type == SKSE::ActionEvent::Type::kVoiceFire;
+                const auto* tasks = SKSE::GetTaskInterface();
+                if ((!isWeapon && !isShout) || !argEvent.actor || !tasks) {
+                    return;
+                }
+                const auto actorHandle = argEvent.actor->GetHandle();
+                const auto formId = argEvent.sourceForm ? argEvent.sourceForm->GetFormID() : 0;
+                const bool drawn = type == SKSE::ActionEvent::Type::kEndDraw;
+                tasks->AddTask([actorHandle, formId, isShout, drawn]() {
+                    const auto actor = actorHandle.get();
+                    auto*      form = formId ? RE::TESForm::LookupByID(formId) : nullptr;
+                    if (actor && isShout) {
+                        ActionEvents::onShout(actor.get(), form);
+                    } else if (actor) {
+                        ActionEvents::onWeapon(actor.get(), form, drawn);
+                    }
+                });
+            }));
+        } else {
+            spdlog::warn("action_events_disabled reason=no_action_event_source");
+        }
+
+        spdlog::info("script_events_registered count=18");
     }
 }
