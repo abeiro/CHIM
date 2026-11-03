@@ -10,9 +10,6 @@ if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 	message(FATAL_ERROR "chim.dll requires a Windows x64 toolchain.")
 endif()
 
-# The previous implementation is kept under reference/ for consultation only.
-# Nothing in that folder is part of this build.
-
 include(FetchContent)
 
 # cpp-httplib v0.61.0, pinned to an immutable commit. Optional TLS and

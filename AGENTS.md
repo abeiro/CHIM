@@ -8,7 +8,6 @@ The parent MonoRepo/AGENTS.md applies. These instructions add the user's reposit
 2. Inspect the current architecture, interfaces and existing changes before editing. Preserve unrelated work.
 3. Follow the supplied standards in new code. Review changed code for purpose comments, method comments, naming, formatting, ownership, error handling and resource/thread safety as applicable.
 4. Include a **Coding standards check** in the build/review result: rules checked, remaining violations or justified exceptions, and exact validation performed. Do not claim compliance from a successful build alone.
-5. The [baseline review](reference/docs/coding-standards-review.md) covers the previous implementation kept under `reference/`. Use it as a list of mistakes to avoid in new code; it does not describe the current source.
 
 ## C++ guidance
 
