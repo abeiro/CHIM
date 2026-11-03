@@ -11,7 +11,8 @@ namespace chim {
     InventorySnapshot ActorInventory::read(RE::Actor* argActor, std::size_t argLimit) {
         // GetInventory merges the base container with the changes made in game, so the counts are the
         // ones the player would see. Gold is reported apart, and non-playable weapons and armor (such
-        // as creature skins) are left out because no one can take or use them.
+        // as creature skins) are left out because no one can take or use them, as are unresolved
+        // leveled lists.
         // Gold is counted from the inventory itself (form 0xF) and not with Actor::GetGoldAmount: that
         // call looks up the gold default object, which resolves to an invalid pointer on game 1.6.1170
         // with this CommonLibSSE-NG build and crashes the game.
@@ -31,6 +32,15 @@ namespace chim {
                 continue;
             }
             if (object->IsDeleted()) {
+                continue;
+            }
+            // Leveled lists (LVLI) show up when the base container lists one that the game has not yet
+            // turned into real items, which happens for NPCs whose inventory was never generated in
+            // this save. They have no name, value or weight, so they are left out.
+            // Possible future enhancement: report them as unresolved entries, or ask the game to roll
+            // the list (e.g. through TESLeveledList::CalculateCurrentFormList at the actor's level) so
+            // the server sees the items the NPC is likely to carry.
+            if (object->Is(RE::FormType::LeveledItem)) {
                 continue;
             }
             if ((object->IsArmor() || object->IsWeapon() || object->IsAmmo()) && !object->GetPlayable()) {
