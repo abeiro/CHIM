@@ -46,7 +46,7 @@ SKSE/
     chim.dll                from this build
 ```
 
-- The contents of the repository's `Data` folder, when it exists, are copied as is to the top of the deploy folder. New game files such as ESPs, Prisma UI views, `SKSE/Plugins/chim.ini` or compiled Papyrus scripts only need to be placed there. The previous ones are kept in `reference/Data`.
+- The contents of the repository's `Data` folder, when it exists, are copied as is to the top of the deploy folder. New game files such as ESPs, Prisma UI views, `SKSE/Plugins/chim.ini` or compiled Papyrus scripts only need to be placed there.
 - Files kept in the repository root are listed in `CHIM_DEPLOY_ROOT_FILES` at the top of `cmake/Deploy.cmake`. Missing ones are skipped with a message, so the list can name files that do not exist yet.
 - The default deploy folder is cleared before every run, so files removed from the repository do not linger.
 
