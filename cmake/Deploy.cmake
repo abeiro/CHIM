@@ -4,13 +4,16 @@
 #   CHIM.esp, LICENSE      top-level files from the repository root, when they exist
 #   PrismaUI/, SKSE/, ...  the contents of the repository's Data folder, as is
 #   SKSE/Plugins/chim.dll  the plugin from this build
+#   Scripts/*.pex          Papyrus scripts compiled by this build, when the compiler was found
+#   Source/Scripts/*.psc   their sources, from papyrus/Source
 #
 # New game files (ESP, Papyrus scripts, ...) placed under the repository's Data
 # folder are picked up automatically. Files kept in the repository root are
 # added to CHIM_DEPLOY_ROOT_FILES below.
 #
 # The "deploy" target runs this script in CMake script mode (cmake -P) and
-# passes CHIM_SOURCE_DIR, CHIM_BINARY_DIR, CHIM_DEPLOY_DIR and CHIM_PLUGIN_FILE.
+# passes CHIM_SOURCE_DIR, CHIM_BINARY_DIR, CHIM_DEPLOY_DIR, CHIM_PLUGIN_FILE and, optionally,
+# CHIM_PAPYRUS_OUTPUT_DIR (where the compiled .pex files are).
 
 set(CHIM_DEPLOY_ROOT_FILES CHIM.esp LICENSE)
 
@@ -45,5 +48,20 @@ else()
 	message(STATUS "Deploy: the repository has no Data folder yet, skipped.")
 endif()
 file(COPY "${CHIM_PLUGIN_FILE}" DESTINATION "${CHIM_DEPLOY_DIR}/SKSE/Plugins")
+
+# Papyrus: sources always, compiled scripts when this build produced them.
+file(GLOB papyrusSources "${CHIM_SOURCE_DIR}/papyrus/Source/*.psc")
+if(papyrusSources)
+	file(COPY ${papyrusSources} DESTINATION "${CHIM_DEPLOY_DIR}/Source/Scripts")
+endif()
+set(papyrusCompiled "")
+if(DEFINED CHIM_PAPYRUS_OUTPUT_DIR)
+	file(GLOB papyrusCompiled "${CHIM_PAPYRUS_OUTPUT_DIR}/*.pex")
+endif()
+if(papyrusCompiled)
+	file(COPY ${papyrusCompiled} DESTINATION "${CHIM_DEPLOY_DIR}/Scripts")
+elseif(papyrusSources)
+	message(STATUS "Deploy: no compiled Papyrus scripts found, only their sources were copied.")
+endif()
 
 message(STATUS "Deploy: mod folder ready in ${CHIM_DEPLOY_DIR}")
