@@ -1,0 +1,84 @@
+// Plugin settings read once at startup from Data/SKSE/Plugins/chim.ini.
+
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace chim {
+    // Read-only settings shared by the whole plugin. Loaded on the main thread during plugin load,
+    // before any worker starts, and never written afterwards, so any thread may read it.
+    class Config {
+    public:
+        // Relative to the Skyrim folder, which is the game's working directory.
+        static constexpr auto DEFAULT_INI_PATH = "Data/SKSE/Plugins/chim.ini";
+        static constexpr auto DEFAULT_API_URL = "http://127.0.0.1";
+        static constexpr float DEFAULT_LISTEN_DISTANCE = 2048.0f;
+
+        // [Connection] ApiUrl: HTTP base of the server, as http://host[:port][/path].
+        std::string apiUrl = DEFAULT_API_URL;
+        // [Connection] SocketUrl: WebSocket the server pushes messages through. When not set, it is
+        // ApiUrl + "/ws" (a trailing /api/v1 removed first), as the server publishes it.
+        std::string socketUrl;
+        // [Npcs] ActorKeywords: an actor is registered when it has any of these keywords (on its
+        // NPC record or race). ActorTypeNPC covers the humanoid races.
+        std::vector<std::string> npcKeywords = {"ActorTypeNPC"};
+        // [Npcs] Races: race editor IDs registered as well, for example DraugrRace.
+        std::vector<std::string> npcRaces;
+        // [Context] ListenDistance: ambient dialogue farther than this from the player (game units,
+        // about 70 per metre) is not reported.
+        float listenDistance = DEFAULT_LISTEN_DISTANCE;
+
+        // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
+        float chatToggleKey = 79.0f;
+        // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
+        float npcActivateKey = 81.0f;
+
+        // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
+        struct Audio {
+            float volume = 100.0f;           // Volume, percent (old _sound_volume)
+            float headVoiceVolume = 100.0f;  // HeadVoiceVolume: narrator and player lines (old _head_voice_volume)
+            bool  spatial = true;            // Spatial: position the voice at the speaker; 0 plays it centred (old _force_mono, inverted)
+            bool  cameraHeading = false;     // CameraHeading: turn with the camera, not the body (old _camera_based_audio)
+            bool  invertHeading = false;     // InvertHeading: swap left and right (old _invertheadingstate)
+            float distanceScaler = 2.0f;     // DistanceScaler: X3DAudio distance curve, 0 = no attenuation (old _sound_ds)
+            bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
+            float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
+            float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
+        } audio;
+
+        // [LipSync]: mouth animation while a line plays.
+        struct LipSync {
+            float resolutionMicroseconds = 16000.0f;  // Resolution: time between mouth updates, about one frame at 60 fps (old _lip_res was 500)
+            float intensity = 1.0f;                 // Intensity: mouth movement strength (old _lip_int)
+            bool  betterFacialAnimations = false;   // BetterFacialAnimations: let BFA animate the face when installed (old _bfa_dialogue)
+        } lipSync;
+
+        // Returns the shared settings. They hold defaults until load() runs.
+        static Config& get();
+
+        // Reads argPath into the shared settings. A missing file keeps the defaults; unknown
+        // sections and keys are ignored. Each outcome is written to the log.
+        static void load(const std::filesystem::path& argPath);
+
+    private:
+        // Removes leading and trailing spaces, tabs and line breaks.
+        static std::string trim(const std::string& argText);
+
+        // Splits a comma-separated value into trimmed, non-empty items.
+        static std::vector<std::string> list(const std::string& argText);
+
+        // Stores argValue in argTarget when it is a number within [argMin, argMax]; logs it otherwise.
+        static void number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget);
+
+        // Reads an on/off value.
+        static bool flag(const std::string& argValue);
+
+        // SocketUrl from ApiUrl: http://host/chevo becomes http://host/chevo/ws (ServerSocket reads http as ws).
+        static std::string socketUrlFrom(std::string argApiUrl);
+
+        // ASCII lower-case copy, used for case-insensitive section and key names.
+        static std::string lower(std::string argText);
+    };
+}

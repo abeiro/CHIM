@@ -1,0 +1,151 @@
+// ApiClient implementation. cpp-httplib is used without TLS, so only http:// bases are accepted.
+
+#include "net/ApiClient.h"
+
+#include <httplib.h>
+#include <spdlog/spdlog.h>
+
+#include <string_view>
+#include <utility>
+
+namespace chim {
+    ApiClient& ApiClient::get() {
+        // Heap allocated and never deleted, so no destructor joins the worker at process exit.
+        static auto* instance = new ApiClient();
+        return *instance;
+    }
+
+    bool ApiClient::start(const std::string& argBaseUrl) {
+        // Splits http://host[:port][/path] into the part httplib connects to and a path prefix
+        // that is put in front of every request path.
+        constexpr std::string_view scheme = "http://";
+        if (argBaseUrl.rfind(scheme, 0) != 0) {
+            spdlog::error("api_disabled reason=api_url_must_start_with_http url={}", argBaseUrl);
+            return false;
+        }
+        const auto rest = argBaseUrl.substr(scheme.size());
+        const auto slash = rest.find('/');
+        const auto host = rest.substr(0, slash);
+        auto       prefix = slash == std::string::npos ? std::string() : rest.substr(slash);
+        while (!prefix.empty() && prefix.back() == '/') {
+            prefix.pop_back();
+        }
+        constexpr std::string_view apiSuffix = "/api/v1";
+        if (prefix.ends_with(apiSuffix)) {
+            prefix.resize(prefix.size() - apiSuffix.size());
+        }
+        if (host.empty() || host.find_first_of("@?#") != std::string::npos || prefix.find_first_of("?#") != std::string::npos) {
+            spdlog::error("api_disabled reason=invalid_api_url url={}", argBaseUrl);
+            return false;
+        }
+
+        std::lock_guard lock(mutex);
+        if (running) {
+            spdlog::warn("api_start_ignored reason=already_running");
+            return false;
+        }
+        hostAndPort = std::string(scheme) + host;
+        pathPrefix = prefix;
+        running = true;
+        worker = std::thread(&ApiClient::run, this);
+        spdlog::info("api_started base={}{}", hostAndPort, pathPrefix);
+        return true;
+    }
+
+    bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback) {
+        // Only queues; the worker does the network work.
+        return enqueue({argPath, std::move(argBody), std::move(argCallback), false});
+    }
+
+    bool ApiClient::get(const std::string& argPath, Callback argCallback) {
+        // Same queue as the POSTs, so a GET never overtakes an earlier request.
+        return enqueue({argPath, nullptr, std::move(argCallback), true});
+    }
+
+    bool ApiClient::enqueue(Request argRequest) {
+        // Bounded: when the server is slow, new requests are refused and logged instead of piling up.
+        {
+            std::lock_guard lock(mutex);
+            if (!running) {
+                spdlog::warn("api_request_refused reason=not_running path={}", argRequest.path);
+                return false;
+            }
+            if (queue.size() >= MAX_QUEUED_REQUESTS) {
+                spdlog::warn("api_request_refused reason=queue_full path={}", argRequest.path);
+                return false;
+            }
+            queue.push_back(std::move(argRequest));
+        }
+        wakeUp.notify_one();
+        return true;
+    }
+
+    void ApiClient::run() {
+        // Runs for the whole process. A callback that throws is logged and does not stop the worker.
+        while (true) {
+            Request request;
+            {
+                std::unique_lock lock(mutex);
+                wakeUp.wait(lock, [this]() { return !queue.empty(); });
+                request = std::move(queue.front());
+                queue.pop_front();
+            }
+            const auto response = send(request);
+            if (request.callback) {
+                try {
+                    request.callback(response);
+                } catch (const std::exception& argError) {
+                    spdlog::error("api_callback_failed path={} error={}", request.path, argError.what());
+                }
+            }
+        }
+    }
+
+    ApiResponse ApiClient::send(const Request& argRequest) const {
+        // A new connection per request keeps the worker free of stale-connection handling; the
+        // request rate is low. Text that is not valid UTF-8 (some game strings) is replaced rather
+        // than failing the request. The response body is parsed as JSON when possible.
+        httplib::Client client(hostAndPort);
+        client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
+        client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
+        client.set_write_timeout(READ_TIMEOUT_SECONDS, 0);
+
+        ApiResponse response;
+        const auto  path = pathPrefix + argRequest.path;
+        const auto  result = argRequest.isGet ? client.Get(path)
+                                              : client.Post(path, argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
+        if (!result) {
+            response.error = httplib::to_string(result.error());
+            spdlog::warn("api_request_failed path={} error={}", argRequest.path, response.error);
+            return response;
+        }
+        response.status = result->status;
+        response.body = nlohmann::json::parse(result->body, nullptr, false);
+        if (response.body.is_discarded()) {
+            response.body = nullptr;
+        }
+        return response;
+    }
+
+    std::optional<std::string> ApiClient::fetch(const std::string& argPath) const {
+        // hostAndPort and pathPrefix are written once by start() before any worker runs, so reading
+        // them here needs no lock. Each call opens its own connection.
+        if (hostAndPort.empty()) {
+            spdlog::warn("api_fetch_refused reason=not_running path={}", argPath);
+            return std::nullopt;
+        }
+        httplib::Client client(hostAndPort);
+        client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
+        client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
+        const auto result = client.Get(pathPrefix + argPath);
+        if (!result) {
+            spdlog::warn("api_fetch_failed path={} error={}", argPath, httplib::to_string(result.error()));
+            return std::nullopt;
+        }
+        if (result->status != 200) {
+            spdlog::warn("api_fetch_failed path={} status={}", argPath, result->status);
+            return std::nullopt;
+        }
+        return std::move(result->body);
+    }
+}

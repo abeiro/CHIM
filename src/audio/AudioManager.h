@@ -1,0 +1,97 @@
+// Plays the plugin's voice lines through XAudio2 (not Skyrim's audio), positioned with X3DAudio.
+// One thread owns every XAudio2 object; other threads only describe what they want played, so
+// no XAudio2 call ever races another.
+
+#pragma once
+
+#include "audio/WavData.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+namespace chim {
+    // Where the voice comes from: speaker minus listener position, rotated by the listener's heading
+    // (see SpeakerManager), in game units. centered plays it at the listener, with no direction.
+    struct AudioPlacement {
+        float x = 0;
+        float y = 0;
+        float z = 0;
+        bool  centered = true;
+    };
+
+    // Single shared player for one voice line at a time. Callers set the desired state (line,
+    // paused, volume, placement); the audio thread applies it within AUDIO_TICK.
+    class AudioManager {
+    public:
+        // How often the audio thread applies changes and refreshes the elapsed time.
+        static constexpr auto AUDIO_TICK = std::chrono::milliseconds(10);
+        // A new line fades in over this time, avoiding a click.
+        static constexpr auto FADE_IN = std::chrono::milliseconds(50);
+        // Game units per X3DAudio unit; the old plugin used the same scale.
+        static constexpr float UNITS_PER_METRE = 100.0f;
+        static constexpr float MAX_VOLUME = 5.0f;
+
+        // Returns the shared player. It lives for the whole process and is never destroyed:
+        // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
+        static AudioManager& get();
+
+        // Starts the audio thread, which creates XAudio2 on itself. argDistanceScaler is X3DAudio's
+        // curve distance scaler; 0 keeps the voice positioned but without distance attenuation.
+        // Returns false when the thread cannot start; XAudio2 failures are logged by the thread and
+        // make every play() a silent no-op.
+        bool start(float argDistanceScaler);
+
+        // Starts argWav from the beginning at argVolume (1 = normal), replacing any line playing.
+        // Returns an ID to compare with playingId().
+        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume);
+
+        // Stops and releases the current line.
+        void stop();
+
+        // Pauses or resumes the current line.
+        void setPaused(bool argPaused);
+
+        // Changes the current line's volume (1 = normal, up to MAX_VOLUME).
+        void setVolume(float argVolume);
+
+        // Moves the current line's source.
+        void setPlacement(const AudioPlacement& argPlacement);
+
+        // ID of the line the audio thread is playing, or 0 once it has finished or failed.
+        std::uint64_t playingId() const { return playing.load(); }
+
+        // Seconds of the current line played so far, refreshed every AUDIO_TICK.
+        double elapsedSeconds() const { return elapsed.load(); }
+
+    private:
+        // What callers asked for. Written under mutex by any thread, read by the audio thread.
+        struct Desired {
+            std::shared_ptr<const WavData> wav;
+            std::uint64_t                  lineId = 0;
+            bool                           paused = false;
+            float                          volume = 1.0f;
+            AudioPlacement                 placement;
+            bool                           placementChanged = false;
+        };
+
+        AudioManager() = default;
+
+        // Audio thread: creates XAudio2, then applies the desired state every AUDIO_TICK forever.
+        void run();
+
+        std::mutex              mutex;
+        std::condition_variable wakeUp;
+        Desired                 desired;
+        std::uint64_t           nextLineId = 1;
+        std::thread             worker;
+        bool                    started = false;
+        float                   distanceScaler = 2.0f;
+        std::atomic<std::uint64_t> playing{0};
+        std::atomic<double>        elapsed{0.0};
+    };
+}

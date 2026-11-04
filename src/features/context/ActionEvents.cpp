@@ -1,0 +1,230 @@
+// Action events. See ActionEvents.h.
+
+#include "features/context/ActionEvents.h"
+
+#include "core/Config.h"
+#include "core/Text.h"
+#include "features/context/ContextEvents.h"
+#include "features/npcs/NpcRegistration.h"
+#include "features/references/ReferenceResolver.h"
+
+#include <cmath>
+#include <format>
+
+namespace chim {
+    namespace {
+        // Above this many remembered actions, entries older than the longest window are dropped.
+        constexpr std::size_t MAX_REMEMBERED_ACTIONS = 512;
+        constexpr auto        LONGEST_REPEAT_WINDOW = std::chrono::seconds(60);
+    }
+
+    void ActionEvents::onWeapon(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn) {
+        // The weapon's name, when known, makes the description specific.
+        if (!isTracked(argActor)) {
+            return;
+        }
+        const auto     weaponName = argWeapon ? Text::from(argWeapon->GetName()) : std::string();
+        nlohmann::json details = nlohmann::json::object();
+        if (argWeapon) {
+            details["item_rid"] = ReferenceResolver::toRid(argWeapon->GetFormID());
+            if (!weaponName.empty()) {
+                details["item_name"] = weaponName;
+            }
+        }
+        const auto what = weaponName.empty() ? std::string(argDrawn ? "a weapon" : "their weapon") : weaponName;
+        sendAction(argActor, argDrawn ? "draw_weapon" : "sheathe_weapon", std::format("{} {} {}.", nameOf(argActor), argDrawn ? "draws" : "sheathes", what),
+            std::move(details));
+    }
+
+    void ActionEvents::onShout(RE::Actor* argActor, RE::TESForm* argShout) {
+        // Shouts are rare and loud, so every one is reported.
+        if (!isTracked(argActor)) {
+            return;
+        }
+        const auto shoutName = argShout ? Text::from(argShout->GetName()) : std::string();
+        nlohmann::json details = nlohmann::json::object();
+        if (!shoutName.empty()) {
+            details["shout"] = shoutName;
+        }
+        sendAction(argActor, "shout", shoutName.empty() ? nameOf(argActor) + " shouts." : std::format("{} shouts {}.", nameOf(argActor), shoutName), std::move(details));
+    }
+
+    void ActionEvents::onDeath(RE::Actor* argVictim, RE::Actor* argKiller) {
+        // With a killer the killer is the actor and the victim the target; otherwise the victim
+        // simply died. Reported when either side is tracked, so a follower's kill far away counts.
+        if (!argVictim || (!isTracked(argVictim) && !isTracked(argKiller))) {
+            return;
+        }
+        if (argKiller && argKiller != argVictim) {
+            sendAction(argKiller, "killed", std::format("{} killed {}.", nameOf(argKiller), nameOf(argVictim)), nlohmann::json::object(), argVictim);
+        } else {
+            sendAction(argVictim, "died", nameOf(argVictim) + " died.");
+        }
+    }
+
+    void ActionEvents::onCombat(RE::Actor* argActor, RE::Actor* argTarget, bool argStarted) {
+        // The game reports combat state for every fighter, often several times; repeats are dropped.
+        if (!argActor || (!isTracked(argActor) && !isTracked(argTarget))) {
+            return;
+        }
+        const auto action = argStarted ? "combat_start" : "combat_end";
+        if (isRepeat(argActor, action, COMBAT_REPEAT)) {
+            return;
+        }
+        if (argStarted && argTarget) {
+            sendAction(argActor, action, std::format("{} attacks {}.", nameOf(argActor), nameOf(argTarget)), nlohmann::json::object(), argTarget);
+        } else {
+            sendAction(argActor, action, nameOf(argActor) + (argStarted ? " enters combat." : " stops fighting."));
+        }
+    }
+
+    void ActionEvents::onBleedout(RE::Actor* argActor) {
+        // The old plugin's wording, which NPCs reacted to well.
+        if (isTracked(argActor)) {
+            sendAction(argActor, "bleedout", nameOf(argActor) + " falls to the ground, almost unconscious.");
+        }
+    }
+
+    void ActionEvents::onSleep(bool argStarted, bool argInterrupted) {
+        // Only the player sleeps through this event.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (argStarted) {
+            sendAction(player, "sleep_start", "The player goes to sleep.");
+        } else {
+            sendAction(player, "wake_up", argInterrupted ? "The player is woken up." : "The player wakes up.", {{"interrupted", argInterrupted}});
+        }
+    }
+
+    void ActionEvents::onWait(bool argStarted, bool argInterrupted) {
+        // Waiting makes time pass quickly; NPCs may comment on it.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (argStarted) {
+            sendAction(player, "wait_start", "The player sits down to wait while time passes.");
+        } else {
+            sendAction(player, "wait_stop", "The player stops waiting; time has passed.", {{"interrupted", argInterrupted}});
+        }
+    }
+
+    void ActionEvents::onSpellCast(RE::Actor* argCaster, RE::FormID argSpellId) {
+        // Combat mages cast every second, so the same spell by the same caster is reported once a window.
+        const auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(argSpellId);
+        const auto  spellName = spell ? Text::from(spell->GetName()) : std::string();
+        if (!isTracked(argCaster) || spellName.empty() || isRepeat(argCaster, "cast_spell:" + spellName, SPELL_REPEAT)) {
+            return;
+        }
+        sendAction(argCaster, "cast_spell", std::format("{} casts {}.", nameOf(argCaster), spellName),
+            {{"spell", spellName}, {"spell_rid", ReferenceResolver::toRid(argSpellId)}});
+    }
+
+    void ActionEvents::onFurniture(RE::Actor* argActor, RE::TESObjectREFR* argFurniture, bool argEntered) {
+        // Chairs, beds, benches, workstations: NPCs in towns use them all the time, so repeats are dropped.
+        if (!argFurniture || !isTracked(argActor)) {
+            return;
+        }
+        const auto furnitureName = nameOf(argFurniture);
+        const auto action = argEntered ? "use_furniture" : "leave_furniture";
+        if (furnitureName.empty() || isRepeat(argActor, std::string(action) + ":" + furnitureName, FURNITURE_REPEAT)) {
+            return;
+        }
+        sendAction(argActor, action, std::format("{} {} the {}.", nameOf(argActor), argEntered ? "starts using" : "stops using", furnitureName),
+            {{"furniture", furnitureName}, {"furniture_rid", ReferenceResolver::toRid(argFurniture->GetFormID())}});
+    }
+
+    void ActionEvents::onLockChanged(RE::TESObjectREFR* argObject) {
+        // The event does not say who changed the lock; an object that is now open within reach of the
+        // player was opened by the player (lockpick or key).
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!argObject || !player || argObject->IsLocked() || player->GetPosition().GetDistance(argObject->GetPosition()) > LOCK_REACH) {
+            return;
+        }
+        const auto objectName = nameOf(argObject);
+        sendAction(player, "unlock", objectName.empty() ? "The player opens a lock." : std::format("The player unlocks the {}.", objectName),
+            {{"target_name", objectName}, {"target_rid", ReferenceResolver::toRid(argObject->GetFormID())}});
+    }
+
+    void ActionEvents::onBookRead(RE::FormID argBookId) {
+        // The title only; the book text is long and left for later.
+        const auto* book = RE::TESForm::LookupByID(argBookId);
+        const auto  title = book ? Text::from(book->GetName()) : std::string();
+        if (title.empty()) {
+            return;
+        }
+        sendAction(RE::PlayerCharacter::GetSingleton(), "read_book", std::format("The player reads \"{}\".", title),
+            {{"title", title}, {"book_rid", ReferenceResolver::toRid(argBookId)}});
+    }
+
+    void ActionEvents::onFastTravel(float argHours) {
+        // The location event that follows tells where the player arrived.
+        const auto hours = std::round(argHours * 10.0f) / 10.0f;
+        sendAction(RE::PlayerCharacter::GetSingleton(), "fast_travel", std::format("The player travels for {} hours.", hours), {{"hours", hours}});
+    }
+
+    void ActionEvents::onRaceSwitched(RE::Actor* argActor) {
+        // Werewolf and vampire lord transformations, and the way back.
+        const auto* race = argActor ? argActor->GetRace() : nullptr;
+        const auto  raceName = race ? Text::from(race->GetFullName()) : std::string();
+        if (!isTracked(argActor) || raceName.empty()) {
+            return;
+        }
+        sendAction(argActor, "transform", std::format("{} transforms into a {}.", nameOf(argActor), raceName), {{"race", raceName}});
+    }
+
+    bool ActionEvents::isTracked(RE::Actor* argActor) {
+        // The player always; NPCs when the plugin manages their kind and they are near the player.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!argActor || !player) {
+            return false;
+        }
+        if (argActor->IsPlayerRef()) {
+            return true;
+        }
+        return NpcRegistration::isAllowedKind(argActor) && player->GetPosition().GetDistance(argActor->GetPosition()) <= Config::get().listenDistance;
+    }
+
+    bool ActionEvents::isRepeat(RE::Actor* argActor, const std::string& argAction, std::chrono::seconds argWindow) {
+        // Keyed by actor rid and action; old entries are pruned so the map stays small.
+        const auto now = std::chrono::steady_clock::now();
+        if (lastSent.size() > MAX_REMEMBERED_ACTIONS) {
+            std::erase_if(lastSent, [now](const auto& argEntry) { return now - argEntry.second > LONGEST_REPEAT_WINDOW; });
+        }
+        const auto key = ReferenceResolver::toRid(argActor->GetFormID()) + "|" + argAction;
+        const auto found = lastSent.find(key);
+        if (found != lastSent.end() && now - found->second < argWindow) {
+            return true;
+        }
+        lastSent[key] = now;
+        return false;
+    }
+
+    std::string ActionEvents::nameOf(RE::TESObjectREFR* argReference) {
+        // The player is named by role, so NPCs read "The player" rather than a character name.
+        if (!argReference) {
+            return {};
+        }
+        if (argReference->IsPlayerRef()) {
+            return "The player";
+        }
+        return Text::from(argReference->GetDisplayFullName());
+    }
+
+    void ActionEvents::sendAction(RE::Actor* argActor, const std::string& argAction, const std::string& argDescription, nlohmann::json argDetails,
+        RE::Actor* argTarget) {
+        // Managed NPCs are registered first (idempotent), so npc.add reaches the server before the event.
+        if (!argActor) {
+            return;
+        }
+        for (auto* actor : {argActor, argTarget}) {
+            if (actor && !actor->IsPlayerRef()) {
+                NpcRegistration::onActorLoaded(actor);
+            }
+        }
+        argDetails["action"] = argAction;
+        argDetails["description"] = argDescription;
+        const auto eventType = argActor->IsPlayerRef() ? "player.action" : "npc.action";
+        if (argTarget) {
+            ContextEvents::send(eventType, {{argActor, "actor"}, {argTarget, "target"}}, std::move(argDetails));
+        } else {
+            ContextEvents::send(eventType, {{argActor, "actor"}}, std::move(argDetails));
+        }
+    }
+}
