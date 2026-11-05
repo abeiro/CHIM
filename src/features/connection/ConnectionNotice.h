@@ -48,7 +48,8 @@ namespace chim {
         void onApiDisabled();
 
         // Game thread: a new game started or a save loaded. The reminder waits for the loading
-        // screen to close, because a notice sent behind it is never seen.
+        // screen to close, because a notice sent behind it is never seen; with no loading screen
+        // open it is shown at once.
         void onGameStarted();
 
         // Game thread: the loading menu closed. Notices are shown from the first one on, and an
