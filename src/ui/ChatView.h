@@ -20,13 +20,18 @@ namespace chim {
         static constexpr auto ADD_LINE_FUNCTION = "chim4ChatAddLine";
         static constexpr auto SET_TARGET_FUNCTION = "chim4ChatSetTarget";
         static constexpr auto SET_STATUS_FUNCTION = "chim4ChatSetStatus";
+        static constexpr auto SEND_RESULT_FUNCTION = "chim4ChatSendResult";
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
-        // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "5";
+        // Longest page id a send or query may carry; a longer one is malformed and ignored.
+        static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
+        // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
+        // check script gets the page load's generation appended when it is run.
+        static constexpr auto PAGE_VERSION = "6";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion)";
 
-        // Receives the text the player sent.
-        using SubmitHandler = std::function<void(const std::string&)>;
+        // Receives the text the player sent. Returns true only when the line was queued for the server
+        // (not that the server answered); false when nothing was sent and the player was told why.
+        using SubmitHandler = std::function<bool(const std::string&)>;
         // Returns who will answer, shown when the window opens ("Lydia", or a reason nobody can).
         using TargetHandler = std::function<std::string()>;
         // Called when the player presses Cancel reply.
@@ -53,24 +58,58 @@ namespace chim {
         static void open();
         static void close();
 
-        // A command from the page (game thread): {"action":"send","text":...,"token":...},
-        // {"action":"cancel","token":...} or {"action":"close"}. argOriginEpoch is LoadEpoch::ready()
-        // when PrismaUI delivered it; a send or cancel counts only when it and the page's token are
-        // both the game still being played.
-        static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch);
+        // The page was loaded or reloaded (game thread): forgets the previous page, closes the window if
+        // it was open and checks the new page's version. argGeneration is the page load PrismaUI reported;
+        // a load already replaced by a newer one is ignored, and so is a check answered for an older page.
+        static void onDomReady(std::uint64_t argGeneration);
+
+        // True when argGeneration is the newest page load PrismaUI reported and the game thread took it in.
+        static bool isCurrentPage(std::uint64_t argGeneration);
+
+        // A command from the page (game thread): {"action":"send","text","token","page","request","opening"},
+        // {"action":"query","page","request","opening"}, {"action":"cancel","token","opening"} or
+        // {"action":"close","opening"}. A command of an earlier opening or page is ignored. argOriginEpoch
+        // is LoadEpoch::ready() and argGeneration the newest page load when PrismaUI delivered it. Any
+        // command counts only if no page load was reported since or is still waiting to be taken in; a
+        // send or cancel also needs that epoch and the page's token to be the game still being played.
+        static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
+
+        // Handles a send whose opening is current: refuses a repeated or older request, otherwise
+        // decides it once, remembers the outcome and reports it to the page.
+        static void onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+            std::uint64_t argOriginEpoch);
+
+        // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
+        // request never seen is marked not received, so it can never be sent later. Never sends a line.
+        static void onQuery(const std::string& argPage, std::uint64_t argRequest);
+
+        // Tells the page the outcome of its request: "accepted" (queued for the server), "not_ready",
+        // "not_sent", "other_game" or "not_received".
+        static void reportOutcome(const std::string& argPage, std::uint64_t argRequest, const std::string& argOutcome);
 
         // Calls a page function with a JSON argument, once the page is ready.
         static void callPage(const char* argFunction, const std::string& argJson);
 
         static inline void*               prisma = nullptr;
         static inline std::uint64_t       view = 0;
-        static inline std::atomic<bool>   domReady{false};
-        static inline std::atomic<bool>   pageCompatible{false};
-        static inline std::atomic<bool>   pageChecked{false};
+        // Newest page load PrismaUI reported, counted on PrismaUI's thread the moment it reports it, so
+        // a check or command of the replaced page is refused before the game thread takes the load in.
+        static inline std::atomic<std::uint64_t> latestDomGeneration = 0;
+        // Page state, game thread only. domGeneration is the page load taken in last; pageChecked is
+        // only set for it, and only counts while it is still the newest one reported.
+        static inline bool                domReady = false;
+        static inline bool                pageCompatible = false;
+        static inline bool                pageChecked = false;
+        static inline std::uint64_t       domGeneration = 0;
         static inline bool                isOpen = false;
-        // Epoch of the token last given to the page (game thread only); 0 before any. Kept so a draft
-        // survives a temporary same-epoch suspension; it never makes a send acceptable.
-        static inline std::uint64_t       issuedEpoch = 0;
+        // Changes on each opening and page load; the page echoes it, so a command or outcome of an
+        // earlier opening cannot send, close or clear anything in a newer one.
+        static inline std::uint64_t       openingSequence = 0;
+        // Outcome of the newest request of the newest page (one at a time: the page waits for it).
+        // Requests of a page only increase, so a repeated or older one is never sent again.
+        static inline std::string         receiptPage;
+        static inline std::uint64_t       receiptRequest = 0;
+        static inline std::string         receiptOutcome;
         static inline std::uint32_t       toggleKey = 0;
         static inline SubmitHandler       onSubmit;
         static inline TargetHandler       describeTarget;

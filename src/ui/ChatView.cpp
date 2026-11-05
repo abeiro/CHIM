@@ -45,20 +45,9 @@ namespace chim {
             return;
         }
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
-            domReady = true;
-            // The page must be this plugin's chat.js: an older CHIM chat page (left in another mod or
-            // folder) never answers our commands and would keep keyboard focus with no way to close it.
-            ViewSupport::onGameThread([]() {
-                api(prisma)->Invoke(view, PAGE_CHECK_SCRIPT, [](const char* argResult) {
-                    // The result may come back as plain text or as a JSON string.
-                    const std::string_view result = argResult ? argResult : "";
-                    pageCompatible = result == PAGE_VERSION || result == std::string("\"") + PAGE_VERSION + "\"";
-                    pageChecked = true;
-                    if (!pageCompatible) {
-                        spdlog::error("chat_disabled reason=page_version_mismatch expected={} found={}", PAGE_VERSION, argResult ? argResult : "none");
-                    }
-                });
-            });
+            // Counted here, not on the game thread, so the old page is refused from this moment on.
+            const auto generation = latestDomGeneration.fetch_add(1) + 1;
+            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("chat_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -68,10 +57,57 @@ namespace chim {
         api(prisma)->Hide(view);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep. The game
-            // being played is noted now, so a command that waits across a load is refused.
-            ViewSupport::onGameThread([json = Text::from(argJson), originEpoch = LoadEpoch::ready()]() { onCommand(json, originEpoch); });
+            // being played and the page load are noted now, so a command that waits across a game load
+            // or a page load is refused.
+            ViewSupport::onGameThread([json = Text::from(argJson), originEpoch = LoadEpoch::ready(), generation = latestDomGeneration.load()]() {
+                onCommand(json, originEpoch, generation);
+            });
         });
         spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+    }
+
+    void ChatView::onDomReady(std::uint64_t argGeneration) {
+        // Only the newest reported load is taken in. An older one arriving late, or one replaced before
+        // its turn, changes nothing: the newer load's own task does the work.
+        if (argGeneration <= domGeneration || argGeneration != latestDomGeneration.load()) {
+            spdlog::info("chat_page_load_ignored reason=replaced generation={}", argGeneration);
+            return;
+        }
+        // Each page load gets a new opening, so nothing of the previous page can act on this one. A
+        // window left open over a reloaded page is closed to give the keyboard back.
+        domReady = true;
+        pageCompatible = false;
+        pageChecked = false;
+        domGeneration = argGeneration;
+        ++openingSequence;
+        if (isOpen) {
+            close();
+        }
+        // The page must be this plugin's chat.js: an older CHIM chat page (left in another mod or
+        // folder) never answers our commands and would keep keyboard focus with no way to close it.
+        // PrismaUI's callback cannot carry data, so the script echoes this page load's generation after
+        // the version ("6/3"); an answer for a page replaced since is ignored.
+        const auto script = std::string(PAGE_CHECK_SCRIPT) + " + '/" + std::to_string(domGeneration) + "'";
+        api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
+            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+                // The result may come back as plain text or as a JSON string.
+                auto answer = result;
+                if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
+                    answer = answer.substr(1, answer.size() - 2);
+                }
+                // Only an answer for the page load taken in last, and not replaced since, counts.
+                const auto separator = answer.rfind('/');
+                if (separator == std::string::npos || answer.substr(separator + 1) != std::to_string(domGeneration) || !isCurrentPage(domGeneration)) {
+                    spdlog::info("chat_page_check_ignored reason=other_page found={}", result);
+                    return;
+                }
+                pageCompatible = answer.substr(0, separator) == PAGE_VERSION;
+                pageChecked = true;
+                if (!pageCompatible) {
+                    spdlog::error("chat_disabled reason=page_version_mismatch expected={} found={}", PAGE_VERSION, result);
+                }
+            });
+        });
     }
 
     void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind) {
@@ -105,7 +141,7 @@ namespace chim {
             RE::DebugNotification("CHIM chat needs PrismaUI.", nullptr, false);
             return;
         }
-        if (!domReady || !pageChecked) {
+        if (!domReady || !pageChecked || !isCurrentPage(domGeneration)) {
             RE::DebugNotification("CHIM chat is still loading.", nullptr, false);
             return;
         }
@@ -116,19 +152,15 @@ namespace chim {
         if (api(prisma)->HasAnyActiveFocus()) {
             return;
         }
-        // The token tells the page which game its draft belongs to; empty while no game is confirmed.
-        // While the confirmed game is only suspended (same epoch, e.g. an ordinary save awaiting its
-        // receipt) the token issued earlier is repeated so the draft is kept; sends stay refused in
-        // onCommand because readiness is checked there, not here. A real load moves the epoch on, so
-        // the old token is never repeated for another game.
-        const auto readyEpoch = LoadEpoch::ready();
-        if (readyEpoch != 0) {
-            issuedEpoch = readyEpoch;
-        } else if (issuedEpoch != LoadEpoch::current()) {
-            issuedEpoch = 0;
-        }
-        const auto token = issuedEpoch == 0 ? std::string() : std::to_string(issuedEpoch);
-        callPage(SET_TARGET_FUNCTION, nlohmann::json{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}}
+        // The token tells the page which load its draft belongs to: the newest local epoch, confirmed or
+        // not, so a draft survives a temporary suspension of the same load and every real load (even
+        // between two unconfirmed ones) clears it. It never makes a send acceptable: readiness is checked
+        // in onCommand. The opening is new each time, so commands of an earlier opening are ignored.
+        const auto currentEpoch = LoadEpoch::current();
+        const auto token = currentEpoch == 0 ? std::string() : std::to_string(currentEpoch);
+        ++openingSequence;
+        callPage(SET_TARGET_FUNCTION, nlohmann::json{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token},
+                                          {"opening", std::to_string(openingSequence)}}
                                           .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         api(prisma)->Show(view);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
@@ -152,9 +184,15 @@ namespace chim {
         isOpen = false;
     }
 
-    void ChatView::onCommand(const std::string& argJson, std::uint64_t argOriginEpoch) {
-        // Commands are data from the page: malformed ones are logged and ignored. A send or cancel of
-        // another game is refused before it can end a push-to-talk take or reply of this one.
+    bool ChatView::isCurrentPage(std::uint64_t argGeneration) {
+        // A page load PrismaUI reported but the game thread has not taken in yet is not current.
+        return argGeneration == domGeneration && argGeneration == latestDomGeneration.load();
+    }
+
+    void ChatView::onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration) {
+        // Commands are data from the page: malformed ones, and those of an earlier opening or page, are
+        // logged and ignored without any effect. A cancel of another game is refused before it can end a
+        // push-to-talk take or reply of this one.
         const auto command = nlohmann::json::parse(argJson, nullptr, false);
         if (!command.is_object()) {
             spdlog::warn("chat_command_ignored reason=not_json");
@@ -165,31 +203,98 @@ namespace chim {
             return found != command.end() && found->is_string() ? found->get<std::string>() : std::string();
         };
         const auto action = readText("action");
-        const auto token = LoadEpoch::parseToken(readText("token"));
-        const bool sameGame = LoadEpoch::isReady(argOriginEpoch) && token == argOriginEpoch;
-        if ((action == "send" || action == "cancel") && !sameGame) {
-            spdlog::info("chat_command_refused action={} reason=other_game", action);
-            if (action == "send") {
-                close();
-            }
+        if (!isCurrentPage(argGeneration)) {
+            spdlog::info("chat_command_ignored action={} reason=other_page", action);
             return;
         }
+        if (!isOpen || readText("opening") != std::to_string(openingSequence)) {
+            spdlog::info("chat_command_ignored action={} reason=earlier_opening", action);
+            return;
+        }
+        const auto token = LoadEpoch::parseToken(readText("token"));
         if (action == "close") {
             close();
         } else if (action == "cancel") {
-            if (onCancel) {
+            if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
+                spdlog::info("chat_command_refused action=cancel reason=other_game");
+            } else if (onCancel) {
                 onCancel();
             }
-        } else if (action == "send") {
-            const auto text = readText("text");
-            // The window closes once the line is sent, so the player can watch the reply in the game.
-            if (!text.empty() && onSubmit) {
-                onSubmit(Text::limit(text, MAX_LINE_LENGTH));
+        } else if (action == "send" || action == "query") {
+            // A request is a positive decimal number, unique and increasing within one page.
+            const auto page = readText("page");
+            const auto request = LoadEpoch::parseToken(readText("request"));
+            if (page.empty() || page.size() > MAX_PAGE_ID_LENGTH || request == 0) {
+                spdlog::warn("chat_command_ignored action={} reason=bad_request", action);
+                return;
             }
-            close();
+            if (action == "send") {
+                onSend(page, request, readText("text"), token, argOriginEpoch);
+            } else {
+                onQuery(page, request);
+            }
         } else {
             spdlog::warn("chat_command_ignored action={}", action);
         }
+    }
+
+    void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+        std::uint64_t argOriginEpoch) {
+        // A request already decided (a repeated Enter, or an older one arriving late) is never sent
+        // again; the remembered outcome of the newest one is repeated so the page can settle it.
+        if (argPage == receiptPage && argRequest <= receiptRequest) {
+            spdlog::info("chat_send_ignored reason=repeated_request request={}", argRequest);
+            if (argRequest == receiptRequest) {
+                reportOutcome(argPage, argRequest, receiptOutcome);
+            }
+            return;
+        }
+        receiptPage = argPage;
+        receiptRequest = argRequest;
+
+        // The game must be confirmed both when PrismaUI delivered the line and now, and be the one the
+        // text was typed for. The same load, only not confirmed yet (or suspended), keeps the draft and
+        // the window; another load closes it, and the next opening clears the old text.
+        const auto text = Text::limit(argText, MAX_LINE_LENGTH);
+        std::string outcome;
+        if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
+            outcome = !text.empty() && onSubmit && onSubmit(text) ? "accepted" : "not_sent";
+        } else if (argToken != 0 && argToken == LoadEpoch::current() && (argOriginEpoch == 0 || argOriginEpoch == argToken)) {
+            outcome = "not_ready";
+        } else {
+            outcome = "other_game";
+        }
+        receiptOutcome = outcome;
+        spdlog::info("chat_send_decided request={} outcome={}", argRequest, outcome);
+        reportOutcome(argPage, argRequest, outcome);
+        // The window closes once the line is queued, so the player can watch the reply in the game.
+        if (outcome == "accepted" || outcome == "other_game") {
+            close();
+        }
+    }
+
+    void ChatView::onQuery(const std::string& argPage, std::uint64_t argRequest) {
+        // Read back for a send whose outcome the page never got. An older request is no longer waited
+        // on. A newer one never arrived here: it is recorded as not received, so if it arrives late it
+        // is refused as repeated, and the page may offer to send the text again. Nothing is sent.
+        if (argPage == receiptPage && argRequest < receiptRequest) {
+            spdlog::info("chat_query_ignored reason=older_request request={}", argRequest);
+            return;
+        }
+        if (argPage != receiptPage || argRequest > receiptRequest) {
+            receiptPage = argPage;
+            receiptRequest = argRequest;
+            receiptOutcome = "not_received";
+            spdlog::info("chat_query_marked_not_received request={}", argRequest);
+        }
+        reportOutcome(argPage, argRequest, receiptOutcome);
+    }
+
+    void ChatView::reportOutcome(const std::string& argPage, std::uint64_t argRequest, const std::string& argOutcome) {
+        // Carries the current opening: the page ignores an outcome meant for an earlier opening.
+        callPage(SEND_RESULT_FUNCTION, nlohmann::json{{"page", argPage}, {"request", std::to_string(argRequest)},
+                                           {"opening", std::to_string(openingSequence)}, {"outcome", argOutcome}}
+                                           .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
     void ChatView::callPage(const char* argFunction, const std::string& argJson) {

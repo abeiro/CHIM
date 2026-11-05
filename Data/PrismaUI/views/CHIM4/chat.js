@@ -2,24 +2,37 @@
  * CHIM 4 chat window behaviour.
  *
  * Web -> native: window.chim4ChatCommand(json), registered by the plugin, with
- *   {"action": "send", "text": "...", "token": "..."}  the player's line (Enter or the Send button)
- *   {"action": "close"}                Esc or the close button
- *   {"action": "cancel", "token": "..."}  the Cancel reply button
- * token is the opaque game token of the last chim4ChatSetTarget; the plugin refuses a line or
- * cancel whose token is not the game being played, so text typed for a previous game is never sent.
+ *   {"action": "send", "text", "token", "page", "request", "opening"}  the player's line (Enter or Send)
+ *   {"action": "query", "page", "request", "opening"}  asks again for the outcome of a line still waited on
+ *   {"action": "close", "opening"}     Esc or the close button
+ *   {"action": "cancel", "token", "opening"}  the Cancel reply button
+ * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
+ * whose token is not the game being played, so text typed for a previous game is never sent. opening
+ * is the one given by the last chim4ChatSetTarget; a command of an earlier opening is ignored. page is
+ * this page's random id and request a number that only grows within the page; each request is decided
+ * at most once, so a repeated or late line is never sent twice.
  * Native -> web:
  *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system"}
- *   window.chim4ChatSetTarget(json) {"name", "token"}  who answers, shown when the window opens
+ *   window.chim4ChatSetTarget(json) {"name", "token", "opening"}  who answers, shown when the window opens;
+ *     opening is a whole number above 0 as text and token "" or such a number; a target that is malformed
+ *     or not of a newer opening than the last is ignored
  *   window.chim4ChatSetStatus(json) {"text"}  a status line such as "Waiting for Lydia..."; "" hides it
+ *   window.chim4ChatSendResult(json) {"page", "request", "opening", "outcome"}  outcome of a send:
+ *     "accepted" (queued for the server, not yet answered), "not_ready", "not_sent", "other_game" or
+ *     "not_received" (it never reached the game and never will)
  */
 (function () {
     'use strict';
 
     // Oldest lines are removed beyond this many, so the page never grows without limit.
     var MAX_LINES = 100;
+    // Outcomes the plugin may report; anything else is ignored and the line stays waited on.
+    var OUTCOMES = ['accepted', 'not_ready', 'not_sent', 'other_game', 'not_received'];
+    // An opening, or a token other than "", as the plugin writes it: a whole number above 0 as text.
+    var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 5;
+    window.chim4ChatVersion = 6;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
@@ -30,14 +43,52 @@
     var cancelButton = document.getElementById('chat-cancel');
     // Game token the text in the box was typed for; kept as a string, never as a number.
     var draftToken = '';
+    // Opening given by the plugin when the window last opened; '' before the first opening.
+    var opening = '';
+    // Random id of this page load, so outcomes meant for an earlier page never match.
+    var pageId = makePageId();
+    // Next request number; requests are strings on the wire.
+    var nextRequest = 1;
+    // Counts every edit of the box: a line is cleared only if the player has not typed since sending it.
+    var editRevision = 0;
+    // The one line sent and not yet answered, or null. While set, no other line is sent.
+    var pending = null;
 
-    // Sends a command to the plugin; outside the game (a browser preview) it only logs it.
-    function sendCommand(command) {
-        if (typeof window.chim4ChatCommand === 'function') {
-            window.chim4ChatCommand(JSON.stringify(command));
+    // A random id for this page load; crypto when the browser has it.
+    function makePageId() {
+        var id = '';
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+            var bytes = new Uint32Array(4);
+            window.crypto.getRandomValues(bytes);
+            for (var i = 0; i < bytes.length; i++) {
+                id += bytes[i].toString(16);
+            }
         } else {
-            console.log('chim4ChatCommand', command);
+            id = Math.random().toString(16).slice(2) + Date.now().toString(16);
         }
+        return id.slice(0, 64);
+    }
+
+    // Sends a command to the plugin. Returns 'sent', 'missing' when the plugin's function is absent (a
+    // browser preview: the command is only logged), or 'failed' when the call threw, so it is unknown
+    // whether the plugin got it.
+    function sendCommand(command) {
+        if (typeof window.chim4ChatCommand !== 'function') {
+            console.log('chim4ChatCommand', command);
+            return 'missing';
+        }
+        try {
+            window.chim4ChatCommand(JSON.stringify(command));
+            return 'sent';
+        } catch (error) {
+            console.log('chim4ChatCommand failed', error);
+            return 'failed';
+        }
+    }
+
+    // Shows a status line of the page itself.
+    function showStatus(text) {
+        status.textContent = text;
     }
 
     // Reads the plugin's JSON argument; anything malformed is ignored.
@@ -47,6 +98,30 @@
             return value && typeof value === 'object' ? value : null;
         } catch (error) {
             return null;
+        }
+    }
+
+    // True when newOpening is a later opening than current ('' before the first). Compared as text, by
+    // length and then digit by digit, so numbers too large for JavaScript keep their precision.
+    function isNewerOpening(newOpening, current) {
+        if (newOpening.length !== current.length) {
+            return newOpening.length > current.length;
+        }
+        return newOpening > current;
+    }
+
+    // Asks the plugin again for the outcome of the line still waited on. Only asks; never sends the
+    // line again. Repeated answers are harmless. The plugin may answer, or the window be opened again,
+    // before the call returns: only a line still waited on is then marked.
+    function queryPending() {
+        var asked = pending;
+        var result = sendCommand({action: 'query', page: pageId, request: asked.request, opening: opening});
+        if (pending !== asked) {
+            return;
+        }
+        asked.needsCheck = result !== 'sent';
+        if (result !== 'sent') {
+            showStatus('Your last line may or may not have been sent. Reopen the chat or press Send to check.');
         }
     }
 
@@ -72,16 +147,29 @@
         log.scrollTop = log.scrollHeight;
     };
 
-    // Shows who will answer and puts the cursor in the text box. A draft typed for another game is
-    // cleared; a draft of the same game is kept when the window is closed and opened again.
+    // Shows who will answer and puts the cursor in the text box. A draft typed for another load is
+    // cleared, with any line still waited on; a draft of the same load is kept when the window is
+    // closed and opened again, and a line still waited on is asked about again. A malformed, repeated
+    // or late target is ignored before anything changes, so it never clears a newer draft or moves the
+    // page back to an earlier opening, whose commands the plugin would ignore.
     window.chim4ChatSetTarget = function (json) {
         var data = parse(json);
-        var token = data && typeof data.token === 'string' ? data.token : '';
+        if (!data || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) || !isNewerOpening(data.opening, opening)
+            || typeof data.token !== 'string' || (data.token !== '' && !NUMBER_PATTERN.test(data.token))) {
+            return;
+        }
+        var token = data.token;
         if (token !== draftToken) {
             input.value = '';
+            editRevision++;
+            pending = null;
             draftToken = token;
         }
-        target.textContent = data && typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
+        opening = data.opening;
+        target.textContent = typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
+        if (pending) {
+            queryPending();
+        }
         input.focus();
     };
 
@@ -91,16 +179,59 @@
         status.textContent = data && typeof data.text === 'string' ? data.text : '';
     };
 
-    // Sends the line and clears the box; empty lines are not sent. Line breaks pasted into the box
-    // become spaces.
+    // Settles the line waited on. Only an outcome for this page, this opening and the waited request
+    // counts; anything else, malformed or late, is ignored and the line stays waited on. The box is
+    // cleared only on acceptance, and only if the player has not edited it since sending.
+    window.chim4ChatSendResult = function (json) {
+        var data = parse(json);
+        if (!data || !pending || data.page !== pageId || data.request !== pending.request || data.opening !== opening
+            || OUTCOMES.indexOf(data.outcome) < 0) {
+            return;
+        }
+        var sent = pending;
+        pending = null;
+        if (data.outcome === 'accepted') {
+            if (editRevision === sent.revision && input.value === sent.value && draftToken === sent.token) {
+                input.value = '';
+            }
+        } else if (data.outcome === 'not_ready') {
+            showStatus('The game is not ready yet. Your line was kept; press Send to try again.');
+        } else if (data.outcome === 'not_sent' || data.outcome === 'not_received') {
+            showStatus('Your line was not sent. It was kept; press Send to try again.');
+        }
+    };
+
+    // Sends the line; empty lines are not sent. The box keeps the text until the plugin reports that
+    // it accepted it. While a line is waited on nothing else is sent. Line breaks pasted into the box
+    // become spaces. If the plugin answers (or the window is opened again) before the call returns,
+    // that answer stands, even when the call then throws.
     function submitLine() {
         var text = input.value.replace(/[\r\n]+/g, ' ').trim();
-        if (text !== '') {
-            sendCommand({action: 'send', text: text, token: draftToken});
-            input.value = '';
+        if (pending) {
+            if (pending.needsCheck) {
+                queryPending();
+            } else {
+                showStatus('Still waiting for the game to take your last line. Reopen the chat to check.');
+            }
+        } else if (text !== '') {
+            var sent = {request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
+            pending = sent;
+            var result = sendCommand({action: 'send', text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
+            if (pending === sent && result === 'missing') {
+                pending = null;
+                showStatus('The chat is not connected to the game. Your line was kept.');
+            } else if (pending === sent && result === 'failed') {
+                sent.needsCheck = true;
+                showStatus('Your line may or may not have been sent. Press Send to check before trying again.');
+            }
         }
         input.focus();
     }
+
+    // Every edit counts, even one that brings back the same text.
+    input.addEventListener('input', function () {
+        editRevision++;
+    });
 
     // The Send button submits the form.
     form.addEventListener('submit', function (event) {
@@ -122,17 +253,17 @@
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
-            sendCommand({action: 'close'});
+            sendCommand({action: 'close', opening: opening});
         }
     });
 
     closeButton.addEventListener('click', function () {
-        sendCommand({action: 'close'});
+        sendCommand({action: 'close', opening: opening});
     });
 
     // Stops the pending reply: the plugin cancels it on the server and stops any line being spoken.
     cancelButton.addEventListener('click', function () {
-        sendCommand({action: 'cancel', token: draftToken});
+        sendCommand({action: 'cancel', token: draftToken, opening: opening});
         input.focus();
     });
 }());

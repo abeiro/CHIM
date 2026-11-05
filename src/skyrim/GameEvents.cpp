@@ -102,7 +102,7 @@ namespace chim {
                     static_cast<std::uint32_t>(Config::get().chatToggleKey),
                     [](const std::string& argText) {
                         PushToTalk::get().cancel("typed_line");
-                        DialogueRequests::sendPlayerLine(argText);
+                        return DialogueRequests::sendPlayerLine(argText);
                     },
                     DialogueRequests::describeTarget,
                     []() {

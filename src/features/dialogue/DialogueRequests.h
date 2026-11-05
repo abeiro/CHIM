@@ -35,8 +35,9 @@ namespace chim {
 
         // Sends argText as said by the player to the NPC under the crosshair, or else the nearest NPC.
         // When nobody can answer, or the server
-        // does not yet know which save is played, the chat shows why and nothing is sent.
-        static void sendPlayerLine(const std::string& argText);
+        // does not yet know which save is played, the chat shows why and nothing is sent. Returns true
+        // only when the request was queued for the server (not that the server answered).
+        static bool sendPlayerLine(const std::string& argText);
 
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
@@ -66,9 +67,10 @@ namespace chim {
         // non-zero ready epoch the caller read once; a newer load withdraws the queued cancel.
         static void postCancel(const char* argReason, std::uint64_t argTicket, std::uint64_t argOriginEpoch);
 
-        // Builds the dialogue.request for argText from the player to argListener, queues it and shows it in the chat.
-        // argOriginEpoch is the non-zero ready epoch the caller checked, carried into the queue and the answer.
-        static void sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
+        // Builds the dialogue.request for argText from the player to argListener, queues it and, once
+        // queued, shows it in the chat. argOriginEpoch is the non-zero ready epoch the caller checked,
+        // carried into the queue and the answer. Returns whether the request was queued.
+        static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
             std::uint64_t argOriginEpoch);
 
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.

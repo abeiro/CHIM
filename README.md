@@ -30,5 +30,10 @@ the current load, blocks synchronization until the player loads a save; that loa
 uncertain operation back read-only and never resends it. A chat draft survives a temporary
 suspension of the same load, but nothing is sent until the load is ready again; a real load clears
 it. The chat page must be the matching CHIM version (it is checked before the chat opens).
+A typed line stays in the chat box until the plugin reports it was queued for the server (not that
+the server answered); a line refused because the load is not ready yet, nobody can listen or the
+queue is full is kept with a status line and is only sent again when the player presses Send. Each
+line has a page id and a growing request number, so a repeated or late line is never sent twice; if
+its outcome was lost, reopening the chat asks for it again without resending. Not verified in game.
 WebSocket frames and server-side writes carry no load identity yet, so a late frame of an old game
 cannot be told apart from a new one; that needs later server work. Not verified in game.
