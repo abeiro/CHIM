@@ -52,8 +52,9 @@ namespace chim {
         // argObject's lock changed; reported when it is now open and next to the player.
         static void onLockChanged(RE::TESObjectREFR* argObject);
 
-        // The player read the book argBookId.
-        static void onBookRead(RE::FormID argBookId);
+        // The player opened argBook, where it lies in the world (argFromWorld) or from the inventory.
+        // Called by BookReads, which sends the book's text to the server.
+        static void onBookRead(RE::TESObjectBOOK* argBook, bool argFromWorld);
 
         // The player fast-travelled for argHours of game time.
         static void onFastTravel(float argHours);
