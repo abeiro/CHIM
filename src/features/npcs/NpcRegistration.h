@@ -24,19 +24,22 @@ namespace chim {
         // npc.add fields of an FF (run-time) actor's nearest base record from a plugin. Names agreed with CHEVO.
         static constexpr auto TEMPLATE_RID_FIELD = "template_rid";
         static constexpr auto TEMPLATE_PLUGIN_FIELD = "template_plugin";
+        // npc.add field sent when a registered NPC's display name changed (RealNames Extended renames
+        // generic NPCs): the name the server knew it by. The new name is in "name".
+        static constexpr auto PREVIOUS_NAME_FIELD = "previous_name";
         // npc.add activation: "manual" when the player asked for it (the server then always activates).
         static constexpr auto ACTIVATION_FIELD = "activation";
         static constexpr auto MANUAL_ACTIVATION = "manual";
 
-        // Upper bound on far actors waiting to come within [Npcs] AddDistance; more are not remembered
-        // until a slot frees, and are found again by the next save load scan or interaction.
-        static constexpr std::size_t MAX_DEFERRED_ACTORS = 256;
-        // How often the waiting far actors are measured again.
-        static constexpr auto DEFERRED_RECHECK_INTERVAL = std::chrono::seconds(2);
+        // Upper bound on actors waiting to be registered; more are not remembered until a slot frees,
+        // and are found again by the next save load scan or interaction.
+        static constexpr std::size_t MAX_PENDING_ACTORS = 256;
+        // How often waiting actors are checked again and nearby NPCs are checked for a new name.
+        static constexpr auto PERIODIC_CHECK_INTERVAL = std::chrono::seconds(2);
 
-        // An actor's 3D was loaded (game thread). An actor farther from the player than [Npcs]
-        // AddDistance is remembered and registered later, once it comes within that distance;
-        // otherwise this is registerActor.
+        // An actor's 3D was loaded (game thread). A new NPC is remembered and registered later, once
+        // its name has not changed for [Npcs] NameSettleSeconds and it is within [Npcs] AddDistance.
+        // With both limits off this is registerActor.
         static void onActorLoaded(RE::Actor* argActor);
 
         // Registers argActor now, at any distance (game thread): the player or a game event involves
@@ -61,13 +64,12 @@ namespace chim {
         // needed and sends npc.add with activation "manual". Any kind of actor is accepted.
         static void activateManually(RE::Actor* argActor);
 
-        // Starts the worker that, every DEFERRED_RECHECK_INTERVAL, queues a game-thread check of the far
-        // actors onActorLoaded remembered. Does nothing when AddDistance is 0 (no limit). Call once,
-        // while the plugin loads.
-        static void startDeferredRecheck();
+        // Starts the worker that, every PERIODIC_CHECK_INTERVAL, queues periodicCheck on the game
+        // thread. Call once, while the plugin loads.
+        static void startPeriodicCheck();
 
-        // Forgets the far actors waiting to come closer (game thread), before another game starts.
-        static void clearDeferred();
+        // Forgets the actors waiting to be registered (game thread), before another game starts.
+        static void clearPending();
 
         // True when argActor is a kind of actor the plugin manages, by the [Npcs] keyword and race
         // lists in chim.ini (game thread).
@@ -92,11 +94,19 @@ namespace chim {
         // true when there is no player yet, so nothing waits on a position that cannot be measured.
         static bool isWithinAddDistance(RE::Actor* argActor);
 
-        // Game-thread task queued by the recheck worker: registers the waiting actors now within
-        // AddDistance and drops those unloaded or dead.
-        static void recheckDeferred();
+        // Game-thread task queued by the worker: registerSettled, then checkRenames.
+        static void periodicCheck();
+
+        // Registers the waiting actors whose name settled and that are within AddDistance; drops
+        // those unloaded or dead, and restarts the wait of those renamed (game thread).
+        static void registerSettled();
+
+        // Finds known NPCs near the player whose display name changed after registration, updates
+        // them and sends npc.add again with previous_name (game thread).
+        static void checkRenames();
 
         // Queues npc.add for argAgent and records SENT, or UNSENT again when it cannot be sent.
-        static void send(const Agent& argAgent);
+        // argPreviousName, when set, is sent as previous_name: the NPC was renamed.
+        static void send(const Agent& argAgent, const std::string& argPreviousName = {});
     };
 }

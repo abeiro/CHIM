@@ -2,6 +2,8 @@
 
 #include "core/AgentRegistry.h"
 
+#include <utility>
+
 namespace chim {
     AgentRegistry& AgentRegistry::get() {
         // Heap allocated and never deleted, like the other process-lifetime singletons, so no
@@ -58,6 +60,17 @@ namespace chim {
             found->second.managedBy = argManagedBy;
             found->second.reason = argReason;
         }
+    }
+
+    std::optional<std::string> AgentRegistry::rename(const std::string& argRid, const std::string& argName) {
+        // Only the name changes; state and the server result stay, as the server keeps the character.
+        std::lock_guard lock(mutex);
+        const auto found = agents.find(argRid);
+        if (found == agents.end() || found->second.name == argName) {
+            return std::nullopt;
+        }
+        auto previous = std::exchange(found->second.name, argName);
+        return previous;
     }
 
     void AgentRegistry::setManualActivation(const std::string& argRid) {

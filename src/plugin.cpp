@@ -38,8 +38,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
     chim::GameEvents::start();
-    // Far NPCs ([Npcs] AddDistance) are measured again periodically until they come closer.
-    chim::NpcRegistration::startDeferredRecheck();
+    // Loaded NPCs wait for a settled name and [Npcs] AddDistance; registered ones are checked for renames.
+    chim::NpcRegistration::startPeriodicCheck();
     // Papyrus native functions (CHIM_Functions.psc) can only be registered while the plugin loads.
     chim::Papyrus::install();
     // Game call methods are registered before the socket starts, so the first call already finds them.

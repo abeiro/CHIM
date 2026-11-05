@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cctype>
 #include <format>
 #include <string>
@@ -24,33 +25,52 @@ namespace chim {
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
         }
 
-        // Far actors waiting to come within AddDistance. Only touched on the game thread.
-        std::vector<RE::ActorHandle> deferredActors;
-        // Written on the game thread, read by the recheck worker: whether any actor waits, and whether
-        // a recheck task is already queued (so a stalled game thread never gets a pile of them).
-        std::atomic<bool> hasDeferred = false;
-        std::atomic<bool> recheckQueued = false;
+        // An NPC waiting to be registered: until its name has stopped changing for [Npcs]
+        // NameSettleSeconds (RealNames Extended renames generic NPCs a few seconds after they load),
+        // and until it is within [Npcs] AddDistance.
+        struct PendingActor {
+            RE::ActorHandle                       handle;
+            std::string                           name;
+            std::chrono::steady_clock::time_point nameSince;
+        };
+
+        // Only touched on the game thread.
+        std::vector<PendingActor> pendingActors;
+        // Set by the worker when it queues periodicCheck and cleared by the task, so a stalled game
+        // thread never gets a pile of them.
+        std::atomic<bool> checkQueued = false;
+
+        // The actor's display name as npc.add sends it.
+        std::string displayName(RE::Actor* argActor) {
+            const char* name = argActor->GetDisplayFullName();
+            return name ? Text::limit(name, NpcRegistration::MAX_NAME_LENGTH) : std::string();
+        }
     }
 
     void NpcRegistration::onActorLoaded(RE::Actor* argActor) {
-        // Only actors the plugin would register wait; others (animals, the dead) are not remembered.
-        if (isWithinAddDistance(argActor)) {
+        // Only actors the plugin would register wait; others (animals, the dead) and NPCs already
+        // known this session are not remembered (checkRenames follows the known ones).
+        const auto settle = Config::get().npcNameSettleSeconds;
+        if (!argActor || (settle <= 0.0f && isWithinAddDistance(argActor))) {
             registerActor(argActor);
             return;
         }
-        if (argActor->IsPlayerRef() || argActor->IsDead() || !isAllowedKind(argActor)) {
+        if (argActor->IsPlayerRef() || argActor->IsDead() || !isAllowedKind(argActor) ||
+            AgentRegistry::get().find(ReferenceResolver::toRid(argActor->GetFormID()))) {
             return;
         }
         const auto handle = argActor->GetHandle();
-        if (std::find(deferredActors.begin(), deferredActors.end(), handle) != deferredActors.end()) {
+        const auto known = std::find_if(pendingActors.begin(), pendingActors.end(), [&handle](const PendingActor& argPending) {
+            return argPending.handle == handle;
+        });
+        if (known != pendingActors.end()) {
             return;
         }
-        if (deferredActors.size() >= MAX_DEFERRED_ACTORS) {
-            spdlog::warn("npc_deferral_skipped reason=list_full rid={}", ReferenceResolver::toRid(argActor->GetFormID()));
+        if (pendingActors.size() >= MAX_PENDING_ACTORS) {
+            spdlog::warn("npc_wait_skipped reason=list_full rid={}", ReferenceResolver::toRid(argActor->GetFormID()));
             return;
         }
-        deferredActors.push_back(handle);
-        hasDeferred = true;
+        pendingActors.push_back({handle, displayName(argActor), std::chrono::steady_clock::now()});
     }
 
     void NpcRegistration::registerActor(RE::Actor* argActor) {
@@ -81,31 +101,27 @@ namespace chim {
         }
     }
 
-    void NpcRegistration::startDeferredRecheck() {
-        // The worker never touches the game: it only queues recheckDeferred. It runs for the whole
+    void NpcRegistration::startPeriodicCheck() {
+        // The worker never touches the game: it only queues periodicCheck. It runs for the whole
         // process (detached), as SKSE never unloads plugins and joining during DLL unload is unsafe.
-        if (Config::get().npcAddDistance <= 0.0f) {
-            return;
-        }
         std::thread([]() {
             while (true) {
-                std::this_thread::sleep_for(DEFERRED_RECHECK_INTERVAL);
+                std::this_thread::sleep_for(PERIODIC_CHECK_INTERVAL);
                 const auto* tasks = SKSE::GetTaskInterface();
-                if (!tasks || !hasDeferred || recheckQueued.exchange(true)) {
+                if (!tasks || checkQueued.exchange(true)) {
                     continue;
                 }
                 tasks->AddTask([]() {
-                    recheckDeferred();
-                    recheckQueued = false;
+                    periodicCheck();
+                    checkQueued = false;
                 });
             }
         }).detach();
     }
 
-    void NpcRegistration::clearDeferred() {
+    void NpcRegistration::clearPending() {
         // Handles of the previous game must not be resolved in the next one.
-        deferredActors.clear();
-        hasDeferred = false;
+        pendingActors.clear();
     }
 
     bool NpcRegistration::isWithinAddDistance(RE::Actor* argActor) {
@@ -118,22 +134,80 @@ namespace chim {
         return player->GetPosition().GetSquaredDistance(argActor->GetPosition()) <= limit * limit;
     }
 
-    void NpcRegistration::recheckDeferred() {
-        // An actor that unloaded or died is dropped: a later load event brings it back if needed.
-        // Resolving a handle gives a counted pointer, which keeps the actor alive while it is read.
-        std::erase_if(deferredActors, [](const RE::ActorHandle& argHandle) {
-            const auto actor = argHandle.get();
+    void NpcRegistration::periodicCheck() {
+        // Waiting actors first, so an NPC registered here is not also seen as renamed.
+        registerSettled();
+        checkRenames();
+    }
+
+    void NpcRegistration::registerSettled() {
+        // An actor that unloaded or died is dropped: a later load event brings it back if needed. A
+        // new name restarts the wait. Resolving a handle gives a counted pointer, which keeps the
+        // actor alive while it is read.
+        const auto now = std::chrono::steady_clock::now();
+        const auto settle = std::chrono::duration<float>(Config::get().npcNameSettleSeconds);
+        // A plain loop, as an entry is updated in place (std::erase_if predicates must not modify).
+        for (auto entry = pendingActors.begin(); entry != pendingActors.end();) {
+            const auto actor = entry->handle.get();
             if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
-                return true;
+                entry = pendingActors.erase(entry);
+                continue;
             }
-            if (!isWithinAddDistance(actor.get())) {
-                return false;
+            auto name = displayName(actor.get());
+            if (name != entry->name) {
+                spdlog::info("npc_name_changed_before_registration rid={} old_name={} new_name={}", ReferenceResolver::toRid(actor->GetFormID()), entry->name,
+                    name);
+                entry->name = std::move(name);
+                entry->nameSince = now;
+                ++entry;
+                continue;
             }
-            spdlog::info("npc_came_within_add_distance rid={}", ReferenceResolver::toRid(actor->GetFormID()));
+            if (now - entry->nameSince < settle || !isWithinAddDistance(actor.get())) {
+                ++entry;
+                continue;
+            }
             registerActor(actor.get());
-            return true;
-        });
-        hasDeferred = !deferredActors.empty();
+            entry = pendingActors.erase(entry);
+        }
+    }
+
+    void NpcRegistration::checkRenames() {
+        // Known NPCs near the player whose display name is no longer the registered one (a rename
+        // after registration). A plugin actor keeps its rid, so its name is updated and npc.add is
+        // sent again with previous_name. A run-time (FF) rid with another name may be a new actor
+        // reusing the FormID, so it goes through registerActor, which replaces it.
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        if (!processLists) {
+            return;
+        }
+        auto& registry = AgentRegistry::get();
+        for (auto& handle : processLists->highActorHandles) {
+            const auto actor = handle.get();
+            if (!actor || actor->IsPlayerRef() || actor->IsDead()) {
+                continue;
+            }
+            const auto rid = ReferenceResolver::toRid(actor->GetFormID());
+            const auto name = displayName(actor.get());
+            if (name.empty()) {
+                continue;
+            }
+            if (ReferenceResolver::isRuntimeForm(actor->GetFormID())) {
+                const auto known = registry.find(rid);
+                if (known && known->name != name) {
+                    registerActor(actor.get());
+                }
+                continue;
+            }
+            const auto previous = registry.rename(rid, name);
+            if (!previous) {
+                continue;
+            }
+            spdlog::info("npc_renamed rid={} old_name={} new_name={}", rid, *previous, name);
+            const auto agent = registry.find(rid);
+            if (agent && SaveState::isTimelineReady() && (agent->state == Agent::State::SENT || agent->state == Agent::State::MANAGED)) {
+                send(*agent, *previous);
+            }
+        }
     }
 
     void NpcRegistration::onResult(const nlohmann::json& argData) {
@@ -295,7 +369,7 @@ namespace chim {
         return false;
     }
 
-    void NpcRegistration::send(const Agent& argAgent) {
+    void NpcRegistration::send(const Agent& argAgent, const std::string& argPreviousName) {
         // A 202 only means accepted; the result arrives over the WebSocket and onResult stores it.
         // gamets is when the NPC was met, so a repeated request places it at the same moment.
         // plugin is omitted for FF (run-time) rids, which no plugin owns; the server keys them by rid.
@@ -317,6 +391,9 @@ namespace chim {
         }
         if (!argAgent.activation.empty()) {
             npc[ACTIVATION_FIELD] = argAgent.activation;
+        }
+        if (!argPreviousName.empty()) {
+            npc[PREVIOUS_NAME_FIELD] = argPreviousName;
         }
         if (!argAgent.voiceId.empty()) {
             npc[VOICE_FIELD] = argAgent.voiceId;

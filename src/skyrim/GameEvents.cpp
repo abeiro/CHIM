@@ -95,14 +95,14 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
                 AgentRegistry::get().clear();
-                NpcRegistration::clearDeferred();
+                NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
                 SpeakerManager::get().stopAll();
                 break;
             case SKSE::MessagingInterface::kNewGame:
                 // The save timeline message goes first, so every later request belongs to this game.
                 AgentRegistry::get().clear();
-                NpcRegistration::clearDeferred();
+                NpcRegistration::clearPending();
                 SpeakerManager::get().stopAll();
                 SaveState::onNewGame();
                 ReferenceResolver::sendPluginManifest();
@@ -133,8 +133,8 @@ namespace chim {
             return;
         }
 
-        // A reference's 3D was loaded: if it is an actor, it may be an NPC the player is meeting (far
-        // ones wait for [Npcs] AddDistance).
+        // A reference's 3D was loaded: if it is an actor, it may be an NPC the player is meeting (it waits
+        // for [Npcs] NameSettleSeconds and AddDistance).
         listen<RE::TESObjectLoadedEvent>([](const RE::TESObjectLoadedEvent& argEvent) {
             if (argEvent.loaded) {
                 NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(argEvent.formID));

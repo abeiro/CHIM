@@ -63,6 +63,10 @@ namespace chim {
         // the next one it creates, and the name (RealNames Extended) is what tells them apart.
         bool addOrReplaceReused(const Agent& argAgent);
 
+        // Sets the name of the agent with argRid to argName. Returns the previous name when it was
+        // different, nothing when the rid is unknown or the name is the same.
+        std::optional<std::string> rename(const std::string& argRid, const std::string& argName);
+
         // Returns a copy of the agent with argRid, if known.
         std::optional<Agent> find(const std::string& argRid) const;
 
