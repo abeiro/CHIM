@@ -40,20 +40,21 @@ namespace chim {
         }
     }
 
-    void DialogueRequests::sendPlayerLine(const std::string& argText) {
-        // A typed line goes to whoever would answer right now, in the game confirmed now.
+    bool DialogueRequests::sendPlayerLine(const std::string& argText) {
+        // A typed line goes to whoever would answer right now, in the game confirmed now. The chat keeps
+        // the player's text unless this returns true.
         const auto originEpoch = LoadEpoch::ready();
         if (originEpoch == 0) {
             tellPlayer("Not connected to a game session yet.");
-            return;
+            return false;
         }
         const char* reason = "nearest";
         auto*       listener = chooseListener(reason);
         if (!listener) {
             tellPlayer("Nobody is close enough to hear you.");
-            return;
+            return false;
         }
-        sendTo(listener, reason, argText, "standard", originEpoch);
+        return sendTo(listener, reason, argText, "standard", originEpoch);
     }
 
     std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem) {
@@ -88,11 +89,13 @@ namespace chim {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
+        // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
+        // no longer hear the player, so the voice path keeps returning true.
         sendTo(listener, argTarget.reason, argText, "voice", argTarget.originEpoch);
         return true;
     }
 
-    void DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
+    bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
         std::uint64_t argOriginEpoch) {
         // The request is queued after the npc.add for the listener, so the server knows them both.
         // argOriginEpoch is the non-zero epoch the caller checked; it is not read again here.
@@ -119,7 +122,6 @@ namespace chim {
             }
         }
 
-        ChatView::addLine(playerName, argText, "player");
         // The server cancels older undelivered player replies before it answers 202, so acceptance also
         // confirms any push-to-talk cancel queued before this request.
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
@@ -147,12 +149,16 @@ namespace chim {
             }
         };
         const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, argOriginEpoch);
+        // The player's line is shown only once it is really on its way, so a refused line never
+        // appears as said and a retry never shows it twice.
         if (queued) {
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={}", argListener->GetFormID(), chainId);
+            ChatView::addLine(playerName, argText, "player");
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
             tellPlayer("The server queue is full; try again.");
         }
+        return queued;
     }
 
     void DialogueRequests::cancelReplies() {
