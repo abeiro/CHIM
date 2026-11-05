@@ -95,7 +95,7 @@ namespace chim {
             const auto response = send(request);
             if (onLink) {
                 try {
-                    onLink(response.status != 0);
+                    onLink(response.connected);
                 } catch (const std::exception& argError) {
                     spdlog::error("api_link_handler_failed error={}", argError.what());
                 }
@@ -125,9 +125,13 @@ namespace chim {
                                               : client.Post(path, argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
         if (!result) {
             response.error = httplib::to_string(result.error());
+            // Read and write failures happen after the server accepted the connection, so only these
+            // two mean the server is down.
+            response.connected = result.error() != httplib::Error::Connection && result.error() != httplib::Error::ConnectionTimeout;
             spdlog::warn("api_request_failed path={} error={}", argRequest.path, response.error);
             return response;
         }
+        response.connected = true;
         response.status = result->status;
         response.body = nlohmann::json::parse(result->body, nullptr, false);
         if (response.body.is_discarded()) {

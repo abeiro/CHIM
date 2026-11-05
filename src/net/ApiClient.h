@@ -21,6 +21,9 @@ namespace chim {
         int            status = 0;
         nlohmann::json body;
         std::string    error;
+        // False only when the server could not be reached at all (refused or connect timeout). A slow
+        // answer that hits the read timeout still counts as reached.
+        bool           connected = false;
     };
 
     // Single shared client. Requests are sent strictly in the order they were queued, which lets a
@@ -36,8 +39,9 @@ namespace chim {
         // Called on the worker thread once the request finished. It must not touch game objects;
         // use the SKSE task interface to get back to the game thread.
         using Callback = std::function<void(const ApiResponse&)>;
-        // Called on the worker thread after every queued request: argReachable is false when no HTTP
-        // answer arrived at all (connection refused or timed out). Must return quickly.
+        // Called on the worker thread after every queued request: argReachable is false when the
+        // connection itself failed (refused or connect timeout), not when an answer was only slow.
+        // Must return quickly.
         using LinkHandler = std::function<void(bool argReachable)>;
 
         // Returns the shared client. It lives for the whole process and is never destroyed:
