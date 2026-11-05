@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "features/books/BookReads.h"
+#include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueRequests.h"
@@ -30,7 +31,9 @@ namespace chim {
 
     void GameEvents::onServerConnected() {
         // TESDataHandler is engine data, so the manifest is built on the game thread. NPCs are
-        // resent in the same task, after the manifest, so the server knows the load order first.
+        // resent in the same task, after the manifest, so the server knows the load order first. The
+        // on-screen notice learns first that the link is back.
+        ConnectionNotice::get().onSocketConnected();
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("plugin_manifest_skipped reason=no_task_interface");
@@ -40,6 +43,16 @@ namespace chim {
             ReferenceResolver::sendPluginManifestIfDataLoaded();
             NpcRegistration::sendUnfinished();
         });
+    }
+
+    void GameEvents::onServerDisconnected(bool argWasOpen) {
+        // Only the on-screen notice reacts; ServerSocket already logged the failure and retries.
+        ConnectionNotice::get().onSocketDisconnected(argWasOpen);
+    }
+
+    void GameEvents::onApiResult(bool argReachable) {
+        // Only the on-screen notice reacts; ApiClient already logged a failed request.
+        ConnectionNotice::get().onApiResult(argReachable);
     }
 
     void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
@@ -77,7 +90,7 @@ namespace chim {
                 spdlog::info("game_data_loaded");
                 registerScriptEvents();
                 ChatView::init(static_cast<std::uint32_t>(Config::get().chatToggleKey), DialogueRequests::sendPlayerLine, DialogueRequests::describeTarget,
-                    DialogueRequests::cancelReplies);
+                    DialogueRequests::cancelReplies, []() { ConnectionNotice::get().checkNow(); });
                 ReferenceResolver::sendPluginManifest();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
@@ -92,6 +105,7 @@ namespace chim {
                 SaveState::onNewGame();
                 ReferenceResolver::sendPluginManifest();
                 NpcRegistration::sendUnfinished();
+                ConnectionNotice::get().onGameStarted();
                 break;
             case SKSE::MessagingInterface::kPostLoadGame:
                 // data is true when the save loaded; after a failed load the game state is unchanged.
@@ -103,6 +117,7 @@ namespace chim {
                 ReferenceResolver::sendPluginManifest();
                 NpcRegistration::sendUnfinished();
                 NpcRegistration::scanLoadedActors();
+                ConnectionNotice::get().onGameStarted();
                 break;
             default:
                 break;
@@ -161,13 +176,17 @@ namespace chim {
 
         // The dialogue menu opened: a new vanilla conversation starts. The book menu opened: the player
         // reads a book, from the world or the inventory (TESBookReadEvent is not used, the menu covers
-        // both). The UI sends this on the main thread.
+        // both). The loading menu closed: the HUD shows again after a load. The UI sends this on the main
+        // thread.
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     ContextEvents::onDialogueMenuOpened();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
+                } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
+                    // The HUD is visible again, so a connection notice can now be seen.
+                    ConnectionNotice::get().onLoadingFinished();
                 }
             }));
         } else {

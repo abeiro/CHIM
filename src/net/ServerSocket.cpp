@@ -17,7 +17,7 @@ namespace chim {
         return *instance;
     }
 
-    bool ServerSocket::start(const std::string& argUrl, MessageHandler argOnMessage, ConnectedHandler argOnConnected) {
+    bool ServerSocket::start(const std::string& argUrl, MessageHandler argOnMessage, ConnectedHandler argOnConnected, DisconnectedHandler argOnDisconnected) {
         // Apache publishes the socket under an http:// address; the upgrade itself is the same, so
         // only the scheme is rewritten. Secure schemes are refused because TLS is not built in.
         constexpr std::string_view httpScheme = "http://";
@@ -48,6 +48,7 @@ namespace chim {
         url = socketUrl;
         onMessage = std::move(argOnMessage);
         onConnected = std::move(argOnConnected);
+        onDisconnected = std::move(argOnDisconnected);
         try {
             worker = std::thread(&ServerSocket::run, this);
             sender = std::thread(&ServerSocket::runSender, this);
@@ -69,10 +70,12 @@ namespace chim {
 
     void ServerSocket::run() {
         // The WebSocketClient lives only on this thread, so there is exactly one reader. After a
-        // failure the delay doubles up to RETRY_MAX, and resets once a connection succeeds.
+        // failure the delay doubles up to RETRY_MAX, and resets once a connection succeeds. Every way
+        // out of an attempt, failed connect or dropped link, is reported to onDisconnected.
         auto     retryDelay = std::chrono::duration_cast<std::chrono::milliseconds>(RETRY_INITIAL);
         unsigned attempt = 0;
         while (true) {
+            bool wasOpen = false;
             try {
                 httplib::ws::WebSocketClient socket(url);
                 socket.set_connection_timeout(CONNECT_TIMEOUT);
@@ -88,6 +91,7 @@ namespace chim {
                     spdlog::warn("socket_connect_failed attempt={} error={} http_status={}", attempt, httplib::to_string(result.error()), result.status());
                 } else {
                     spdlog::info("socket_connected attempt={}", attempt);
+                    wasOpen = true;
                     retryDelay = RETRY_INITIAL;
                     attempt = 0;
                     socket.set_read_timeout(READ_POLL);
@@ -127,9 +131,24 @@ namespace chim {
                 setClientId({});
                 spdlog::error("socket_worker_error error={}", argError.what());
             }
+            if (onDisconnected) {
+                try {
+                    onDisconnected(wasOpen);
+                } catch (const std::exception& argError) {
+                    spdlog::error("socket_disconnect_handler_failed error={}", argError.what());
+                }
+            }
 
             spdlog::info("socket_retry_wait delay_ms={}", retryDelay.count());
-            std::this_thread::sleep_for(retryDelay);
+            {
+                // retryNow() cuts the wait short; a request made while connected is dropped here.
+                std::unique_lock lock(retryMutex);
+                retryRequested = false;
+                if (retryWake.wait_for(lock, retryDelay, [this]() { return retryRequested; })) {
+                    spdlog::info("socket_retry_requested");
+                }
+                retryRequested = false;
+            }
             retryDelay = (std::min)(retryDelay * 2, std::chrono::duration_cast<std::chrono::milliseconds>(RETRY_MAX));
         }
     }
@@ -183,6 +202,15 @@ namespace chim {
         }
         sendQueueReady.notify_one();
         return true;
+    }
+
+    void ServerSocket::retryNow() {
+        // Only wakes the worker; the attempt itself runs on the socket thread.
+        {
+            std::lock_guard lock(retryMutex);
+            retryRequested = true;
+        }
+        retryWake.notify_one();
     }
 
     void ServerSocket::runSender() {

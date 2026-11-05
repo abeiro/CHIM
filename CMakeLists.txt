@@ -109,6 +109,7 @@ add_commonlibsse_plugin(
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
 		src/features/books/BookReads.cpp src/features/books/BookReads.h
+		src/features/connection/ConnectionNotice.cpp src/features/connection/ConnectionNotice.h
 		src/features/speech/LipSync.cpp src/features/speech/LipSync.h
 		src/features/speech/SpeakerManager.cpp src/features/speech/SpeakerManager.h
 		src/features/speech/FacialAnimation.cpp src/features/speech/FacialAnimation.h src/features/speech/BFA_API.h
@@ -125,6 +126,22 @@ target_include_directories(chim PRIVATE src)
 target_link_libraries(chim PRIVATE chim_net chim_audio)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
+
+# Build time and commit, written into a generated source before every build of chim.dll so the log
+# names the build that runs. It is also written once now, so the file exists when CMake configures.
+find_package(Git QUIET)
+set(CHIM_BUILD_INFO_FILE "${CMAKE_BINARY_DIR}/generated/BuildInfo.cpp")
+set(buildInfoArgs "-DCHIM_SOURCE_DIR=${PROJECT_SOURCE_DIR}" "-DCHIM_BUILD_INFO_FILE=${CHIM_BUILD_INFO_FILE}" "-DCHIM_GIT_EXECUTABLE=${GIT_EXECUTABLE}")
+execute_process(COMMAND "${CMAKE_COMMAND}" ${buildInfoArgs} -P "${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake")
+add_custom_target(
+	chim_build_info
+	COMMAND "${CMAKE_COMMAND}" ${buildInfoArgs} -P "${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake"
+	BYPRODUCTS "${CHIM_BUILD_INFO_FILE}"
+	COMMENT "Writing the chim.dll build time and commit"
+	VERBATIM
+)
+target_sources(chim PRIVATE "${CHIM_BUILD_INFO_FILE}" src/core/BuildInfo.h)
+add_dependencies(chim chim_build_info)
 
 # Papyrus scripts. Every .psc in papyrus/Source is compiled with the Creation Kit's Papyrus
 # compiler into the build folder, and the deploy step copies the .pex files to Scripts and the
