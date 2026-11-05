@@ -3,7 +3,6 @@
 #include "features/books/BookReads.h"
 
 #include "core/Text.h"
-#include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
@@ -50,22 +49,20 @@ namespace chim {
             details["teaches_skill"] = std::to_string(book->GetSkill());
         }
         nlohmann::json body = {{"type", "book.read"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
-            {"gametm", ContextEvents::currentGametm()}, {"read_from", fromWorld ? "world" : "inventory"}, {"book", std::move(details)}};
+            {"gametm", ContextEvents::currentGametm()}, {"read_from", fromWorld ? "world" : "inventory"}, {"party", ContextEvents::party()},
+            {"book", std::move(details)}};
         if (ApiClient::get().post(READ_PATH, std::move(body), onRecorded)) {
             spdlog::info("book_read_queued title=\"{}\" read_from={}", title, fromWorld ? "world" : "inventory");
         }
-
-        // The context only needs the title; the text stays on the server.
-        ActionEvents::onBookRead(book, fromWorld);
     }
 
     void BookReads::onRecorded(const ApiResponse& argResponse) {
-        // Nothing waits for the answer: a lost read only means the server does not know the text.
+        // Nothing waits for the answer: a lost read is only missing from the server and the NPCs' context.
         if (argResponse.status != 200 || !argResponse.body.is_object()) {
             spdlog::warn("book_read_failed status={} error={} answer={}", argResponse.status, argResponse.error, argResponse.body.dump());
             return;
         }
-        spdlog::info("book_read_recorded book_id={} first_read={}", argResponse.body.value("book_id", nlohmann::json()).dump(),
-            argResponse.body.value("first_read", nlohmann::json()).dump());
+        spdlog::info("book_read_recorded book_id={} event_id={}", argResponse.body.value("book_id", nlohmann::json()).dump(),
+            argResponse.body.value("event_id", nlohmann::json()).dump());
     }
 }

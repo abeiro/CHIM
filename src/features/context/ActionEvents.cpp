@@ -142,16 +142,6 @@ namespace chim {
             {{"target_name", objectName}, {"target_rid", ReferenceResolver::toRid(argObject->GetFormID())}});
     }
 
-    void ActionEvents::onBookRead(RE::TESObjectBOOK* argBook, bool argFromWorld) {
-        // The title only; the long text goes to the server's book store through BookReads.
-        const auto title = argBook ? Text::from(argBook->GetName()) : std::string();
-        if (title.empty()) {
-            return;
-        }
-        sendAction(RE::PlayerCharacter::GetSingleton(), "read_book", std::format("The player reads \"{}\".", title),
-            {{"title", title}, {"book_rid", ReferenceResolver::toRid(argBook->GetFormID())}, {"read_from", argFromWorld ? "world" : "inventory"}});
-    }
-
     void ActionEvents::onFastTravel(float argHours) {
         // The location event that follows tells where the player arrived.
         const auto hours = std::round(argHours * 10.0f) / 10.0f;

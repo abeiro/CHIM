@@ -53,9 +53,11 @@ namespace chim {
         static void send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
             const std::string& argChainId = {});
 
-    private:
-        // The player's followers loaded near the player, as [{rid}].
+        // The player's followers loaded near the player, as [{rid}] (game thread). Also sent with book reads,
+        // which the server turns into context events.
         static nlohmann::json party();
+
+    private:
 
         // Dialogue menu: sends menu_dialogue for the player's selected line, and for the NPC's full reply once
         // argEnded, with the conversation's chain_id.
