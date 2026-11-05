@@ -121,7 +121,10 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
+		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
+		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
+		src/ui/ViewSupport.h
 		src/ui/PrismaUI_API.h
 )
 # CommonLibSSE-NG headers and the generated plugin declaration rely on a

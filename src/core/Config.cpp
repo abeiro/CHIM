@@ -79,6 +79,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
+            } else if (section == "utilities" && key == "togglekey") {
+                number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
             } else if (section == "voice" && key == "pushtotalkkey") {
                 number(key, value, 0.0f, 255.0f, config.voice.pushToTalkKey);
             } else if (section == "voice" && key == "maxseconds") {
@@ -94,10 +96,10 @@ namespace chim {
         if (config.socketUrl.empty()) {
             config.socketUrl = socketUrlFrom(config.apiUrl);
         }
-        // One key cannot both open the chat (or activate an NPC) and record speech; push-to-talk gives way.
+        // One key cannot both open the chat or the Utilities window (or activate an NPC) and record speech; push-to-talk gives way.
         const auto talkKey = config.voice.pushToTalkKey;
-        if (talkKey != 0.0f && (talkKey == config.chatToggleKey || talkKey == config.npcActivateKey)) {
-            spdlog::error("config_ignored key=pushtotalkkey value={} reason=same_as_chat_or_activate_key", talkKey);
+        if (talkKey != 0.0f && (talkKey == config.chatToggleKey || talkKey == config.utilitiesToggleKey || talkKey == config.npcActivateKey)) {
+            spdlog::error("config_ignored key=pushtotalkkey value={} reason=same_as_chat_utilities_or_activate_key", talkKey);
             config.voice.pushToTalkKey = 0.0f;
         }
         spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
