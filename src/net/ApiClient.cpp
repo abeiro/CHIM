@@ -5,6 +5,7 @@
 #include <httplib.h>
 #include <spdlog/spdlog.h>
 
+#include <chrono>
 #include <string_view>
 #include <utility>
 
@@ -15,7 +16,7 @@ namespace chim {
         return *instance;
     }
 
-    bool ApiClient::start(const std::string& argBaseUrl) {
+    bool ApiClient::start(const std::string& argBaseUrl, LinkHandler argOnLink) {
         // Splits http://host[:port][/path] into the part httplib connects to and a path prefix
         // that is put in front of every request path.
         constexpr std::string_view scheme = "http://";
@@ -46,6 +47,7 @@ namespace chim {
         }
         hostAndPort = std::string(scheme) + host;
         pathPrefix = prefix;
+        onLink = std::move(argOnLink);
         running = true;
         worker = std::thread(&ApiClient::run, this);
         spdlog::info("api_started base={}{}", hostAndPort, pathPrefix);
@@ -82,6 +84,7 @@ namespace chim {
 
     void ApiClient::run() {
         // Runs for the whole process. A callback that throws is logged and does not stop the worker.
+        // The link handler hears about every request, before its own callback runs.
         while (true) {
             Request request;
             {
@@ -91,6 +94,13 @@ namespace chim {
                 queue.pop_front();
             }
             const auto response = send(request);
+            if (onLink) {
+                try {
+                    onLink(response.connected);
+                } catch (const std::exception& argError) {
+                    spdlog::error("api_link_handler_failed error={}", argError.what());
+                }
+            }
             if (request.callback) {
                 try {
                     request.callback(response);
@@ -112,13 +122,20 @@ namespace chim {
 
         ApiResponse response;
         const auto  path = pathPrefix + argRequest.path;
+        const auto  startedAt = std::chrono::steady_clock::now();
         const auto  result = argRequest.isGet ? client.Get(path)
                                               : client.Post(path, argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
         if (!result) {
             response.error = httplib::to_string(result.error());
+            // A read that fails before the timeout ran out is a closed connection, not a slow answer.
+            const auto error = result.error();
+            const bool timedOut = std::chrono::steady_clock::now() - startedAt >= std::chrono::seconds(READ_TIMEOUT_SECONDS);
+            response.connected = error != httplib::Error::Connection && error != httplib::Error::ConnectionTimeout && (error != httplib::Error::Read || timedOut);
             spdlog::warn("api_request_failed path={} error={}", argRequest.path, response.error);
             return response;
         }
+        // Apache answers these itself when the server behind it is not running.
+        response.connected = result->status != 502 && result->status != 503 && result->status != 504;
         response.status = result->status;
         response.body = nlohmann::json::parse(result->body, nullptr, false);
         if (response.body.is_discarded()) {

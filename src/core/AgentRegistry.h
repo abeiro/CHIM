@@ -31,6 +31,10 @@ namespace chim {
         // Voice type editor ID in lowercase (such as "femaleeventoned") and its rid; empty when none.
         std::string   voiceId;
         std::string   voiceTypeRid;
+        // Actors created at run time (FF rid): the nearest base NPC record that comes from a plugin,
+        // its rid and plugin. Empty for plugin actors and when no such record exists.
+        std::string   templateRid;
+        std::string   templatePlugin;
         // "manual" when the player asked to activate this NPC (npc.activation); empty for the server's policy.
         std::string   activation;
         // Whether the server made the NPC AI-driven, and why (npc.add.result active, activation_reason).
@@ -53,6 +57,15 @@ namespace chim {
 
         // Adds argAgent unless its rid is already known. Returns true when it was added.
         bool add(const Agent& argAgent);
+
+        // Like add(), but a known agent with the same rid and another name is replaced and true is
+        // returned. For actors created at run time: the game gives a deleted runtime actor's FormID to
+        // the next one it creates, and the name (RealNames Extended) is what tells them apart.
+        bool addOrReplaceReused(const Agent& argAgent);
+
+        // Sets the name of the agent with argRid to argName. Returns the previous name when it was
+        // different, nothing when the rid is unknown or the name is the same.
+        std::optional<std::string> rename(const std::string& argRid, const std::string& argName);
 
         // Returns a copy of the agent with argRid, if known.
         std::optional<Agent> find(const std::string& argRid) const;

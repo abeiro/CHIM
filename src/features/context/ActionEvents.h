@@ -1,6 +1,6 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
 // context events: weapons, shouts, deaths, combat, bleedout, sleep and wait, spells, furniture,
-// locks, books, fast travel and transformations. The server stores the payload as is, so each
+// locks, fast travel and transformations (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier.
 
 #pragma once
@@ -51,9 +51,6 @@ namespace chim {
 
         // argObject's lock changed; reported when it is now open and next to the player.
         static void onLockChanged(RE::TESObjectREFR* argObject);
-
-        // The player read the book argBookId.
-        static void onBookRead(RE::FormID argBookId);
 
         // The player fast-travelled for argHours of game time.
         static void onFastTravel(float argHours);

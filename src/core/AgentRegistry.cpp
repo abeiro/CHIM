@@ -2,6 +2,8 @@
 
 #include "core/AgentRegistry.h"
 
+#include <utility>
+
 namespace chim {
     AgentRegistry& AgentRegistry::get() {
         // Heap allocated and never deleted, like the other process-lifetime singletons, so no
@@ -14,6 +16,20 @@ namespace chim {
         // try_emplace leaves an existing entry untouched, so a second sighting changes nothing.
         std::lock_guard lock(mutex);
         return agents.try_emplace(argAgent.rid, argAgent).second;
+    }
+
+    bool AgentRegistry::addOrReplaceReused(const Agent& argAgent) {
+        // The replaced agent's result belonged to the previous actor, so the new one starts UNSENT.
+        std::lock_guard lock(mutex);
+        const auto [found, added] = agents.try_emplace(argAgent.rid, argAgent);
+        if (added) {
+            return true;
+        }
+        if (found->second.name == argAgent.name) {
+            return false;
+        }
+        found->second = argAgent;
+        return true;
     }
 
     std::optional<Agent> AgentRegistry::find(const std::string& argRid) const {
@@ -44,6 +60,17 @@ namespace chim {
             found->second.managedBy = argManagedBy;
             found->second.reason = argReason;
         }
+    }
+
+    std::optional<std::string> AgentRegistry::rename(const std::string& argRid, const std::string& argName) {
+        // Only the name changes; state and the server result stay, as the server keeps the character.
+        std::lock_guard lock(mutex);
+        const auto found = agents.find(argRid);
+        if (found == agents.end() || found->second.name == argName) {
+            return std::nullopt;
+        }
+        auto previous = std::exchange(found->second.name, argName);
+        return previous;
     }
 
     void AgentRegistry::setManualActivation(const std::string& argRid) {

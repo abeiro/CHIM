@@ -52,7 +52,7 @@ namespace chim {
         auto*      player = RE::PlayerCharacter::GetSingleton();
         const auto playerName = Text::from(player->GetDisplayFullName());
         const auto listenerName = Text::from(listener->GetDisplayFullName());
-        NpcRegistration::onActorLoaded(listener);
+        NpcRegistration::registerActor(listener);
         // Every player line starts a new chain: the NPC replies, and later rechat lines between NPCs
         // (player -> NPC1 -> NPC2 -> NPC1...), share it.
         const auto chainId = Uuid::random();
