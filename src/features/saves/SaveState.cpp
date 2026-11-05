@@ -39,18 +39,19 @@ namespace chim {
 
     void SaveState::invalidate(const char* argReason) {
         // Order matters: ready ends and the epoch moves before queued requests are withdrawn, so the
-        // API worker can never send old work under the new epoch. An exhausted counter stays blocked.
+        // API worker can never send old work under the new epoch. The last epoch is never played: it
+        // still withdraws the old game's work, then latches, so the counter never wraps or repeats.
         LoadEpoch::readyEpoch = 0;
-        if (epochUnused) {
+        if (epochUnused || epochExhausted) {
             return;
         }
         const auto next = LoadEpoch::latest.load() + 1;
-        if (next == 0) {
-            spdlog::critical("save_state_epoch_exhausted");
-            return;
-        }
         LoadEpoch::latest = next;
         epochUnused = true;
+        if (next == TERMINAL_EPOCH) {
+            epochExhausted = true;
+            spdlog::critical("save_state_epoch_exhausted epoch={}", next);
+        }
         ApiClient::get().withdrawStale();
         spdlog::info("load_epoch_started epoch={} reason={}", next, argReason);
         apply(sync.invalidate(next, SaveSync::Clock::now()));
@@ -78,7 +79,11 @@ namespace chim {
 
     void SaveState::activate(bool argNewGame, std::int64_t argGamets) {
         // Each load gets its own client_load_id, even a reload of the same save; nothing about the
-        // server's counters is taken from the co-save.
+        // server's counters is taken from the co-save. After the last epoch no load starts again.
+        if (epochExhausted) {
+            spdlog::critical("save_sync_activation_refused reason=epoch_exhausted");
+            return;
+        }
         epochUnused = false;
         apply(sync.activate(LoadEpoch::current(), argNewGame, currentPlaythroughId, argGamets, Uuid::random(), SaveSync::Clock::now()));
         consumeLostAnswer();
@@ -106,7 +111,8 @@ namespace chim {
     void SaveState::onSave(SKSE::SerializationInterface* argInterface) {
         // The gamets written here is the exact value sent with save/created, because save/loaded
         // must send it back unchanged when this save is loaded. The server hears of the save only
-        // through SaveSync, after the load was confirmed; a save never makes the game ready.
+        // through SaveSync, after the load was confirmed; a save never makes the game ready. After the
+        // last epoch the co-save is still written, but the server is no longer told.
         if (currentPlaythroughId.empty()) {
             currentPlaythroughId = Uuid::random();
             spdlog::info("playthrough_created playthrough_id={} reason=first_save", currentPlaythroughId);
@@ -117,6 +123,10 @@ namespace chim {
         if (!argInterface->OpenRecord(RECORD_TYPE, RECORD_VERSION) || !argInterface->WriteRecordData(id.data(), static_cast<std::uint32_t>(id.size())) ||
             !argInterface->WriteRecordData(&gamets, sizeof(gamets))) {
             spdlog::error("save_state_write_failed playthrough_id={}", currentPlaythroughId);
+        }
+        if (epochExhausted) {
+            spdlog::warn("save_sync_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
+            return;
         }
         apply(sync.addSave(LoadEpoch::current(), currentPlaythroughId, gamets, SaveSync::Clock::now()));
     }
@@ -159,7 +169,19 @@ namespace chim {
         // 2. The player's diagnostic and the ready handler run once ready is visible.
         // 3. The request is queued; its answer comes back through a game-thread task. A refused
         //    queue is reported at once, since no answer will come.
+        // After the last epoch nothing can recover in this process, so whatever an old answer, loss or
+        // tick decided is dropped: ready stays off, nothing is sent or retried, and every claim is
+        // retired so later answers and losses of a request already out are ignored.
         while (true) {
+            if (epochExhausted) {
+                LoadEpoch::readyEpoch = 0;
+                retryWaiting = false;
+                delivery.retireAll();
+                if (argActions.send) {
+                    spdlog::warn("save_sync_request_dropped id={} reason=epoch_exhausted", argActions.send->id);
+                }
+                return;
+            }
             if (argActions.revokeReady) {
                 LoadEpoch::readyEpoch = 0;
             }

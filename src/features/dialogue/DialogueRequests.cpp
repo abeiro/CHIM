@@ -5,8 +5,8 @@
 #include "features/dialogue/DialogueRequests.h"
 
 #include "core/AgentRegistry.h"
-#include "core/LoadEpoch.h"
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/context/ContextEvents.h"
@@ -40,8 +40,9 @@ namespace chim {
     }
 
     void DialogueRequests::sendPlayerLine(const std::string& argText) {
-        // A typed line goes to whoever would answer right now.
-        if (!SaveState::isTimelineReady()) {
+        // A typed line goes to whoever would answer right now, in the game confirmed now.
+        const auto originEpoch = LoadEpoch::ready();
+        if (originEpoch == 0) {
             tellPlayer("Not connected to a game session yet.");
             return;
         }
@@ -51,12 +52,13 @@ namespace chim {
             tellPlayer("Nobody is close enough to hear you.");
             return;
         }
-        sendTo(listener, reason, argText, "standard");
+        sendTo(listener, reason, argText, "standard", originEpoch);
     }
 
     std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem) {
         // Same choice and wording as a typed line, kept with the game it was made in.
-        if (!SaveState::isTimelineReady()) {
+        const auto originEpoch = LoadEpoch::ready();
+        if (originEpoch == 0) {
             argProblem = "Not connected to a game session yet.";
             return std::nullopt;
         }
@@ -69,7 +71,7 @@ namespace chim {
         target.listenerId = listener->GetFormID();
         target.listenerName = Text::from(listener->GetDisplayFullName());
         target.playthroughId = SaveState::playthroughId();
-        target.originEpoch = LoadEpoch::ready();
+        target.originEpoch = originEpoch;
         return target;
     }
 
@@ -85,12 +87,14 @@ namespace chim {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
-        sendTo(listener, argTarget.reason, argText, "voice");
+        sendTo(listener, argTarget.reason, argText, "voice", argTarget.originEpoch);
         return true;
     }
 
-    void DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode) {
+    void DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
+        std::uint64_t argOriginEpoch) {
         // The request is queued after the npc.add for the listener, so the server knows them both.
+        // argOriginEpoch is the non-zero epoch the caller checked; it is not read again here.
         auto*      player = RE::PlayerCharacter::GetSingleton();
         const auto playerName = Text::from(player->GetDisplayFullName());
         const auto listenerName = Text::from(argListener->GetDisplayFullName());
@@ -118,8 +122,7 @@ namespace chim {
         // The server cancels older undelivered player replies before it answers 202, so acceptance also
         // confirms any push-to-talk cancel queued before this request.
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
-        const auto originEpoch = LoadEpoch::ready();
-        const auto onAnswer = [listenerName, repliesTicket, originEpoch](const ApiResponse& argResponse) {
+        const auto onAnswer = [listenerName, repliesTicket, originEpoch = argOriginEpoch](const ApiResponse& argResponse) {
             // 202 means accepted; the reply comes later over the WebSocket. Anything else is shown in
             // the chat from the game thread, unless the request belonged to a game since replaced.
             if (argResponse.withdrawn) {
@@ -142,7 +145,7 @@ namespace chim {
                 });
             }
         };
-        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, originEpoch);
+        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, argOriginEpoch);
         if (queued) {
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={}", argListener->GetFormID(), chainId);
             ChatView::setStatus("Waiting for " + listenerName + "...");
@@ -157,24 +160,27 @@ namespace chim {
         SpeakerManager::get().stopAll();
         ChatView::setStatus({});
         tellPlayer("Reply cancelled.");
-        if (!SaveState::isTimelineReady()) {
+        const auto originEpoch = LoadEpoch::ready();
+        if (originEpoch == 0) {
             return;
         }
-        postCancel("player_cancel", DialogueResults::olderRepliesTicket());
+        postCancel("player_cancel", DialogueResults::olderRepliesTicket(), originEpoch);
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
         // Until the server confirmed this game it has no replies for it, and none can be cancelled.
         ChatView::setStatus({});
-        if (!SaveState::isTimelineReady()) {
+        const auto originEpoch = LoadEpoch::ready();
+        if (originEpoch == 0) {
             return;
         }
-        postCancel("push_to_talk", DialogueResults::holdOlderReplies());
+        postCancel("push_to_talk", DialogueResults::holdOlderReplies(), originEpoch);
     }
 
-    void DialogueRequests::postCancel(const char* argReason, std::uint64_t argTicket) {
+    void DialogueRequests::postCancel(const char* argReason, std::uint64_t argTicket, std::uint64_t argOriginEpoch) {
         // Queued behind earlier requests and ahead of later fetches, so once it is answered no fetch
         // can return a reply it cancelled. A full queue or failed answer leaves the fence up.
+        // argOriginEpoch is the non-zero epoch the caller checked, so a newer load withdraws it.
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
             {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
         const auto onAnswer = [argReason, argTicket](const ApiResponse& argResponse) {
@@ -186,7 +192,7 @@ namespace chim {
                     argResponse.body.dump());
             }
         };
-        const bool queued = ApiClient::get().post(CANCEL_PATH, std::move(body), onAnswer, LoadEpoch::ready());
+        const bool queued = ApiClient::get().post(CANCEL_PATH, std::move(body), onAnswer, argOriginEpoch);
         if (!queued) {
             spdlog::warn("dialogue_cancel_failed reason={} status=0 error=not_queued", argReason);
         }

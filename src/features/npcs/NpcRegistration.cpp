@@ -404,10 +404,15 @@ namespace chim {
         // An NPC met during a load has no time yet; it is placed at the moment it is first sent.
         const auto gamets = argAgent.gamets > 0 ? argAgent.gamets : SaveState::currentGamets();
         const auto rid = argAgent.rid;
-        AgentRegistry::get().setState(rid, Agent::State::SENT);
-        // An answer that arrives after another load began must not change the new game's registry,
-        // where the same rid may already have its own state.
+        // Read once, before the state changes: a revoke since the caller's check leaves the NPC as it
+        // was for sendUnfinished(). An answer that arrives after another load began must not change
+        // the new game's registry, where the same rid may already have its own state.
         const auto originEpoch = LoadEpoch::ready();
+        if (originEpoch == 0) {
+            spdlog::info("npc_add_skipped rid={} reason=game_not_ready", rid);
+            return;
+        }
+        AgentRegistry::get().setState(rid, Agent::State::SENT);
         const auto onAnswer = [rid, originEpoch](const ApiResponse& argResponse) {
             if (argResponse.withdrawn || !LoadEpoch::isReady(originEpoch) || argResponse.status == 202) {
                 return;

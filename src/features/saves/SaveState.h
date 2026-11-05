@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <string>
 
 namespace chim {
@@ -29,6 +30,9 @@ namespace chim {
         // gamets is in-game days times 10,000,000, the scale the CHIM server uses
         // (gamets * 0.0000024 = game hours).
         static constexpr double GAMETS_PER_DAY = 10'000'000.0;
+        // The last local epoch. Reaching it withdraws the old game's work like any new epoch, but no
+        // game is played in it: activation, save sync and ready stay off for the rest of the process.
+        static constexpr std::uint64_t TERMINAL_EPOCH = std::numeric_limits<std::uint64_t>::max();
 
         // Registers the co-save callbacks and starts the retry timer. Must be called from the plugin
         // entry point. Returns false when SKSE offers no serialization interface; the playthrough ID
@@ -42,7 +46,7 @@ namespace chim {
         // kPreLoadGame, kNewGame and onRevert: the game being played is about to be replaced.
         // Readiness ends at once and a new local epoch starts, so queued work of the old game is
         // withdrawn and late answers are dropped. Repeated calls before the next game starts keep
-        // the same epoch.
+        // the same epoch. Once TERMINAL_EPOCH was reached, it only ends readiness.
         static void invalidate(const char* argReason);
 
         // kNewGame: creates a new playthrough ID and starts the load on the server (save/created
@@ -76,6 +80,7 @@ namespace chim {
 
         // Carries out what SaveSync decided: publishes or revokes ready, queues its request (an
         // answer comes back through a game-thread task), runs the ready handler, tells the player.
+        // After TERMINAL_EPOCH it only keeps ready off and drops the actions, retries and claims.
         static void apply(SaveSync::Actions argActions);
 
         // Timer thread loop: queues one game-thread tick per second while a retry waits or a lost
@@ -99,6 +104,8 @@ namespace chim {
         static inline SaveSync     sync;
         // True right after invalidate() started an epoch that no game has used yet.
         static inline bool         epochUnused = false;
+        // Set once invalidate() reached TERMINAL_EPOCH; never cleared.
+        static inline bool         epochExhausted = false;
         static inline std::function<void()> readyHandler;
         // Set on the game thread when a retry waits; read by the timer thread.
         static inline std::atomic<bool> retryWaiting{false};
