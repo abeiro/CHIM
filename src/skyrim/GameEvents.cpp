@@ -4,6 +4,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "features/books/BookReads.h"
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueRequests.h"
@@ -158,11 +159,15 @@ namespace chim {
             }));
         }
 
-        // The dialogue menu opened: a new vanilla conversation starts. The UI sends this on the main thread.
+        // The dialogue menu opened: a new vanilla conversation starts. The book menu opened: the player
+        // reads a book, from the world or the inventory (TESBookReadEvent is not used, the menu covers
+        // both). The UI sends this on the main thread.
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     ContextEvents::onDialogueMenuOpened();
+                } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
+                    BookReads::onBookMenuOpened();
                 }
             }));
         } else {
@@ -198,7 +203,6 @@ namespace chim {
                 argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
         });
         listen<RE::TESLockChangedEvent>([](const RE::TESLockChangedEvent& argEvent) { ActionEvents::onLockChanged(argEvent.lockedObject.get()); });
-        listen<RE::TESBookReadEvent>([](const RE::TESBookReadEvent& argEvent) { ActionEvents::onBookRead(argEvent.baseFormID); });
         listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) { ActionEvents::onFastTravel(argEvent.fastTravelEndHours); });
         listen<RE::TESSwitchRaceCompleteEvent>([](const RE::TESSwitchRaceCompleteEvent& argEvent) {
             ActionEvents::onRaceSwitched(argEvent.subject ? argEvent.subject->As<RE::Actor>() : nullptr);
@@ -232,6 +236,6 @@ namespace chim {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
         }
 
-        spdlog::info("script_events_registered count=18");
+        spdlog::info("script_events_registered count=17");
     }
 }

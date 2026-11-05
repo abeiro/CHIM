@@ -108,6 +108,7 @@ add_commonlibsse_plugin(
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
+		src/features/books/BookReads.cpp src/features/books/BookReads.h
 		src/features/speech/LipSync.cpp src/features/speech/LipSync.h
 		src/features/speech/SpeakerManager.cpp src/features/speech/SpeakerManager.h
 		src/features/speech/FacialAnimation.cpp src/features/speech/FacialAnimation.h src/features/speech/BFA_API.h
