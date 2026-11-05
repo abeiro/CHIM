@@ -10,25 +10,74 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "skyrim/Subtitles.h"
+#include "skyrim/WorldObservation.h"
 
 #include <chrono>
 #include <string>
 #include <vector>
 
 namespace chim {
-    void ContextEvents::onPlayerLocationChanged(RE::BGSLocation* argLocation) {
-        // Leaving every named location (open wilderness) gives no new location, so nothing is sent.
-        const auto name = argLocation ? Text::from(argLocation->GetFullName()) : std::string();
-        if (name.empty()) {
+    void ContextEvents::onPlayerLocationChanged(RE::FormID argLocationId, std::uint64_t argOriginEpoch, std::int64_t argGametm) {
+        // A change that began in an older load is dropped, never relabelled with the current epoch.
+        // Readiness can still be revoked from any thread, so sendFrom checks the same token again.
+        if (!LoadEpoch::isReady(argOriginEpoch)) {
+            spdlog::info("location_event_dropped reason=epoch_changed location={:08X}", argLocationId);
             return;
         }
-        nlohmann::json payload = {{"name", name}, {"location_rid", ReferenceResolver::toRid(argLocation->GetFormID())}};
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (const auto* cell = player ? player->GetParentCell() : nullptr) {
-            payload["cell_rid"] = ReferenceResolver::toRid(cell->GetFormID());
-            payload["interior"] = cell->IsInteriorCell();
+        if (!player) {
+            spdlog::warn("location_event_dropped reason=no_player location={:08X}", argLocationId);
+            return;
         }
-        send("location", {{player, "actor"}}, std::move(payload));
+
+        // The player's current location must still be the one the event announced (no location
+        // equals no location), else this event is dropped. Only the location ID is checked; the cell
+        // and the sky are whatever the game reports now.
+        auto*      current = player->GetCurrentLocation();
+        const auto currentId = current ? current->GetFormID() : 0;
+        if (currentId != argLocationId) {
+            spdlog::info("location_event_dropped reason=superseded location={:08X} current={:08X}", argLocationId, currentId);
+            return;
+        }
+        auto payload = locationJson(WorldObservation::read(current, player->GetParentCell()));
+        sendFrom("location", {{player, "actor"}}, std::move(payload), {}, argOriginEpoch, argGametm);
+    }
+
+    nlohmann::json ContextEvents::locationJson(const WorldSnapshot& argSnapshot) {
+        // Unknown values are left out rather than sent as null or as a guess.
+        nlohmann::json result = nlohmann::json::object();
+        if (!argSnapshot.name.empty()) {
+            result["name"] = argSnapshot.name;
+        }
+        if (argSnapshot.locationId != 0) {
+            result["location_rid"] = ReferenceResolver::toRid(argSnapshot.locationId);
+        }
+        if (argSnapshot.cellId != 0) {
+            result["cell_rid"] = ReferenceResolver::toRid(argSnapshot.cellId);
+        }
+        if (argSnapshot.interior) {
+            result["interior"] = *argSnapshot.interior;
+        }
+        if (!argSnapshot.hold.empty()) {
+            result["hold"] = argSnapshot.hold;
+        }
+        switch (argSnapshot.weather) {
+            case WeatherKind::CLEAR:
+                result["weather"] = "clear";
+                break;
+            case WeatherKind::CLOUDY:
+                result["weather"] = "cloudy";
+                break;
+            case WeatherKind::RAIN:
+                result["weather"] = "rain";
+                break;
+            case WeatherKind::SNOW:
+                result["weather"] = "snow";
+                break;
+            case WeatherKind::UNKNOWN:
+                break;
+        }
+        return result;
     }
 
     void ContextEvents::onTopicInfo(bool argEnded) {
@@ -172,11 +221,18 @@ namespace chim {
 
     void ContextEvents::send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
         const std::string& argChainId) {
+        // The epoch and the event time are taken once, at the moment of the event.
+        sendFrom(argEventType, argCharacters, std::move(argPayload), argChainId, LoadEpoch::ready(), currentGametm());
+    }
+
+    void ContextEvents::sendFrom(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
+        const std::string& argChainId, std::uint64_t argOriginEpoch, std::int64_t argGametm) {
         // The server refuses events for a playthrough it does not follow (409), so nothing is sent
-        // while a save is still loading. The epoch is read once, so a revoke after this check still
-        // withdraws the queued event, and the answer is used only while the same load is played.
-        const auto originEpoch = LoadEpoch::ready();
-        if (originEpoch == 0 || SaveState::playthroughId().empty()) {
+        // while a save is still loading or the caller's epoch is no longer ready. That epoch is never
+        // replaced, so a later revoke still withdraws the queued event, and the answer is used only
+        // while the same load is played.
+        const auto originEpoch = argOriginEpoch;
+        if (!LoadEpoch::isReady(originEpoch) || SaveState::playthroughId().empty()) {
             return;
         }
         auto characters = nlohmann::json::array();
@@ -186,7 +242,7 @@ namespace chim {
             }
         }
         nlohmann::json body = {{"type", "context.event"}, {"playthrough_id", SaveState::playthroughId()}, {"event_type", argEventType},
-            {"gamets", SaveState::currentGamets()}, {"gametm", currentGametm()}, {"characters_present", std::move(characters)},
+            {"gamets", SaveState::currentGamets()}, {"gametm", argGametm}, {"characters_present", std::move(characters)},
             {"party", party()}, {"payload", std::move(argPayload)}};
         if (!argChainId.empty()) {
             body["chain_id"] = argChainId;

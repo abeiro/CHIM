@@ -4,6 +4,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
@@ -189,11 +190,22 @@ namespace chim {
             tasks->AddTask([formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
         });
 
-        // The player moved into another named location.
+        // The player's location changed, also into no location. Nothing guarantees this event arrives on
+        // the game thread, so only the new location's ID, the ready epoch and the event time are taken
+        // here, and the location is read in a game-thread task. Changes before the server confirmed the
+        // load are not sent, as for every context event.
         listen<RE::TESActorLocationChangeEvent>([](const RE::TESActorLocationChangeEvent& argEvent) {
-            if (argEvent.actor && argEvent.actor->IsPlayerRef()) {
-                ContextEvents::onPlayerLocationChanged(argEvent.newLoc);
+            if (!argEvent.actor || !argEvent.actor->IsPlayerRef()) {
+                return;
             }
+            const RE::FormID locationId = argEvent.newLoc ? argEvent.newLoc->GetFormID() : 0;
+            const auto       originEpoch = LoadEpoch::ready();
+            const auto       gametm = ContextEvents::currentGametm();
+            const auto*      tasks = SKSE::GetTaskInterface();
+            if (originEpoch == 0 || !tasks) {
+                return;
+            }
+            tasks->AddTask([locationId, originEpoch, gametm]() { ContextEvents::onPlayerLocationChanged(locationId, originEpoch, gametm); });
         });
 
         // An actor began or finished a dialogue line: the moment to read dialogue menu lines and

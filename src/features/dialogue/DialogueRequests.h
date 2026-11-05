@@ -81,7 +81,8 @@ namespace chim {
         // actors.present and actors.companions: managed-kind actors around the player with their distance.
         static nlohmann::json actorsAround();
 
-        // location: the player's location name and cell.
+        // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
+        // them; unknown keys are left out (game thread).
         static nlohmann::json location();
     };
 }

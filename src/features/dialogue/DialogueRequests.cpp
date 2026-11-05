@@ -16,6 +16,7 @@
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
+#include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
 
 #include <cmath>
@@ -271,21 +272,12 @@ namespace chim {
     }
 
     nlohmann::json DialogueRequests::location() {
-        // Location name when the player is in a named place, else the cell's name.
-        nlohmann::json result = nlohmann::json::object();
-        auto*          player = RE::PlayerCharacter::GetSingleton();
-        const auto*    cell = player ? player->GetParentCell() : nullptr;
-        const auto*    place = player ? player->GetCurrentLocation() : nullptr;
-        auto           name = place ? Text::from(place->GetFullName()) : std::string();
-        if (name.empty() && cell) {
-            name = Text::from(cell->GetFullName());
+        // Same reader and same JSON as the location event, so both describe a place the same way.
+        // Without a player nothing is known and the object stays empty.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return nlohmann::json::object();
         }
-        if (!name.empty()) {
-            result["name"] = name;
-        }
-        if (cell) {
-            result["cell_rid"] = ReferenceResolver::toRid(cell->GetFormID());
-        }
-        return result;
+        return ContextEvents::locationJson(WorldObservation::read(player->GetCurrentLocation(), player->GetParentCell()));
     }
 }
