@@ -57,8 +57,8 @@ namespace chim {
     void ConnectionNotice::onGameStarted() {
         // Marks the reminder for onLoadingFinished(). When the loading screen already closed before
         // this message (it can for a new game), it is shown right away instead.
-        const auto* ui = RE::UI::GetSingleton();
-        const bool  loading = ui && ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
+        auto*      ui = RE::UI::GetSingleton();
+        const bool loading = ui && ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
         {
             std::lock_guard lock(stateMutex);
             reminderDue = true;
