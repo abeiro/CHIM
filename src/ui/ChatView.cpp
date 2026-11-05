@@ -4,6 +4,7 @@
 #include "ui/ChatView.h"
 
 #include "core/Text.h"
+#include "ui/ViewSupport.h"
 
 // The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
 #ifndef UNICODE
@@ -20,33 +21,6 @@ namespace chim {
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
-
-        // Runs argWork on the game thread; PrismaUI calls back on its own thread.
-        void onGameThread(std::function<void()> argWork) {
-            if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask(std::move(argWork));
-            }
-        }
-
-        // Toggles the chat on a key-down of the configured keyboard key, outside menus that own input.
-        class KeySink : public RE::BSTEventSink<RE::InputEvent*> {
-        public:
-            explicit KeySink(std::function<void(std::uint32_t)> argOnKeyDown) : onKeyDown(std::move(argOnKeyDown)) {}
-
-            // Called by the game on the main thread for every batch of input events.
-            RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
-                for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
-                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown()) {
-                        onKeyDown(button->GetIDCode());
-                    }
-                }
-                return RE::BSEventNotifyControl::kContinue;
-            }
-
-        private:
-            std::function<void(std::uint32_t)> onKeyDown;
-        };
     }
 
     void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
@@ -56,13 +30,12 @@ namespace chim {
         describeTarget = std::move(argDescribeTarget);
         onCancel = std::move(argOnCancel);
         onOpen = std::move(argOnOpen);
-        if (auto* input = RE::BSInputDeviceManager::GetSingleton(); input && toggleKey != 0) {
-            // Process lifetime: the game keeps a pointer to the sink and the plugin is never unloaded.
-            input->AddEventSink<RE::InputEvent*>(new KeySink([](std::uint32_t argKey) {
+        if (toggleKey != 0) {
+            ViewSupport::listenForKeys([](std::uint32_t argKey) {
                 if (argKey == toggleKey) {
                     toggle();
                 }
-            }));
+            });
         }
 
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
@@ -74,7 +47,7 @@ namespace chim {
             domReady = true;
             // The page must be this plugin's chat.js: an older CHIM chat page (left in another mod or
             // folder) never answers our commands and would keep keyboard focus with no way to close it.
-            onGameThread([]() {
+            ViewSupport::onGameThread([]() {
                 api(prisma)->Invoke(view, PAGE_CHECK_SCRIPT, [](const char* argResult) {
                     // The result may come back as plain text or as a JSON string.
                     const std::string_view result = argResult ? argResult : "";
@@ -94,7 +67,7 @@ namespace chim {
         api(prisma)->Hide(view);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
-            onGameThread([json = Text::from(argJson)]() { onCommand(json); });
+            ViewSupport::onGameThread([json = Text::from(argJson)]() { onCommand(json); });
         });
         spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
     }

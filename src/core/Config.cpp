@@ -79,6 +79,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
+            } else if (section == "utilities" && key == "togglekey") {
+                number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
             } else if (section == "lipsync" && key == "resolution") {
                 number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
             } else if (section == "lipsync" && key == "intensity") {

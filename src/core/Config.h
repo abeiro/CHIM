@@ -40,6 +40,8 @@ namespace chim {
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;
+        // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
+        float utilitiesToggleKey = 80.0f;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
         float npcActivateKey = 81.0f;
 

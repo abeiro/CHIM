@@ -15,8 +15,10 @@
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/voices/VoiceExport.h"
 #include "skyrim/MissingEvents.h"
 #include "ui/ChatView.h"
+#include "ui/UtilitiesView.h"
 
 namespace chim {
     bool GameEvents::start() {
@@ -91,6 +93,7 @@ namespace chim {
                 registerScriptEvents();
                 ChatView::init(static_cast<std::uint32_t>(Config::get().chatToggleKey), DialogueRequests::sendPlayerLine, DialogueRequests::describeTarget,
                     DialogueRequests::cancelReplies, []() { ConnectionNotice::get().checkNow(); });
+                initUtilities();
                 ReferenceResolver::sendPluginManifest();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
@@ -124,6 +127,18 @@ namespace chim {
             default:
                 break;
         }
+    }
+
+    void GameEvents::initUtilities() {
+        // The window shows the export's progress each time it changes and when it opens; its buttons
+        // start and stop the export. Everything here runs on the game thread.
+        const auto showProgress = [](const VoiceExport::Progress& argProgress) {
+            UtilitiesView::setVoiceExport({argProgress.running, argProgress.total, argProgress.stored, argProgress.failed, argProgress.missing, argProgress.message});
+        };
+        VoiceExport::get().setProgressHandler(showProgress);
+        UtilitiesView::init(
+            static_cast<std::uint32_t>(Config::get().utilitiesToggleKey), []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
+            [showProgress]() { showProgress(VoiceExport::get().getProgress()); });
     }
 
     void GameEvents::registerScriptEvents() {

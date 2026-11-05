@@ -62,6 +62,9 @@ namespace chim {
         // Adds every script event sink. Runs once, on kDataLoaded, when the event holder exists.
         static void registerScriptEvents();
 
+        // Creates the Utilities window and connects its tools, such as the voice export. kDataLoaded only.
+        static void initUtilities();
+
         // Subscribes argCallback to EventType. The sink lives for the whole process, because the
         // game keeps a pointer to it and the plugin is never unloaded.
         template <class EventType>
