@@ -12,13 +12,16 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <string>
 
 namespace chim {
     // Owns the playthrough ID and the save timeline messages. Every method runs on the game's main
     // thread (SKSE messages, serialization callbacks and its own queued tasks), so the state needs no
     // lock; other threads only read the published LoadEpoch, except that the API worker reports a
-    // lost answer through the locked AnswerDelivery record (reportLostAnswer).
+    // lost answer through the locked AnswerDelivery record (reportLostAnswer), and a dialogue refusal
+    // that cannot reach the game thread withholds only its own epoch (onDialogueRefusalUndelivered).
     class SaveState {
     public:
         // Coarse wake-up for due retries. The timer thread only queues a game-thread task.
@@ -33,6 +36,12 @@ namespace chim {
         // The last local epoch. Reaching it withdraws the old game's work like any new epoch, but no
         // game is played in it: activation, save sync and ready stay off for the rest of the process.
         static constexpr std::uint64_t TERMINAL_EPOCH = std::numeric_limits<std::uint64_t>::max();
+        // What the player is told when a dialogue line cannot carry or lost its load identity.
+        static constexpr auto ORIGIN_UNSUPPORTED_NOTICE = "This server does not support dialogue load identity. Update the client and server together.";
+        static constexpr auto ORIGIN_REQUIRED_NOTICE =
+            "The server did not receive the required load identity. Check that the client and server are a matching pair.";
+        static constexpr auto STALE_LOAD_NOTICE =
+            "The server rejected this line because the load did not match. Checking the current load; your line will not be resent.";
 
         // Registers the co-save callbacks and starts the retry timer. Must be called from the plugin
         // entry point. Returns false when SKSE offers no serialization interface; the playthrough ID
@@ -64,6 +73,31 @@ namespace chim {
 
         // Playthrough ID of the game being played; empty before a game starts or loads.
         static const std::string& playthroughId();
+
+        // Game thread: a copy of the confirmed load of argEpoch, the original epoch the caller captured.
+        // Empty unless argEpoch is still the ready epoch and the newest local one, its activation
+        // receipt committed the fence in that same epoch, and the server supports dialogue origins.
+        // Never answers for whichever load is current instead.
+        static std::optional<ConfirmedLoadOrigin> confirmedOrigin(std::uint64_t argEpoch);
+
+        // Game thread: why confirmedOrigin() of the ready epoch is empty, for the player.
+        static std::string originProblem();
+
+        // Game thread: the server refused a line of argOrigin as stale_load. Only when argOrigin is
+        // still the committed load of the current epoch, ready ends and its activation is checked
+        // again (SaveSync::recheckActivation). Returns whether it was that load; nothing is resent.
+        static bool onDialogueStaleLoad(const ConfirmedLoadOrigin& argOrigin);
+
+        // Game thread: the server refused a line of argOrigin as origin_required. When argOrigin is
+        // still the current load, no dialogue origin is offered until a new load; save readiness
+        // stays. Returns whether it was that load.
+        static bool onDialogueOriginRequired(const ConfirmedLoadOrigin& argOrigin);
+
+        // Any thread: a stale_load (argStaleLoad) or origin_required refusal of argEpoch could not reach
+        // the game thread. No check is run and nothing is resent. The dialogue origin of argEpoch is
+        // withheld; for stale_load, ready of argEpoch also ends and is never published again. Both hold
+        // until a new load, since an epoch is never reused; a newer epoch is never touched.
+        static void onDialogueRefusalUndelivered(std::uint64_t argEpoch, bool argStaleLoad);
 
         // Current in-game time as gamets, or 0 before the calendar exists.
         static std::int64_t currentGamets();
@@ -113,5 +147,11 @@ namespace chim {
         // Claim of the one request out with the epoch it was sent in, and of a lost answer waiting
         // for the game thread; the only state the API worker changes besides revoking ready.
         static inline AnswerDelivery delivery;
+        // Newest epochs withheld by an undelivered dialogue refusal: no origin, and for a stale_load no
+        // ready. Under withheldMutex, so a publication on the game thread and a refusal on another
+        // thread cannot interleave and leave ready published.
+        static inline std::mutex    withheldMutex;
+        static inline std::uint64_t originWithheldEpoch = 0;
+        static inline std::uint64_t readyWithheldEpoch = 0;
     };
 }

@@ -97,12 +97,13 @@ namespace chim {
                 registerScriptEvents();
                 // A typed line, Cancel reply and opening the chat each end a push-to-talk take first, so
                 // its late transcript is never sent after them. Opening the chat then checks the server
-                // connection.
+                // connection. A typed line carries the confirmed load of the epoch the chat captured
+                // before its game-thread queue, looked up here synchronously on the game thread.
                 ChatView::init(
                     static_cast<std::uint32_t>(Config::get().chatToggleKey),
-                    [](const std::string& argText) {
+                    [](const std::string& argText, std::uint64_t argOriginEpoch) {
                         PushToTalk::get().cancel("typed_line");
-                        return DialogueRequests::sendPlayerLine(argText);
+                        return DialogueRequests::sendPlayerLine(argText, SaveState::confirmedOrigin(argOriginEpoch));
                     },
                     DialogueRequests::describeTarget,
                     []() {

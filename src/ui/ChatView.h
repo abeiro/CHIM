@@ -29,9 +29,11 @@ namespace chim {
         static constexpr auto PAGE_VERSION = "6";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion)";
 
-        // Receives the text the player sent. Returns true only when the line was queued for the server
+        // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
+        // before any game-thread queue; the handler resolves its load from that original epoch, never
+        // from whichever is ready later. Returns true only when the line was queued for the server
         // (not that the server answered); false when nothing was sent and the player was told why.
-        using SubmitHandler = std::function<bool(const std::string&)>;
+        using SubmitHandler = std::function<bool(const std::string&, std::uint64_t)>;
         // Returns who will answer, shown when the window opens ("Lydia", or a reason nobody can).
         using TargetHandler = std::function<std::string()>;
         // Called when the player presses Cancel reply.

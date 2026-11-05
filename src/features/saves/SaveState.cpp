@@ -6,6 +6,7 @@
 #include "core/Uuid.h"
 #include "net/ApiClient.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <thread>
@@ -99,6 +100,86 @@ namespace chim {
         return currentPlaythroughId;
     }
 
+    std::optional<ConfirmedLoadOrigin> SaveState::confirmedOrigin(std::uint64_t argEpoch) {
+        // Game thread. An epoch is never reused and commits at most one fence, so asking for the
+        // original epoch cannot return a newer load. SaveSync hands out a copy.
+        if (epochExhausted || !LoadEpoch::isReady(argEpoch) || argEpoch != LoadEpoch::current()) {
+            return std::nullopt;
+        }
+        {
+            std::lock_guard lock(withheldMutex);
+            if (argEpoch == originWithheldEpoch) {
+                return std::nullopt;
+            }
+        }
+        return sync.confirmedOrigin(argEpoch);
+    }
+
+    std::string SaveState::originProblem() {
+        // Game thread; describes the ready epoch.
+        if (!isTimelineReady()) {
+            return "Not connected to a game session yet.";
+        }
+        bool withheld = false;
+        {
+            std::lock_guard lock(withheldMutex);
+            withheld = LoadEpoch::ready() == originWithheldEpoch;
+        }
+        if (sync.originRefused() || withheld) {
+            return ORIGIN_REQUIRED_NOTICE;
+        }
+        if (!sync.originSupported()) {
+            return ORIGIN_UNSUPPORTED_NOTICE;
+        }
+        return "Not connected to a game session yet.";
+    }
+
+    bool SaveState::onDialogueStaleLoad(const ConfirmedLoadOrigin& argOrigin) {
+        // A superseded epoch, another triple, a blocked or exhausted state: nothing changes. An
+        // exception while deciding fails closed like any other SaveSync decision.
+        if (epochExhausted || argOrigin.localEpoch != LoadEpoch::current() || !sync.holdsOrigin(argOrigin)) {
+            spdlog::info("dialogue_stale_load_ignored epoch={} current={}", argOrigin.localEpoch, LoadEpoch::current());
+            return false;
+        }
+        runGuarded("dialogue_stale_load", []() {
+            apply(sync.recheckActivation(SaveSync::Clock::now()));
+            consumeLostAnswer();
+        });
+        return true;
+    }
+
+    bool SaveState::onDialogueOriginRequired(const ConfirmedLoadOrigin& argOrigin) {
+        // A protocol refusal: no activation check, no retry, no replay.
+        if (epochExhausted || argOrigin.localEpoch != LoadEpoch::current() || !sync.holdsOrigin(argOrigin)) {
+            spdlog::info("dialogue_origin_required_ignored epoch={} current={}", argOrigin.localEpoch, LoadEpoch::current());
+            return false;
+        }
+        sync.refuseOrigin();
+        return true;
+    }
+
+    void SaveState::onDialogueRefusalUndelivered(std::uint64_t argEpoch, bool argStaleLoad) {
+        // Any thread; reads only the epoch atomics. Like reportLostAnswer, a newer confirmed load is
+        // never touched: epochs only grow, so an older refusal never replaces a newer withheld epoch,
+        // and ready is revoked only while it is still argEpoch. apply() checks the same record under
+        // the same lock before publishing, so a later answer of argEpoch cannot bring ready back.
+        if (argEpoch == 0) {
+            return;
+        }
+        bool revoked = false;
+        {
+            std::lock_guard lock(withheldMutex);
+            originWithheldEpoch = std::max(originWithheldEpoch, argEpoch);
+            if (argStaleLoad) {
+                readyWithheldEpoch = std::max(readyWithheldEpoch, argEpoch);
+                auto expected = argEpoch;
+                revoked = LoadEpoch::readyEpoch.compare_exchange_strong(expected, 0);
+            }
+        }
+        spdlog::error("dialogue_origin_withheld epoch={} reason={} ready_revoked={} origin_withheld=true recheck=not_run", argEpoch,
+            argStaleLoad ? "stale_load" : "origin_required", revoked);
+    }
+
     std::int64_t SaveState::currentGamets() {
         // GameDaysPassed is a float of days; rounding gives a stable integer for the same moment.
         const auto* calendar = RE::Calendar::GetSingleton();
@@ -186,7 +267,12 @@ namespace chim {
                 LoadEpoch::readyEpoch = 0;
             }
             if (argActions.publishReady && argActions.readyEpoch == LoadEpoch::current()) {
-                LoadEpoch::readyEpoch = argActions.readyEpoch;
+                std::lock_guard lock(withheldMutex);
+                if (argActions.readyEpoch != readyWithheldEpoch) {
+                    LoadEpoch::readyEpoch = argActions.readyEpoch;
+                } else {
+                    spdlog::warn("save_sync_ready_withheld epoch={} reason=dialogue_refusal_undelivered", argActions.readyEpoch);
+                }
             }
             if (!argActions.diagnostic.empty()) {
                 RE::DebugNotification(argActions.diagnostic.c_str(), nullptr, false);

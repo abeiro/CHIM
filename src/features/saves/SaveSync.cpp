@@ -38,6 +38,21 @@ namespace chim {
             return found != argObject.end() && found->is_string() && found->get_ref<const std::string&>() == argExpected;
         }
 
+        // A lowercase 8-4-4-4-12 hexadecimal UUID, the form the dialogue request carries.
+        bool isCanonicalUuid(const std::string& argText) {
+            if (argText.size() != 36) {
+                return false;
+            }
+            for (std::size_t i = 0; i < argText.size(); ++i) {
+                const char c = argText[i];
+                const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+                if (dash ? c != '-' : !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         // The reason of a 409 save.rejected, for the log and the diagnostic.
         std::string rejectionReason(const nlohmann::json& argBody) {
             return argBody.is_object() && isTextEqual(argBody, "type", "save.rejected") && isText(argBody, "reason", false)
@@ -59,9 +74,13 @@ namespace chim {
         intent.reset();
         handoffControl.reset();
         fence.reset();
+        dialogueOriginSupported = false;
+        dialogueOriginRefused = false;
         activationOperationId.clear();
         suspended = false;
         checkActivation = false;
+        // A new load gets the whole activation check budget; only this boundary and a restored check reset it.
+        activationCheckAttempts = 0;
         continuationDone = false;
         lastSavedGamets = -1;
         due = {};
@@ -140,7 +159,7 @@ namespace chim {
                     break;
                 }
                 if (argAnswer.status == 200 && isStateAnswer(argAnswer.body, false)) {
-                    mintActivation(*intent, argAnswer.body["control"]);
+                    mintActivation(*intent, ControlRead{argAnswer.body["control"], hasDialogueOrigin(argAnswer.body)});
                     intent.reset();
                     currentPhase = Phase::AWAIT_COMMIT;
                 } else if (argAnswer.status == 400 || argAnswer.status == 404 || argAnswer.status == 405 ||
@@ -251,6 +270,50 @@ namespace chim {
                (submitted || intent || checkActivation || (currentPhase == Phase::READY && !pending.empty()));
     }
 
+    std::optional<ConfirmedLoadOrigin> SaveSync::confirmedOrigin(std::uint64_t argEpoch) const {
+        // Each epoch commits at most one fence, assigned by its own activation and cleared when the
+        // epoch ends, so a value keyed to the original epoch can never describe a newer load.
+        if (argEpoch == 0 || argEpoch != epoch || currentPhase != Phase::READY || suspended || checkActivation || !fence || fence->epoch != argEpoch ||
+            !dialogueOriginSupported || dialogueOriginRefused || fence->loadGeneration < 1 || !isCanonicalUuid(fence->playthroughId) ||
+            !isCanonicalUuid(fence->clientLoadId)) {
+            return std::nullopt;
+        }
+        return ConfirmedLoadOrigin{argEpoch, fence->playthroughId, fence->loadGeneration, fence->clientLoadId};
+    }
+
+    bool SaveSync::holdsOrigin(const ConfirmedLoadOrigin& argOrigin) const {
+        // The full triple is compared, not only the epoch, so a refusal is applied to its own load only.
+        return currentPhase != Phase::BLOCKED && argOrigin.localEpoch != 0 && argOrigin.localEpoch == epoch && fence && fence->epoch == epoch &&
+               fence->playthroughId == argOrigin.playthroughId && fence->loadGeneration == argOrigin.loadGeneration &&
+               fence->clientLoadId == argOrigin.clientLoadId;
+    }
+
+    SaveSync::Actions SaveSync::recheckActivation(Clock::time_point argNow) {
+        // Reuses the suspension of an uncertain ordinary save: a save already submitted keeps its
+        // priority and, once it succeeds, hands over to the activation check (succeed()); a check
+        // already pending is joined as it is. Nothing here touches the attempt count or due time.
+        Actions actions;
+        if (currentPhase != Phase::READY || !fence) {
+            spdlog::info("save_sync_origin_recheck_ignored phase={}", static_cast<int>(currentPhase));
+            return actions;
+        }
+        const bool joined = suspended || checkActivation;
+        revoke(actions);
+        suspended = true;
+        checkActivation = true;
+        spdlog::warn("save_sync_origin_recheck epoch={} joined={} attempts_used={}", epoch, joined, activationCheckAttempts);
+        next(actions, argNow);
+        return actions;
+    }
+
+    void SaveSync::refuseOrigin() {
+        // Readiness of the saves is unaffected; only the dialogue origin is withheld.
+        if (!dialogueOriginRefused) {
+            spdlog::warn("save_sync_origin_refused epoch={} reason=origin_required", epoch);
+        }
+        dialogueOriginRefused = true;
+    }
+
     void SaveSync::next(Actions& argActions, Clock::time_point argNow) {
         // 1. A submitted operation is finished first: its receipt is read when its last attempt is
         //    uncertain or it was replaced after being sent; otherwise the identical POST is resent.
@@ -344,15 +407,17 @@ namespace chim {
         argActions.send = std::move(request);
     }
 
-    void SaveSync::mintActivation(const Intent& argIntent, const nlohmann::json& argControl) {
+    void SaveSync::mintActivation(const Intent& argIntent, const ControlRead& argControl) {
         // Built once from a fresh control state and never changed: a retry resends this exact body.
+        // The capability of the same state answer travels with it until its receipt confirms it.
         Operation operation;
         operation.epoch = argIntent.epoch;
         operation.activation = true;
         operation.operationId = Uuid::random();
         operation.playthroughId = argIntent.playthroughId;
         operation.clientLoadId = argIntent.clientLoadId;
-        const auto revision = argControl["control_revision"].get<std::int64_t>();
+        operation.dialogueOrigin = argControl.dialogueOrigin;
+        const auto revision = argControl.control["control_revision"].get<std::int64_t>();
         operation.body = {{"playthrough_id", argIntent.playthroughId}, {"gamets", argIntent.gamets}, {"operation_id", operation.operationId},
             {"client_load_id", argIntent.clientLoadId}, {"expected_control_revision", revision}};
         if (argIntent.newGame) {
@@ -455,7 +520,7 @@ namespace chim {
             if (operation.superseded) {
                 spdlog::info("save_sync_operation_abandoned operation_id={} reason=no_receipt", operation.operationId);
                 submitted.reset();
-                handoffControl = control;
+                handoffControl = ControlRead{control, hasDialogueOrigin(argAnswer.body)};
                 return;
             }
             operation.uncertain = false;
@@ -466,11 +531,15 @@ namespace chim {
             block("receipt_invalid operation_id=" + operation.operationId, argActions);
             return;
         }
+        if (operation.activation) {
+            // The newest state answer read for this activation decides its capability.
+            operation.dialogueOrigin = hasDialogueOrigin(argAnswer.body);
+        }
         if (operation.superseded) {
             spdlog::info("save_sync_replaced_operation_recorded operation_id={} load_generation={} is_current={}", operation.operationId,
                 receipt["load_generation"].dump(), receipt["is_current"].dump());
             submitted.reset();
-            handoffControl = control;
+            handoffControl = ControlRead{control, hasDialogueOrigin(argAnswer.body)};
             return;
         }
         succeed(receipt, argActions);
@@ -497,15 +566,19 @@ namespace chim {
         const auto& control = argAnswer.body["control"];
         if (receipt.is_null() || !isReceipt(receipt, activationOperationId, activationAnswerType) || receipt["control"] != control ||
             !receipt["is_current"].get<bool>() || !fence || receipt["playthrough_id"] != fence->playthroughId ||
-            receipt["client_load_id"] != fence->clientLoadId || receipt["load_generation"] != fence->loadGeneration || !control["guarded_mode"].get<bool>()) {
+            receipt["client_load_id"] != fence->clientLoadId || receipt["load_generation"] != fence->loadGeneration || !control["guarded_mode"].get<bool>() ||
+            control["playthrough_id"] != fence->playthroughId || control["client_load_id"] != fence->clientLoadId ||
+            control["load_generation"] != fence->loadGeneration) {
             block("activation_no_longer_current", argActions);
             return;
         }
+        // The fence never changes here; only the capability is read again from this state answer.
         controlRevision = control["control_revision"].get<std::int64_t>();
+        dialogueOriginSupported = hasDialogueOrigin(argAnswer.body);
         checkActivation = false;
         suspended = false;
         activationCheckAttempts = 0;
-        spdlog::info("save_sync_ready_restored epoch={} control_revision={}", epoch, controlRevision);
+        spdlog::info("save_sync_ready_restored epoch={} control_revision={} dialogue_origin={}", epoch, controlRevision, dialogueOriginSupported);
         publish(argActions);
     }
 
@@ -531,13 +604,15 @@ namespace chim {
         }
         controlRevision = control["control_revision"].get<std::int64_t>();
         if (operation.activation) {
-            fence = Fence{argReceipt["playthrough_id"].get<std::string>(), argReceipt["client_load_id"].get<std::string>(),
+            fence = Fence{operation.epoch, argReceipt["playthrough_id"].get<std::string>(), argReceipt["client_load_id"].get<std::string>(),
                 argReceipt["load_generation"].get<std::int64_t>()};
+            dialogueOriginSupported = operation.dialogueOrigin;
             activationOperationId = operation.operationId;
             activationAnswerType = operation.answerType;
             submitted.reset();
             currentPhase = Phase::READY;
-            spdlog::info("save_sync_ready epoch={} load_generation={} control_revision={}", epoch, fence->loadGeneration, controlRevision);
+            spdlog::info("save_sync_ready epoch={} load_generation={} control_revision={} dialogue_origin={}", epoch, fence->loadGeneration, controlRevision,
+                dialogueOriginSupported);
             publish(argActions);
             if (!continuationDone) {
                 continuationDone = true;
@@ -553,9 +628,10 @@ namespace chim {
         const int usedReconcileAttempts = operation.reconcileAttempts;
         submitted.reset();
         if (suspended) {
-            // One reconciliation budget: the activation check gets what the save's receipt reads left.
+            // One reconciliation budget: the activation check gets what the save's receipt reads left,
+            // and never more than a check already owed (a stale_load recheck) had left.
             checkActivation = true;
-            activationCheckAttempts = usedReconcileAttempts;
+            activationCheckAttempts = std::max(activationCheckAttempts, usedReconcileAttempts);
         }
     }
 
@@ -605,6 +681,20 @@ namespace chim {
             return false;
         }
         return !argWithReceipt || (argBody.contains("receipt") && (argBody["receipt"].is_null() || argBody["receipt"].is_object()));
+    }
+
+    bool SaveSync::hasDialogueOrigin(const nlohmann::json& argBody) {
+        // Exactly the JSON integer 1: true, 1.0, "1", null, other versions and overflow all mean no.
+        if (!argBody.is_object()) {
+            return false;
+        }
+        const auto capabilities = argBody.find("capabilities");
+        if (capabilities == argBody.end() || !capabilities->is_object()) {
+            return false;
+        }
+        const auto version = capabilities->find("dialogue_origin");
+        return version != capabilities->end() && version->is_number_integer() &&
+               (version->is_number_unsigned() ? version->get<std::uint64_t>() == 1 : version->get<std::int64_t>() == 1);
     }
 
     bool SaveSync::isReceipt(const nlohmann::json& argReceipt, const std::string& argOperationId, const std::string& argAnswerType) {

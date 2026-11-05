@@ -1,7 +1,8 @@
 // Which loaded game the plugin is serving. Every load or new game starts a new local epoch, and
 // that epoch becomes ready only once the server confirmed the load. Work that began in one epoch
 // carries its number and is dropped when the game has moved on since. Plain atomics: any thread
-// may read them, only SaveState (on the game thread) changes them.
+// may read them, only SaveState changes them: on the game thread, except that an undeliverable
+// answer (reportLostAnswer, onDialogueRefusalUndelivered) may revoke its own ready epoch from another thread.
 
 #pragma once
 
