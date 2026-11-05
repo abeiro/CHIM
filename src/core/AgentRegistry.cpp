@@ -16,6 +16,20 @@ namespace chim {
         return agents.try_emplace(argAgent.rid, argAgent).second;
     }
 
+    bool AgentRegistry::addOrReplaceReused(const Agent& argAgent) {
+        // The replaced agent's result belonged to the previous actor, so the new one starts UNSENT.
+        std::lock_guard lock(mutex);
+        const auto [found, added] = agents.try_emplace(argAgent.rid, argAgent);
+        if (added) {
+            return true;
+        }
+        if (found->second.name == argAgent.name) {
+            return false;
+        }
+        found->second = argAgent;
+        return true;
+    }
+
     std::optional<Agent> AgentRegistry::find(const std::string& argRid) const {
         // A copy is returned, so the caller never holds a reference into the locked map.
         std::lock_guard lock(mutex);

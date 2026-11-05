@@ -30,7 +30,7 @@ namespace chim {
         if (agent && SaveState::isTimelineReady()) {
             agent->gamets = SaveState::currentGamets();
         }
-        if (agent && AgentRegistry::get().add(*agent) && SaveState::isTimelineReady()) {
+        if (agent && remember(*agent) && SaveState::isTimelineReady()) {
             send(*agent);
         }
     }
@@ -104,7 +104,7 @@ namespace chim {
         }
         agent->activation = MANUAL_ACTIVATION;
         agent->gamets = SaveState::currentGamets();
-        if (!AgentRegistry::get().add(*agent)) {
+        if (!remember(*agent)) {
             AgentRegistry::get().setManualActivation(agent->rid);
         }
         if (!SaveState::isTimelineReady()) {
@@ -137,13 +137,11 @@ namespace chim {
             return std::nullopt;
         }
         const auto formId = argActor->GetFormID();
-        if ((formId >> 24) == 0xFF) {
-            return std::nullopt;
-        }
+        const bool runtime = ReferenceResolver::isRuntimeForm(formId);
         const auto* base = argActor->GetActorBase();
         const char* name = argActor->GetDisplayFullName();
-        const auto plugin = ReferenceResolver::owningPlugin(formId);
-        if (!base || plugin.empty() || !name || !*name || (!argAnyKind && !isAllowedKind(argActor))) {
+        const auto plugin = runtime ? std::string() : ReferenceResolver::owningPlugin(formId);
+        if (!base || (!runtime && plugin.empty()) || !name || !*name || (!argAnyKind && !isAllowedKind(argActor))) {
             return std::nullopt;
         }
 
@@ -154,6 +152,15 @@ namespace chim {
         agent.name = Text::limit(name, MAX_NAME_LENGTH);
         if (const auto* race = argActor->GetRace()) {
             agent.race = Text::limit(race->GetFormEditorID(), MAX_DETAIL_LENGTH);
+        }
+        if (runtime) {
+            // A spawned actor's base is often an FF copy built from a leveled list; its face NPC chain
+            // ends at the plugin record it was made from. Sent for information only.
+            const auto* root = base->GetRootFaceNPC();
+            if (root && !ReferenceResolver::isRuntimeForm(root->GetFormID())) {
+                agent.templateRid = ReferenceResolver::toRid(root->GetFormID());
+                agent.templatePlugin = ReferenceResolver::owningPlugin(root->GetFormID());
+            }
         }
         agent.gender = base->GetSex() == RE::SEX::kFemale ? "female" : "male";
         if (base->npcClass) {
@@ -169,6 +176,13 @@ namespace chim {
             agent.voiceTypeRid = ReferenceResolver::toRid(voice->GetFormID());
         }
         return agent;
+    }
+
+    bool NpcRegistration::remember(const Agent& argAgent) {
+        // Plugin actors keep their first sighting; only run-time FormIDs (rid "FF......", as toRid
+        // writes it) are reused by the game.
+        auto& registry = AgentRegistry::get();
+        return argAgent.rid.starts_with("FF") ? registry.addOrReplaceReused(argAgent) : registry.add(argAgent);
     }
 
     bool NpcRegistration::isAllowedKind(RE::Actor* argActor) {
@@ -198,9 +212,17 @@ namespace chim {
     void NpcRegistration::send(const Agent& argAgent) {
         // A 202 only means accepted; the result arrives over the WebSocket and onResult stores it.
         // gamets is when the NPC was met, so a repeated request places it at the same moment.
-        // playthrough_id is ignored by the server for normal rids and will be needed for FF ones.
-        nlohmann::json npc = {{"rid", argAgent.rid}, {"base_rid", argAgent.baseRid}, {"plugin", argAgent.plugin}, {"name", argAgent.name},
-            {"gender", argAgent.gender}, {"playthrough_id", SaveState::playthroughId()}};
+        // plugin is omitted for FF (run-time) rids, which no plugin owns; the server keys them by rid.
+        // playthrough_id is ignored by the server, which holds a single playthrough.
+        nlohmann::json npc = {{"rid", argAgent.rid}, {"base_rid", argAgent.baseRid}, {"name", argAgent.name}, {"gender", argAgent.gender},
+            {"playthrough_id", SaveState::playthroughId()}};
+        if (!argAgent.plugin.empty()) {
+            npc["plugin"] = argAgent.plugin;
+        }
+        if (!argAgent.templateRid.empty() && !argAgent.templatePlugin.empty()) {
+            npc[TEMPLATE_RID_FIELD] = argAgent.templateRid;
+            npc[TEMPLATE_PLUGIN_FIELD] = argAgent.templatePlugin;
+        }
         if (!argAgent.race.empty()) {
             npc["race"] = argAgent.race;
         }
