@@ -3,6 +3,7 @@
 
 #include "features/dialogue/DialogueResults.h"
 
+#include "core/LoadEpoch.h"
 #include "features/context/ContextEvents.h"
 #include "features/saves/SaveState.h"
 #include "ui/ChatView.h"
@@ -51,14 +52,27 @@ namespace chim {
             return;
         }
         const auto messageId = id->get<std::int64_t>();
+        // The frame itself carries no load: it is taken to belong to the game confirmed now, and is
+        // dropped while none is. A frame of an old game that arrives late cannot be told apart here.
+        const auto originEpoch = LoadEpoch::ready();
+        if (originEpoch == 0) {
+            spdlog::info("dialogue_message_dropped message_id={} reason=game_not_ready", messageId);
+            return;
+        }
         const auto microphoneEpoch = SpeakerManager::get().microphoneEpoch();
-        ApiClient::get().get(MESSAGES_PATH + std::to_string(messageId), [messageId, microphoneEpoch](const ApiResponse& argResponse) {
-            onMessageFetched(messageId, microphoneEpoch, argResponse);
-        });
+        ApiClient::get().get(
+            MESSAGES_PATH + std::to_string(messageId),
+            [messageId, microphoneEpoch, originEpoch](const ApiResponse& argResponse) { onMessageFetched(messageId, microphoneEpoch, originEpoch, argResponse); },
+            originEpoch);
     }
 
-    void DialogueResults::onMessageFetched(std::int64_t argMessageId, std::uint64_t argMicrophoneEpoch, const ApiResponse& argResponse) {
-        // 409 means pending or already delivered and 404 cancelled; the line is then not spoken.
+    void DialogueResults::onMessageFetched(std::int64_t argMessageId, std::uint64_t argMicrophoneEpoch, std::uint64_t argOriginEpoch, const ApiResponse& argResponse) {
+        // 409 means pending or already delivered and 404 cancelled; the line is then not spoken. A
+        // reply of a game replaced since is dropped without a report.
+        if (argResponse.withdrawn || !LoadEpoch::isReady(argOriginEpoch)) {
+            spdlog::info("dialogue_message_dropped message_id={} reason=game_replaced", argMessageId);
+            return;
+        }
         if (argResponse.status != 200 || !argResponse.body.is_object()) {
             spdlog::warn("dialogue_message_unavailable message_id={} status={} answer={}", argMessageId, argResponse.status, argResponse.body.dump());
             return;
@@ -75,6 +89,7 @@ namespace chim {
         }
         line->messageId = argMessageId;
         line->microphoneEpoch = argMicrophoneEpoch;
+        line->originEpoch = argOriginEpoch;
         // Only NPC replies wait to be confirmed: the server stores the player's own line as spoken when
         // the request arrives. result.kind says which is which ("player_line" or "npc_reply"); servers
         // without it are told apart by the speaker (00000014 is the player).
@@ -82,8 +97,8 @@ namespace chim {
         const auto kind = text(result, "kind");
         const bool isPlayerLine = kind.empty() ? line->speakerId == SpeechLine::PLAYER_ID : kind == "player_line";
         if (!isPlayerLine) {
-            line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId](SpeechOutcome argOutcome) {
-                reportSpoken(argMessageId, requestId, chainId, argOutcome);
+            line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch](SpeechOutcome argOutcome) {
+                reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch);
             };
         }
         line->utteranceId = "message-" + std::to_string(argMessageId);
@@ -100,7 +115,11 @@ namespace chim {
         // The NPC's answer ends the wait shown in the chat.
         if (!isPlayerLine) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([]() { ChatView::setStatus({}); });
+                tasks->AddTask([argOriginEpoch]() {
+                    if (LoadEpoch::isReady(argOriginEpoch)) {
+                        ChatView::setStatus({});
+                    }
+                });
             }
         }
         SpeakerManager::get().say(std::move(*line));
@@ -113,29 +132,35 @@ namespace chim {
         }
     }
 
-    void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome) {
+    void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
+        std::uint64_t argOriginEpoch) {
         // Speaker thread: the playthrough and the game time are read on the game thread, then the
-        // request is queued like any other.
+        // request is queued like any other. A report of a replaced game never borrows the new one.
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             return;
         }
         const char* status = argOutcome == SpeechOutcome::SPOKEN ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
-        tasks->AddTask([argMessageId, argRequestId, argChainId, status]() {
-            if (SaveState::playthroughId().empty()) {
+        tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch]() {
+            if (!LoadEpoch::isReady(argOriginEpoch)) {
+                spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced", argMessageId);
                 return;
             }
             nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", SaveState::playthroughId()}, {"message_id", argMessageId},
                 {"request_id", argRequestId}, {"chain_id", argChainId}, {"status", status}, {"gamets", SaveState::currentGamets()},
                 {"gametm", ContextEvents::currentGametm()}};
-            ApiClient::get().post(SPOKEN_PATH, std::move(body), [argMessageId, status](const ApiResponse& argResponse) {
+            const auto onAnswer = [argMessageId, status](const ApiResponse& argResponse) {
+                if (argResponse.withdrawn) {
+                    return;
+                }
                 if (argResponse.status == 200) {
                     spdlog::info("dialogue_spoken_recorded message_id={} status={}", argMessageId, status);
                 } else {
                     spdlog::warn("dialogue_spoken_failed message_id={} status={} http_status={} answer={}", argMessageId, status, argResponse.status,
                         argResponse.body.dump());
                 }
-            });
+            };
+            ApiClient::get().post(SPOKEN_PATH, std::move(body), onAnswer, argOriginEpoch);
         });
     }
 

@@ -2,6 +2,7 @@
 
 #include "features/rpc/RpcDispatcher.h"
 
+#include "core/LoadEpoch.h"
 #include "net/ServerSocket.h"
 
 #include <algorithm>
@@ -72,9 +73,11 @@ namespace chim {
             respond(id, method, RpcOutcome::failure("not_in_game", "The game task interface is not available."));
             return;
         }
+        // The game confirmed when the call arrived; a call that waits across a load is refused.
         const Handler handler = found->second.handler;
+        const auto    originEpoch = LoadEpoch::ready();
         try {
-            tasks->AddTask([this, id, method, handler, params, deadline]() { runGameCall(id, method, handler, params, deadline); });
+            tasks->AddTask([this, id, method, handler, params, deadline, originEpoch]() { runGameCall(id, method, handler, params, deadline, originEpoch); });
         } catch (const std::exception& argError) {
             inFlight.fetch_sub(1);
             spdlog::error("rpc_task_failed id={} method={} error={}", id, method, argError.what());
@@ -83,7 +86,7 @@ namespace chim {
     }
 
     void RpcDispatcher::runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
-        std::chrono::steady_clock::time_point argDeadline) {
+        std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch) {
         // A call whose time ran out is skipped: the server has already answered its caller with a
         // timeout, so reading the game would only cost a frame.
         struct InFlightRelease {
@@ -93,6 +96,10 @@ namespace chim {
 
         if (std::chrono::steady_clock::now() > argDeadline) {
             spdlog::warn("rpc_call_skipped id={} method={} reason=deadline_passed", argId, argMethod);
+            return;
+        }
+        if (!LoadEpoch::isReady(argOriginEpoch)) {
+            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "The game changed before the call ran."));
             return;
         }
         if (!isGameReady()) {

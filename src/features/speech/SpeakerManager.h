@@ -48,6 +48,9 @@ namespace chim {
         // SpeakerManager::microphoneEpoch() when the line's message was announced. A line announced
         // before or during a microphone hold is skipped, even when it is fetched after the hold.
         std::optional<std::uint64_t> microphoneEpoch;
+        // LoadEpoch the line belongs to; 0 for a line not tied to a load. A line of a replaced game
+        // never starts, and its game-thread work never touches an actor of the new game.
+        std::uint64_t originEpoch = 0;
         // Called on the speaker's worker thread when the line ends (played, stopped part way, or never
         // played). Optional; must not touch game objects.
         std::function<void(SpeechOutcome)> onEnded;
@@ -119,6 +122,16 @@ namespace chim {
 
         // Speaks one line from start to end (worker thread).
         void speak(const SpeechLine& argLine);
+
+        // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
+        static bool isCurrent(std::uint64_t argOriginEpoch);
+
+        // True while argOriginEpoch is still the loaded game, even while its readiness is suspended:
+        // the line may then still clean up its own speaker. Read on the game thread.
+        static bool ownsActor(std::uint64_t argOriginEpoch);
+
+        // Game thread: removes the line's subtitle and, when argMoveMouth, closes the speaker's mouth.
+        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth);
 
         // Calls argLine.onEnded with argOutcome, when set.
         static void report(const SpeechLine& argLine, SpeechOutcome argOutcome);

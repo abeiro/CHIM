@@ -3,6 +3,7 @@
 #include "features/context/ContextEvents.h"
 
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/npcs/NpcRegistration.h"
@@ -172,8 +173,10 @@ namespace chim {
     void ContextEvents::send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
         const std::string& argChainId) {
         // The server refuses events for a playthrough it does not follow (409), so nothing is sent
-        // while a save is still loading.
-        if (!SaveState::isTimelineReady() || SaveState::playthroughId().empty()) {
+        // while a save is still loading. The epoch is read once, so a revoke after this check still
+        // withdraws the queued event, and the answer is used only while the same load is played.
+        const auto originEpoch = LoadEpoch::ready();
+        if (originEpoch == 0 || SaveState::playthroughId().empty()) {
             return;
         }
         auto characters = nlohmann::json::array();
@@ -189,7 +192,12 @@ namespace chim {
             body["chain_id"] = argChainId;
         }
         const std::string eventType = argEventType;
-        if (ApiClient::get().post(EVENT_PATH, std::move(body), onRecorded)) {
+        const auto onAnswer = [originEpoch](const ApiResponse& argResponse) {
+            if (!argResponse.withdrawn && LoadEpoch::isReady(originEpoch)) {
+                onRecorded(argResponse);
+            }
+        };
+        if (ApiClient::get().post(EVENT_PATH, std::move(body), onAnswer, originEpoch)) {
             spdlog::info("context_event_queued event_type={}", eventType);
         }
     }

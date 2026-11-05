@@ -18,3 +18,17 @@ Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - Push-to-talk speech input: [docs/design/push-to-talk.md](docs/design/push-to-talk.md).
+
+Save and load readiness: each load or new game starts a new local load epoch (`core/LoadEpoch`) and
+the plugin stays not ready until the server's receipt confirms that exact load (`saves/SaveSync`).
+Requests, replies, speech and chat input of a replaced game are withdrawn or dropped. This needs the
+guarded save endpoints and `GET /api/v1/save/state`; an older server leaves the plugin not ready.
+A save whose answer is unknown (timeout, 500, 503, or an answer that could not reach the game
+thread) suspends readiness until its receipt and the load's original activation are read back, with
+one shared budget of three reads. A rejected, malformed or unconfirmable answer, or a lost answer of
+the current load, blocks synchronization until the player loads a save; that load first reads the
+uncertain operation back read-only and never resends it. A chat draft survives a temporary
+suspension of the same load, but nothing is sent until the load is ready again; a real load clears
+it. The chat page must be the matching CHIM version (it is checked before the chat opens).
+WebSocket frames and server-side writes carry no load identity yet, so a late frame of an old game
+cannot be told apart from a new one; that needs later server work. Not verified in game.

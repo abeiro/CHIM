@@ -2,6 +2,7 @@
 
 #include "features/books/BookReads.h"
 
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/context/ContextEvents.h"
 #include "features/references/ReferenceResolver.h"
@@ -33,7 +34,9 @@ namespace chim {
         }
         const bool fromWorld = RE::BookMenu::GetTargetReference() != nullptr;
         const auto title = Text::from(book->GetName());
-        if (title.empty() || !SaveState::isTimelineReady() || SaveState::playthroughId().empty()) {
+        // Read once: a revoke after this check must still withdraw the queued read.
+        const auto originEpoch = LoadEpoch::ready();
+        if (title.empty() || originEpoch == 0 || SaveState::playthroughId().empty()) {
             return;
         }
 
@@ -51,13 +54,16 @@ namespace chim {
         nlohmann::json body = {{"type", "book.read"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
             {"gametm", ContextEvents::currentGametm()}, {"read_from", fromWorld ? "world" : "inventory"}, {"party", ContextEvents::party()},
             {"book", std::move(details)}};
-        if (ApiClient::get().post(READ_PATH, std::move(body), onRecorded)) {
+        if (ApiClient::get().post(READ_PATH, std::move(body), onRecorded, originEpoch)) {
             spdlog::info("book_read_queued title=\"{}\" read_from={}", title, fromWorld ? "world" : "inventory");
         }
     }
 
     void BookReads::onRecorded(const ApiResponse& argResponse) {
         // Nothing waits for the answer: a lost read is only missing from the server and the NPCs' context.
+        if (argResponse.withdrawn) {
+            return;
+        }
         if (argResponse.status != 200 || !argResponse.body.is_object()) {
             spdlog::warn("book_read_failed status={} error={} answer={}", argResponse.status, argResponse.error, argResponse.body.dump());
             return;

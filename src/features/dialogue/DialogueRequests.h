@@ -17,6 +17,8 @@ namespace chim {
         RE::FormID  listenerId = 0;
         std::string listenerName;
         std::string playthroughId;
+        // LoadEpoch::ready() when the target was chosen; the line is dropped once another load began.
+        std::uint64_t originEpoch = 0;
         // routing.reason: "crosshair" or "nearest".
         const char* reason = "nearest";
     };
@@ -60,11 +62,14 @@ namespace chim {
 
     private:
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
-        // fence up to argTicket; any other answer leaves it up (logged).
-        static void postCancel(const char* argReason, std::uint64_t argTicket);
+        // fence up to argTicket; any other answer leaves it up (logged). argOriginEpoch is the
+        // non-zero ready epoch the caller read once; a newer load withdraws the queued cancel.
+        static void postCancel(const char* argReason, std::uint64_t argTicket, std::uint64_t argOriginEpoch);
 
         // Builds the dialogue.request for argText from the player to argListener, queues it and shows it in the chat.
-        static void sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode);
+        // argOriginEpoch is the non-zero ready epoch the caller checked, carried into the queue and the answer.
+        static void sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
+            std::uint64_t argOriginEpoch);
 
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.
         // argReason becomes "crosshair" or "nearest" (routing.reason).

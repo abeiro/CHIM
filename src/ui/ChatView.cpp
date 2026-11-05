@@ -3,6 +3,7 @@
 
 #include "ui/ChatView.h"
 
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 
 // The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
@@ -93,8 +94,9 @@ namespace chim {
         }
         api(prisma)->Hide(view);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
-            // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
-            onGameThread([json = Text::from(argJson)]() { onCommand(json); });
+            // Copied before leaving PrismaUI's thread; the page's string is not ours to keep. The game
+            // being played is noted now, so a command that waits across a load is refused.
+            onGameThread([json = Text::from(argJson), originEpoch = LoadEpoch::ready()]() { onCommand(json, originEpoch); });
         });
         spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
     }
@@ -141,8 +143,20 @@ namespace chim {
         if (api(prisma)->HasAnyActiveFocus()) {
             return;
         }
-        callPage(SET_TARGET_FUNCTION, nlohmann::json{{"name", describeTarget ? describeTarget() : std::string()}}.dump(-1, ' ', false,
-                                                                                                            nlohmann::json::error_handler_t::replace));
+        // The token tells the page which game its draft belongs to; empty while no game is confirmed.
+        // While the confirmed game is only suspended (same epoch, e.g. an ordinary save awaiting its
+        // receipt) the token issued earlier is repeated so the draft is kept; sends stay refused in
+        // onCommand because readiness is checked there, not here. A real load moves the epoch on, so
+        // the old token is never repeated for another game.
+        const auto readyEpoch = LoadEpoch::ready();
+        if (readyEpoch != 0) {
+            issuedEpoch = readyEpoch;
+        } else if (issuedEpoch != LoadEpoch::current()) {
+            issuedEpoch = 0;
+        }
+        const auto token = issuedEpoch == 0 ? std::string() : std::to_string(issuedEpoch);
+        callPage(SET_TARGET_FUNCTION, nlohmann::json{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}}
+                                          .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         api(prisma)->Show(view);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         if (!api(prisma)->Focus(view, true, false)) {
@@ -165,8 +179,9 @@ namespace chim {
         isOpen = false;
     }
 
-    void ChatView::onCommand(const std::string& argJson) {
-        // Commands are data from the page: malformed ones are logged and ignored.
+    void ChatView::onCommand(const std::string& argJson, std::uint64_t argOriginEpoch) {
+        // Commands are data from the page: malformed ones are logged and ignored. A send or cancel of
+        // another game is refused before it can end a push-to-talk take or reply of this one.
         const auto command = nlohmann::json::parse(argJson, nullptr, false);
         if (!command.is_object()) {
             spdlog::warn("chat_command_ignored reason=not_json");
@@ -177,6 +192,15 @@ namespace chim {
             return found != command.end() && found->is_string() ? found->get<std::string>() : std::string();
         };
         const auto action = readText("action");
+        const auto token = LoadEpoch::parseToken(readText("token"));
+        const bool sameGame = LoadEpoch::isReady(argOriginEpoch) && token == argOriginEpoch;
+        if ((action == "send" || action == "cancel") && !sameGame) {
+            spdlog::info("chat_command_refused action={} reason=other_game", action);
+            if (action == "send") {
+                close();
+            }
+            return;
+        }
         if (action == "close") {
             close();
         } else if (action == "cancel") {

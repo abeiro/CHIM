@@ -2,6 +2,8 @@
 
 #include "net/ApiClient.h"
 
+#include "core/LoadEpoch.h"
+
 #include <httplib.h>
 #include <spdlog/spdlog.h>
 
@@ -55,25 +57,49 @@ namespace chim {
         return true;
     }
 
-    bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback) {
+    bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback, std::uint64_t argOriginEpoch) {
         // Only queues; the worker does the network work.
-        return enqueue({argPath, std::move(argBody), std::move(argCallback), false});
+        return enqueue({argPath, std::move(argBody), std::move(argCallback), false, argOriginEpoch});
     }
 
-    bool ApiClient::get(const std::string& argPath, Callback argCallback) {
+    bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch) {
         // Same queue as the POSTs, so a GET never overtakes an earlier request.
-        return enqueue({argPath, nullptr, std::move(argCallback), true});
+        return enqueue({argPath, nullptr, std::move(argCallback), true, argOriginEpoch});
+    }
+
+    void ApiClient::withdrawStale() {
+        // The queue mutex makes taking a request (worker) and withdrawing it (here) one decision:
+        // each queued request is either sent or withdrawn, never both.
+        const auto current = LoadEpoch::current();
+        std::size_t count = 0;
+        {
+            std::lock_guard lock(mutex);
+            for (auto request = queue.begin(); request != queue.end();) {
+                if (request->originEpoch != 0 && request->originEpoch != current) {
+                    withdrawnRequests.push_back(std::move(*request));
+                    request = queue.erase(request);
+                    ++count;
+                } else {
+                    ++request;
+                }
+            }
+        }
+        if (count > 0) {
+            spdlog::info("api_requests_withdrawn count={} epoch={}", count, current);
+            wakeUp.notify_one();
+        }
     }
 
     bool ApiClient::enqueue(Request argRequest) {
         // Bounded: when the server is slow, new requests are refused and logged instead of piling up.
+        // Withdrawn requests still hold their callbacks until the worker runs them, so they count too.
         {
             std::lock_guard lock(mutex);
             if (!running) {
                 spdlog::warn("api_request_refused reason=not_running path={}", argRequest.path);
                 return false;
             }
-            if (queue.size() >= MAX_QUEUED_REQUESTS) {
+            if (queue.size() + withdrawnRequests.size() >= MAX_QUEUED_REQUESTS) {
                 spdlog::warn("api_request_refused reason=queue_full path={}", argRequest.path);
                 return false;
             }
@@ -86,13 +112,35 @@ namespace chim {
     void ApiClient::run() {
         // Runs for the whole process. A callback that throws is logged and does not stop the worker.
         // The link handler hears about every request, before its own callback runs.
+        // A request of an older LoadEpoch is withdrawn when it is taken, under the same lock that
+        // withdrawStale() uses; its callback hears withdrawn and the link handler hears nothing.
         while (true) {
             Request request;
+            bool    withdrawn = false;
             {
                 std::unique_lock lock(mutex);
-                wakeUp.wait(lock, [this]() { return !queue.empty(); });
-                request = std::move(queue.front());
-                queue.pop_front();
+                wakeUp.wait(lock, [this]() { return !queue.empty() || !withdrawnRequests.empty(); });
+                auto& source = withdrawnRequests.empty() ? queue : withdrawnRequests;
+                withdrawn = &source == &withdrawnRequests;
+                request = std::move(source.front());
+                source.pop_front();
+                if (!withdrawn && request.originEpoch != 0 && request.originEpoch != LoadEpoch::current()) {
+                    withdrawn = true;
+                }
+            }
+            if (withdrawn) {
+                ApiResponse response;
+                response.withdrawn = true;
+                response.error = "withdrawn";
+                spdlog::info("api_request_withdrawn path={} epoch={}", request.path, request.originEpoch);
+                if (request.callback) {
+                    try {
+                        request.callback(response);
+                    } catch (const std::exception& argError) {
+                        spdlog::error("api_callback_failed path={} error={}", request.path, argError.what());
+                    }
+                }
+                continue;
             }
             const auto response = send(request);
             if (onLink) {

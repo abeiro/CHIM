@@ -7,6 +7,7 @@
 
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -26,6 +27,10 @@ namespace chim {
         // before the read timeout ran out, or a proxy answered 502/503/504 because the backend is
         // gone. An answer that is only slow (hits the read timeout) still counts as reached.
         bool           connected = false;
+        // True when the request was withdrawn before it was sent, because the game it belonged to
+        // was replaced (see LoadEpoch). Nothing reached the server; status is 0 and the link
+        // handler is not told.
+        bool           withdrawn = false;
     };
 
     // Single shared client. Requests are sent strictly in the order they were queued, which lets a
@@ -59,11 +64,18 @@ namespace chim {
 
         // Queues a JSON POST to argPath, which starts with "/api/v1/". Safe from any thread. Returns
         // false when the client is not running or the queue is full; argCallback is then not called.
-        bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr);
+        // A non-zero argOriginEpoch ties the request to that LoadEpoch: if a newer epoch starts
+        // before the worker takes it, it is withdrawn instead of sent (ApiResponse::withdrawn).
+        bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr, std::uint64_t argOriginEpoch = 0);
 
         // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
-        // Same return value as post().
-        bool get(const std::string& argPath, Callback argCallback);
+        // Same return value and argOriginEpoch as post().
+        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0);
+
+        // Game thread, right after a new LoadEpoch started: withdraws every queued request of an
+        // older epoch, so none of them is sent. Their callbacks run on the worker with withdrawn set.
+        // A request the worker already took is on the wire and cannot be recalled.
+        void withdrawStale();
 
         // Downloads argPath (relative to the API base, such as "/cache/audio/x.wav") and returns its
         // bytes, or nothing when the request fails or answers anything but 200. Blocks for up to the
@@ -86,6 +98,8 @@ namespace chim {
             Callback       callback;
             // GET when true (body unused), POST otherwise.
             bool           isGet = false;
+            // LoadEpoch the request belongs to; 0 for requests that are never withdrawn.
+            std::uint64_t  originEpoch = 0;
         };
 
         // Adds argRequest to the queue unless the client is stopped or the queue is full.
@@ -102,6 +116,8 @@ namespace chim {
         std::mutex              mutex;
         std::condition_variable wakeUp;
         std::deque<Request>     queue;
+        // Under mutex: withdrawn requests whose callbacks the worker still has to run.
+        std::deque<Request>     withdrawnRequests;
         std::thread             worker;
         bool                    running = false;
         // Written by start() before the worker exists, then only read by the worker.
