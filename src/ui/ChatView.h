@@ -38,6 +38,9 @@ namespace chim {
         // Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
         static void init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen);
 
+        // True while the window is shown and owns the keyboard (game thread).
+        static bool isVisible() { return isOpen; }
+
         // Appends a line to the window's log. argKind is "player", "npc" or "system".
         static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind);
 

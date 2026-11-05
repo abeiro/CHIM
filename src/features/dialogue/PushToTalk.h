@@ -1,0 +1,116 @@
+// Push-to-talk: while [Voice] PushToTalkKey is held the microphone records the player; on release the
+// server turns the recording into text (POST /api/v1/speech/transcribe) and the text is sent as the
+// player's line to the NPC chosen when the key went down. NPC voices stay silent from before the
+// recording starts until the text is sent. See docs/design/push-to-talk.md.
+
+#pragma once
+
+#include "features/dialogue/DialogueRequests.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <thread>
+
+namespace chim {
+    // Single shared push-to-talk with one worker that records, uploads and hands back one take at a
+    // time; a new key press replaces the take waiting or in progress. Public methods run on the game
+    // thread. The worker never touches game objects and reaches the game thread only through SKSE
+    // tasks it never waits for.
+    class PushToTalk {
+    public:
+        static constexpr auto TRANSCRIBE_PATH = "/api/v1/speech/transcribe";
+        // Shorter recordings are taken for an accidental tap; the server refuses them as well.
+        static constexpr auto MIN_RECORDING = std::chrono::milliseconds(300);
+        // Longest wait for NPC voices to go quiet before recording; the take fails after it.
+        static constexpr auto QUIET_TIMEOUT = std::chrono::seconds(4);
+        // A recording whose loudest sample stays below this (about -44 dBFS) is silence; the server uses the same value.
+        static constexpr int  SILENCE_PEAK = 200;
+        // How often, while recording, the game thread is asked about focus loss and pausing menus. The
+        // worker itself checks that the game window is in front on every microphone poll.
+        static constexpr auto WATCH_INTERVAL = std::chrono::milliseconds(100);
+
+        // Returns the shared push-to-talk. It lives for the whole process and is never destroyed.
+        static PushToTalk& get();
+
+        // Starts the worker when [Voice] PushToTalkKey is set (kDataLoaded). Returns false when
+        // push-to-talk stays off: no key, or the thread could not start.
+        bool start();
+
+        // The key went down (a first press; key repeats arrive as held events and never get here).
+        // Chooses the listener now, cancels the server's undelivered replies to the player
+        // (DialogueRequests::cancelRepliesForMicrophone) and starts a new take, replacing any older one.
+        void onKeyDown();
+
+        // The key came up: the take being recorded is finished and transcribed.
+        void onKeyUp();
+
+        // A menu opened: ends the take when the menu pauses the game or is the dialogue, item or console menu.
+        void onMenuOpened(std::string_view argMenuName);
+
+        // Drops the take being recorded or transcribed (typed line, Cancel reply, chat opened, load,
+        // focus lost...). Its text is never sent. Does not wait for the worker.
+        void cancel(const char* argReason);
+
+    private:
+        // Everything the worker needs about one press of the key.
+        struct Take {
+            std::uint64_t             id = 0;
+            DialogueTarget            target;
+            std::chrono::milliseconds maxLength{0};
+        };
+
+        PushToTalk() = default;
+
+        // Worker loop: takes the waiting take and processes it, for the whole process.
+        void run();
+
+        // Worker: holds NPC voices quiet, listens, and hands the text to the game thread, or releases the hold.
+        void process(const Take& argTake);
+
+        // Worker: records and transcribes argTake. Returns the text to send, or nothing (the player
+        // has been told why, unless the take was replaced or cancelled).
+        std::optional<std::string> listen(const Take& argTake);
+
+        // Game thread: ends argTake's hold on NPC voices and sends its text, unless the take is stale,
+        // the game lost focus or a blocking menu or the chat is open.
+        void deliver(const Take& argTake, const std::string& argText);
+
+        // Shows "CHIM: argText" as a game notification, unless argTakeId was replaced or cancelled by then.
+        void notify(std::uint64_t argTakeId, const std::string& argText) const;
+
+        // Worker, while recording: at most every WATCH_INTERVAL, asks the game thread to cancel the take
+        // when the game lost focus or a menu took over. Never waits for the answer.
+        void watch(std::uint64_t argTakeId);
+
+        // Game thread: true when a line cannot be started now (pausing, dialogue, item or console menu, or the chat).
+        static bool inputBlocked();
+
+        // True while argTakeId is the latest take and was not cancelled (any thread).
+        bool isCurrent(std::uint64_t argTakeId) const { return currentTake.load() == argTakeId; }
+
+        std::mutex              mutex;
+        std::condition_variable wakeUp;
+        // Under mutex: the take waiting for the worker, the worker's state and its upload's cancel switch.
+        std::optional<Take>     pending;
+        bool                    busy = false;
+        std::stop_source        uploadStop{std::nostopstate};
+        std::thread             worker;
+        // Changed on the game thread only (key press and cancel); read anywhere.
+        std::atomic<std::uint64_t> currentTake{0};
+        // The take whose key was released.
+        std::atomic<std::uint64_t> releasedTake{0};
+        std::atomic<bool>          watchPending{false};
+        // Worker only.
+        std::chrono::steady_clock::time_point lastWatch;
+        // Game thread only.
+        bool running = false;
+        bool keyHeld = false;
+    };
+}

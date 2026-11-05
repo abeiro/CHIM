@@ -79,6 +79,10 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
+            } else if (section == "voice" && key == "pushtotalkkey") {
+                number(key, value, 0.0f, 255.0f, config.voice.pushToTalkKey);
+            } else if (section == "voice" && key == "maxseconds") {
+                number(key, value, 1.0f, MAX_VOICE_SECONDS, config.voice.maxSeconds);
             } else if (section == "lipsync" && key == "resolution") {
                 number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
             } else if (section == "lipsync" && key == "intensity") {
@@ -90,6 +94,12 @@ namespace chim {
         if (config.socketUrl.empty()) {
             config.socketUrl = socketUrlFrom(config.apiUrl);
         }
+        // One key cannot both open the chat (or activate an NPC) and record speech; push-to-talk gives way.
+        const auto talkKey = config.voice.pushToTalkKey;
+        if (talkKey != 0.0f && (talkKey == config.chatToggleKey || talkKey == config.npcActivateKey)) {
+            spdlog::error("config_ignored key=pushtotalkkey value={} reason=same_as_chat_or_activate_key", talkKey);
+            config.voice.pushToTalkKey = 0.0f;
+        }
         spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={}",
             argPath.string(), config.apiUrl, config.socketUrl, fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.npcAddDistance,
@@ -99,6 +109,7 @@ namespace chim {
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
             config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip, config.lipSync.resolutionMicroseconds,
             config.lipSync.intensity);
+        spdlog::info("config_voice push_to_talk_key={} max_seconds={}", config.voice.pushToTalkKey, config.voice.maxSeconds);
     }
 
     void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {

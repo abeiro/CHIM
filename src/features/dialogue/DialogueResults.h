@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -28,13 +29,29 @@ namespace chim {
         // no text. Public so the mapping can be checked on its own.
         static std::optional<SpeechLine> toSpeechLine(const nlohmann::json& argPayload);
 
+        // Reply fence for push-to-talk. While it is up, every fetched dialogue result is dropped (and an
+        // NPC reply reported skipped), because the server may still hold replies the player has
+        // interrupted. Raised (game thread) before a dialogue.cancel is queued; returns the ticket the
+        // cancel's acknowledgement passes to releaseOlderReplies().
+        static std::uint64_t holdOlderReplies() { return ++repliesHeld; }
+
+        // The latest ticket. A request queued now passes it to releaseOlderReplies() once the server
+        // accepted it, because the server then cancelled every older undelivered player reply.
+        static std::uint64_t olderRepliesTicket() { return repliesHeld.load(); }
+
+        // API worker: the server confirmed that no reply older than argTicket can still be delivered.
+        // The fence drops when no newer hold is waiting for its own confirmation.
+        static void releaseOlderReplies(std::uint64_t argTicket);
+
     private:
         // Tells the server how a reply ended (spoken, interrupted or skipped), so its context marks the
         // NPC line spoken or drops it. Called on the speaker's worker thread.
         static void reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome);
 
-        // API worker: the answer to GET /api/v1/messages/{id}.
-        static void onMessageFetched(std::int64_t argMessageId, const ApiResponse& argResponse);
+        // API worker: the answer to GET /api/v1/messages/{id}. argMicrophoneEpoch is the speaker's
+        // microphone epoch when the message was announced, so a reply announced before push-to-talk
+        // recorded is never spoken after it.
+        static void onMessageFetched(std::int64_t argMessageId, std::uint64_t argMicrophoneEpoch, const ApiResponse& argResponse);
 
         // The audio file name under /cache/audio/: speech.audio_file, or the part of audio.path after
         // "cache/audio/" (the server sends an absolute path on its own disk).
@@ -43,5 +60,9 @@ namespace chim {
         // Maps the LLM's mood ("happy", "angry"...) to a SpeakerManager expression name; an exact
         // expression name passes through.
         static std::string expressionFor(const std::string& argMood);
+
+        // Tickets handed out by holdOlderReplies() and the highest one confirmed; the fence is up while they differ.
+        static inline std::atomic<std::uint64_t> repliesHeld{0};
+        static inline std::atomic<std::uint64_t> repliesReleased{0};
     };
 }

@@ -1,0 +1,53 @@
+// Records the player's voice from the default Windows microphone (WASAPI shared mode) as a
+// 16 kHz mono 16-bit WAV, for push-to-talk. No game or network code: the caller decides when to
+// stop and what to do with the recording.
+
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <string>
+
+namespace chim {
+    // One finished recording. wav is empty when nothing was kept (discarded, failed or at the limit).
+    struct MicrophoneTake {
+        // Complete RIFF/WAVE file: 44-byte header, then the samples.
+        std::string wav;
+        double      seconds = 0;
+        // Loudest sample, 0 to 32767, so the caller can tell silence from speech without decoding wav.
+        int         peak = 0;
+        // True when the recording reached argMaxLength before the caller finished it.
+        bool        reachedLimit = false;
+        // True when the caller asked to drop the recording.
+        bool        discarded = false;
+        // Reason the microphone could not record, in words the player understands; empty on success.
+        std::string error;
+    };
+
+    // Stateless recorder. Each call opens the microphone, records, and closes it again, so nothing is
+    // held between takes and no thread is owned here.
+    class Microphone {
+    public:
+        static constexpr std::uint32_t SAMPLE_RATE = 16000;
+        static constexpr std::uint16_t CHANNELS = 1;
+        static constexpr std::uint16_t BITS_PER_SAMPLE = 16;
+        static constexpr std::size_t   WAV_HEADER_BYTES = 44;
+        // How often the device buffer is emptied and the caller asked whether to continue.
+        static constexpr auto POLL_INTERVAL = std::chrono::milliseconds(10);
+        // Shared-mode device buffer; several polls long, so a late poll loses nothing.
+        static constexpr auto DEVICE_BUFFER = std::chrono::milliseconds(200);
+
+        // What the caller wants after each poll.
+        enum class Control { KEEP_RECORDING, FINISH, DISCARD };
+
+        // Records until argControl answers FINISH or DISCARD, or argMaxLength is reached. Blocks the
+        // calling thread for the whole recording, so call it from a worker, never the game thread.
+        // argControl runs on the calling thread about every POLL_INTERVAL and must be quick.
+        static MicrophoneTake record(const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength);
+
+    private:
+        // Builds the WAV file for argSamples (16 kHz mono 16-bit little-endian PCM).
+        static std::string wavFile(const std::string& argSamples);
+    };
+}

@@ -9,6 +9,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueResults.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
@@ -38,7 +39,7 @@ namespace chim {
     }
 
     void DialogueRequests::sendPlayerLine(const std::string& argText) {
-        // The request is queued after the npc.add for the listener, so the server knows them both.
+        // A typed line goes to whoever would answer right now.
         if (!SaveState::isTimelineReady()) {
             tellPlayer("Not connected to a game session yet.");
             return;
@@ -49,20 +50,58 @@ namespace chim {
             tellPlayer("Nobody is close enough to hear you.");
             return;
         }
+        sendTo(listener, reason, argText, "standard");
+    }
+
+    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem) {
+        // Same choice and wording as a typed line, kept with the game it was made in.
+        if (!SaveState::isTimelineReady()) {
+            argProblem = "Not connected to a game session yet.";
+            return std::nullopt;
+        }
+        DialogueTarget target;
+        auto*          listener = chooseListener(target.reason);
+        if (!listener) {
+            argProblem = "Nobody is close enough to hear you.";
+            return std::nullopt;
+        }
+        target.listenerId = listener->GetFormID();
+        target.listenerName = Text::from(listener->GetDisplayFullName());
+        target.playthroughId = SaveState::playthroughId();
+        return target;
+    }
+
+    bool DialogueRequests::sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget) {
+        // The game and the NPC must still be the ones chosen when the player started speaking.
+        if (!SaveState::isTimelineReady() || SaveState::playthroughId() != argTarget.playthroughId) {
+            spdlog::info("dialogue_request_dropped reason=playthrough_changed listener={:08X}", argTarget.listenerId);
+            return false;
+        }
+        auto* listener = RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId);
+        if (!canListen(listener) || distanceToPlayer(listener) > MAX_LISTENER_DISTANCE) {
+            spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
+            return false;
+        }
+        sendTo(listener, argTarget.reason, argText, "voice");
+        return true;
+    }
+
+    void DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode) {
+        // The request is queued after the npc.add for the listener, so the server knows them both.
         auto*      player = RE::PlayerCharacter::GetSingleton();
         const auto playerName = Text::from(player->GetDisplayFullName());
-        const auto listenerName = Text::from(listener->GetDisplayFullName());
-        NpcRegistration::registerActor(listener);
+        const auto listenerName = Text::from(argListener->GetDisplayFullName());
+        NpcRegistration::registerActor(argListener);
         // Every player line starts a new chain: the NPC replies, and later rechat lines between NPCs
         // (player -> NPC1 -> NPC2 -> NPC1...), share it.
         const auto chainId = Uuid::random();
 
         nlohmann::json body = {{"type", "dialogue.request"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
             {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround()},
-            {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", "standard"}}},
+            {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
-                {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listener->GetFormID())}, {"listener_name", listenerName},
-                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", reason}}}};
+                {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(argListener->GetFormID())}, {"listener_name", listenerName},
+                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}}};
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             if (const auto target = pick->target.get()) {
                 const auto* base = target->GetBaseObject();
@@ -73,10 +112,14 @@ namespace chim {
         }
 
         ChatView::addLine(playerName, argText, "player");
-        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), [listenerName](const ApiResponse& argResponse) {
+        // The server cancels older undelivered player replies before it answers 202, so acceptance also
+        // confirms any push-to-talk cancel queued before this request.
+        const auto repliesTicket = DialogueResults::olderRepliesTicket();
+        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), [listenerName, repliesTicket](const ApiResponse& argResponse) {
             // 202 means accepted; the reply comes later over the WebSocket. Anything else is shown in
             // the chat from the game thread.
             if (argResponse.status == 202) {
+                DialogueResults::releaseOlderReplies(repliesTicket);
                 spdlog::info("dialogue_request_accepted listener={}", listenerName);
                 return;
             }
@@ -90,7 +133,7 @@ namespace chim {
             }
         });
         if (queued) {
-            spdlog::info("dialogue_request_queued listener={:08X} chain_id={}", listener->GetFormID(), chainId);
+            spdlog::info("dialogue_request_queued listener={:08X} chain_id={}", argListener->GetFormID(), chainId);
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
             tellPlayer("The server queue is full; try again.");
@@ -106,15 +149,35 @@ namespace chim {
         if (SaveState::playthroughId().empty()) {
             return;
         }
+        postCancel("player_cancel", DialogueResults::olderRepliesTicket());
+    }
+
+    void DialogueRequests::cancelRepliesForMicrophone() {
+        // Without a playthrough the server has no replies for this game, and none can be cancelled.
+        ChatView::setStatus({});
+        if (SaveState::playthroughId().empty()) {
+            return;
+        }
+        postCancel("push_to_talk", DialogueResults::holdOlderReplies());
+    }
+
+    void DialogueRequests::postCancel(const char* argReason, std::uint64_t argTicket) {
+        // Queued behind earlier requests and ahead of later fetches, so once it is answered no fetch
+        // can return a reply it cancelled. A full queue or failed answer leaves the fence up.
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
-            {"gametm", ContextEvents::currentGametm()}, {"reason", "player_cancel"}};
-        ApiClient::get().post(CANCEL_PATH, std::move(body), [](const ApiResponse& argResponse) {
+            {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
+        const bool queued = ApiClient::get().post(CANCEL_PATH, std::move(body), [argReason, argTicket](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {
-                spdlog::info("dialogue_cancelled answer={}", argResponse.body.dump());
+                DialogueResults::releaseOlderReplies(argTicket);
+                spdlog::info("dialogue_cancelled reason={} answer={}", argReason, argResponse.body.dump());
             } else {
-                spdlog::warn("dialogue_cancel_failed status={} error={} answer={}", argResponse.status, argResponse.error, argResponse.body.dump());
+                spdlog::warn("dialogue_cancel_failed reason={} status={} error={} answer={}", argReason, argResponse.status, argResponse.error,
+                    argResponse.body.dump());
             }
         });
+        if (!queued) {
+            spdlog::warn("dialogue_cancel_failed reason={} status=0 error=not_queued", argReason);
+        }
     }
 
     std::string DialogueRequests::describeTarget() {

@@ -49,6 +49,30 @@ namespace chim {
             }
             return argActor->GetPosition();
         }
+
+        // Marks the speaker quiet again when speak() leaves, on every path, and wakes a waiting hold.
+        class SpeakingScope {
+        public:
+            // speaking was set to true under argMutex by the caller.
+            SpeakingScope(std::mutex& argMutex, bool& argSpeaking, std::condition_variable& argQuiet) : mutex(argMutex), speaking(argSpeaking), quiet(argQuiet) {}
+
+            // Runs after the line's audio was stopped and its face handed back.
+            ~SpeakingScope() {
+                {
+                    std::lock_guard lock(mutex);
+                    speaking = false;
+                }
+                quiet.notify_all();
+            }
+
+            SpeakingScope(const SpeakingScope&) = delete;
+            SpeakingScope& operator=(const SpeakingScope&) = delete;
+
+        private:
+            std::mutex&              mutex;
+            bool&                    speaking;
+            std::condition_variable& quiet;
+        };
     }
 
     SpeakerManager& SpeakerManager::get() {
@@ -77,14 +101,25 @@ namespace chim {
     }
 
     bool SpeakerManager::say(SpeechLine argLine) {
-        // Bounded: a flood of lines is refused and logged, never buffered without limit.
+        // Bounded: a flood of lines is refused and logged, never buffered without limit. While the
+        // microphone is held, and for lines announced before the last hold ended, the line is
+        // reported skipped so the server does not wait for it.
+        bool heldBack = false;
         {
             std::lock_guard lock(mutex);
-            if (!running || queue.size() >= MAX_QUEUED_LINES) {
-                spdlog::warn("speech_line_refused reason={} utterance_id={}", running ? "queue_full" : "not_running", argLine.utteranceId);
-                return false;
+            heldBack = microphoneHolder != 0 || (argLine.microphoneEpoch && *argLine.microphoneEpoch != currentMicrophoneEpoch.load());
+            if (!heldBack) {
+                if (!running || queue.size() >= MAX_QUEUED_LINES) {
+                    spdlog::warn("speech_line_refused reason={} utterance_id={}", running ? "queue_full" : "not_running", argLine.utteranceId);
+                    return false;
+                }
+                queue.push_back(std::move(argLine));
             }
-            queue.push_back(std::move(argLine));
+        }
+        if (heldBack) {
+            spdlog::info("speech_line_skipped reason=microphone_hold utterance_id={}", argLine.utteranceId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return false;
         }
         wakeUp.notify_one();
         return true;
@@ -98,6 +133,65 @@ namespace chim {
         }
         ++stopGeneration;
         AudioManager::get().stop();
+    }
+
+    bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout) {
+        // 1. Take the hold: later lines are refused, queued ones skipped, the line being spoken stopped.
+        // 2. Wait, on the calling worker only, for that line to end; the speaker's worker may be in a
+        //    game-thread task, which keeps running because the game thread never waits here.
+        // 3. Stop the audio thread's voice and wait until it reports this stop carried out, because
+        //    playingId() alone can read 0 before an earlier play() was applied.
+        const auto             deadline = std::chrono::steady_clock::now() + argTimeout;
+        std::deque<SpeechLine> skipped;
+        bool                   workerRunning = false;
+        {
+            std::lock_guard lock(mutex);
+            microphoneHolder = argTakeId;
+            ++currentMicrophoneEpoch;
+            ++stopGeneration;
+            skipped.swap(queue);
+            workerRunning = running;
+        }
+        for (const auto& line : skipped) {
+            report(line, SpeechOutcome::SKIPPED);
+        }
+        // Without the worker and its audio thread nothing can be playing.
+        if (!workerRunning) {
+            return true;
+        }
+
+        bool quietInTime = false;
+        {
+            std::unique_lock lock(mutex);
+            quietInTime = quiet.wait_until(lock, deadline, [this]() { return !speaking; });
+        }
+        auto&      player = AudioManager::get();
+        const auto stopId = player.stop();
+        while (quietInTime && (player.appliedId() < stopId || player.playingId() != 0)) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                quietInTime = false;
+                break;
+            }
+            std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+        }
+        if (!quietInTime) {
+            spdlog::warn("speech_hold_failed take={} reason=voice_did_not_stop", argTakeId);
+            releaseMicrophone(argTakeId);
+            return false;
+        }
+        spdlog::info("speech_hold_started take={} skipped_lines={}", argTakeId, skipped.size());
+        return true;
+    }
+
+    void SpeakerManager::releaseMicrophone(std::uint64_t argTakeId) {
+        // A new epoch here as well, so a line announced during the hold but fetched after it stays silent.
+        std::lock_guard lock(mutex);
+        if (argTakeId == 0 || microphoneHolder != argTakeId) {
+            return;
+        }
+        microphoneHolder = 0;
+        ++currentMicrophoneEpoch;
+        spdlog::info("speech_hold_ended take={}", argTakeId);
     }
 
     void SpeakerManager::run() {
@@ -124,9 +218,23 @@ namespace chim {
         // 2. Begin on the game thread: subtitle and expression; skip the line if the speaker is gone.
         // 3. Play and tick: each tick moves the mouth and reads positions, pause and speaker state.
         // 4. End: close the mouth and stop the audio.
+        // A stop or microphone hold is checked before the begin task, before BFA and play, and on every
+        // tick, so a line downloaded across a stop never makes a sound.
         const auto  generation = stopGeneration.load();
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
+        bool        stopped = false;
+        {
+            std::lock_guard lock(mutex);
+            stopped = stopGeneration.load() != generation || microphoneHolder != 0;
+            speaking = !stopped;
+        }
+        if (stopped) {
+            spdlog::info("speech_line_skipped reason=stopped_before_start utterance_id={}", argLine.utteranceId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+        SpeakingScope speakingScope(mutex, speaking, quiet);
         // The task gets its own copy of the line and result, because it may run after a timeout.
         auto began = std::make_shared<std::atomic<bool>>(false);
         if (!runOnGameThread([began, line = argLine]() { *began = beginOnGameThread(line); })) {
@@ -157,11 +265,12 @@ namespace chim {
                  profile, Config::get().lipSync.intensity);
 
         auto&      player = AudioManager::get();
+        bool       aborted = stopGeneration.load() != generation;
         // Better Facial Animations, when enabled and installed (flat Skyrim only), gets a copy of the WAV
         // before playback. Our own lip sync keeps writing until BFA reports it is animating, and takes
         // over again if BFA stops early. The FacialLine is only touched in game-thread tasks.
         auto facial = std::make_shared<FacialLine>();
-        if (wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
+        if (!aborted && wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
             const auto prepareSpeaker = argLine.speakerId;
             runOnGameThread([facial, prepareSpeaker, wav]() {
                 if (auto* actor = speakerActor(prepareSpeaker)) {
@@ -170,7 +279,8 @@ namespace chim {
             });
         }
 
-        const auto lineId = wav ? player.play(wav, volume) : 0;
+        aborted = aborted || stopGeneration.load() != generation;
+        const auto lineId = wav && !aborted ? player.play(wav, volume) : 0;
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration);
 
@@ -180,8 +290,7 @@ namespace chim {
         auto       lastTick = std::chrono::steady_clock::now();
         double     lineSeconds = 0;
         bool       paused = false;
-        bool       aborted = false;
-        while (lineSeconds < speakingSeconds + TRAILING_SECONDS) {
+        while (!aborted && lineSeconds < speakingSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);
             const auto now = std::chrono::steady_clock::now();
             const double step = std::chrono::duration<double>(now - lastTick).count();

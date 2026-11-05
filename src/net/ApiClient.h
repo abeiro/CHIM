@@ -11,6 +11,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -36,6 +37,9 @@ namespace chim {
         static constexpr std::size_t MAX_QUEUED_REQUESTS = 256;
         static constexpr int CONNECT_TIMEOUT_SECONDS = 3;
         static constexpr int READ_TIMEOUT_SECONDS = 10;
+        // postWav(): whole-request limit (longer than the server's 20 s provider limit) and the largest answer read.
+        static constexpr int         UPLOAD_TIMEOUT_SECONDS = 30;
+        static constexpr std::size_t MAX_UPLOAD_ANSWER_BYTES = 64 * 1024;
 
         // Called on the worker thread once the request finished. It must not touch game objects;
         // use the SKSE task interface to get back to the game thread.
@@ -66,6 +70,14 @@ namespace chim {
         // timeouts, so call it from a worker thread, never the game thread. It does not use the
         // request queue: a download never delays or reorders the queued POSTs.
         std::optional<std::string> fetch(const std::string& argPath) const;
+
+        // Uploads argWav as an audio/wav POST to argPath and returns the JSON answer. Like fetch(), it
+        // blocks (up to UPLOAD_TIMEOUT_SECONDS), so call it from a worker thread, and it does not use
+        // the request queue or tell the link handler. argStop cancels it from any thread without
+        // waiting: before the body is sent the upload is abandoned, after it the connection is closed.
+        // ApiResponse::connected is filled as for queued requests; a cancelled upload answers status 0
+        // with error "cancelled" and connected false, which says nothing about the server.
+        ApiResponse postWav(const std::string& argPath, const std::string& argWav, std::stop_token argStop) const;
 
     private:
         struct Request {

@@ -51,10 +51,13 @@ namespace chim {
             return;
         }
         const auto messageId = id->get<std::int64_t>();
-        ApiClient::get().get(MESSAGES_PATH + std::to_string(messageId), [messageId](const ApiResponse& argResponse) { onMessageFetched(messageId, argResponse); });
+        const auto microphoneEpoch = SpeakerManager::get().microphoneEpoch();
+        ApiClient::get().get(MESSAGES_PATH + std::to_string(messageId), [messageId, microphoneEpoch](const ApiResponse& argResponse) {
+            onMessageFetched(messageId, microphoneEpoch, argResponse);
+        });
     }
 
-    void DialogueResults::onMessageFetched(std::int64_t argMessageId, const ApiResponse& argResponse) {
+    void DialogueResults::onMessageFetched(std::int64_t argMessageId, std::uint64_t argMicrophoneEpoch, const ApiResponse& argResponse) {
         // 409 means pending or already delivered and 404 cancelled; the line is then not spoken.
         if (argResponse.status != 200 || !argResponse.body.is_object()) {
             spdlog::warn("dialogue_message_unavailable message_id={} status={} answer={}", argMessageId, argResponse.status, argResponse.body.dump());
@@ -71,6 +74,7 @@ namespace chim {
             return;
         }
         line->messageId = argMessageId;
+        line->microphoneEpoch = argMicrophoneEpoch;
         // Only NPC replies wait to be confirmed: the server stores the player's own line as spoken when
         // the request arrives. result.kind says which is which ("player_line" or "npc_reply"); servers
         // without it are told apart by the speaker (00000014 is the player).
@@ -83,6 +87,15 @@ namespace chim {
             };
         }
         line->utteranceId = "message-" + std::to_string(argMessageId);
+        // Requests travel in order on the API worker, so a fetch answered after the confirming cancel
+        // or request never returns an interrupted reply; only fetches answered before it are dropped.
+        if (repliesReleased.load() < repliesHeld.load()) {
+            spdlog::info("dialogue_result_dropped message_id={} reason=cancel_unconfirmed", argMessageId);
+            if (line->onEnded) {
+                line->onEnded(SpeechOutcome::SKIPPED);
+            }
+            return;
+        }
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={}", argMessageId, line->speakerId, line->audioPath);
         // The NPC's answer ends the wait shown in the chat.
         if (!isPlayerLine) {
@@ -91,6 +104,13 @@ namespace chim {
             }
         }
         SpeakerManager::get().say(std::move(*line));
+    }
+
+    void DialogueResults::releaseOlderReplies(std::uint64_t argTicket) {
+        // Only ever raised: an older confirmation arriving late never lowers a newer one.
+        auto released = repliesReleased.load();
+        while (released < argTicket && !repliesReleased.compare_exchange_weak(released, argTicket)) {
+        }
     }
 
     void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome) {

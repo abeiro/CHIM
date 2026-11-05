@@ -107,9 +107,10 @@
         }
     });
 
-    // Esc closes the window anywhere on the page.
+    // Esc closes the window anywhere on the page. The key code is checked as well because the
+    // in-game browser does not always report the key name for Esc.
     document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             sendCommand({action: 'close'});
         }
