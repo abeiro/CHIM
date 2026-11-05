@@ -33,6 +33,10 @@ namespace chim {
         // or an unknown prefix. Call on the game's main thread.
         static std::string owningPlugin(RE::FormID argFormId);
 
+        // True for forms created while the game runs (FF prefix), which no plugin owns. The server
+        // identifies such an actor by the playthrough ID and its rid.
+        static bool isRuntimeForm(RE::FormID argFormId);
+
         // Reads a rid or refid text: 1 to 8 hexadecimal digits, as toRid writes them. Returns nothing
         // when the text is malformed.
         static std::optional<RE::FormID> parseRid(std::string_view argText);

@@ -62,6 +62,11 @@ namespace chim {
         return file ? std::string(file->GetFilename()) : std::string();
     }
 
+    bool ReferenceResolver::isRuntimeForm(RE::FormID argFormId) {
+        // FF is the load order slot the engine reserves for forms it creates, such as PlaceAtMe copies.
+        return (argFormId >> 24) == 0xFF;
+    }
+
     std::optional<RE::FormID> ReferenceResolver::parseRid(std::string_view argText) {
         // from_chars accepts no sign or prefix, so "0x14" and "-1" are refused like other junk.
         RE::FormID formId = 0;

@@ -19,6 +19,9 @@ namespace chim {
         // npc.add fields for the NPC's voice (voice type editor ID and its rid). Names agreed with CHEVO.
         static constexpr auto VOICE_FIELD = "voice_id";
         static constexpr auto VOICE_TYPE_FIELD = "voice_type_rid";
+        // npc.add fields of an FF (run-time) actor's nearest base record from a plugin. Names agreed with CHEVO.
+        static constexpr auto TEMPLATE_RID_FIELD = "template_rid";
+        static constexpr auto TEMPLATE_PLUGIN_FIELD = "template_plugin";
         // npc.add activation: "manual" when the player asked for it (the server then always activates).
         static constexpr auto ACTIVATION_FIELD = "activation";
         static constexpr auto MANUAL_ACTIVATION = "manual";
@@ -50,10 +53,14 @@ namespace chim {
 
     private:
         // Reads the fields npc.add needs from argActor (game thread). argAnyKind skips the [Npcs] kind
-        // policy (manual activation). Returns nothing for the player,
-        // dead or nameless actors, and actors created at run time (FF prefix), which have no
-        // plugin and would only be rejected.
+        // policy (manual activation). Returns nothing for the player, dead or nameless actors, and
+        // plugin actors whose plugin is not loaded. Actors created at run time (FF prefix) have no
+        // plugin; their nearest base record from a plugin is read as the template instead.
         static std::optional<Agent> readActor(RE::Actor* argActor, bool argAnyKind);
+
+        // Adds argAgent to AgentRegistry and returns true when it is new. A runtime (FF) rid seen
+        // again under another name is a new actor that reuses the FormID, so it counts as new too.
+        static bool remember(const Agent& argAgent);
 
         // Socket thread: stores npc.add.result active and activation_reason, and tells the player the
         // outcome of a manual activation.

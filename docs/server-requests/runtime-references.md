@@ -2,8 +2,16 @@
 
 Status: proposal from the DLL side, 2026-10-28. The server accepted it with changes in its SaveState
 contract: reused IDs are detected by **name** (not template), `reference_type` stays `actor`, and
-the playthrough ID is the one SaveState already keeps. Not implemented on either side yet.
-It extends the ReferenceResolver and NpcRegistration contracts.
+the playthrough ID is the one SaveState already keeps. It extends the ReferenceResolver and
+NpcRegistration contracts.
+
+Implemented on 2026-11-05 on both sides. The server contract is CHEVO's
+`managers/NpcRegistration/README.md` ("Runtime (`FF`) actors"): `playthrough_id` is only needed in
+`npc.add`, because context events carry their own and dialogue requests use the active playthrough.
+The DLL registers `FF` actors (no `plugin`, with `template_rid`/`template_plugin` from the base's
+root face NPC when it comes from a plugin), and an `FF` rid seen again under another name is sent
+again as a new actor. Results are still matched by `rid`: the agent registry is cleared on every
+load and new game, so it only holds one playthrough.
 
 ## Why
 
