@@ -134,11 +134,14 @@ namespace chim {
         }
 
         // A reference's 3D was loaded: if it is an actor, it may be an NPC the player is meeting (it waits
-        // for [Npcs] NameSettleSeconds and AddDistance).
+        // for [Npcs] NameSettleSeconds and AddDistance). The game sends this event from worker threads too,
+        // and NpcRegistration keeps its waiting list on the game thread, so the actor is handed over by ID.
         listen<RE::TESObjectLoadedEvent>([](const RE::TESObjectLoadedEvent& argEvent) {
-            if (argEvent.loaded) {
-                NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(argEvent.formID));
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
+                return;
             }
+            tasks->AddTask([formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
         });
 
         // The player moved into another named location.
