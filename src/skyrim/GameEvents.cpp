@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "features/books/BookReads.h"
+#include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueRequests.h"
@@ -30,7 +31,9 @@ namespace chim {
 
     void GameEvents::onServerConnected() {
         // TESDataHandler is engine data, so the manifest is built on the game thread. NPCs are
-        // resent in the same task, after the manifest, so the server knows the load order first.
+        // resent in the same task, after the manifest, so the server knows the load order first. The
+        // on-screen notice learns first that the link is back.
+        ConnectionNotice::get().onSocketConnected();
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("plugin_manifest_skipped reason=no_task_interface");
@@ -40,6 +43,16 @@ namespace chim {
             ReferenceResolver::sendPluginManifestIfDataLoaded();
             NpcRegistration::sendUnfinished();
         });
+    }
+
+    void GameEvents::onServerDisconnected(bool argWasOpen) {
+        // Only the on-screen notice reacts; ServerSocket already logged the failure and retries.
+        ConnectionNotice::get().onSocketDisconnected(argWasOpen);
+    }
+
+    void GameEvents::onApiResult(bool argReachable) {
+        // Only the on-screen notice reacts; ApiClient already logged a failed request.
+        ConnectionNotice::get().onApiResult(argReachable);
     }
 
     void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
@@ -92,6 +105,7 @@ namespace chim {
                 SaveState::onNewGame();
                 ReferenceResolver::sendPluginManifest();
                 NpcRegistration::sendUnfinished();
+                ConnectionNotice::get().onGameStarted();
                 break;
             case SKSE::MessagingInterface::kPostLoadGame:
                 // data is true when the save loaded; after a failed load the game state is unchanged.
@@ -103,6 +117,7 @@ namespace chim {
                 ReferenceResolver::sendPluginManifest();
                 NpcRegistration::sendUnfinished();
                 NpcRegistration::scanLoadedActors();
+                ConnectionNotice::get().onGameStarted();
                 break;
             default:
                 break;

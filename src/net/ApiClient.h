@@ -36,14 +36,18 @@ namespace chim {
         // Called on the worker thread once the request finished. It must not touch game objects;
         // use the SKSE task interface to get back to the game thread.
         using Callback = std::function<void(const ApiResponse&)>;
+        // Called on the worker thread after every queued request: argReachable is false when no HTTP
+        // answer arrived at all (connection refused or timed out). Must return quickly.
+        using LinkHandler = std::function<void(bool argReachable)>;
 
         // Returns the shared client. It lives for the whole process and is never destroyed:
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
         static ApiClient& get();
 
         // Validates argBaseUrl (http://host[:port][/path], a trailing /api/v1 is accepted) and starts
-        // the worker. Returns false, and logs why, when the URL is invalid or the client already runs.
-        bool start(const std::string& argBaseUrl);
+        // the worker. argOnLink, when set, learns whether each queued request reached the server.
+        // Returns false, and logs why, when the URL is invalid or the client already runs.
+        bool start(const std::string& argBaseUrl, LinkHandler argOnLink = nullptr);
 
         // Queues a JSON POST to argPath, which starts with "/api/v1/". Safe from any thread. Returns
         // false when the client is not running or the queue is full; argCallback is then not called.
@@ -87,5 +91,6 @@ namespace chim {
         // Written by start() before the worker exists, then only read by the worker.
         std::string             hostAndPort;
         std::string             pathPrefix;
+        LinkHandler             onLink;
     };
 }

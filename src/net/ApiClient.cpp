@@ -15,7 +15,7 @@ namespace chim {
         return *instance;
     }
 
-    bool ApiClient::start(const std::string& argBaseUrl) {
+    bool ApiClient::start(const std::string& argBaseUrl, LinkHandler argOnLink) {
         // Splits http://host[:port][/path] into the part httplib connects to and a path prefix
         // that is put in front of every request path.
         constexpr std::string_view scheme = "http://";
@@ -46,6 +46,7 @@ namespace chim {
         }
         hostAndPort = std::string(scheme) + host;
         pathPrefix = prefix;
+        onLink = std::move(argOnLink);
         running = true;
         worker = std::thread(&ApiClient::run, this);
         spdlog::info("api_started base={}{}", hostAndPort, pathPrefix);
@@ -82,6 +83,7 @@ namespace chim {
 
     void ApiClient::run() {
         // Runs for the whole process. A callback that throws is logged and does not stop the worker.
+        // The link handler hears about every request, before its own callback runs.
         while (true) {
             Request request;
             {
@@ -91,6 +93,13 @@ namespace chim {
                 queue.pop_front();
             }
             const auto response = send(request);
+            if (onLink) {
+                try {
+                    onLink(response.status != 0);
+                } catch (const std::exception& argError) {
+                    spdlog::error("api_link_handler_failed error={}", argError.what());
+                }
+            }
             if (request.callback) {
                 try {
                     request.callback(response);

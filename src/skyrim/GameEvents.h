@@ -44,6 +44,13 @@ namespace chim {
         // the plugin manifest is sent again from the game thread.
         static void onServerConnected();
 
+        // Server socket attempt failed or the open link dropped (socket thread). Passed on to
+        // ConnectionNotice, which tells the player once per outage.
+        static void onServerDisconnected(bool argWasOpen);
+
+        // A queued API request finished (API worker); argReachable is false when no HTTP answer came.
+        static void onApiResult(bool argReachable);
+
         // One JSON message from the server (socket thread). Routes each notification type, such as
         // npc.add.result, to the feature that handles it, and game calls (rpc.request) to RpcDispatcher.
         static void onServerMessage(const nlohmann::json& argMessage);

@@ -41,6 +41,9 @@ namespace chim {
         using MessageHandler = std::function<void(const nlohmann::json&)>;
         // Called on the socket thread each time a connection is established.
         using ConnectedHandler = std::function<void()>;
+        // Called on the socket thread after each failed connection attempt (argWasOpen false) and
+        // each time an open connection drops (argWasOpen true). Must return quickly.
+        using DisconnectedHandler = std::function<void(bool argWasOpen)>;
 
         // Returns the shared client. It lives for the whole process and is never destroyed:
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
@@ -49,7 +52,7 @@ namespace chim {
         // Accepts ws://host[:port]/path or http://host[:port]/path (read as ws://, as when Apache
         // proxies the socket under a path) and starts the worker. Returns false, and logs why, when
         // the URL is invalid or the client already runs. Never waits on the network.
-        bool start(const std::string& argUrl, MessageHandler argOnMessage, ConnectedHandler argOnConnected);
+        bool start(const std::string& argUrl, MessageHandler argOnMessage, ConnectedHandler argOnConnected, DisconnectedHandler argOnDisconnected);
 
         // client_id from the server's welcome message on the current connection; empty while
         // disconnected or before the welcome arrives. Safe from any thread.
@@ -79,13 +82,14 @@ namespace chim {
         void setOpenSocket(httplib::ws::WebSocketClient* argSocket);
 
         mutable std::mutex mutex;
-        std::string        currentClientId;
-        std::thread        worker;
-        bool               running = false;
+        std::string         currentClientId;
+        std::thread         worker;
+        bool                running = false;
         // Written by start() before the worker exists, then only read by the worker.
-        std::string        url;
-        MessageHandler     onMessage;
-        ConnectedHandler   onConnected;
+        std::string         url;
+        MessageHandler      onMessage;
+        ConnectedHandler    onConnected;
+        DisconnectedHandler onDisconnected;
 
         // Outgoing messages, guarded by sendQueueMutex and drained by the sender thread.
         std::mutex                 sendQueueMutex;

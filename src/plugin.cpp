@@ -4,6 +4,7 @@
 
 #include "core/Config.h"
 #include "core/Log.h"
+#include "features/connection/ConnectionNotice.h"
 #include "features/rpc/InventoryRpc.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
@@ -26,8 +27,11 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     spdlog::info("plugin_loaded name={} version={}", plugin->GetName(), plugin->GetVersion().string("."));
 
     chim::Config::load(chim::Config::DEFAULT_INI_PATH);
-    // Without the API the plugin still loads; requests are then refused and logged.
-    chim::ApiClient::get().start(chim::Config::get().apiUrl);
+    // Without the API the plugin still loads; requests are then refused and logged, and the player
+    // is told once a game runs.
+    if (!chim::ApiClient::get().start(chim::Config::get().apiUrl, chim::GameEvents::onApiResult)) {
+        chim::ConnectionNotice::get().onApiDisabled();
+    }
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
     chim::GameEvents::start();
@@ -38,6 +42,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Without the socket the plugin still loads; it only stops receiving server messages.
     // AI voice lines: AudioManager (its own thread, XAudio2) and the SpeakerManager worker.
     chim::SpeakerManager::get().start();
-    chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected);
+    if (!chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected,
+            chim::GameEvents::onServerDisconnected)) {
+        chim::ConnectionNotice::get().onSocketDisabled();
+    }
     return true;
 }
