@@ -7,6 +7,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
+#include <cstddef>
 #include <optional>
 
 namespace chim {
@@ -26,9 +28,21 @@ namespace chim {
         static constexpr auto ACTIVATION_FIELD = "activation";
         static constexpr auto MANUAL_ACTIVATION = "manual";
 
-        // An actor's 3D was loaded (game thread). A new NPC is added to AgentRegistry and npc.add is
-        // queued; an NPC already known this session is skipped.
+        // Upper bound on far actors waiting to come within [Npcs] AddDistance; more are not remembered
+        // until a slot frees, and are found again by the next save load scan or interaction.
+        static constexpr std::size_t MAX_DEFERRED_ACTORS = 256;
+        // How often the waiting far actors are measured again.
+        static constexpr auto DEFERRED_RECHECK_INTERVAL = std::chrono::seconds(2);
+
+        // An actor's 3D was loaded (game thread). An actor farther from the player than [Npcs]
+        // AddDistance is remembered and registered later, once it comes within that distance;
+        // otherwise this is registerActor.
         static void onActorLoaded(RE::Actor* argActor);
+
+        // Registers argActor now, at any distance (game thread): the player or a game event involves
+        // it. A new NPC is added to AgentRegistry and npc.add is queued; an NPC already known this
+        // session is skipped.
+        static void registerActor(RE::Actor* argActor);
 
         // Passes every actor the game is currently processing to onActorLoaded (game thread). Used
         // after a save loads, for actors whose load event came before the plugin was listening.
@@ -46,6 +60,14 @@ namespace chim {
         // The player asked to make argActor AI-driven (manual activation key, game thread): registers it if
         // needed and sends npc.add with activation "manual". Any kind of actor is accepted.
         static void activateManually(RE::Actor* argActor);
+
+        // Starts the worker that, every DEFERRED_RECHECK_INTERVAL, queues a game-thread check of the far
+        // actors onActorLoaded remembered. Does nothing when AddDistance is 0 (no limit). Call once,
+        // while the plugin loads.
+        static void startDeferredRecheck();
+
+        // Forgets the far actors waiting to come closer (game thread), before another game starts.
+        static void clearDeferred();
 
         // True when argActor is a kind of actor the plugin manages, by the [Npcs] keyword and race
         // lists in chim.ini (game thread).
@@ -65,6 +87,14 @@ namespace chim {
         // Socket thread: stores npc.add.result active and activation_reason, and tells the player the
         // outcome of a manual activation.
         static void reportActivation(const nlohmann::json& argNpc, const std::string& argRid);
+
+        // True when [Npcs] AddDistance is 0 or argActor is within it of the player (game thread). Also
+        // true when there is no player yet, so nothing waits on a position that cannot be measured.
+        static bool isWithinAddDistance(RE::Actor* argActor);
+
+        // Game-thread task queued by the recheck worker: registers the waiting actors now within
+        // AddDistance and drops those unloaded or dead.
+        static void recheckDeferred();
 
         // Queues npc.add for argAgent and records SENT, or UNSENT again when it cannot be sent.
         static void send(const Agent& argAgent);

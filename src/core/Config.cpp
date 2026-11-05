@@ -51,6 +51,8 @@ namespace chim {
                 config.npcKeywords = list(value);
             } else if (section == "npcs" && key == "races") {
                 config.npcRaces = list(value);
+            } else if (section == "npcs" && key == "adddistance") {
+                number(key, value, 0.0f, 100000.0f, config.npcAddDistance);
             } else if (section == "context" && key == "listendistance") {
                 number(key, value, 1.0f, 100000.0f, config.listenDistance);
             } else if (section == "audio" && key == "volume") {
@@ -86,8 +88,8 @@ namespace chim {
         if (config.socketUrl.empty()) {
             config.socketUrl = socketUrlFrom(config.apiUrl);
         }
-        spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} listen_distance={}", argPath.string(), config.apiUrl, config.socketUrl,
-            fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.listenDistance);
+        spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} npc_add_distance={} listen_distance={}", argPath.string(),
+            config.apiUrl, config.socketUrl, fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.npcAddDistance, config.listenDistance);
         spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
                      "pre_clip={} post_clip={} lip_resolution_us={} lip_intensity={}",
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,

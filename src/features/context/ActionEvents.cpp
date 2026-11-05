@@ -204,7 +204,7 @@ namespace chim {
         }
         for (auto* actor : {argActor, argTarget}) {
             if (actor && !actor->IsPlayerRef()) {
-                NpcRegistration::onActorLoaded(actor);
+                NpcRegistration::registerActor(actor);
             }
         }
         argDetails["action"] = argAction;

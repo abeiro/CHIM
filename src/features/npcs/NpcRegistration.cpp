@@ -9,9 +9,12 @@
 #include "net/ApiClient.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <format>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -20,9 +23,37 @@ namespace chim {
             const auto found = argObject.find(argKey);
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
         }
+
+        // Far actors waiting to come within AddDistance. Only touched on the game thread.
+        std::vector<RE::ActorHandle> deferredActors;
+        // Written on the game thread, read by the recheck worker: whether any actor waits, and whether
+        // a recheck task is already queued (so a stalled game thread never gets a pile of them).
+        std::atomic<bool> hasDeferred = false;
+        std::atomic<bool> recheckQueued = false;
     }
 
     void NpcRegistration::onActorLoaded(RE::Actor* argActor) {
+        // Only actors the plugin would register wait; others (animals, the dead) are not remembered.
+        if (isWithinAddDistance(argActor)) {
+            registerActor(argActor);
+            return;
+        }
+        if (argActor->IsPlayerRef() || argActor->IsDead() || !isAllowedKind(argActor)) {
+            return;
+        }
+        const auto handle = argActor->GetHandle();
+        if (std::find(deferredActors.begin(), deferredActors.end(), handle) != deferredActors.end()) {
+            return;
+        }
+        if (deferredActors.size() >= MAX_DEFERRED_ACTORS) {
+            spdlog::warn("npc_deferral_skipped reason=list_full rid={}", ReferenceResolver::toRid(argActor->GetFormID()));
+            return;
+        }
+        deferredActors.push_back(handle);
+        hasDeferred = true;
+    }
+
+    void NpcRegistration::registerActor(RE::Actor* argActor) {
         // AgentRegistry decides whether the NPC is new, so a second load of the same actor costs
         // only the field reads. Until the server knows which save is played (during a load), a new
         // NPC stays UNSENT and sendUnfinished() sends it once save/loaded is queued.
@@ -48,6 +79,61 @@ namespace chim {
                 onActorLoaded(actor.get());
             }
         }
+    }
+
+    void NpcRegistration::startDeferredRecheck() {
+        // The worker never touches the game: it only queues recheckDeferred. It runs for the whole
+        // process (detached), as SKSE never unloads plugins and joining during DLL unload is unsafe.
+        if (Config::get().npcAddDistance <= 0.0f) {
+            return;
+        }
+        std::thread([]() {
+            while (true) {
+                std::this_thread::sleep_for(DEFERRED_RECHECK_INTERVAL);
+                const auto* tasks = SKSE::GetTaskInterface();
+                if (!tasks || !hasDeferred || recheckQueued.exchange(true)) {
+                    continue;
+                }
+                tasks->AddTask([]() {
+                    recheckDeferred();
+                    recheckQueued = false;
+                });
+            }
+        }).detach();
+    }
+
+    void NpcRegistration::clearDeferred() {
+        // Handles of the previous game must not be resolved in the next one.
+        deferredActors.clear();
+        hasDeferred = false;
+    }
+
+    bool NpcRegistration::isWithinAddDistance(RE::Actor* argActor) {
+        // Squared distances avoid a square root per actor; 0 disables the limit.
+        const auto  limit = Config::get().npcAddDistance;
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!argActor || limit <= 0.0f || !player) {
+            return true;
+        }
+        return player->GetPosition().GetSquaredDistance(argActor->GetPosition()) <= limit * limit;
+    }
+
+    void NpcRegistration::recheckDeferred() {
+        // An actor that unloaded or died is dropped: a later load event brings it back if needed.
+        // Resolving a handle gives a counted pointer, which keeps the actor alive while it is read.
+        std::erase_if(deferredActors, [](const RE::ActorHandle& argHandle) {
+            const auto actor = argHandle.get();
+            if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
+                return true;
+            }
+            if (!isWithinAddDistance(actor.get())) {
+                return false;
+            }
+            spdlog::info("npc_came_within_add_distance rid={}", ReferenceResolver::toRid(actor->GetFormID()));
+            registerActor(actor.get());
+            return true;
+        });
+        hasDeferred = !deferredActors.empty();
     }
 
     void NpcRegistration::onResult(const nlohmann::json& argData) {
