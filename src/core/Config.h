@@ -15,6 +15,8 @@ namespace chim {
         static constexpr auto DEFAULT_INI_PATH = "Data/SKSE/Plugins/chim.ini";
         static constexpr auto DEFAULT_API_URL = "http://127.0.0.1";
         static constexpr float DEFAULT_LISTEN_DISTANCE = 2048.0f;
+        static constexpr float DEFAULT_NPC_ADD_DISTANCE = 4096.0f;
+        static constexpr float DEFAULT_NPC_NAME_SETTLE_SECONDS = 10.0f;
 
         // [Connection] ApiUrl: HTTP base of the server, as http://host[:port][/path].
         std::string apiUrl = DEFAULT_API_URL;
@@ -26,6 +28,12 @@ namespace chim {
         std::vector<std::string> npcKeywords = {"ActorTypeNPC"};
         // [Npcs] Races: race editor IDs registered as well, for example DraugrRace.
         std::vector<std::string> npcRaces;
+        // [Npcs] AddDistance: an NPC loaded farther than this from the player (game units) is not
+        // registered until it comes within it. 0 registers every loaded NPC at once.
+        float npcAddDistance = DEFAULT_NPC_ADD_DISTANCE;
+        // [Npcs] NameSettleSeconds: a loaded NPC is registered only once its display name has not
+        // changed for this long (RealNames Extended renames generic NPCs after they load). 0 = no wait.
+        float npcNameSettleSeconds = DEFAULT_NPC_NAME_SETTLE_SECONDS;
         // [Context] ListenDistance: ambient dialogue farther than this from the player (game units,
         // about 70 per metre) is not reported.
         float listenDistance = DEFAULT_LISTEN_DISTANCE;

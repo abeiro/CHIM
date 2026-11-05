@@ -6,6 +6,7 @@
 #include "core/Config.h"
 #include "core/Log.h"
 #include "features/connection/ConnectionNotice.h"
+#include "features/npcs/NpcRegistration.h"
 #include "features/rpc/InventoryRpc.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
@@ -37,6 +38,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
     chim::GameEvents::start();
+    // Loaded NPCs wait for a settled name and [Npcs] AddDistance; registered ones are checked for renames.
+    chim::NpcRegistration::startPeriodicCheck();
     // Papyrus native functions (CHIM_Functions.psc) can only be registered while the plugin loads.
     chim::Papyrus::install();
     // Game call methods are registered before the socket starts, so the first call already finds them.

@@ -66,7 +66,7 @@ namespace chim {
         if (!argNpc || !player || !dialogue || !SaveState::isTimelineReady()) {
             return;
         }
-        NpcRegistration::onActorLoaded(argNpc);
+        NpcRegistration::registerActor(argNpc);
         if (menuChainId.empty()) {
             menuChainId = Uuid::random();
         }
@@ -152,7 +152,7 @@ namespace chim {
                 continue;
             }
             // Registering first (idempotent) lets the npc.add reach the server before the event.
-            NpcRegistration::onActorLoaded(speaker);
+            NpcRegistration::registerActor(speaker);
             nlohmann::json payload = {{"text", Text::limit(line.text, MAX_TEXT_LENGTH)}, {"distance", line.distance}};
             if (speaker->IsGhost()) {
                 payload["ghost"] = true;
@@ -242,7 +242,7 @@ namespace chim {
         }
         tasks->AddTask([unknown]() {
             for (const auto formId : unknown) {
-                NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId));
+                NpcRegistration::registerActor(RE::TESForm::LookupByID<RE::Actor>(formId));
             }
         });
     }
