@@ -34,7 +34,7 @@ namespace chim {
         static std::string owningPlugin(RE::FormID argFormId);
 
         // True for forms created while the game runs (FF prefix), which no plugin owns. The server
-        // identifies such an actor by the playthrough ID and its rid.
+        // identifies such an actor by its rid alone.
         static bool isRuntimeForm(RE::FormID argFormId);
 
         // Reads a rid or refid text: 1 to 8 hexadecimal digits, as toRid writes them. Returns nothing

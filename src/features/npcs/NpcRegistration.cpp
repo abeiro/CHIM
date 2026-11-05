@@ -212,8 +212,8 @@ namespace chim {
     void NpcRegistration::send(const Agent& argAgent) {
         // A 202 only means accepted; the result arrives over the WebSocket and onResult stores it.
         // gamets is when the NPC was met, so a repeated request places it at the same moment.
-        // playthrough_id identifies FF (run-time) actors, which have no plugin; the server ignores it
-        // for normal rids. plugin is omitted for FF rids.
+        // plugin is omitted for FF (run-time) rids, which no plugin owns; the server keys them by rid.
+        // playthrough_id is ignored by the server, which holds a single playthrough.
         nlohmann::json npc = {{"rid", argAgent.rid}, {"base_rid", argAgent.baseRid}, {"name", argAgent.name}, {"gender", argAgent.gender},
             {"playthrough_id", SaveState::playthroughId()}};
         if (!argAgent.plugin.empty()) {
