@@ -71,12 +71,14 @@ target_compile_definitions(
 )
 target_compile_options(chim_net PRIVATE /utf-8 /permissive- /W4)
 
-# Voice playback (XAudio2 and X3DAudio) and WAV parsing. Separate for the same reason as
-# chim_net: XAudio2 needs Windows 10 headers. No CommonLibSSE or game dependency.
+# Voice playback (XAudio2 and X3DAudio), WAV parsing and microphone capture (WASAPI, through
+# ole32 only). Separate for the same reason as chim_net: XAudio2 needs Windows 10 headers. No
+# CommonLibSSE or game dependency.
 add_library(
 	chim_audio STATIC
 	src/audio/AudioManager.cpp src/audio/AudioManager.h
 	src/audio/WavData.cpp src/audio/WavData.h
+	src/audio/Microphone.cpp src/audio/Microphone.h
 )
 target_compile_features(chim_audio PUBLIC cxx_std_23)
 target_include_directories(chim_audio PUBLIC src)
@@ -115,6 +117,7 @@ add_commonlibsse_plugin(
 		src/features/speech/FacialAnimation.cpp src/features/speech/FacialAnimation.h src/features/speech/BFA_API.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
+		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
 		src/ui/PrismaUI_API.h
 )

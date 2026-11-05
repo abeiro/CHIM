@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -44,6 +45,9 @@ namespace chim {
         std::int64_t messageId = 0;
         // Extra loudness for the line, such as 1.3 for shouting.
         float       volumeBoost = 1.0f;
+        // SpeakerManager::microphoneEpoch() when the line's message was announced. A line announced
+        // before or during a microphone hold is skipped, even when it is fetched after the hold.
+        std::optional<std::uint64_t> microphoneEpoch;
         // Called on the speaker's worker thread when the line ends (played, stopped part way, or never
         // played). Optional; must not touch game objects.
         std::function<void(SpeechOutcome)> onEnded;
@@ -74,6 +78,20 @@ namespace chim {
 
         // Drops every queued line and ends the one being spoken (any thread).
         void stopAll();
+
+        // Push-to-talk: keeps every voice line silent while argTakeId records and is transcribed.
+        // Queued lines and lines offered during the hold are reported SKIPPED, never replayed later.
+        // Waits until the line being spoken has ended and the audio thread has carried out the stop,
+        // up to argTimeout. Blocks, so call it from a worker thread: the speaker's own worker waits on
+        // game-thread tasks. Returns false, with the hold released, when the voice did not stop in
+        // time. A hold by a newer take replaces an older one.
+        bool holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout);
+
+        // Ends the hold of argTakeId (any thread). Ignored when another take holds it now.
+        void releaseMicrophone(std::uint64_t argTakeId);
+
+        // Changes when a hold starts and ends; stamped on lines as SpeechLine::microphoneEpoch.
+        std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
 
     private:
         // What the game thread reports on each tick about the speaker and the listener.
@@ -130,7 +148,14 @@ namespace chim {
         std::deque<SpeechLine>  queue;
         std::thread             worker;
         bool                    running = false;
-        // Incremented by stopAll(); the line being spoken stops when it changes.
+        // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.
         std::atomic<std::uint64_t> stopGeneration{0};
+        // Under mutex: true from the moment a line may make sound until it has ended, signalled on quiet.
+        bool                    speaking = false;
+        std::condition_variable quiet;
+        // Under mutex: the take that holds the microphone, 0 when none.
+        std::uint64_t           microphoneHolder = 0;
+        // Written under mutex, read by microphoneEpoch() without it.
+        std::atomic<std::uint64_t> currentMicrophoneEpoch{0};
     };
 }

@@ -17,6 +17,8 @@ namespace chim {
         static constexpr float DEFAULT_LISTEN_DISTANCE = 2048.0f;
         static constexpr float DEFAULT_NPC_ADD_DISTANCE = 4096.0f;
         static constexpr float DEFAULT_NPC_NAME_SETTLE_SECONDS = 10.0f;
+        // Longest push-to-talk recording, in seconds; the server's speech route accepts up to the same.
+        static constexpr float MAX_VOICE_SECONDS = 15.0f;
 
         // [Connection] ApiUrl: HTTP base of the server, as http://host[:port][/path].
         std::string apiUrl = DEFAULT_API_URL;
@@ -55,6 +57,12 @@ namespace chim {
             float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
         } audio;
+
+        // [Voice]: push-to-talk speech input. Off unless PushToTalkKey is set.
+        struct Voice {
+            float pushToTalkKey = 0.0f;              // PushToTalkKey: DirectInput code held while speaking; 0 = off. Must differ from the chat and activate keys
+            float maxSeconds = MAX_VOICE_SECONDS;    // MaxSeconds: a recording still held at this length is discarded (1 to 15)
+        } voice;
 
         // [LipSync]: mouth animation while a line plays.
         struct LipSync {

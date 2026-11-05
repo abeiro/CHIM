@@ -50,12 +50,13 @@ namespace chim {
         return desired.lineId;
     }
 
-    void AudioManager::stop() {
+    std::uint64_t AudioManager::stop() {
         // An empty line with a new ID releases the voice.
         std::lock_guard lock(mutex);
         desired.wav.reset();
         desired.lineId = nextLineId++;
         wakeUp.notify_one();
+        return desired.lineId;
     }
 
     void AudioManager::setPaused(bool argPaused) {
@@ -173,6 +174,8 @@ namespace chim {
                         release();
                     }
                 }
+                // Published after the voice was rebuilt or released, so a waiting stop sees its result.
+                applied = voiceId;
             }
             if (!voice) {
                 continue;

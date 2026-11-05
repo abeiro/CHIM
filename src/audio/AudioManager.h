@@ -50,8 +50,9 @@ namespace chim {
         // Returns an ID to compare with playingId().
         std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume);
 
-        // Stops and releases the current line.
-        void stop();
+        // Stops and releases the current line. Returns the ID of the stop request, to compare with
+        // appliedId(): playingId() alone may read 0 before an earlier play() was applied.
+        std::uint64_t stop();
 
         // Pauses or resumes the current line.
         void setPaused(bool argPaused);
@@ -67,6 +68,10 @@ namespace chim {
 
         // Seconds of the current line played so far, refreshed every AUDIO_TICK.
         double elapsedSeconds() const { return elapsed.load(); }
+
+        // ID of the last play() or stop() request the audio thread has carried out. IDs only grow, so
+        // appliedId() >= stop()'s answer with playingId() == 0 means that stop has silenced the voice.
+        std::uint64_t appliedId() const { return applied.load(); }
 
     private:
         // What callers asked for. Written under mutex by any thread, read by the audio thread.
@@ -92,6 +97,7 @@ namespace chim {
         bool                    started = false;
         float                   distanceScaler = 2.0f;
         std::atomic<std::uint64_t> playing{0};
+        std::atomic<std::uint64_t> applied{0};
         std::atomic<double>        elapsed{0.0};
     };
 }

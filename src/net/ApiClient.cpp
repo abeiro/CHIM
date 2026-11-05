@@ -6,6 +6,7 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <mutex>
 #include <string_view>
 #include <utility>
 
@@ -164,5 +165,74 @@ namespace chim {
             return std::nullopt;
         }
         return std::move(result->body);
+    }
+
+    ApiResponse ApiClient::postWav(const std::string& argPath, const std::string& argWav, std::stop_token argStop) const {
+        // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that
+        // comes before the whole body is written only sets a flag, and the upload progress callback
+        // abandons the request; once the body is written the lock is free and stop() closes the
+        // socket at once. The client is declared before the stop callback, so it outlives it. The
+        // callback runs on the thread that requests the stop (the game thread for push-to-talk): in
+        // the pinned httplib (0.61) the socket lock is then held only to mark the request finished,
+        // and stop() itself only shuts the socket down, so that thread does not wait on the network.
+        ApiResponse response;
+        if (hostAndPort.empty()) {
+            response.error = "not_running";
+            return response;
+        }
+        httplib::Client client(hostAndPort);
+        client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
+        client.set_read_timeout(UPLOAD_TIMEOUT_SECONDS, 0);
+        client.set_write_timeout(UPLOAD_TIMEOUT_SECONDS, 0);
+        client.set_max_timeout(std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS));
+        client.set_payload_max_length(MAX_UPLOAD_ANSWER_BYTES);
+
+        std::mutex cancelMutex;
+        bool       stopRequested = false;
+        bool       bodySent = false;
+        std::stop_callback onStop(argStop, [&]() {
+            std::lock_guard lock(cancelMutex);
+            stopRequested = true;
+            if (bodySent) {
+                client.stop();
+            }
+        });
+        const auto progress = [&](std::size_t argSent, std::size_t argTotal) {
+            std::lock_guard lock(cancelMutex);
+            if (stopRequested) {
+                return false;
+            }
+            bodySent = argSent >= argTotal;
+            return true;
+        };
+        const auto startedAt = std::chrono::steady_clock::now();
+        const auto result = client.Post(pathPrefix + argPath, argWav.data(), argWav.size(), "audio/wav", progress);
+
+        bool cancelled = false;
+        {
+            std::lock_guard lock(cancelMutex);
+            cancelled = stopRequested;
+        }
+        if (cancelled) {
+            response.error = "cancelled";
+            spdlog::info("api_upload_cancelled path={}", argPath);
+            return response;
+        }
+        if (!result) {
+            // The same reading of a failure as send(), against this upload's own time limit.
+            response.error = httplib::to_string(result.error());
+            const auto error = result.error();
+            const bool timedOut = std::chrono::steady_clock::now() - startedAt >= std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS);
+            response.connected = error != httplib::Error::Connection && error != httplib::Error::ConnectionTimeout && (error != httplib::Error::Read || timedOut);
+            spdlog::warn("api_upload_failed path={} error={}", argPath, response.error);
+            return response;
+        }
+        response.connected = result->status != 502 && result->status != 503 && result->status != 504;
+        response.status = result->status;
+        response.body = nlohmann::json::parse(result->body, nullptr, false);
+        if (response.body.is_discarded()) {
+            response.body = nullptr;
+        }
+        return response;
     }
 }

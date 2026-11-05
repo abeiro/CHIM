@@ -10,6 +10,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -88,21 +89,40 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                PushToTalk::get().start();
                 registerScriptEvents();
-                ChatView::init(static_cast<std::uint32_t>(Config::get().chatToggleKey), DialogueRequests::sendPlayerLine, DialogueRequests::describeTarget,
-                    DialogueRequests::cancelReplies, []() { ConnectionNotice::get().checkNow(); });
+                // A typed line, Cancel reply and opening the chat each end a push-to-talk take first, so
+                // its late transcript is never sent after them. Opening the chat then checks the server
+                // connection.
+                ChatView::init(
+                    static_cast<std::uint32_t>(Config::get().chatToggleKey),
+                    [](const std::string& argText) {
+                        PushToTalk::get().cancel("typed_line");
+                        DialogueRequests::sendPlayerLine(argText);
+                    },
+                    DialogueRequests::describeTarget,
+                    []() {
+                        PushToTalk::get().cancel("player_cancel");
+                        DialogueRequests::cancelReplies();
+                    },
+                    []() {
+                        PushToTalk::get().cancel("chat_opened");
+                        ConnectionNotice::get().checkNow();
+                    });
                 ReferenceResolver::sendPluginManifest();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
+                PushToTalk::get().cancel("load");
                 SpeakerManager::get().stopAll();
                 break;
             case SKSE::MessagingInterface::kNewGame:
                 // The save timeline message goes first, so every later request belongs to this game.
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
+                PushToTalk::get().cancel("new_game");
                 SpeakerManager::get().stopAll();
                 SaveState::onNewGame();
                 ReferenceResolver::sendPluginManifest();
@@ -180,10 +200,29 @@ namespace chim {
             }));
         }
 
+        // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
+        // held events), so holding the key never starts a second take.
+        const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
+        if (talkKey != 0 && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([talkKey](RE::InputEvent* const& argEvents) {
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || button->GetIDCode() != talkKey) {
+                        continue;
+                    }
+                    if (button->IsDown()) {
+                        PushToTalk::get().onKeyDown();
+                    } else if (button->IsUp()) {
+                        PushToTalk::get().onKeyUp();
+                    }
+                }
+            }));
+        }
+
         // The dialogue menu opened: a new vanilla conversation starts. The book menu opened: the player
         // reads a book, from the world or the inventory (TESBookReadEvent is not used, the menu covers
-        // both). The loading menu closed: the HUD shows again after a load. The UI sends this on the main
-        // thread.
+        // both). The loading menu closed: the HUD shows again after a load. Menus that take over the game
+        // also end a push-to-talk take. The UI sends this on the main thread.
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
@@ -193,6 +232,9 @@ namespace chim {
                 } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     // The HUD is visible again, so a connection notice can now be seen.
                     ConnectionNotice::get().onLoadingFinished();
+                }
+                if (argEvent.opening) {
+                    PushToTalk::get().onMenuOpened(argEvent.menuName);
                 }
             }));
         } else {
@@ -261,6 +303,6 @@ namespace chim {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
         }
 
-        spdlog::info("script_events_registered count=17");
+        spdlog::info("script_events_registered count=18");
     }
 }

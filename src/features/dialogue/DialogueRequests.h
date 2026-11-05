@@ -6,9 +6,21 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
+#include <optional>
 #include <string>
 
 namespace chim {
+    // The NPC chosen to answer a line, kept from the moment the player starts speaking (push-to-talk)
+    // until the words are known, so they reach that NPC in that game or nobody.
+    struct DialogueTarget {
+        RE::FormID  listenerId = 0;
+        std::string listenerName;
+        std::string playthroughId;
+        // routing.reason: "crosshair" or "nearest".
+        const char* reason = "nearest";
+    };
+
     // Builds and sends dialogue requests. Every method runs on the game's main thread.
     class DialogueRequests {
     public:
@@ -27,11 +39,33 @@ namespace chim {
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
 
+        // The NPC who would answer a line now, chosen like sendPlayerLine does. Nothing when the
+        // timeline is not ready or nobody can listen; argProblem then says why, for the player.
+        static std::optional<DialogueTarget> prepareTarget(std::string& argProblem);
+
+        // Sends argText (input_mode "voice") to argTarget, chosen earlier by prepareTarget. Returns false,
+        // sending nothing, when another game is loaded or that NPC can no longer listen: the line is
+        // never given to a different NPC.
+        static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget);
+
         // The player pressed Cancel reply: stops any line being spoken and asks the server to drop every
         // pending reply to the player (POST /api/v1/dialogue/cancel). Game thread.
         static void cancelReplies();
 
+        // Push-to-talk key down: asks the server, like cancelReplies() but without a chat line, to drop
+        // every pending reply to the player (reason "push_to_talk"). Raises the DialogueResults reply
+        // fence first; the server's 200, or a later accepted line or cancel, drops it. Local voices are
+        // silenced by the push-to-talk hold, not here. Game thread; never waits.
+        static void cancelRepliesForMicrophone();
+
     private:
+        // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
+        // fence up to argTicket; any other answer leaves it up (logged).
+        static void postCancel(const char* argReason, std::uint64_t argTicket);
+
+        // Builds the dialogue.request for argText from the player to argListener, queues it and shows it in the chat.
+        static void sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode);
+
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.
         // argReason becomes "crosshair" or "nearest" (routing.reason).
         static RE::Actor* chooseListener(const char*& argReason);

@@ -125,7 +125,7 @@ namespace chim {
 
     void ChatView::open() {
         // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
-        // open handler runs (the server connection check).
+        // open handler given by GameEvents runs.
         if (!prisma || !view) {
             RE::DebugNotification("CHIM chat needs PrismaUI.", nullptr, false);
             return;
