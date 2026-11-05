@@ -140,7 +140,15 @@ namespace chim {
             }
 
             spdlog::info("socket_retry_wait delay_ms={}", retryDelay.count());
-            std::this_thread::sleep_for(retryDelay);
+            {
+                // retryNow() cuts the wait short; a request made while connected is dropped here.
+                std::unique_lock lock(retryMutex);
+                retryRequested = false;
+                if (retryWake.wait_for(lock, retryDelay, [this]() { return retryRequested; })) {
+                    spdlog::info("socket_retry_requested");
+                }
+                retryRequested = false;
+            }
             retryDelay = (std::min)(retryDelay * 2, std::chrono::duration_cast<std::chrono::milliseconds>(RETRY_MAX));
         }
     }
@@ -194,6 +202,15 @@ namespace chim {
         }
         sendQueueReady.notify_one();
         return true;
+    }
+
+    void ServerSocket::retryNow() {
+        // Only wakes the worker; the attempt itself runs on the socket thread.
+        {
+            std::lock_guard lock(retryMutex);
+            retryRequested = true;
+        }
+        retryWake.notify_one();
     }
 
     void ServerSocket::runSender() {

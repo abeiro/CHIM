@@ -49,12 +49,13 @@ namespace chim {
         };
     }
 
-    void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel) {
+    void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
         // The key sink is registered even without PrismaUI, so the key can say why nothing opens.
         toggleKey = argToggleKey;
         onSubmit = std::move(argOnSubmit);
         describeTarget = std::move(argDescribeTarget);
         onCancel = std::move(argOnCancel);
+        onOpen = std::move(argOnOpen);
         if (auto* input = RE::BSInputDeviceManager::GetSingleton(); input && toggleKey != 0) {
             // Process lifetime: the game keeps a pointer to the sink and the plugin is never unloaded.
             input->AddEventSink<RE::InputEvent*>(new KeySink([](std::uint32_t argKey) {
@@ -123,7 +124,8 @@ namespace chim {
     }
 
     void ChatView::open() {
-        // Shows who will answer, then takes keyboard focus so typing goes to the page.
+        // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
+        // open handler runs (the server connection check).
         if (!prisma || !view) {
             RE::DebugNotification("CHIM chat needs PrismaUI.", nullptr, false);
             return;
@@ -149,6 +151,9 @@ namespace chim {
             return;
         }
         isOpen = true;
+        if (onOpen) {
+            onOpen();
+        }
     }
 
     void ChatView::close() {

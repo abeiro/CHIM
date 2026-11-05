@@ -5,6 +5,7 @@
 #include <httplib.h>
 #include <spdlog/spdlog.h>
 
+#include <chrono>
 #include <string_view>
 #include <utility>
 
@@ -121,17 +122,20 @@ namespace chim {
 
         ApiResponse response;
         const auto  path = pathPrefix + argRequest.path;
+        const auto  startedAt = std::chrono::steady_clock::now();
         const auto  result = argRequest.isGet ? client.Get(path)
                                               : client.Post(path, argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
         if (!result) {
             response.error = httplib::to_string(result.error());
-            // Read and write failures happen after the server accepted the connection, so only these
-            // two mean the server is down.
-            response.connected = result.error() != httplib::Error::Connection && result.error() != httplib::Error::ConnectionTimeout;
+            // A read that fails before the timeout ran out is a closed connection, not a slow answer.
+            const auto error = result.error();
+            const bool timedOut = std::chrono::steady_clock::now() - startedAt >= std::chrono::seconds(READ_TIMEOUT_SECONDS);
+            response.connected = error != httplib::Error::Connection && error != httplib::Error::ConnectionTimeout && (error != httplib::Error::Read || timedOut);
             spdlog::warn("api_request_failed path={} error={}", argRequest.path, response.error);
             return response;
         }
-        response.connected = true;
+        // Apache answers these itself when the server behind it is not running.
+        response.connected = result->status != 502 && result->status != 503 && result->status != 504;
         response.status = result->status;
         response.body = nlohmann::json::parse(result->body, nullptr, false);
         if (response.body.is_discarded()) {

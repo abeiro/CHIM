@@ -63,6 +63,11 @@ namespace chim {
         // running or the queue is full. A message still queued when the link drops is discarded.
         bool send(nlohmann::json argMessage);
 
+        // Ends the current wait between connection attempts, so a link that is down is tried again
+        // at once (for example when the player opens the chat). Does nothing while connected.
+        // Safe from any thread.
+        void retryNow();
+
     private:
         ServerSocket() = default;
 
@@ -90,6 +95,11 @@ namespace chim {
         MessageHandler      onMessage;
         ConnectedHandler    onConnected;
         DisconnectedHandler onDisconnected;
+
+        // Set by retryNow() and cleared by the worker, guarded by retryMutex.
+        std::mutex              retryMutex;
+        std::condition_variable retryWake;
+        bool                    retryRequested = false;
 
         // Outgoing messages, guarded by sendQueueMutex and drained by the sender thread.
         std::mutex                 sendQueueMutex;

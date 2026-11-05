@@ -1,16 +1,20 @@
-// Tells the player on screen (RE::DebugNotification) when the plugin cannot reach the CHIM server:
-// the WebSocket fails to connect or drops, or HTTP API requests get no answer. Only changes are
-// shown: one notice when the link goes down, one when it is back, and a reminder when a game starts
-// while it is still down, so a server that stays offline never floods the screen.
+// Tells the player when the plugin cannot reach the CHIM server: the WebSocket fails to connect or
+// drops, or HTTP API requests find the server down. The text is shown as an on-screen notice
+// (RE::DebugNotification) and as a system line in the chat window. Changes are shown once: one
+// notice when the link goes down and one when it is back. A reminder follows the loading screen of
+// a new game or loaded save, and opening the chat checks the connection again and reports it.
 
 #pragma once
 
+#include "net/ApiClient.h"
+
+#include <chrono>
 #include <mutex>
 #include <string>
 
 namespace chim {
-    // Shared link state for the socket and the API. The on* methods may be called from any thread;
-    // notices are always shown from the game thread through the SKSE task interface.
+    // Shared link state for the socket and the API. The on* methods may be called from any thread
+    // unless noted; notices are always shown from the game thread through the SKSE task interface.
     class ConnectionNotice {
     public:
         static constexpr auto SOCKET_UNREACHABLE = "CHIM: cannot connect to the server.";
@@ -18,6 +22,11 @@ namespace chim {
         static constexpr auto API_UNREACHABLE = "CHIM: the server is not answering.";
         static constexpr auto LINK_DISABLED = "CHIM: server connection disabled, check chim.ini.";
         static constexpr auto LINK_RESTORED = "CHIM: connected to the server again.";
+        // Cheap server route used by checkNow(); it answers {"status":"ok"} without the database.
+        static constexpr auto HEALTH_PATH = "/api/v1/health";
+        // The same text is not shown again within this time, so a check that confirms a notice
+        // just shown does not repeat it.
+        static constexpr auto REPEAT_WINDOW = std::chrono::seconds(10);
 
         // Returns the shared instance. It lives for the whole process.
         static ConnectionNotice& get();
@@ -28,33 +37,46 @@ namespace chim {
         // Socket thread: a connection attempt failed (argWasOpen false) or an open link dropped.
         void onSocketDisconnected(bool argWasOpen);
 
-        // API worker: a queued request got an HTTP answer (true) or none at all (false).
+        // API worker: a queued request found the server up (true) or down (false).
         void onApiResult(bool argReachable);
 
-        // Plugin load: the socket or the API client refused to start (bad URL in chim.ini), so that
-        // link stays down for the whole session.
+        // Plugin load: the socket client refused to start (bad URL in chim.ini), so that link stays
+        // down for the whole session.
         void onSocketDisabled();
 
         // Plugin load: the API client refused to start; same handling as onSocketDisabled().
         void onApiDisabled();
 
-        // Game thread: a new game or a loaded save is now running. From here on changes are shown,
-        // and a link that is already down is reported again, because a notice sent at the main
-        // menu is not visible to the player.
+        // Game thread: a new game started or a save loaded. The reminder waits for the loading
+        // screen to close, because a notice sent behind it is never seen.
         void onGameStarted();
+
+        // Game thread: the loading menu closed. Notices are shown from the first one on, and an
+        // outage still in progress after a game start is reported again, once.
+        void onLoadingFinished();
+
+        // Game thread: the player opened the chat. Reports a known outage at once, wakes the socket
+        // so it retries now and asks the server's health route; the answer is reported if the
+        // server turns out to be down.
+        void checkNow();
 
     private:
         ConnectionNotice() = default;
 
-        // Applies a changed state under the lock: shows the reason when the link just went down and
-        // the restored notice when every part is back. Called with stateMutex held.
+        // API worker: the health check finished; onApiResult() already recorded its outcome.
+        void onHealthChecked();
+
+        // Shows the reason when the link just went down and the restored notice when every part is
+        // back. Called with stateMutex held.
         void updateLocked();
 
         // Text that explains the current outage, the most specific reason first. stateMutex held.
         std::string reasonLocked() const;
 
-        // Queues argText as an on-screen notice on the game thread; does nothing before a game runs.
-        void showLocked(const std::string& argText) const;
+        // Queues argText as an on-screen notice and chat line on the game thread. Does nothing before
+        // the first loading screen closed, or when the same text was shown within REPEAT_WINDOW.
+        // stateMutex held.
+        void showLocked(const std::string& argText);
 
         mutable std::mutex stateMutex;
         bool               socketDown = false;
@@ -65,6 +87,11 @@ namespace chim {
         bool               apiDisabled = false;
         // True while a "down" notice is outstanding and no "restored" notice followed it yet.
         bool               downReported = false;
-        bool               gameRunning = false;
+        // True from the first closed loading screen on: the HUD can show notices.
+        bool               hudReady = false;
+        // A game started and its loading screen has not closed yet.
+        bool               reminderDue = false;
+        std::string                           lastShownText;
+        std::chrono::steady_clock::time_point lastShownAt;
     };
 }

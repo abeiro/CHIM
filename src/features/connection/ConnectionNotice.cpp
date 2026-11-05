@@ -2,6 +2,9 @@
 
 #include "features/connection/ConnectionNotice.h"
 
+#include "net/ServerSocket.h"
+#include "ui/ChatView.h"
+
 namespace chim {
     ConnectionNotice& ConnectionNotice::get() {
         // Heap allocated and never deleted, like the network clients that report to it.
@@ -38,7 +41,7 @@ namespace chim {
     }
 
     void ConnectionNotice::onSocketDisabled() {
-        // Plugin load, before any game runs: the notice itself waits for onGameStarted().
+        // Plugin load, before any game runs: the notice itself waits for the first loading screen.
         std::lock_guard lock(stateMutex);
         socketDisabled = true;
         updateLocked();
@@ -52,9 +55,39 @@ namespace chim {
     }
 
     void ConnectionNotice::onGameStarted() {
-        // Every new game or loaded save repeats an outage still in progress, once.
+        // Only marks the reminder; onLoadingFinished() shows it.
         std::lock_guard lock(stateMutex);
-        gameRunning = true;
+        reminderDue = true;
+    }
+
+    void ConnectionNotice::onLoadingFinished() {
+        // Loading screens also close at every door; only the first one after a game start reminds.
+        std::lock_guard lock(stateMutex);
+        hudReady = true;
+        if (reminderDue && downReported) {
+            showLocked(reasonLocked());
+        }
+        reminderDue = false;
+    }
+
+    void ConnectionNotice::checkNow() {
+        // The known state answers at once; the socket retry and the health request refresh it. The
+        // health answer goes through onApiResult() first (ApiClient's link handler), then here.
+        {
+            std::lock_guard lock(stateMutex);
+            if (downReported) {
+                showLocked(reasonLocked());
+            }
+        }
+        spdlog::info("server_link_check");
+        ServerSocket::get().retryNow();
+        ApiClient::get().get(HEALTH_PATH, [this](const ApiResponse&) { onHealthChecked(); });
+    }
+
+    void ConnectionNotice::onHealthChecked() {
+        // A server found down by this check was already shown by updateLocked(), or just before by
+        // checkNow(); the repeat window keeps it to one notice.
+        std::lock_guard lock(stateMutex);
         if (downReported) {
             showLocked(reasonLocked());
         }
@@ -86,10 +119,14 @@ namespace chim {
         return API_UNREACHABLE;
     }
 
-    void ConnectionNotice::showLocked(const std::string& argText) const {
-        // DebugNotification is engine UI, so it runs as a game task. Before a game runs the HUD is not
-        // shown; onGameStarted() repeats the notice then.
-        if (!gameRunning) {
+    void ConnectionNotice::showLocked(const std::string& argText) {
+        // DebugNotification and the chat page are engine and UI work, so they run as a game task.
+        // The chat line matters because the HUD is hidden while the chat has focus.
+        if (!hudReady) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (argText == lastShownText && now - lastShownAt < REPEAT_WINDOW) {
             return;
         }
         const auto* tasks = SKSE::GetTaskInterface();
@@ -97,6 +134,12 @@ namespace chim {
             spdlog::error("server_link_notice_skipped reason=no_task_interface");
             return;
         }
-        tasks->AddTask([argText]() { RE::DebugNotification(argText.c_str(), nullptr, false); });
+        lastShownText = argText;
+        lastShownAt = now;
+        spdlog::info("server_link_notice text=\"{}\"", argText);
+        tasks->AddTask([argText]() {
+            RE::DebugNotification(argText.c_str(), nullptr, false);
+            ChatView::addLine({}, argText, "system");
+        });
     }
 }

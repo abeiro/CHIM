@@ -127,6 +127,22 @@ target_link_libraries(chim PRIVATE chim_net chim_audio)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 
+# Build time and commit, written into a generated source before every build of chim.dll so the log
+# names the build that runs. It is also written once now, so the file exists when CMake configures.
+find_package(Git QUIET)
+set(CHIM_BUILD_INFO_FILE "${CMAKE_BINARY_DIR}/generated/BuildInfo.cpp")
+set(buildInfoArgs "-DCHIM_SOURCE_DIR=${PROJECT_SOURCE_DIR}" "-DCHIM_BUILD_INFO_FILE=${CHIM_BUILD_INFO_FILE}" "-DCHIM_GIT_EXECUTABLE=${GIT_EXECUTABLE}")
+execute_process(COMMAND "${CMAKE_COMMAND}" ${buildInfoArgs} -P "${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake")
+add_custom_target(
+	chim_build_info
+	COMMAND "${CMAKE_COMMAND}" ${buildInfoArgs} -P "${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake"
+	BYPRODUCTS "${CHIM_BUILD_INFO_FILE}"
+	COMMENT "Writing the chim.dll build time and commit"
+	VERBATIM
+)
+target_sources(chim PRIVATE "${CHIM_BUILD_INFO_FILE}" src/core/BuildInfo.h)
+add_dependencies(chim chim_build_info)
+
 # Papyrus scripts. Every .psc in papyrus/Source is compiled with the Creation Kit's Papyrus
 # compiler into the build folder, and the deploy step copies the .pex files to Scripts and the
 # sources to Source/Scripts. Without the compiler the scripts are not compiled (a message says

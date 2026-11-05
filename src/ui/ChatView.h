@@ -31,10 +31,12 @@ namespace chim {
         using TargetHandler = std::function<std::string()>;
         // Called when the player presses Cancel reply.
         using CancelHandler = std::function<void()>;
+        // Called each time the window opened, such as to check the server connection.
+        using OpenHandler = std::function<void()>;
 
         // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key).
         // Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
-        static void init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel);
+        static void init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen);
 
         // Appends a line to the window's log. argKind is "player", "npc" or "system".
         static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind);
@@ -64,5 +66,6 @@ namespace chim {
         static inline SubmitHandler       onSubmit;
         static inline TargetHandler       describeTarget;
         static inline CancelHandler       onCancel;
+        static inline OpenHandler         onOpen;
     };
 }

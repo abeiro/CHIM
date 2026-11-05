@@ -90,7 +90,7 @@ namespace chim {
                 spdlog::info("game_data_loaded");
                 registerScriptEvents();
                 ChatView::init(static_cast<std::uint32_t>(Config::get().chatToggleKey), DialogueRequests::sendPlayerLine, DialogueRequests::describeTarget,
-                    DialogueRequests::cancelReplies);
+                    DialogueRequests::cancelReplies, []() { ConnectionNotice::get().checkNow(); });
                 ReferenceResolver::sendPluginManifest();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
@@ -176,13 +176,17 @@ namespace chim {
 
         // The dialogue menu opened: a new vanilla conversation starts. The book menu opened: the player
         // reads a book, from the world or the inventory (TESBookReadEvent is not used, the menu covers
-        // both). The UI sends this on the main thread.
+        // both). The loading menu closed: the HUD shows again after a load. The UI sends this on the main
+        // thread.
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     ContextEvents::onDialogueMenuOpened();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
+                } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
+                    // The HUD is visible again, so a connection notice can now be seen.
+                    ConnectionNotice::get().onLoadingFinished();
                 }
             }));
         } else {
