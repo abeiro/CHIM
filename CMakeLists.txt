@@ -98,6 +98,7 @@ add_commonlibsse_plugin(
 		src/core/AgentRegistry.cpp src/core/AgentRegistry.h
 		src/core/Text.h
 		src/core/Uuid.h
+		src/core/LoadEpoch.h
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
 		src/skyrim/MissingEvents.h
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
@@ -108,6 +109,8 @@ add_commonlibsse_plugin(
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
+		src/features/saves/SaveSync.cpp src/features/saves/SaveSync.h
+		src/features/saves/AnswerDelivery.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
 		src/features/books/BookReads.cpp src/features/books/BookReads.h

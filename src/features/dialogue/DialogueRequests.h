@@ -17,6 +17,8 @@ namespace chim {
         RE::FormID  listenerId = 0;
         std::string listenerName;
         std::string playthroughId;
+        // LoadEpoch::ready() when the target was chosen; the line is dropped once another load began.
+        std::uint64_t originEpoch = 0;
         // routing.reason: "crosshair" or "nearest".
         const char* reason = "nearest";
     };

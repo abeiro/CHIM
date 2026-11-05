@@ -3,6 +3,7 @@
 #include "features/context/ContextEvents.h"
 
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/npcs/NpcRegistration.h"
@@ -189,7 +190,14 @@ namespace chim {
             body["chain_id"] = argChainId;
         }
         const std::string eventType = argEventType;
-        if (ApiClient::get().post(EVENT_PATH, std::move(body), onRecorded)) {
+        // The answer is used only while the same load is still played.
+        const auto originEpoch = LoadEpoch::ready();
+        const auto onAnswer = [originEpoch](const ApiResponse& argResponse) {
+            if (!argResponse.withdrawn && LoadEpoch::isReady(originEpoch)) {
+                onRecorded(argResponse);
+            }
+        };
+        if (ApiClient::get().post(EVENT_PATH, std::move(body), onAnswer, originEpoch)) {
             spdlog::info("context_event_queued event_type={}", eventType);
         }
     }

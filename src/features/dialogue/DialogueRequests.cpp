@@ -5,6 +5,7 @@
 #include "features/dialogue/DialogueRequests.h"
 
 #include "core/AgentRegistry.h"
+#include "core/LoadEpoch.h"
 #include "core/Config.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
@@ -68,12 +69,14 @@ namespace chim {
         target.listenerId = listener->GetFormID();
         target.listenerName = Text::from(listener->GetDisplayFullName());
         target.playthroughId = SaveState::playthroughId();
+        target.originEpoch = LoadEpoch::ready();
         return target;
     }
 
     bool DialogueRequests::sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget) {
-        // The game and the NPC must still be the ones chosen when the player started speaking.
-        if (!SaveState::isTimelineReady() || SaveState::playthroughId() != argTarget.playthroughId) {
+        // The game and the NPC must still be the ones chosen when the player started speaking; the
+        // load epoch also catches a reload of the same save.
+        if (!LoadEpoch::isReady(argTarget.originEpoch) || SaveState::playthroughId() != argTarget.playthroughId) {
             spdlog::info("dialogue_request_dropped reason=playthrough_changed listener={:08X}", argTarget.listenerId);
             return false;
         }
@@ -115,9 +118,13 @@ namespace chim {
         // The server cancels older undelivered player replies before it answers 202, so acceptance also
         // confirms any push-to-talk cancel queued before this request.
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
-        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), [listenerName, repliesTicket](const ApiResponse& argResponse) {
+        const auto originEpoch = LoadEpoch::ready();
+        const auto onAnswer = [listenerName, repliesTicket, originEpoch](const ApiResponse& argResponse) {
             // 202 means accepted; the reply comes later over the WebSocket. Anything else is shown in
-            // the chat from the game thread.
+            // the chat from the game thread, unless the request belonged to a game since replaced.
+            if (argResponse.withdrawn) {
+                return;
+            }
             if (argResponse.status == 202) {
                 DialogueResults::releaseOlderReplies(repliesTicket);
                 spdlog::info("dialogue_request_accepted listener={}", listenerName);
@@ -126,12 +133,16 @@ namespace chim {
             const auto error = argResponse.body.is_object() && argResponse.body.contains("error") ? argResponse.body["error"].dump() : argResponse.error;
             spdlog::warn("dialogue_request_failed status={} error={}", argResponse.status, error);
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([listenerName]() {
+                tasks->AddTask([listenerName, originEpoch]() {
+                    if (!LoadEpoch::isReady(originEpoch)) {
+                        return;
+                    }
                     ChatView::setStatus({});
                     tellPlayer(listenerName + " did not get your words (server error).");
                 });
             }
-        });
+        };
+        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, originEpoch);
         if (queued) {
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={}", argListener->GetFormID(), chainId);
             ChatView::setStatus("Waiting for " + listenerName + "...");
@@ -146,16 +157,16 @@ namespace chim {
         SpeakerManager::get().stopAll();
         ChatView::setStatus({});
         tellPlayer("Reply cancelled.");
-        if (SaveState::playthroughId().empty()) {
+        if (!SaveState::isTimelineReady()) {
             return;
         }
         postCancel("player_cancel", DialogueResults::olderRepliesTicket());
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
-        // Without a playthrough the server has no replies for this game, and none can be cancelled.
+        // Until the server confirmed this game it has no replies for it, and none can be cancelled.
         ChatView::setStatus({});
-        if (SaveState::playthroughId().empty()) {
+        if (!SaveState::isTimelineReady()) {
             return;
         }
         postCancel("push_to_talk", DialogueResults::holdOlderReplies());
@@ -166,7 +177,7 @@ namespace chim {
         // can return a reply it cancelled. A full queue or failed answer leaves the fence up.
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
             {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
-        const bool queued = ApiClient::get().post(CANCEL_PATH, std::move(body), [argReason, argTicket](const ApiResponse& argResponse) {
+        const auto onAnswer = [argReason, argTicket](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {
                 DialogueResults::releaseOlderReplies(argTicket);
                 spdlog::info("dialogue_cancelled reason={} answer={}", argReason, argResponse.body.dump());
@@ -174,7 +185,8 @@ namespace chim {
                 spdlog::warn("dialogue_cancel_failed reason={} status={} error={} answer={}", argReason, argResponse.status, argResponse.error,
                     argResponse.body.dump());
             }
-        });
+        };
+        const bool queued = ApiClient::get().post(CANCEL_PATH, std::move(body), onAnswer, LoadEpoch::ready());
         if (!queued) {
             spdlog::warn("dialogue_cancel_failed reason={} status=0 error=not_queued", argReason);
         }

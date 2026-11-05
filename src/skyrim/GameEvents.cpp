@@ -80,9 +80,10 @@ namespace chim {
     }
 
     void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMessage) {
-        // The plugin manifest is sent when the load order is known and again for every new game or
-        // loaded save, so a restarted server learns it before the session sends any rid. Known NPCs
-        // are forgotten before each game starts, and the actors already loaded are scanned after it.
+        // The plugin manifest is sent when the load order is known and again once the server confirmed
+        // each new game or loaded save, so a restarted server learns it before the session sends any
+        // rid. Known NPCs are forgotten before each game starts, and the actors already loaded are
+        // scanned once the server confirmed it.
         if (!argMessage) {
             return;
         }
@@ -110,8 +111,18 @@ namespace chim {
                         ConnectionNotice::get().checkNow();
                     });
                 ReferenceResolver::sendPluginManifest();
+                // Runs once per confirmed load, on the game thread: the manifest first, so the server
+                // knows the load order before any rid, then the NPCs of the loaded game.
+                SaveState::setReadyHandler([]() {
+                    ReferenceResolver::sendPluginManifest();
+                    NpcRegistration::sendUnfinished();
+                    NpcRegistration::scanLoadedActors();
+                });
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
+                // Before anything else: readiness ends and a new local epoch starts, so queued work and
+                // late answers of the old game are dropped from here on.
+                SaveState::invalidate("pre_load");
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -119,14 +130,14 @@ namespace chim {
                 SpeakerManager::get().stopAll();
                 break;
             case SKSE::MessagingInterface::kNewGame:
-                // The save timeline message goes first, so every later request belongs to this game.
+                // The old game ends first; the plugin manifest and NPCs follow once the server confirmed
+                // the new game (SaveState's ready handler).
+                SaveState::invalidate("new_game");
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 PushToTalk::get().cancel("new_game");
                 SpeakerManager::get().stopAll();
                 SaveState::onNewGame();
-                ReferenceResolver::sendPluginManifest();
-                NpcRegistration::sendUnfinished();
                 ConnectionNotice::get().onGameStarted();
                 break;
             case SKSE::MessagingInterface::kPostLoadGame:
@@ -135,10 +146,9 @@ namespace chim {
                     spdlog::warn("game_load_failed");
                     break;
                 }
+                // The game stays not ready until the server's receipt confirms this load; NPCs are
+                // registered from the ready handler. A failed load above stays not ready until a new load.
                 SaveState::onGameLoaded();
-                ReferenceResolver::sendPluginManifest();
-                NpcRegistration::sendUnfinished();
-                NpcRegistration::scanLoadedActors();
                 ConnectionNotice::get().onGameStarted();
                 break;
             default:

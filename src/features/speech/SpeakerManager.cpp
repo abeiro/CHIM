@@ -6,6 +6,7 @@
 #include "features/speech/FacialAnimation.h"
 
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "net/ApiClient.h"
 #include "skyrim/Subtitles.h"
@@ -104,6 +105,11 @@ namespace chim {
         // Bounded: a flood of lines is refused and logged, never buffered without limit. While the
         // microphone is held, and for lines announced before the last hold ended, the line is
         // reported skipped so the server does not wait for it.
+        if (!isCurrent(argLine.originEpoch)) {
+            spdlog::info("speech_line_skipped reason=game_replaced utterance_id={}", argLine.utteranceId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return false;
+        }
         bool heldBack = false;
         {
             std::lock_guard lock(mutex);
@@ -226,7 +232,7 @@ namespace chim {
         bool        stopped = false;
         {
             std::lock_guard lock(mutex);
-            stopped = stopGeneration.load() != generation || microphoneHolder != 0;
+            stopped = stopGeneration.load() != generation || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
             speaking = !stopped;
         }
         if (stopped) {
@@ -238,6 +244,18 @@ namespace chim {
         // The task gets its own copy of the line and result, because it may run after a timeout.
         auto began = std::make_shared<std::atomic<bool>>(false);
         if (!runOnGameThread([began, line = argLine]() { *began = beginOnGameThread(line); })) {
+            // The begin task may still run late. Game-thread tasks run in the order they were queued,
+            // so this cleanup runs right after it and before any later line's begin: a subtitle it
+            // showed for this abandoned line is taken off again, and nothing of a newer line is touched.
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                const auto speakerId = argLine.speakerId;
+                const auto originEpoch = argLine.originEpoch;
+                tasks->AddTask([began, speakerId, originEpoch]() {
+                    if (*began && ownsActor(originEpoch)) {
+                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
+                    }
+                });
+            }
             spdlog::warn("speech_line_skipped reason=game_thread_timeout utterance_id={}", argLine.utteranceId);
             report(argLine, SpeechOutcome::SKIPPED);
             return;
@@ -270,9 +288,13 @@ namespace chim {
         // before playback. Our own lip sync keeps writing until BFA reports it is animating, and takes
         // over again if BFA stops early. The FacialLine is only touched in game-thread tasks.
         auto facial = std::make_shared<FacialLine>();
+        const auto originEpoch = argLine.originEpoch;
         if (!aborted && wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
             const auto prepareSpeaker = argLine.speakerId;
-            runOnGameThread([facial, prepareSpeaker, wav]() {
+            runOnGameThread([facial, prepareSpeaker, wav, originEpoch]() {
+                if (!isCurrent(originEpoch)) {
+                    return;
+                }
                 if (auto* actor = speakerActor(prepareSpeaker)) {
                     FacialAnimation::prepare(*facial, actor->GetFormID(), wav->fileBytes());
                 }
@@ -337,8 +359,18 @@ namespace chim {
                 const auto speakerId = argLine.speakerId;
                 const bool writeMouth = moveMouth && !paused;
                 const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
-                tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds]() {
-                    // BFA follows the audio clock; while it animates, our own mouth frames are not written.
+                tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds, originEpoch]() {
+                    // A line of a replaced game reads as a gone speaker, so the same FormID in the new
+                    // game is never touched. BFA follows the audio clock; while it animates, our own
+                    // mouth frames are not written.
+                    if (!isCurrent(originEpoch)) {
+                        std::lock_guard lock(state->mutex);
+                        state->snapshot = Snapshot{};
+                        state->snapshot.speakerGone = true;
+                        state->hasSnapshot = true;
+                        state->taskPending = false;
+                        return;
+                    }
                     if (facial->utterance != 0) {
                         FacialAnimation::observe(*facial);
                         FacialAnimation::sync(*facial, audioSeconds);
@@ -357,19 +389,15 @@ namespace chim {
 
         // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
         const auto speakerId = argLine.speakerId;
-        runOnGameThread([speakerId, moveMouth, facial, aborted]() {
-            // BFA hands the face back to the engine when its utterance ends.
+        runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch]() {
+            // BFA hands the face back to the engine when its utterance ends; that only ends this
+            // line's own utterance, so it runs even after a load. The actor is cleaned up in the
+            // same game, including while readiness is only suspended (an ordinary save awaiting its
+            // receipt), and left alone once another game was loaded, because its FormID may now be
+            // a different actor. Tasks run in queue order, so a newer line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
-            auto* actor = speakerActor(speakerId);
-            if (!actor) {
-                return;
-            }
-            Subtitles::clear(actor);
-            if (moveMouth) {
-                actor->GetActorRuntimeData().voiceTimer = 0.0f;
-                if (auto* face = actor->GetFaceGenAnimationData()) {
-                    LipSync::reset(*face);
-                }
+            if (ownsActor(originEpoch)) {
+                clearSpeaker(speakerId, moveMouth);
             }
         });
         if (lineId && player.playingId() == lineId) {
@@ -377,6 +405,31 @@ namespace chim {
         }
         spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
         report(argLine, aborted ? SpeechOutcome::INTERRUPTED : SpeechOutcome::SPOKEN);
+    }
+
+    bool SpeakerManager::isCurrent(std::uint64_t argOriginEpoch) {
+        // Lines without a load (0) are not checked.
+        return argOriginEpoch == 0 || LoadEpoch::isReady(argOriginEpoch);
+    }
+
+    bool SpeakerManager::ownsActor(std::uint64_t argOriginEpoch) {
+        // Still the same loaded game, ready or only suspended; lines without a load (0) always are.
+        return argOriginEpoch == 0 || LoadEpoch::current() == argOriginEpoch;
+    }
+
+    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth) {
+        // Takes the line's subtitle off the speaker and closes the mouth, if the speaker is still there.
+        auto* actor = speakerActor(argSpeakerId);
+        if (!actor) {
+            return;
+        }
+        Subtitles::clear(actor);
+        if (argMoveMouth) {
+            actor->GetActorRuntimeData().voiceTimer = 0.0f;
+            if (auto* face = actor->GetFaceGenAnimationData()) {
+                LipSync::reset(*face);
+            }
+        }
     }
 
     void SpeakerManager::report(const SpeechLine& argLine, SpeechOutcome argOutcome) {
@@ -415,7 +468,11 @@ namespace chim {
     }
 
     bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine) {
-        // Subtitle and expression; the actor must be loaded and alive to speak.
+        // Subtitle and expression; the actor must be loaded and alive to speak, and the line must
+        // still belong to the game being played when this task runs.
+        if (!isCurrent(argLine.originEpoch)) {
+            return false;
+        }
         auto* actor = speakerActor(argLine.speakerId);
         if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
             return false;

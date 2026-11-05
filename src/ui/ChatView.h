@@ -22,7 +22,7 @@ namespace chim {
         static constexpr auto SET_STATUS_FUNCTION = "chim4ChatSetStatus";
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "4";
+        static constexpr auto PAGE_VERSION = "5";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion)";
 
         // Receives the text the player sent.
@@ -53,8 +53,11 @@ namespace chim {
         static void open();
         static void close();
 
-        // A command from the page (game thread): {"action":"send","text":...} or {"action":"close"}.
-        static void onCommand(const std::string& argJson);
+        // A command from the page (game thread): {"action":"send","text":...,"token":...},
+        // {"action":"cancel","token":...} or {"action":"close"}. argOriginEpoch is LoadEpoch::ready()
+        // when PrismaUI delivered it; a send or cancel counts only when it and the page's token are
+        // both the game still being played.
+        static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch);
 
         // Calls a page function with a JSON argument, once the page is ready.
         static void callPage(const char* argFunction, const std::string& argJson);
@@ -65,6 +68,9 @@ namespace chim {
         static inline std::atomic<bool>   pageCompatible{false};
         static inline std::atomic<bool>   pageChecked{false};
         static inline bool                isOpen = false;
+        // Epoch of the token last given to the page (game thread only); 0 before any. Kept so a draft
+        // survives a temporary same-epoch suspension; it never makes a send acceptable.
+        static inline std::uint64_t       issuedEpoch = 0;
         static inline std::uint32_t       toggleKey = 0;
         static inline SubmitHandler       onSubmit;
         static inline TargetHandler       describeTarget;

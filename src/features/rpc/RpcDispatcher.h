@@ -78,10 +78,11 @@ namespace chim {
 
         RpcDispatcher();
 
-        // Runs a game call on the main thread unless its time ran out or no game is loaded, and sends
-        // its answer. The in-flight slot taken by onRequest is given back here.
+        // Runs a game call on the main thread unless its time ran out, no game is loaded or another
+        // load began since it arrived (argOriginEpoch), and sends its answer. The in-flight slot
+        // taken by onRequest is given back here.
         void runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
-            std::chrono::steady_clock::time_point argDeadline);
+            std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch);
 
         // True while a game is loaded and running: the player exists and no main or loading menu is
         // open. Call on the game's main thread.

@@ -2,12 +2,14 @@
  * CHIM 4 chat window behaviour.
  *
  * Web -> native: window.chim4ChatCommand(json), registered by the plugin, with
- *   {"action": "send", "text": "..."}  the player's line (Enter or the Send button)
+ *   {"action": "send", "text": "...", "token": "..."}  the player's line (Enter or the Send button)
  *   {"action": "close"}                Esc or the close button
- *   {"action": "cancel"}               the Cancel reply button
+ *   {"action": "cancel", "token": "..."}  the Cancel reply button
+ * token is the opaque game token of the last chim4ChatSetTarget; the plugin refuses a line or
+ * cancel whose token is not the game being played, so text typed for a previous game is never sent.
  * Native -> web:
  *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system"}
- *   window.chim4ChatSetTarget(json) {"name"}  who answers, shown when the window opens
+ *   window.chim4ChatSetTarget(json) {"name", "token"}  who answers, shown when the window opens
  *   window.chim4ChatSetStatus(json) {"text"}  a status line such as "Waiting for Lydia..."; "" hides it
  */
 (function () {
@@ -17,7 +19,7 @@
     var MAX_LINES = 100;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 4;
+    window.chim4ChatVersion = 5;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
@@ -26,6 +28,8 @@
     var closeButton = document.getElementById('chat-close');
     var status = document.getElementById('chat-status');
     var cancelButton = document.getElementById('chat-cancel');
+    // Game token the text in the box was typed for; kept as a string, never as a number.
+    var draftToken = '';
 
     // Sends a command to the plugin; outside the game (a browser preview) it only logs it.
     function sendCommand(command) {
@@ -68,9 +72,15 @@
         log.scrollTop = log.scrollHeight;
     };
 
-    // Shows who will answer and puts the cursor in the text box.
+    // Shows who will answer and puts the cursor in the text box. A draft typed for another game is
+    // cleared; a draft of the same game is kept when the window is closed and opened again.
     window.chim4ChatSetTarget = function (json) {
         var data = parse(json);
+        var token = data && typeof data.token === 'string' ? data.token : '';
+        if (token !== draftToken) {
+            input.value = '';
+            draftToken = token;
+        }
         target.textContent = data && typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
         input.focus();
     };
@@ -86,7 +96,7 @@
     function submitLine() {
         var text = input.value.replace(/[\r\n]+/g, ' ').trim();
         if (text !== '') {
-            sendCommand({action: 'send', text: text});
+            sendCommand({action: 'send', text: text, token: draftToken});
             input.value = '';
         }
         input.focus();
@@ -122,7 +132,7 @@
 
     // Stops the pending reply: the plugin cancels it on the server and stops any line being spoken.
     cancelButton.addEventListener('click', function () {
-        sendCommand({action: 'cancel'});
+        sendCommand({action: 'cancel', token: draftToken});
         input.focus();
     });
 }());

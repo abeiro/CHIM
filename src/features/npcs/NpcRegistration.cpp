@@ -3,6 +3,7 @@
 #include "features/npcs/NpcRegistration.h"
 
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
@@ -76,7 +77,7 @@ namespace chim {
     void NpcRegistration::registerActor(RE::Actor* argActor) {
         // AgentRegistry decides whether the NPC is new, so a second load of the same actor costs
         // only the field reads. Until the server knows which save is played (during a load), a new
-        // NPC stays UNSENT and sendUnfinished() sends it once save/loaded is queued.
+        // NPC stays UNSENT and sendUnfinished() sends it once the server's receipt confirmed the load.
         auto agent = readActor(argActor, false);
         if (agent && SaveState::isTimelineReady()) {
             agent->gamets = SaveState::currentGamets();
@@ -404,8 +405,11 @@ namespace chim {
         const auto gamets = argAgent.gamets > 0 ? argAgent.gamets : SaveState::currentGamets();
         const auto rid = argAgent.rid;
         AgentRegistry::get().setState(rid, Agent::State::SENT);
-        const bool queued = ApiClient::get().post(ADD_PATH, {{"type", "npc.add"}, {"gamets", gamets}, {"npc", std::move(npc)}}, [rid](const ApiResponse& argResponse) {
-            if (argResponse.status == 202) {
+        // An answer that arrives after another load began must not change the new game's registry,
+        // where the same rid may already have its own state.
+        const auto originEpoch = LoadEpoch::ready();
+        const auto onAnswer = [rid, originEpoch](const ApiResponse& argResponse) {
+            if (argResponse.withdrawn || !LoadEpoch::isReady(originEpoch) || argResponse.status == 202) {
                 return;
             }
             if (argResponse.status == 400) {
@@ -416,7 +420,8 @@ namespace chim {
             }
             AgentRegistry::get().setState(rid, Agent::State::UNSENT);
             spdlog::warn("npc_add_failed rid={} status={} error={}", rid, argResponse.status, argResponse.error);
-        });
+        };
+        const bool queued = ApiClient::get().post(ADD_PATH, {{"type", "npc.add"}, {"gamets", gamets}, {"npc", std::move(npc)}}, onAnswer, originEpoch);
         if (queued) {
             spdlog::info("npc_add_queued rid={} plugin={} name={}", rid, argAgent.plugin, argAgent.name);
         } else {
