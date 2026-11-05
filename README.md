@@ -35,5 +35,11 @@ the server answered); a line refused because the load is not ready yet, nobody c
 queue is full is kept with a status line and is only sent again when the player presses Send. Each
 line has a page id and a growing request number, so a repeated or late line is never sent twice; if
 its outcome was lost, reopening the chat asks for it again without resending. Not verified in game.
+Dialogue requests carry the confirmed load of the epoch the line was typed or push-to-talk started
+in (`playthrough_id`, `load_generation`, `client_load_id`), never the load current at send time.
+They need a server whose `GET /api/v1/save/state` advertises `capabilities.dialogue_origin` = 1;
+without it saves still synchronize but dialogue is refused locally. A `409 stale_load` ends
+readiness and re-reads the load's activation with the same three-read budget; the line is never
+resent. A `409 origin_required` stops dialogue until the next load. Not verified in game.
 WebSocket frames and server-side writes carry no load identity yet, so a late frame of an old game
 cannot be told apart from a new one; that needs later server work. Not verified in game.

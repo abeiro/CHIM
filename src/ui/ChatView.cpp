@@ -258,7 +258,7 @@ namespace chim {
         const auto text = Text::limit(argText, MAX_LINE_LENGTH);
         std::string outcome;
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
-            outcome = !text.empty() && onSubmit && onSubmit(text) ? "accepted" : "not_sent";
+            outcome = !text.empty() && onSubmit && onSubmit(text, argOriginEpoch) ? "accepted" : "not_sent";
         } else if (argToken != 0 && argToken == LoadEpoch::current() && (argOriginEpoch == 0 || argOriginEpoch == argToken)) {
             outcome = "not_ready";
         } else {

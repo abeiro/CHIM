@@ -14,6 +14,18 @@
 #include <string>
 
 namespace chim {
+    // The committed load a dialogue line belongs to: the local epoch it was confirmed in and the fence
+    // the server's activation receipt confirmed for it. A plain copy, made on the game thread by
+    // SaveSync::confirmedOrigin(); nothing changes it afterwards, so it may travel with queued work.
+    struct ConfirmedLoadOrigin {
+        std::uint64_t localEpoch = 0;
+        std::string   playthroughId;
+        std::int64_t  loadGeneration = 0;
+        std::string   clientLoadId;
+
+        bool operator==(const ConfirmedLoadOrigin&) const = default;
+    };
+
     // One server answer as SaveSync sees it.
     struct SaveSyncAnswer {
         int            status = 0;
@@ -99,6 +111,29 @@ namespace chim {
         // True while a retry waits for its time, so the timer must keep calling tick().
         bool waitsForRetry() const;
 
+        // The confirmed load of argEpoch, copied: only while argEpoch is this epoch, its activation is
+        // confirmed and not suspended, the state answer that built or last checked it advertised
+        // capabilities.dialogue_origin = 1, and no origin_required refusal withheld it.
+        std::optional<ConfirmedLoadOrigin> confirmedOrigin(std::uint64_t argEpoch) const;
+
+        // True when argOrigin is the committed fence of the current epoch and synchronization is not
+        // blocked; a superseded epoch or another triple is never matched.
+        bool holdsOrigin(const ConfirmedLoadOrigin& argOrigin) const;
+
+        // The server refused a dialogue line of the current load as stale_load: ready ends and the
+        // original activation is checked again through the existing activation check. Joins a check or
+        // receipt read already pending without resetting its attempts or due time. Does nothing unless
+        // the load is confirmed (call holdsOrigin() first).
+        Actions recheckActivation(Clock::time_point argNow);
+
+        // The server answered origin_required: no dialogue origin is offered again until a new load.
+        void refuseOrigin();
+
+        // Why confirmedOrigin() of a ready epoch is empty: the server refused a line as origin_required,
+        // or did not advertise the capability.
+        bool originRefused() const { return dialogueOriginRefused; }
+        bool originSupported() const { return dialogueOriginSupported; }
+
         Phase phase() const { return currentPhase; }
 
     private:
@@ -114,6 +149,12 @@ namespace chim {
             int           stateAttempts = 0;
         };
 
+        // A control state as read from one save.state answer, with that answer's dialogue capability.
+        struct ControlRead {
+            nlohmann::json control;
+            bool           dialogueOrigin = false;
+        };
+
         // One save or load sent to the server. body never changes after it was built.
         struct Operation {
             std::uint64_t  epoch = 0;
@@ -125,6 +166,9 @@ namespace chim {
             std::string    answerType;
             std::string    playthroughId;
             std::string    clientLoadId;
+            // capabilities.dialogue_origin of the state answer this activation was built or last read
+            // back from.
+            bool           dialogueOrigin = false;
             int            postAttempts = 0;
             int            reconcileAttempts = 0;
             // Some attempt reached the wire, so the server may have applied it.
@@ -137,9 +181,11 @@ namespace chim {
 
         // The committed load the server follows, as confirmed by the activation receipt.
         struct Fence {
-            std::string  playthroughId;
-            std::string  clientLoadId;
-            std::int64_t loadGeneration = 0;
+            // The local epoch whose activation committed this fence.
+            std::uint64_t epoch = 0;
+            std::string   playthroughId;
+            std::string   clientLoadId;
+            std::int64_t  loadGeneration = 0;
         };
 
         struct PendingSave {
@@ -157,7 +203,7 @@ namespace chim {
         void next(Actions& argActions, Clock::time_point argNow);
 
         // Builds the activation of argIntent against argControl and makes it the submitted operation.
-        void mintActivation(const Intent& argIntent, const nlohmann::json& argControl);
+        void mintActivation(const Intent& argIntent, const ControlRead& argControl);
 
         // A matching receipt was verified for the submitted, current operation.
         void succeed(const nlohmann::json& argReceipt, Actions& argActions);
@@ -180,6 +226,8 @@ namespace chim {
         static bool isControl(const nlohmann::json& argControl);
         static bool isStateAnswer(const nlohmann::json& argBody, bool argWithReceipt);
         static bool isReceipt(const nlohmann::json& argReceipt, const std::string& argOperationId, const std::string& argAnswerType);
+        // True only for the exact JSON integer 1 at capabilities.dialogue_origin of a state answer.
+        static bool hasDialogueOrigin(const nlohmann::json& argBody);
 
         // Ready is published only for the epoch whose activation was confirmed.
         void publish(Actions& argActions);
@@ -190,7 +238,7 @@ namespace chim {
         std::optional<Intent>      intent;
         std::optional<Operation>   submitted;
         // Control read by the check of a replaced operation; the newest intent is built from it once.
-        std::optional<nlohmann::json> handoffControl;
+        std::optional<ControlRead> handoffControl;
         std::optional<Fence>       fence;
         std::string                activationOperationId;
         std::string                activationAnswerType;
@@ -200,6 +248,10 @@ namespace chim {
         bool                       suspended = false;
         bool                       checkActivation = false;
         int                        activationCheckAttempts = 0;
+        // Capability of the state answer that confirmed or last checked the activation; cleared with the fence.
+        bool                       dialogueOriginSupported = false;
+        // An origin_required refusal withholds the dialogue origin until a new load.
+        bool                       dialogueOriginRefused = false;
         bool                       continuationDone = false;
         std::deque<PendingSave>    pending;
         std::optional<InFlight>    inFlight;
