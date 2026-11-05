@@ -1,6 +1,6 @@
 # World observations: location and weather sent by the plugin
 
-Status: implemented 2026-11-05 on `codex/client-world-observations-20261105`. Not built, not tested in game, and not accepted by the server yet (see "Server gates").
+Status: implemented 2026-11-05 on `codex/client-world-observations-20261105`. Locally built (Release `chim`); not tested in game. The server does not yet check or use the new keys and rejects unnamed location events (see "Server gates").
 
 `skyrim/WorldObservation` reads where the player is. `ContextEvents::locationJson` turns that reading into JSON. Both the `location` context event and the `location` object of `dialogue.request` use this same reader and JSON, so the two always describe a place the same way.
 
@@ -51,7 +51,7 @@ So weather is not left out on every transition: rain or snow that the game repor
 
 `send`, which every other context feature uses, reads the epoch and `gametm` once and passes them to `sendFrom`. Its behaviour is unchanged.
 
-Every real change sends one event, including a change into no location or into an unnamed place. The characters are still `{player, "actor"}`.
+Each change that passes the checks above queues at most one event, including a change into no location or into an unnamed place; the drops above and the timing limits below can leave a real change unsent. The characters are still `{player, "actor"}`.
 
 ## Timing limits
 
@@ -64,7 +64,7 @@ These come from the engine and are not solved by this change:
 
 ## Server gates
 
-Checked read-only in `D:/wt/chevo-world-player-20261105` at `a4f65e7` (`codex/chim4-world-player-20261105`). Until these land, the plugin sends the new keys, but the server does not accept them.
+Checked read-only in repository `abeiro/chevo` at exact commit `a4f65e708695640b13bb1c15da66d52350b98f8c`. Until these land, the server keeps the new keys unchanged but does not check or use them, and rejects unnamed location events with 400.
 
 | Gate | Server today | Needed |
 |---|---|---|
