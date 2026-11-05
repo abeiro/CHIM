@@ -168,7 +168,9 @@ namespace chim {
         }
         if (const auto* voice = base->voiceType) {
             // Lowercase editor ID, as the previous CHIM plugin sent it; the server uses it as the TTS voice.
-            auto voiceName = Text::from(voice->GetName());
+            auto voiceName = Text::from(voice->GetFormEditorID());
+            voiceName.erase(0, voiceName.find_first_not_of(" 	"));
+            voiceName.erase(voiceName.find_last_not_of(" 	") + 1);
             std::transform(voiceName.begin(), voiceName.end(), voiceName.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
             agent.voiceId = Text::limit(voiceName, MAX_DETAIL_LENGTH);
             agent.voiceTypeRid = ReferenceResolver::toRid(voice->GetFormID());
