@@ -103,6 +103,7 @@ add_commonlibsse_plugin(
 		src/skyrim/MissingEvents.h
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
+		src/skyrim/WorldObservation.cpp src/skyrim/WorldObservation.h
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h

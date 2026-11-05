@@ -15,6 +15,8 @@
 #include <string>
 
 namespace chim {
+    struct WorldSnapshot;
+
     // Builds and sends context events. Every public method runs on the game's main thread, because
     // it reads engine objects; only the finished JSON goes to the API worker.
     class ContextEvents {
@@ -23,8 +25,17 @@ namespace chim {
         // Longest dialogue line sent; the request body limit is 64 KB.
         static constexpr std::size_t MAX_TEXT_LENGTH = 4000;
 
-        // The player entered argLocation. Sends a location event with its name, rid and the cell.
-        static void onPlayerLocationChanged(RE::BGSLocation* argLocation);
+        // The player's location changed to argLocationId (0 for no location). GameEvents captured the
+        // ID, the ready epoch and gametm when the event arrived and queued this on the game thread.
+        // Sends one location event built from the player's current surroundings, unless the load
+        // changed or the player's current location no longer equals argLocationId; each of those
+        // drops is logged once and never retried. The old location is never read.
+        static void onPlayerLocationChanged(RE::FormID argLocationId, std::uint64_t argOriginEpoch, std::int64_t argGametm);
+
+        // Turns a WorldSnapshot into the location JSON shared by location events and dialogue requests.
+        // Each key (name, location_rid, cell_rid, interior, hold, weather) is written only when known;
+        // nothing is written as null and no name or location_id is invented. Safe from any thread.
+        static nlohmann::json locationJson(const WorldSnapshot& argSnapshot);
 
         // A dialogue line began or ended (TESTopicInfoEvent, game thread). In the dialogue menu it
         // reports the player's chosen line and, when the line ends, the NPC's reply; otherwise it
@@ -49,7 +60,8 @@ namespace chim {
 
         // Adds the common fields and queues the event (game thread). Used by every context feature.
         // argChainId, when set, groups the lines of one conversation. Skipped until the server knows
-        // which save is played, because events are only accepted for the playthrough it follows.
+        // which save is played, because events are only accepted for the playthrough it follows. The
+        // ready epoch and gametm are read once here and passed on to sendFrom.
         static void send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
             const std::string& argChainId = {});
 
@@ -58,6 +70,12 @@ namespace chim {
         static nlohmann::json party();
 
     private:
+
+        // The body of send, with the epoch and gametm the caller captured. argOriginEpoch is never read
+        // again or replaced: 0 means not ready and nothing is sent. gamets is read here, on the game
+        // thread, so it may be one task later than argGametm.
+        static void sendFrom(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
+            const std::string& argChainId, std::uint64_t argOriginEpoch, std::int64_t argGametm);
 
         // Dialogue menu: sends menu_dialogue for the player's selected line, and for the NPC's full reply once
         // argEnded, with the conversation's chain_id.
