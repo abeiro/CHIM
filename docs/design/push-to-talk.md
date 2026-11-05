@@ -30,7 +30,7 @@ deferred and are not part of this design. Settings stay in `chim.ini`; there is 
 
 | Key | Meaning |
 | --- | --- |
-| `[Voice] PushToTalkKey` | DirectInput code held while speaking; `0` (default) turns push-to-talk off. A value equal to `[Chat] ToggleKey` or `[Npcs] ActivateKey` is refused at load (logged) and push-to-talk stays off |
+| `[Voice] PushToTalkKey` | DirectInput code held while speaking; `0` (default) turns push-to-talk off. A value equal to `[Chat] ToggleKey`, `[Utilities] ToggleKey` or `[Npcs] ActivateKey` is refused at load (logged) and push-to-talk stays off |
 | `[Voice] MaxSeconds` | Longest recording, 1 to 15 (default 15). Reaching it with the key still down discards the recording |
 
 The client has no speech provider setting. On the server, the recogniser is an STT connector
