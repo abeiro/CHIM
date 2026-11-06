@@ -65,8 +65,8 @@ connector; installation and migration choose none. The server no longer reads an
    failed: the player is told why and nothing is sent.
 5. **Upload**. "CHIM: Transcribing..." is shown, and one more game-thread focus and menu check is
    queued (it catches an alt-tab whose key release ended the recording, and stops the upload).
-   `POST /api/v1/speech/transcribe` with the WAV, up to 30 s; the answer is at most 64 KiB, and the
-   text is cut to the chat's 1,000-byte line limit. Empty text is not sent. While the upload blocks, a
+   `POST /api/v1/speech/transcribe` with the WAV, unchanged, and the take's headers, up to 30 s; the
+   answer is at most 64 KiB, and the text is cut to the chat's 1,000-byte line limit. Empty text is not sent. While the upload blocks, a
    scoped observer thread polls `GetForegroundWindow` every 10 ms; the first time the game is not in
    front it marks the take and stops the upload. The observer is stopped and joined when the upload
    returns and touches nothing but that upload. A take whose focus was lost during the upload is
@@ -79,6 +79,26 @@ connector; installation and migration choose none. The server no longer reads an
    still able to listen. Then `sendPlayerLine(text, target)` sends an ordinary `dialogue.request`
    with `input_mode` `"voice"`. If the NPC is gone the player is told and nothing is sent; the line
    never goes to a different NPC.
+
+## Listener name hint
+
+The original CHIM prompted the recognizer with the character's name, `Dragonborn` and `Whiterun`.
+To do the same for the NPC the player is speaking to, the upload carries two optional headers:
+
+| Header | Value |
+| --- | --- |
+| `X-Chim-Listener-Rid` | The listener chosen at key down, as `ReferenceResolver::toRid` writes it (8 uppercase hexadecimal digits) |
+| `X-Chim-Playthrough-Id` | The playthrough of that take's session (lowercase UUID) |
+
+Both are made at upload from the take's `DialogueTarget`, frozen at key down, so a later crosshair,
+load or session cannot change them. Both are
+sent or neither: when the session has no valid playthrough ID, the upload has no headers and is the
+same request as before. The client never sends the listener's name, recent words or history; the
+server looks up the name and decides whether to use it. A runtime (`FF`) listener's rid is sent, but
+the server never uses it for a name, and an NPC not registered yet (registration happens when the line
+is sent) gets no name. The upload's cancellation, focus checks, take and load checks and the NPC the
+line is finally sent to are unchanged. The server's rules, limits and privacy note are in "Listener
+name hint" in its `drivers/stt/PLAN.md`.
 
 ## Cancellation
 
@@ -169,6 +189,10 @@ For this integrated version, everything above, plus:
   and still runs the connection check; Escape closes the chat and gives focus back.
 - Push-to-talk next to the connection notice (server down and back), book reads and delayed NPC
   registration, including speaking to an NPC that was not registered yet.
+- The listener name hint in the game: a placed listener's upload gets that NPC's name in the
+  provider hint; a runtime (`FF`) listener's upload gets the configured vocabulary only; a take made
+  obsolete by a load or a newer take is rejected and its text is never sent. An upload already at
+  the provider cannot be recalled; only its result is dropped.
 
 Not verified before or since:
 

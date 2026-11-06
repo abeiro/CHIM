@@ -215,7 +215,7 @@ namespace chim {
         return std::move(result->body);
     }
 
-    ApiResponse ApiClient::postWav(const std::string& argPath, const std::string& argWav, std::stop_token argStop) const {
+    ApiResponse ApiClient::postWav(const std::string& argPath, const std::string& argWav, std::stop_token argStop, const Headers& argHeaders) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that
         // comes before the whole body is written only sets a flag, and the upload progress callback
         // abandons the request; once the body is written the lock is free and stop() closes the
@@ -253,8 +253,9 @@ namespace chim {
             bodySent = argSent >= argTotal;
             return true;
         };
+        const httplib::Headers headers(argHeaders.begin(), argHeaders.end());
         const auto startedAt = std::chrono::steady_clock::now();
-        const auto result = client.Post(pathPrefix + argPath, argWav.data(), argWav.size(), "audio/wav", progress);
+        const auto result = client.Post(pathPrefix + argPath, headers, argWav.data(), argWav.size(), "audio/wav", progress);
 
         bool cancelled = false;
         {
