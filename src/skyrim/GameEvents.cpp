@@ -83,10 +83,10 @@ namespace chim {
     }
 
     void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMessage) {
-        // The plugin manifest is sent when the load order is known and again once the server confirmed
-        // each new game or loaded save, so a restarted server learns it before the session sends any
+        // The plugin manifest is sent when the load order is known and again when each new game or
+        // loaded save starts its session, so a restarted server learns it before the session sends any
         // rid. Known NPCs are forgotten before each game starts, and the actors already loaded are
-        // scanned once the server confirmed it.
+        // scanned once its session started.
         if (!argMessage) {
             return;
         }
@@ -97,13 +97,13 @@ namespace chim {
                 registerScriptEvents();
                 // A typed line, Cancel reply and opening the chat each end a push-to-talk take first, so
                 // its late transcript is never sent after them. Opening the chat then checks the server
-                // connection. A typed line carries the confirmed load of the epoch the chat captured
-                // before its game-thread queue, looked up here synchronously on the game thread.
+                // connection. A typed line carries the session of the epoch the chat captured before its
+                // game-thread queue, looked up here synchronously on the game thread.
                 ChatView::init(
                     static_cast<std::uint32_t>(Config::get().chatToggleKey),
                     [](const std::string& argText, std::uint64_t argOriginEpoch) {
                         PushToTalk::get().cancel("typed_line");
-                        return DialogueRequests::sendPlayerLine(argText, SaveState::confirmedOrigin(argOriginEpoch));
+                        return DialogueRequests::sendPlayerLine(argText, LoadEpoch::sessionOf(argOriginEpoch));
                     },
                     DialogueRequests::describeTarget,
                     []() {
@@ -116,8 +116,9 @@ namespace chim {
                     });
                 initUtilities();
                 ReferenceResolver::sendPluginManifest();
-                // Runs once per confirmed load, on the game thread: the manifest first, so the server
-                // knows the load order before any rid, then the NPCs of the loaded game.
+                // Runs once per session, on the game thread, after save/created or save/loaded was
+                // queued: the manifest first, so the server knows the load order before any rid, then the
+                // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
                     ReferenceResolver::sendPluginManifest();
                     NpcRegistration::sendUnfinished();
@@ -125,8 +126,8 @@ namespace chim {
                 });
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
-                // Before anything else: readiness ends and a new local epoch starts, so queued work and
-                // late answers of the old game are dropped from here on.
+                // Before anything else: readiness and the session end and a new local epoch starts, so
+                // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
@@ -135,8 +136,8 @@ namespace chim {
                 SpeakerManager::get().stopAll();
                 break;
             case SKSE::MessagingInterface::kNewGame:
-                // The old game ends first; the plugin manifest and NPCs follow once the server confirmed
-                // the new game (SaveState's ready handler).
+                // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
+                // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
@@ -151,8 +152,8 @@ namespace chim {
                     spdlog::warn("game_load_failed");
                     break;
                 }
-                // The game stays not ready until the server's receipt confirms this load; NPCs are
-                // registered from the ready handler. A failed load above stays not ready until a new load.
+                // The session starts here, without waiting for the server; NPCs are registered from the
+                // ready handler. A failed load above stays not ready until a new load.
                 SaveState::onGameLoaded();
                 ConnectionNotice::get().onGameStarted();
                 break;
@@ -193,8 +194,8 @@ namespace chim {
 
         // The player's location changed, also into no location. Nothing guarantees this event arrives on
         // the game thread, so only the new location's ID, the ready epoch and the event time are taken
-        // here, and the location is read in a game-thread task. Changes before the server confirmed the
-        // load are not sent, as for every context event.
+        // here, and the location is read in a game-thread task. Changes before the session is ready are
+        // not sent, as for every context event.
         listen<RE::TESActorLocationChangeEvent>([](const RE::TESActorLocationChangeEvent& argEvent) {
             if (!argEvent.actor || !argEvent.actor->IsPlayerRef()) {
                 return;

@@ -19,39 +19,56 @@ Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - Push-to-talk speech input: [docs/design/push-to-talk.md](docs/design/push-to-talk.md).
 
-Save and load readiness: each load or new game starts a new local load epoch (`core/LoadEpoch`) and
-the plugin stays not ready until the server's receipt confirms that exact load (`saves/SaveSync`).
-Requests, replies, speech and chat input of a replaced game are withdrawn or dropped. This needs the
-guarded save endpoints and `GET /api/v1/save/state`; an older server leaves the plugin not ready.
-A save whose answer is unknown (timeout, 500, 503, or an answer that could not reach the game
-thread) suspends readiness until its receipt and the load's original activation are read back, with
-one shared budget of three reads. A rejected, malformed or unconfirmable answer, or a lost answer of
-the current load, blocks synchronization until the player loads a save; that load first reads the
-uncertain operation back read-only and never resends it. A chat draft survives a temporary
-suspension of the same load, but nothing is sent until the load is ready again; a real load clears
-it. The chat page must be the matching CHIM version (it is checked before the chat opens).
-A typed line stays in the chat box until the plugin reports it was queued for the server (not that
-the server answered); a line refused because the load is not ready yet, nobody can listen or the
-queue is full is kept with a status line and is only sent again when the player presses Send. Each
-line has a page id and a growing request number, so a repeated or late line is never sent twice; if
-its outcome was lost, reopening the chat asks for it again without resending. Not verified in game.
-Dialogue requests carry the confirmed load of the epoch the line was typed or push-to-talk started
-in (`playthrough_id`, `load_generation`, `client_load_id`), never the load current at send time.
-They need a server whose `GET /api/v1/save/state` advertises `capabilities.dialogue_origin` = 1;
-without it saves still synchronize but dialogue is refused locally. A `409 stale_load` ends
-readiness and re-reads the load's activation with the same three-read budget; the line is never
-resent. A `409 origin_required` stops dialogue until the next load. Not verified in game.
-WebSocket frames and server-side writes carry no load identity yet, so a late frame of an old game
-cannot be told apart from a new one; that needs later server work. Not verified in game.
-NPC registration is guarded: each `npc.add` is one operation with its own UUID, the confirmed load
-(`playthrough_id`, `load_generation`, `client_load_id`) and `registration_protocol` 1, its body frozen
-so every retry sends the same bytes. Without a confirmed load origin nothing is sent and the NPC
-waits (a manual activation shows why); there is no legacy fallback, so this needs a server with the
-guarded `npc/add` and `GET /api/v1/npc/receipt`. An NPC has at most one open operation; renames and
-manual activations that arrive meanwhile are coalesced and sent after it settles. A lost or uncertain
-answer is checked through the operation's receipt before the same operation is sent again. Every
-operation is limited to 3 POSTs and 3 receipt reads, at most 16 claims per 2 s pass and 32 held at
-once, and at most 64 open operations; when the limits run out the NPC stays unregistered until the
-next load or a manual activation. While the HTTP link looks down only one probe request is made every
-30 s. Transfer observations copy each NPC's registration reference at capture; they are still never
-sent. Not verified in game or against a live server.
+Save and load sessions: each load or new game starts a new local load epoch (`core/LoadEpoch`) and,
+once the load is set up, a new random `session_id` (`saves/SaveState`). The chat and NPC registration
+are ready at once; nothing waits for a server answer. Starting the new epoch withdraws every queued
+request of the old game, stops its speech and push-to-talk take, and drops late answers of the old
+game. `save/created` and `save/loaded` are plain messages sent in order with `type`,
+`playthrough_id`, `gamets` and the `session_id` (a save made before any session sends none); the
+plugin never waits for them, reads them back or resends them. A save message that is lost (server
+down, an error answer or a full queue) is not replayed, so the server's timeline can stay behind the
+game until a later save or load is delivered; the plugin adds no wait or retry for this.
+
+`dialogue.request` and `npc.add` carry the `session_id` of the session the work began in, copied when
+the line was typed, push-to-talk started or the NPC was sent, never replaced by a later session. The
+server echoes it in every `dialogue.result` (player lines, NPC and narrator replies) and in every
+`npc.add.result`. The plugin drops a result whose `session_id` is not the session of the epoch it was
+fetched or received in, before anything is spoken, shown, reported or stored. A dialogue line is never
+resent.
+
+Each `npc.add` attempt also carries a new random top-level `request_id` (a lowercase UUID), and the
+NPC keeps only the `request_id` of its last attempt. The server requires it and echoes it exactly,
+top-level, in every `npc.add.result`, also a `rejected` or `failed` one. A result or HTTP answer is
+applied only while its `session_id` and `request_id` are both the NPC's last attempt, so an older
+attempt, or the request of an earlier run-time (FF) actor that used the same FormID, never changes the
+newer one, including its manual activation notice. A result without a valid `request_id` is ignored.
+An `npc.add` that the request queue refused, or one withdrawn before it was sent, never reached the
+server; it is sent again when the session starts or the socket reconnects, with its `previous_name` if
+it was a rename. An `npc.add` that was sent but whose outcome is unknown (no answer, a 5xx, or a
+result lost while the socket was down) is not sent again automatically: the server may already have
+applied it. Its own late result still settles it, and the manual activation key sends a new request.
+An HTTP 4xx answer or a `rejected` or `failed` result is final for that NPC this session, unless the
+player activates it manually.
+
+A typed line stays in the chat box until the plugin reports it was queued for the server (not that the
+server answered); a line refused because no session is ready, nobody can listen or the queue is full
+is kept with a status line and is only sent again when the player presses Send. Each line has a page
+id and a growing request number, so a repeated or late line is never sent twice; if its outcome was
+lost, reopening the chat asks for it again without resending. The chat page must be the matching CHIM
+version (it is checked before the chat opens).
+
+The `message_available` WebSocket frame itself carries no session: the message is fetched for the
+session ready when the frame arrives, and its payload's `session_id` decides. Server `rpc.request`
+calls (`actor.inventory.get` with `{plugin, refid}` or `{rid}`) carry no session either; they read the
+game being played when they run and are refused with `not_in_game` if a load started meanwhile.
+
+Client and server must be updated together: this client needs a chevo server that requires and echoes
+`session_id` and the `npc.add` `request_id` (the chevo #38 change, which removed
+`GET /api/v1/save/state`, `GET /api/v1/npc/receipt` and the guarded save and registration bodies).
+- New client with an older server: `dialogue.request` is refused with `409 origin_required` (the
+  player is told to update both), and `npc.add.result` without `session_id` or `request_id` is
+  ignored, so NPCs stay unregistered. Save messages may be refused on a database that used guarded saves.
+- Older client with the new server: the older client waits for `GET /api/v1/save/state`, which no
+  longer exists, so it never becomes ready and sends no dialogue.
+
+Not verified in game or against a live server.

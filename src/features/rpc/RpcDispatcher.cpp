@@ -3,7 +3,6 @@
 #include "features/rpc/RpcDispatcher.h"
 
 #include "core/LoadEpoch.h"
-#include "features/rpc/InventoryRpc.h"
 #include "net/ServerSocket.h"
 
 #include <algorithm>
@@ -99,20 +98,12 @@ namespace chim {
             spdlog::warn("rpc_call_skipped id={} method={} reason=deadline_passed", argId, argMethod);
             return;
         }
-        const bool epochReady = LoadEpoch::isReady(argOriginEpoch);
-        if (!epochReady || !isGameReady()) {
-            // Only the origin form of actor.inventory.get gets its own codes: the server must tell a load
-            // that is gone (stale_load, never answered from an older snapshot) from a malformed request.
-            // Every other call, including the legacy inventory form, keeps not_in_game.
-            if (argMethod == InventoryRpc::METHOD && argParams.contains("origin")) {
-                respond(argId, argMethod,
-                    InventoryRpc::validOriginRequest(argParams)
-                        ? RpcOutcome::failure("stale_load", "The request is not for the load being played.")
-                        : RpcOutcome::failure("bad_params", "rid and origin must be exactly the origin form of the request."));
-                return;
-            }
-            respond(argId, argMethod,
-                RpcOutcome::failure("not_in_game", epochReady ? "No game is loaded." : "The game changed before the call ran."));
+        if (!LoadEpoch::isReady(argOriginEpoch)) {
+            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "The game changed before the call ran."));
+            return;
+        }
+        if (!isGameReady()) {
+            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "No game is loaded."));
             return;
         }
         respond(argId, argMethod, invoke(argHandler, argParams));

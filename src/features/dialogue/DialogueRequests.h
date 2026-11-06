@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "features/saves/SaveSync.h"
+#include "core/LoadEpoch.h"
 
 #include <nlohmann/json.hpp>
 
@@ -20,9 +20,9 @@ namespace chim {
     struct DialogueTarget {
         RE::FormID  listenerId = 0;
         std::string listenerName;
-        // The confirmed load when the target was chosen, copied unchanged until the line is sent; the
-        // line is dropped once it is no longer SaveState::confirmedOrigin(origin.localEpoch).
-        ConfirmedLoadOrigin origin;
+        // The session when the target was chosen, copied unchanged until the line is sent; the line is
+        // dropped once it is no longer the ready session (LoadEpoch::matches).
+        LoadSession session;
         // routing.reason: "crosshair" or "nearest".
         const char* reason = "nearest";
     };
@@ -36,26 +36,28 @@ namespace chim {
         // routing.source: names this routing rule for the server's records.
         static constexpr auto ROUTING_SOURCE = "chim4_nearest_npc";
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
+        // What the player is told when no game session is ready, or the server is older than this client.
+        static constexpr auto NOT_READY_NOTICE = "Not connected to a game session yet.";
+        static constexpr auto SERVER_MISMATCH_NOTICE = "The server does not match this client version. Update the client and server together.";
 
         // Sends argText as said by the player to the NPC under the crosshair, or else the nearest NPC,
-        // in argOrigin: SaveState::confirmedOrigin() of the epoch captured when the line was typed.
-        // When nobody can answer, or argOrigin is empty (the server does not yet know which save is
-        // played, or cannot take its identity), the chat shows why and nothing is sent. Returns true
-        // only when the request was queued for the server (not that the server answered).
-        static bool sendPlayerLine(const std::string& argText, const std::optional<ConfirmedLoadOrigin>& argOrigin);
+        // in argSession: LoadEpoch::sessionOf() the epoch captured when the line was typed. When nobody
+        // can answer, or argSession is empty (that game is no longer the one being played, or no game
+        // is ready yet), the chat shows why and nothing is sent. Returns true only when the request was
+        // queued for the server (not that the server answered).
+        static bool sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession);
 
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
 
-        // The NPC who would answer a line now, chosen like sendPlayerLine does, with the confirmed load
-        // of the ready epoch. Nothing when no origin is confirmed or nobody can listen; argProblem then
-        // says why, for the player.
+        // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
+        // ready epoch. Nothing when no game is ready or nobody can listen; argProblem then says why, for
+        // the player.
         static std::optional<DialogueTarget> prepareTarget(std::string& argProblem);
 
         // Sends argText (input_mode "voice") to argTarget, chosen earlier by prepareTarget. Returns false,
         // sending nothing, when another load began or that NPC can no longer listen: the line is never
-        // given to a different NPC or load. When the same load is still ready but no longer offers its
-        // dialogue origin, nothing is sent either; the player is told why and true is returned.
+        // given to a different NPC or session.
         static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget);
 
         // The player pressed Cancel reply: stops any line being spoken and asks the server to drop every
@@ -75,16 +77,16 @@ namespace chim {
         static void postCancel(const char* argReason, std::uint64_t argTicket, std::uint64_t argOriginEpoch);
 
         // Builds the dialogue.request for argText from the player to argListener, queues it and, once
-        // queued, shows it in the chat. argOrigin is the confirmed load the caller checked; its triple
-        // is the request's identity and its epoch withdraws the queued request after a new load.
+        // queued, shows it in the chat. argSession is the session the caller checked: its session_id and
+        // playthrough_id go in the body, and its epoch withdraws the queued request after a new load.
         // Returns whether the request was queued.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-            const ConfirmedLoadOrigin& argOrigin);
+            const LoadSession& argSession);
 
-        // The server's answer to a request of argOrigin that was not accepted (API worker): only copies
-        // it to the game thread, where stale_load and origin_required go to SaveState and anything else
-        // is shown in the chat.
-        static void onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const ConfirmedLoadOrigin& argOrigin);
+        // The server's answer to a request of argSession that was not accepted (API worker): logs it and
+        // tells the player in the chat from the game thread, only while argSession is still the ready
+        // session. The line is never resent.
+        static void onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const LoadSession& argSession);
 
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.
         // argReason becomes "crosshair" or "nearest" (routing.reason).

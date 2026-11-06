@@ -52,8 +52,8 @@ namespace chim {
             return;
         }
         const auto messageId = id->get<std::int64_t>();
-        // The frame itself carries no load: it is taken to belong to the game confirmed now, and is
-        // dropped while none is. A frame of an old game that arrives late cannot be told apart here.
+        // The frame itself carries no session: it is fetched for the game ready now, and dropped while
+        // none is. The fetched payload's session_id then tells whether it belongs to that session.
         const auto originEpoch = LoadEpoch::ready();
         if (originEpoch == 0) {
             spdlog::info("dialogue_message_dropped message_id={} reason=game_not_ready", messageId);
@@ -82,6 +82,14 @@ namespace chim {
             spdlog::warn("dialogue_message_ignored message_id={} reason=not_a_dialogue_result", argMessageId);
             return;
         }
+        // The server echoes the request's session_id on every result. A result of another session (an
+        // earlier load, or a server too old to echo it) is dropped before anything is spoken, shown or
+        // reported, since it was asked for by a game that is no longer played.
+        const auto sessionId = text(*payload, "session_id");
+        if (!LoadEpoch::matches(argOriginEpoch, sessionId)) {
+            spdlog::info("dialogue_message_dropped message_id={} reason=other_session session_id={}", argMessageId, sessionId);
+            return;
+        }
         auto line = toSpeechLine(*payload);
         if (!line) {
             spdlog::warn("dialogue_message_ignored message_id={} reason=no_speaker_or_text", argMessageId);
@@ -97,8 +105,8 @@ namespace chim {
         const auto kind = text(result, "kind");
         const bool isPlayerLine = kind.empty() ? line->speakerId == SpeechLine::PLAYER_ID : kind == "player_line";
         if (!isPlayerLine) {
-            line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch](SpeechOutcome argOutcome) {
-                reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch);
+            line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId](SpeechOutcome argOutcome) {
+                reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
             };
         }
         line->utteranceId = "message-" + std::to_string(argMessageId);
@@ -115,8 +123,8 @@ namespace chim {
         // The NPC's answer ends the wait shown in the chat.
         if (!isPlayerLine) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([argOriginEpoch]() {
-                    if (LoadEpoch::isReady(argOriginEpoch)) {
+                tasks->AddTask([argOriginEpoch, sessionId]() {
+                    if (LoadEpoch::matches(argOriginEpoch, sessionId)) {
                         ChatView::setStatus({});
                     }
                 });
@@ -133,16 +141,17 @@ namespace chim {
     }
 
     void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
-        std::uint64_t argOriginEpoch) {
+        std::uint64_t argOriginEpoch, const std::string& argSessionId) {
         // Speaker thread: the playthrough and the game time are read on the game thread, then the
-        // request is queued like any other. A report of a replaced game never borrows the new one.
+        // request is queued like any other. A report of a replaced game or session never borrows the
+        // new one.
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             return;
         }
         const char* status = argOutcome == SpeechOutcome::SPOKEN ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
-        tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch]() {
-            if (!LoadEpoch::isReady(argOriginEpoch)) {
+        tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId]() {
+            if (!LoadEpoch::matches(argOriginEpoch, argSessionId)) {
                 spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced", argMessageId);
                 return;
             }

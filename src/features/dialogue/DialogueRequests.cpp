@@ -19,9 +19,7 @@
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
 
-#include <atomic>
 #include <cmath>
-#include <memory>
 
 namespace chim {
     namespace {
@@ -42,11 +40,11 @@ namespace chim {
         }
     }
 
-    bool DialogueRequests::sendPlayerLine(const std::string& argText, const std::optional<ConfirmedLoadOrigin>& argOrigin) {
-        // A typed line goes to whoever would answer right now, in the load it was typed for. The chat
-        // keeps the player's text unless this returns true.
-        if (!argOrigin) {
-            tellPlayer(SaveState::originProblem());
+    bool DialogueRequests::sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
+        // A typed line goes to whoever would answer right now, in the session it was typed for. The
+        // chat keeps the player's text unless this returns true.
+        if (!argSession) {
+            tellPlayer(NOT_READY_NOTICE);
             return false;
         }
         const char* reason = "nearest";
@@ -55,14 +53,14 @@ namespace chim {
             tellPlayer("Nobody is close enough to hear you.");
             return false;
         }
-        return sendTo(listener, reason, argText, "standard", *argOrigin);
+        return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
     std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem) {
-        // Same choice and wording as a typed line, kept with the confirmed load it was made in.
-        const auto origin = SaveState::confirmedOrigin(LoadEpoch::ready());
-        if (!origin) {
-            argProblem = SaveState::originProblem();
+        // Same choice and wording as a typed line, kept with the session it was made in.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session) {
+            argProblem = NOT_READY_NOTICE;
             return std::nullopt;
         }
         DialogueTarget target;
@@ -73,26 +71,15 @@ namespace chim {
         }
         target.listenerId = listener->GetFormID();
         target.listenerName = Text::from(listener->GetDisplayFullName());
-        target.origin = *origin;
+        target.session = *session;
         return target;
     }
 
     bool DialogueRequests::sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget) {
-        // The load and the NPC must still be the ones chosen when the player started speaking. The
-        // stored origin is compared with the confirmed load of its own epoch, never replaced by it.
-        if (SaveState::confirmedOrigin(argTarget.origin.localEpoch) != argTarget.origin) {
-            // Still the ready load, so the NPC is not the problem: its origin was withdrawn (capability
-            // lost or origin_required) and the player is told that instead. True keeps the voice path
-            // from also saying the NPC can no longer hear.
-            if (LoadEpoch::isReady(argTarget.origin.localEpoch) && argTarget.origin.localEpoch == LoadEpoch::current()) {
-                spdlog::info("dialogue_request_dropped reason=origin_unavailable listener={:08X} epoch={}", argTarget.listenerId,
-                    argTarget.origin.localEpoch);
-                const auto problem = SaveState::originProblem();
-                tellPlayer(problem);
-                RE::DebugNotification(("CHIM: " + problem + " Nothing was sent.").c_str(), nullptr, false);
-                return true;
-            }
-            spdlog::info("dialogue_request_dropped reason=load_changed listener={:08X} epoch={}", argTarget.listenerId, argTarget.origin.localEpoch);
+        // The session and the NPC must still be the ones chosen when the player started speaking. The
+        // stored session is compared with the ready one (epoch and session_id), never replaced by it.
+        if (!LoadEpoch::matches(argTarget.session)) {
+            spdlog::info("dialogue_request_dropped reason=load_changed listener={:08X} epoch={}", argTarget.listenerId, argTarget.session.localEpoch);
             return false;
         }
         auto* listener = RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId);
@@ -102,15 +89,15 @@ namespace chim {
         }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
         // no longer hear the player, so the voice path keeps returning true.
-        sendTo(listener, argTarget.reason, argText, "voice", argTarget.origin);
+        sendTo(listener, argTarget.reason, argText, "voice", argTarget.session);
         return true;
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const ConfirmedLoadOrigin& argOrigin) {
+        const LoadSession& argSession) {
         // The request is queued after the npc.add for the listener, so the server knows them both.
-        // argOrigin is the confirmed load the caller checked; it is not read again here. The world
-        // fields are sampled now, on the game thread, within that load.
+        // argSession is the session the caller checked; it is not read again here. The world fields
+        // are sampled now, on the game thread, within that session.
         auto*      player = RE::PlayerCharacter::GetSingleton();
         const auto playerName = Text::from(player->GetDisplayFullName());
         const auto listenerName = Text::from(argListener->GetDisplayFullName());
@@ -119,8 +106,8 @@ namespace chim {
         // (player -> NPC1 -> NPC2 -> NPC1...), share it.
         const auto chainId = Uuid::random();
 
-        nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argOrigin.playthroughId}, {"load_generation", argOrigin.loadGeneration},
-            {"client_load_id", argOrigin.clientLoadId}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
+        nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
+            {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
             {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround()},
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
@@ -138,29 +125,29 @@ namespace chim {
         // The server cancels older undelivered player replies before it answers 202, so acceptance also
         // confirms any push-to-talk cancel queued before this request.
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
-        const auto onAnswer = [listenerName, repliesTicket, origin = argOrigin](const ApiResponse& argResponse) {
-            // 202 means accepted; the reply comes later over the WebSocket. Only a 202 of the load still
-            // being played releases the older-replies ticket; a superseded answer has no effect, and a
-            // refusal never resends the line.
+        const auto onAnswer = [listenerName, repliesTicket, session = argSession](const ApiResponse& argResponse) {
+            // 202 means accepted; the reply comes later over the WebSocket. Only a 202 of the session
+            // still being played releases the older-replies ticket; a superseded answer has no effect,
+            // and a refusal never resends the line.
             if (argResponse.withdrawn) {
                 return;
             }
             if (argResponse.status == 202) {
-                if (origin.localEpoch != LoadEpoch::current()) {
-                    spdlog::info("dialogue_request_accepted_superseded listener={} epoch={}", listenerName, origin.localEpoch);
+                if (!LoadEpoch::matches(session)) {
+                    spdlog::info("dialogue_request_accepted_superseded listener={} epoch={}", listenerName, session.localEpoch);
                     return;
                 }
                 DialogueResults::releaseOlderReplies(repliesTicket);
                 spdlog::info("dialogue_request_accepted listener={}", listenerName);
                 return;
             }
-            onRefused(argResponse, listenerName, origin);
+            onRefused(argResponse, listenerName, session);
         };
-        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, argOrigin.localEpoch);
+        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (queued) {
-            spdlog::info("dialogue_request_queued listener={:08X} chain_id={}", argListener->GetFormID(), chainId);
+            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} session_id={}", argListener->GetFormID(), chainId, argSession.sessionId);
             ChatView::addLine(playerName, argText, "player");
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
@@ -169,71 +156,32 @@ namespace chim {
         return queued;
     }
 
-    void DialogueRequests::onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const ConfirmedLoadOrigin& argOrigin) {
-        // API worker: reads only the answer and its own copy of the origin. A stale_load or
-        // origin_required that cannot reach the game thread withholds its own epoch instead
-        // (SaveState::onDialogueRefusalUndelivered) and claims no check ran. AddTask may throw after
-        // queuing the task, so the task and that fallback share one claim and only one of them acts.
-        // Only an AddTask that returned counts as delivered; an exception may carry an empty message.
+    void DialogueRequests::onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const LoadSession& argSession) {
+        // API worker: reads only the answer and its own copy of the session. The chat is told from the
+        // game thread, and only while that session is still the one being played. A 409
+        // origin_required comes from a server older than this client (it wants the old load identity),
+        // so the player is told to update both together. Nothing is resent.
         const auto& body = argResponse.body;
-        const bool  hasCode = argResponse.status == 409 && body.is_object() && body.contains("error") && body["error"].is_string();
-        const auto  code = hasCode ? body["error"].get<std::string>() : std::string();
-        const bool  staleLoad = code == "stale_load";
-        const bool  originRequired = code == "origin_required";
         const auto  error = body.is_object() && body.contains("error") ? body["error"].dump() : argResponse.error;
-        spdlog::warn("dialogue_request_failed status={} error={} epoch={}", argResponse.status, error, argOrigin.localEpoch);
-        std::shared_ptr<std::atomic<bool>> claimed;
-        bool                               delivered = false;
-        std::string                        undelivered = "no_task_interface";
+        const bool  serverTooOld = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "origin_required";
+        spdlog::warn("dialogue_request_failed status={} error={} epoch={} session_id={}", argResponse.status, error, argSession.localEpoch, argSession.sessionId);
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::error("dialogue_refusal_undelivered epoch={} error=no_task_interface", argSession.localEpoch);
+            return;
+        }
         try {
-            claimed = std::make_shared<std::atomic<bool>>(false);
-            if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([argListenerName, argOrigin, staleLoad, originRequired, claimed]() {
-                    if (claimed->exchange(true)) {
-                        spdlog::info("dialogue_refusal_task_ignored epoch={} reason=settled_undelivered", argOrigin.localEpoch);
-                        return;
-                    }
-                    if (staleLoad) {
-                        if (SaveState::onDialogueStaleLoad(argOrigin)) {
-                            ChatView::setStatus({});
-                            tellPlayer(SaveState::STALE_LOAD_NOTICE);
-                        }
-                        return;
-                    }
-                    if (originRequired) {
-                        if (SaveState::onDialogueOriginRequired(argOrigin)) {
-                            ChatView::setStatus({});
-                            tellPlayer(SaveState::ORIGIN_REQUIRED_NOTICE);
-                        }
-                        return;
-                    }
-                    if (!LoadEpoch::isReady(argOrigin.localEpoch)) {
-                        return;
-                    }
-                    ChatView::setStatus({});
-                    tellPlayer(argListenerName + " did not get your words (server error).");
-                });
-                delivered = true;
-            }
+            tasks->AddTask([argListenerName, argSession, serverTooOld]() {
+                if (!LoadEpoch::matches(argSession)) {
+                    return;
+                }
+                ChatView::setStatus({});
+                tellPlayer(serverTooOld ? std::string(SERVER_MISMATCH_NOTICE) : argListenerName + " did not get your words (server error).");
+            });
         } catch (const std::exception& argError) {
-            undelivered = argError.what();
-            if (undelivered.empty()) {
-                undelivered = "exception";
-            }
+            spdlog::error("dialogue_refusal_undelivered epoch={} error={}", argSession.localEpoch, argError.what());
         } catch (...) {
-            undelivered = "unknown";
-        }
-        if (delivered) {
-            return;
-        }
-        // Without a claim nothing was queued; with one, a task that already ran keeps its result.
-        if (claimed && claimed->exchange(true)) {
-            spdlog::info("dialogue_refusal_delivered_despite_error epoch={} error={}", argOrigin.localEpoch, undelivered);
-            return;
-        }
-        spdlog::error("dialogue_refusal_undelivered epoch={} error={}", argOrigin.localEpoch, undelivered);
-        if (staleLoad || originRequired) {
-            SaveState::onDialogueRefusalUndelivered(argOrigin.localEpoch, staleLoad);
+            spdlog::error("dialogue_refusal_undelivered epoch={} error=unknown", argSession.localEpoch);
         }
     }
 
@@ -251,7 +199,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
-        // Until the server confirmed this game it has no replies for it, and none can be cancelled.
+        // Until a session is ready no line of this game was sent, so there is no reply to cancel.
         ChatView::setStatus({});
         const auto originEpoch = LoadEpoch::ready();
         if (originEpoch == 0) {
