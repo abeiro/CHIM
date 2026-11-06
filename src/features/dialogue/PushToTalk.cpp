@@ -8,6 +8,8 @@
 #include "audio/Microphone.h"
 #include "core/Config.h"
 #include "core/Text.h"
+#include "core/Uuid.h"
+#include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "ui/ChatView.h"
@@ -243,6 +245,13 @@ namespace chim {
         // answer. It touches only this upload's own stop source and flag, so it cannot change a newer
         // take, and it is stopped and joined when the block ends (also if postWav throws).
         std::atomic<bool> uploadFocusLost = false;
+        // The headers come from the take's frozen target and nothing later. Both are sent or neither:
+        // the server needs both, and without them it transcribes exactly as for an older client.
+        ApiClient::Headers uploadHeaders;
+        if (Uuid::isValid(argTake.target.session.playthroughId)) {
+            uploadHeaders = {{LISTENER_RID_HEADER, ReferenceResolver::toRid(argTake.target.listenerId)},
+                             {PLAYTHROUGH_ID_HEADER, argTake.target.session.playthroughId}};
+        }
         ApiResponse response;
         {
             std::jthread observer([&uploadFocusLost, stop](std::stop_token argStop) mutable {
@@ -255,7 +264,7 @@ namespace chim {
                     std::this_thread::sleep_for(Microphone::POLL_INTERVAL);
                 }
             });
-            response = ApiClient::get().postWav(TRANSCRIBE_PATH, recording.wav, stop.get_token());
+            response = ApiClient::get().postWav(TRANSCRIBE_PATH, recording.wav, stop.get_token(), uploadHeaders);
         }
         {
             std::lock_guard lock(mutex);

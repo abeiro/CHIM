@@ -15,6 +15,8 @@
 #include <stop_token>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace chim {
     // Outcome of one request. status is 0 when no HTTP answer arrived (connection or timeout
@@ -52,6 +54,8 @@ namespace chim {
         // Called on the worker thread after every queued request with ApiResponse::connected. Must
         // return quickly.
         using LinkHandler = std::function<void(bool argReachable)>;
+        // Extra request headers for postWav(), as name and value pairs.
+        using Headers = std::vector<std::pair<std::string, std::string>>;
 
         // Returns the shared client. It lives for the whole process and is never destroyed:
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
@@ -89,7 +93,9 @@ namespace chim {
         // waiting: before the body is sent the upload is abandoned, after it the connection is closed.
         // ApiResponse::connected is filled as for queued requests; a cancelled upload answers status 0
         // with error "cancelled" and connected false, which says nothing about the server.
-        ApiResponse postWav(const std::string& argPath, const std::string& argWav, std::stop_token argStop) const;
+        // argHeaders are sent with the upload exactly as given and never logged; the caller keeps
+        // them short and free of line breaks. Without them the request is the same as before.
+        ApiResponse postWav(const std::string& argPath, const std::string& argWav, std::stop_token argStop, const Headers& argHeaders = {}) const;
 
     private:
         struct Request {

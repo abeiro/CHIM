@@ -6,6 +6,7 @@
 #pragma once
 
 #include "features/dialogue/DialogueRequests.h"
+#include "net/ApiClient.h"
 
 #include <atomic>
 #include <chrono>
@@ -26,6 +27,10 @@ namespace chim {
     class PushToTalk {
     public:
         static constexpr auto TRANSCRIBE_PATH = "/api/v1/speech/transcribe";
+        // Optional upload headers naming the listener and the playthrough of the take, so the server can
+        // put that NPC's name in the recognizer's hint. Only these identifiers are sent, never a name.
+        static constexpr auto LISTENER_RID_HEADER = "X-Chim-Listener-Rid";
+        static constexpr auto PLAYTHROUGH_ID_HEADER = "X-Chim-Playthrough-Id";
         // Shorter recordings are taken for an accidental tap; the server refuses them as well.
         static constexpr auto MIN_RECORDING = std::chrono::milliseconds(300);
         // Longest wait for NPC voices to go quiet before recording; the take fails after it.
