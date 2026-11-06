@@ -48,6 +48,20 @@ sockets, so a later inventory sync can reuse it. Gold is reported apart, and
 non-playable weapons and armor are left out. At most 500 stacks are sent;
 `truncated` says when more were left out.
 
+`DialogueRequests::sendTo` also reads the listener's inventory once for every
+typed and push-to-talk player line, on the game thread, and sends a reduced
+copy as `dialogue.request` `listener_inventory` (no call is involved):
+`owner_rid` (the same rid as `routing.listener_rid`), at most 64 items of
+`{name, count, equipped}`, `gold` and `truncated`, in at most 16384 bytes of
+compact JSON. Names have invalid UTF-8 replaced by U+FFFD and control
+characters removed, are trimmed and cut to 160 bytes, and become
+`Unnamed item` when empty. Items are sorted equipped first, then by name and
+FormID. When the reader stopped at 500 stacks, `gold` is `null` (unknown)
+and `truncated` is true; `truncated` is also true when items were left out
+to stay within the limits. Reading the inventory is not bounded in frame
+time: `GetInventory` builds the whole engine inventory first. The server's
+rules are in CHEVO `api/v1/dialogue/PLAN.md`, section 4.
+
 The actor is named by `plugin` + `refid`, the FormID local to the plugin, as
 the server stores actors; `TESDataHandler::LookupForm` places it in the
 current load order. A runtime `FF` reference is named by `rid` instead.
