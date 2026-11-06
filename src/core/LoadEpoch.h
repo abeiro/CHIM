@@ -15,6 +15,18 @@
 namespace chim {
     class SaveState;
 
+    // The committed load a dialogue line belongs to: the local epoch it was confirmed in and the fence
+    // the server's activation receipt confirmed for it. A plain copy, made on the game thread by
+    // SaveSync::confirmedOrigin(); nothing changes it afterwards, so it may travel with queued work.
+    struct ConfirmedLoadOrigin {
+        std::uint64_t localEpoch = 0;
+        std::string   playthroughId;
+        std::int64_t  loadGeneration = 0;
+        std::string   clientLoadId;
+
+        bool operator==(const ConfirmedLoadOrigin&) const = default;
+    };
+
     // Read-only view of the local load epoch and of the epoch the server confirmed.
     class LoadEpoch {
     public:
