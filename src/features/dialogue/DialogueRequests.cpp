@@ -16,9 +16,11 @@
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
+#include "skyrim/ActorInventory.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace chim {
@@ -37,6 +39,70 @@ namespace chim {
         // Shows argText in the chat as a system line, such as why a line was not sent.
         void tellPlayer(const std::string& argText) {
             ChatView::addLine({}, argText, "system");
+        }
+
+        // Bytes argJson takes once ApiClient writes it: compact, with invalid UTF-8 replaced.
+        std::size_t compactSize(const nlohmann::json& argJson) {
+            return argJson.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).size();
+        }
+
+        // An item name as the server accepts it. Invalid UTF-8 bytes become U+FFFD, control characters
+        // (C0, DEL and C1) are removed, spaces around the name are trimmed, and the rest is cut to
+        // INVENTORY_NAME_BYTES without splitting a character. A name left empty becomes "Unnamed item".
+        std::string inventoryName(const std::string& argName) {
+            std::string clean;
+            clean.reserve(argName.size());
+            std::size_t index = 0;
+            while (index < argName.size()) {
+                const auto     lead = static_cast<unsigned char>(argName[index]);
+                std::size_t    length = 0;
+                std::uint32_t  codePoint = 0;
+                if (lead < 0x80) {
+                    length = 1;
+                    codePoint = lead;
+                } else if (lead >= 0xC2 && lead <= 0xDF) {
+                    length = 2;
+                    codePoint = lead & 0x1Fu;
+                } else if (lead >= 0xE0 && lead <= 0xEF) {
+                    length = 3;
+                    codePoint = lead & 0x0Fu;
+                } else if (lead >= 0xF0 && lead <= 0xF4) {
+                    length = 4;
+                    codePoint = lead & 0x07u;
+                }
+                bool valid = length > 0 && index + length <= argName.size();
+                for (std::size_t offset = 1; valid && offset < length; ++offset) {
+                    const auto next = static_cast<unsigned char>(argName[index + offset]);
+                    valid = (next & 0xC0u) == 0x80u;
+                    codePoint = (codePoint << 6) | (next & 0x3Fu);
+                }
+                // Overlong forms, UTF-16 surrogates and values past U+10FFFF are not valid UTF-8 either.
+                if (valid && ((length == 3 && codePoint < 0x800) || (length == 4 && (codePoint < 0x10000 || codePoint > 0x10FFFF)) ||
+                                 (codePoint >= 0xD800 && codePoint <= 0xDFFF))) {
+                    valid = false;
+                }
+                if (!valid) {
+                    clean += "\xEF\xBF\xBD";
+                    ++index;
+                    continue;
+                }
+                const bool control = codePoint < 0x20 || codePoint == 0x7F || (codePoint >= 0x80 && codePoint <= 0x9F);
+                if (!control) {
+                    clean.append(argName, index, length);
+                }
+                index += length;
+            }
+
+            // Trimmed before the cut so leading spaces cost nothing, and again after it in case the cut ends on one.
+            const auto trim = [](std::string argText) {
+                const auto first = argText.find_first_not_of(' ');
+                if (first == std::string::npos) {
+                    return std::string();
+                }
+                return argText.substr(first, argText.find_last_not_of(' ') - first + 1);
+            };
+            clean = trim(Text::limit(trim(std::move(clean)), DialogueRequests::INVENTORY_NAME_BYTES));
+            return clean.empty() ? std::string("Unnamed item") : clean;
         }
     }
 
@@ -112,7 +178,8 @@ namespace chim {
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(argListener->GetFormID())}, {"listener_name", listenerName},
-                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}}};
+                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
+            {"listener_inventory", listenerInventory(argListener)}};
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             if (const auto target = pick->target.get()) {
                 const auto* base = target->GetBaseObject();
@@ -309,5 +376,51 @@ namespace chim {
             return nlohmann::json::object();
         }
         return ContextEvents::locationJson(WorldObservation::read(player->GetCurrentLocation(), player->GetParentCell()));
+    }
+
+    nlohmann::json DialogueRequests::listenerInventory(RE::Actor* argListener) {
+        // One read per player line, here on the game thread; GetInventory builds the whole engine
+        // inventory first, so its cost grows with what the NPC carries. The reader stops at 500 stacks:
+        // then the gold and some worn items may be among those left out, so gold is sent as null
+        // (unknown) and truncated is true. A negative gold count, which the server would refuse, is
+        // sent as unknown too.
+        auto       snapshot = ActorInventory::read(argListener);
+        const bool goldKnown = !snapshot.truncated && snapshot.gold >= 0;
+        bool       truncated = snapshot.truncated || !goldKnown;
+        for (auto& item : snapshot.items) {
+            item.name = inventoryName(item.name);
+        }
+        // GetInventory's order changes between runs, so the list is sorted: equipped items first, so
+        // they survive the limits, then by name and FormID.
+        std::sort(snapshot.items.begin(), snapshot.items.end(), [](const InventoryItem& argLeft, const InventoryItem& argRight) {
+            if (argLeft.equipped != argRight.equipped) {
+                return argLeft.equipped;
+            }
+            if (argLeft.name != argRight.name) {
+                return argLeft.name < argRight.name;
+            }
+            return argLeft.formId < argRight.formId;
+        });
+
+        // The size starts with truncated false, the longer of its two values, and grows by each item
+        // and its comma, so the snapshot ApiClient sends never exceeds INVENTORY_JSON_BYTES.
+        nlohmann::json inventory = {{"owner_rid", ReferenceResolver::toRid(argListener->GetFormID())}, {"items", nlohmann::json::array()},
+            {"gold", goldKnown ? nlohmann::json(snapshot.gold) : nlohmann::json(nullptr)}, {"truncated", false}};
+        auto& items = inventory["items"];
+        auto  bytes = compactSize(inventory);
+        for (const auto& item : snapshot.items) {
+            nlohmann::json entry = {{"name", item.name}, {"count", item.count}, {"equipped", item.equipped}};
+            const auto     entryBytes = compactSize(entry) + (items.empty() ? 0 : 1);
+            if (items.size() >= INVENTORY_ITEM_LIMIT || bytes + entryBytes > INVENTORY_JSON_BYTES) {
+                truncated = true;
+                break;
+            }
+            bytes += entryBytes;
+            items.push_back(std::move(entry));
+        }
+        inventory["truncated"] = truncated;
+        spdlog::info("dialogue_inventory_attached listener={:08X} items={} read={} truncated={} gold_known={} bytes={}", argListener->GetFormID(),
+            items.size(), snapshot.items.size(), truncated, goldKnown, compactSize(inventory));
+        return inventory;
     }
 }

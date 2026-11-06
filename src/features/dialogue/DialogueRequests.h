@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -39,6 +40,11 @@ namespace chim {
         // What the player is told when no game session is ready, or the server is older than this client.
         static constexpr auto NOT_READY_NOTICE = "Not connected to a game session yet.";
         static constexpr auto SERVER_MISMATCH_NOTICE = "The server does not match this client version. Update the client and server together.";
+        // listener_inventory limits, the same ones the server checks: at most this many items, names of
+        // at most this many UTF-8 bytes, and this many bytes of compact JSON for the whole snapshot.
+        static constexpr std::size_t INVENTORY_ITEM_LIMIT = 64;
+        static constexpr std::size_t INVENTORY_NAME_BYTES = 160;
+        static constexpr std::size_t INVENTORY_JSON_BYTES = 16384;
 
         // Sends argText as said by the player to the NPC under the crosshair, or else the nearest NPC,
         // in argSession: LoadEpoch::sessionOf() the epoch captured when the line was typed. When nobody
@@ -101,5 +107,10 @@ namespace chim {
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
         // them; unknown keys are left out (game thread).
         static nlohmann::json location();
+
+        // listener_inventory: what argListener carries now, read once with ActorInventory and reduced to
+        // owner_rid, items (name, count, equipped), gold and truncated within the INVENTORY_ limits.
+        // Game thread; the result is plain JSON that holds no game object.
+        static nlohmann::json listenerInventory(RE::Actor* argListener);
     };
 }
