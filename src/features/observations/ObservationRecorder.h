@@ -50,7 +50,8 @@ namespace chim {
             STALE_ORIGIN,          // older than the newest epoch seen
             CONTRADICTORY_ORIGIN,  // another origin in the same epoch, or the old load ID in a newer epoch
             BLOCKED,               // the load is blocked until a new client_load_id in a newer epoch
-            MALFORMED_FACT,        // bad rid, oversized plugin name, nonpositive count, same actor twice
+            MALFORMED_FACT,        // bad rid, oversized plugin name, nonpositive count, same actor twice,
+                                   // or a captured reference whose fields do not match its state
             QUEUE_FULL,            // the window could not close: MAX_CLOSED_BATCHES batches are waiting
             SEQUENCE_EXHAUSTED,    // the positive signed 64-bit sequence has no next value
         };

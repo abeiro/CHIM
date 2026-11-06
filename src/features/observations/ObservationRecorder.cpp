@@ -282,6 +282,34 @@ namespace chim {
         if (!isRid(argSlot.rid) || (!argSlot.baseRid.empty() && !isRid(argSlot.baseRid)) || argSlot.plugin.size() > MAX_PLUGIN_NAME_BYTES) {
             return false;
         }
+        // A captured reference carries exactly the fields of its state, so no half-filled one is kept.
+        const auto& reference = argSlot.reference;
+        const bool  noOperation = reference.registrationOperationId.empty();
+        const bool  noBinding = reference.bindingId.empty() && reference.assignmentId.empty() && reference.assignmentRevision == 0 &&
+                               reference.characterId == 0;
+        const bool  noReason = reference.unresolvedReason.empty();
+        bool        consistent = false;
+        switch (reference.state) {
+            case ReferenceState::UNRESOLVED:
+                consistent = noOperation && noBinding &&
+                             (reference.unresolvedReason == "not_registered" || reference.unresolvedReason == "registration_terminal" ||
+                                 reference.unresolvedReason == "registration_deferred" || reference.unresolvedReason == "predecessor_unsettled" ||
+                                 reference.unresolvedReason == "other_load");
+                break;
+            case ReferenceState::PENDING_REGISTRATION:
+                consistent = reference.registrationOperationId.size() == 36 && noBinding && noReason;
+                break;
+            case ReferenceState::BOUND:
+                consistent = noOperation && noReason && reference.bindingId.size() == 36 && reference.assignmentId.size() == 36 &&
+                             reference.assignmentRevision >= 1 && reference.characterId > 0;
+                break;
+            case ReferenceState::PLAYER_ENDPOINT:
+                consistent = noOperation && noBinding && noReason;
+                break;
+        }
+        if (!consistent) {
+            return false;
+        }
         if (argSlot.name.size() > MAX_NAME_BYTES) {
             argSlot.name = Text::limit(std::move(argSlot.name), MAX_NAME_BYTES);
             argSlot.nameTruncated = true;

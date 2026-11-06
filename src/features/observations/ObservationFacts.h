@@ -13,6 +13,23 @@
 #include <vector>
 
 namespace chim {
+    // Who a participant was to the server when captured, copied from its registration in the same
+    // registry snapshot and never looked up again. Captured evidence only: it does not qualify a batch.
+    enum class ReferenceState { UNRESOLVED, PENDING_REGISTRATION, BOUND, PLAYER_ENDPOINT };
+    struct CapturedReference {
+        ReferenceState state = ReferenceState::UNRESOLVED;
+        std::string    registrationOperationId;  // PENDING_REGISTRATION only
+        std::string    bindingId;                // BOUND only, with the three fields below
+        std::string    assignmentId;
+        std::int64_t   assignmentRevision = 0;
+        std::int64_t   characterId = 0;          // provenance copy; never an authority alone
+        // UNRESOLVED only: not_registered, registration_terminal, registration_deferred,
+        // predecessor_unsettled, other_load.
+        std::string    unresolvedReason;
+
+        bool operator==(const CapturedReference&) const = default;
+    };
+
     // One actor taking part in a fact, as the game showed it at capture time. Equal slots only mean the
     // same raw values were seen; they do not prove the same character across a reused runtime FormID.
     struct ParticipantSlot {
@@ -26,6 +43,9 @@ namespace chim {
         // Display name seen at capture, cut to ObservationRecorder::MAX_NAME_BYTES when longer.
         std::string   name;
         bool          nameTruncated = false;
+        // The participant's registration as captured with the fact. PLAYER_ENDPOINT is a role marker
+        // only, not a complete reference (the player context revision has no client source yet).
+        CapturedReference reference;
 
         bool operator==(const ParticipantSlot&) const = default;
     };

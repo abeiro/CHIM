@@ -87,13 +87,38 @@ namespace chim {
             return;
         }
 
-        // MANAGED only narrows what is kept locally. It is not proof of who the NPC is to the server;
-        // that has to be captured with the fact before any batch may ever be sent.
+        // MANAGED, or SENT with an open operation of this load, only narrows what is kept locally. Who
+        // the NPC is to the server is copied from the same registry snapshot as the reference below and
+        // never looked up again; the batch stays unqualified either way.
         auto npcSlot = readParticipant(*npc);
         const auto agent = AgentRegistry::get().find(npcSlot.rid);
-        if (!agent || agent->state != Agent::State::MANAGED) {
+        const auto* operation = agent && agent->registration ? &*agent->registration : nullptr;
+        const bool  pending = agent && agent->state == Agent::State::SENT && operation && !operation->isTerminal() && operation->origin == *origin;
+        if (!agent || (agent->state != Agent::State::MANAGED && !pending)) {
             noteSkip(SkipReason::NOT_MANAGED);
             return;
+        }
+        auto& reference = npcSlot.reference;
+        if (agent->predecessorUnsettled) {
+            reference.unresolvedReason = "predecessor_unsettled";
+        } else if (!operation) {
+            reference.unresolvedReason = "not_registered";
+        } else if (!(operation->origin == *origin)) {
+            reference.unresolvedReason = "other_load";
+        } else if (ReferenceResolver::isRuntimeForm(npc->GetFormID()) && agent->deferredRename && !operation->isTerminal()) {
+            // Defensive: checkRenames replaces a runtime agent instead of deferring its rename.
+            reference.unresolvedReason = "registration_deferred";
+        } else if (operation->state == RegistrationOperation::State::MANAGED) {
+            reference.state = ReferenceState::BOUND;
+            reference.bindingId = operation->bindingId;
+            reference.assignmentId = operation->assignmentId;
+            reference.assignmentRevision = operation->assignmentRevision;
+            reference.characterId = operation->characterId;
+        } else if (!operation->isTerminal()) {
+            reference.state = ReferenceState::PENDING_REGISTRATION;
+            reference.registrationOperationId = operation->operationId;
+        } else {
+            reference.unresolvedReason = "registration_terminal";
         }
         auto item = readItem(RE::TESForm::LookupByID(argBaseObject), argUniqueId);
         if (!item) {
@@ -105,11 +130,13 @@ namespace chim {
         if (fromPlayer) {
             fact.direction = TransferDirection::PLAYER_TO_NPC;
             fact.from = readParticipant(*player);
+            fact.from.reference.state = ReferenceState::PLAYER_ENDPOINT;
             fact.to = std::move(npcSlot);
         } else {
             fact.direction = TransferDirection::NPC_TO_PLAYER;
             fact.from = std::move(npcSlot);
             fact.to = readParticipant(*player);
+            fact.to.reference.state = ReferenceState::PLAYER_ENDPOINT;
         }
         fact.item = std::move(*item);
         fact.count = argCount;
@@ -163,6 +190,7 @@ namespace chim {
 
         EquipFact fact;
         fact.actor = readParticipant(*player);
+        fact.actor.reference.state = ReferenceState::PLAYER_ENDPOINT;
         fact.item = std::move(*readItem(form, argUniqueId));
         fact.itemKind = kind;
         fact.equipped = argEquipped;

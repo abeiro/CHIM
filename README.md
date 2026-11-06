@@ -43,3 +43,15 @@ readiness and re-reads the load's activation with the same three-read budget; th
 resent. A `409 origin_required` stops dialogue until the next load. Not verified in game.
 WebSocket frames and server-side writes carry no load identity yet, so a late frame of an old game
 cannot be told apart from a new one; that needs later server work. Not verified in game.
+NPC registration is guarded: each `npc.add` is one operation with its own UUID, the confirmed load
+(`playthrough_id`, `load_generation`, `client_load_id`) and `registration_protocol` 1, its body frozen
+so every retry sends the same bytes. Without a confirmed load origin nothing is sent and the NPC
+waits (a manual activation shows why); there is no legacy fallback, so this needs a server with the
+guarded `npc/add` and `GET /api/v1/npc/receipt`. An NPC has at most one open operation; renames and
+manual activations that arrive meanwhile are coalesced and sent after it settles. A lost or uncertain
+answer is checked through the operation's receipt before the same operation is sent again. Every
+operation is limited to 3 POSTs and 3 receipt reads, at most 16 claims per 2 s pass and 32 held at
+once, and at most 64 open operations; when the limits run out the NPC stays unregistered until the
+next load or a manual activation. While the HTTP link looks down only one probe request is made every
+30 s. Transfer observations copy each NPC's registration reference at capture; they are still never
+sent. Not verified in game or against a live server.
