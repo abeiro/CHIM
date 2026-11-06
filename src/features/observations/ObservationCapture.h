@@ -34,6 +34,12 @@ namespace chim {
         // on time; this slice installs none, so nothing promises when a window closes.
         static void flushDue(ObservationRecorder::Clock::time_point argNow);
 
+        // Game thread only. The next number of the shared sequence for an inventory read of argOrigin's load,
+        // taken from the one recorder; call immediately before the read. argOrigin must still be exactly the
+        // confirmed origin of its epoch, otherwise STALE_ORIGIN is returned and the recorder is not touched.
+        // A blocked load answers SEQUENCE_EXHAUSTED or CONTRADICTORY_ORIGIN by why it is blocked, never BLOCKED.
+        static ObservationRecorder::SequenceAllocation allocateSnapshotSequence(const ConfirmedLoadOrigin& argOrigin);
+
     private:
         // Why a capture was not recorded. Counted per reason and logged only at counts 1, 2, 4, 8, ...
         enum class SkipReason : std::size_t {

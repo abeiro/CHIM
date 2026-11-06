@@ -108,6 +108,9 @@ add_commonlibsse_plugin(
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
+		src/features/observations/ObservationFacts.h
+		src/features/observations/ObservationRecorder.cpp src/features/observations/ObservationRecorder.h
+		src/features/observations/ObservationCapture.cpp src/features/observations/ObservationCapture.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/saves/SaveSync.cpp src/features/saves/SaveSync.h
