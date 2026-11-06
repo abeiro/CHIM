@@ -128,6 +128,9 @@ namespace chim {
 
     void PushToTalk::run() {
         // One take at a time. A take that throws is logged and its hold released; the worker goes on.
+        // First, once, the recording devices are listed in the log on this worker (never the game
+        // thread), so the player can copy an ID for [Voice] MicrophoneDeviceId. It cannot throw.
+        Microphone::logCaptureDevices(Config::get().voice.microphoneDeviceId);
         while (true) {
             Take take;
             {
@@ -181,6 +184,7 @@ namespace chim {
         notify(argTake.id, "Listening...");
         bool       focusLost = false;
         const auto recording = Microphone::record(
+            Config::get().voice.microphoneDeviceId,
             [this, &argTake, &focusLost]() {
                 if (!isCurrent(argTake.id)) {
                     return Microphone::Control::DISCARD;

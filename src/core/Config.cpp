@@ -85,6 +85,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.voice.pushToTalkKey);
             } else if (section == "voice" && key == "maxseconds") {
                 number(key, value, 1.0f, MAX_VOICE_SECONDS, config.voice.maxSeconds);
+            } else if (section == "voice" && key == "microphonedeviceid") {
+                config.voice.microphoneDeviceId = value;
             } else if (section == "lipsync" && key == "resolution") {
                 number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
             } else if (section == "lipsync" && key == "intensity") {
@@ -111,7 +113,8 @@ namespace chim {
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
             config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip, config.lipSync.resolutionMicroseconds,
             config.lipSync.intensity);
-        spdlog::info("config_voice push_to_talk_key={} max_seconds={}", config.voice.pushToTalkKey, config.voice.maxSeconds);
+        spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
+            config.voice.microphoneDeviceId.empty() ? "default" : "configured");
     }
 
     void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {

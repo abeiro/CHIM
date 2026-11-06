@@ -18,7 +18,7 @@ deferred and are not part of this design. Settings stay in `chim.ini`; there is 
 
 | File | Responsibility |
 | --- | --- |
-| `src/audio/Microphone` | Records the default Windows microphone (WASAPI shared mode, converted by Windows to 16 kHz mono 16-bit) into a WAV. No game or network code, no thread of its own |
+| `src/audio/Microphone` | Records the default Windows microphone, or the one named by `[Voice] MicrophoneDeviceId` (WASAPI shared mode, converted by Windows to 16 kHz mono 16-bit), into a WAV, and lists the recording devices in the log. No game or network code, no thread of its own |
 | `src/net/ApiClient::postWav` | Blocking, cancellable `audio/wav` upload outside the JSON request queue, like `fetch()`, with its own time and answer-size limits. It fills `ApiResponse::connected` like queued requests but does not tell the connection notice |
 | `src/features/speech/SpeakerManager` | The microphone hold: keeps NPC voices silent from before recording until the text is sent |
 | `src/features/dialogue/PushToTalk` | Coordinates one take: key, hold, recording, upload, hand-back to the game thread |
@@ -32,6 +32,42 @@ deferred and are not part of this design. Settings stay in `chim.ini`; there is 
 | --- | --- |
 | `[Voice] PushToTalkKey` | DirectInput code held while speaking; `0` (default) turns push-to-talk off. A value equal to `[Chat] ToggleKey`, `[Utilities] ToggleKey` or `[Npcs] ActivateKey` is refused at load (logged) and push-to-talk stays off |
 | `[Voice] MaxSeconds` | Longest recording, 1 to 15 (default 15). Reaching it with the key still down discards the recording |
+| `[Voice] MicrophoneDeviceId` | Windows endpoint ID of the microphone to record from. Empty (default) uses the Windows default recording device. See "Choosing the microphone" |
+
+### Choosing the microphone
+
+- **Where the ID comes from.** When push-to-talk starts, its worker thread (never the game thread)
+  logs every active recording device once, before it waits for the first take:
+  `microphone_available index=... default=yes|no selected=yes|no name="..." id=...`, then one summary
+  `microphone_devices role=configured|default_capture_console count=... default_present=yes|no|unknown
+  selected_present=yes|no|unknown|invalid|not_set`. Copy the `id=` value. The listing only reads the
+  device list: nothing is activated or recorded. If it fails, each HRESULT or C++ exception is logged
+  (`microphone_devices_failed step=...`) and the presence it could not establish is `unknown`; later
+  takes still open the microphone themselves.
+- **How it is written.** The raw ID, unquoted, as the whole value: `MicrophoneDeviceId=<id>`. The
+  value is trimmed of surrounding spaces and otherwise used exactly; the client does not parse it,
+  change its case or check its shape. A `;` after the ID is part of the value, not a comment, so put
+  comments on their own line. The file is read once at startup: restart the game after a change.
+- **Empty.** Every take asks Windows for the current default recording device (`eCapture`,
+  `eConsole`), so changing the default in Windows applies from the next take.
+- **Set.** Every take converts the ID strictly from UTF-8 to UTF-16 (a NUL byte or invalid UTF-8 is
+  refused), opens it with `IMMDeviceEnumerator::GetDevice` only, and requires the device to be
+  active and a recording endpoint (`IMMEndpoint` data flow `eCapture`). Any refusal ends the take
+  without recording and is never answered with another device: the player sees "The microphone in
+  chim.ini ([Voice] MicrophoneDeviceId) cannot be used; see the CHIM log." (or the usual privacy
+  setting text when Windows denies access). The log names the step, `conversion`, `get_device`,
+  `device_state` or `data_flow`, with its HRESULT, the state or data flow, and the requested ID in
+  quotes (for `conversion` only its length in bytes, so unreadable bytes never reach the log).
+- **Which device recorded.** Each take logs `microphone_device role=configured|default_capture_console`
+  with the device's friendly name and the ID Windows reports for it.
+- **Lost device.** A device that stops working during a take (for example unplugged) ends it: the
+  whole recording so far is dropped, nothing is uploaded, and the player is told. Every capture call
+  (`GetNextPacketSize`, `GetBuffer`, `ReleaseBuffer`) is checked, and so is the final `Stop`, which
+  runs before the WAV is built; a failure in any of them, logged as `microphone_failed step=capture`
+  or `step=stop`, drops the take the same way. There is no retry
+  and no switch to another device during a take; the next key press looks the device up again.
+- **IDs can change.** Windows may give the same microphone a new ID after a driver update, or when it
+  is plugged into another port. The configured ID then fails as above; take the new one from the log.
 
 The client has no speech provider setting. On the server, the recogniser is an STT connector
 (`stt-connector` in the edit API, stored in `core_stt_connector`) chosen by the global setting
@@ -59,7 +95,7 @@ connector; installation and migration choose none. The server no longer reads an
    checks, with plain Win32 (`GetForegroundWindow`), that a window of the game process is in front;
    if not, the recording is discarded. Every 100 ms it also asks the game thread (without waiting)
    whether the window lost focus (`RE::Main::gameActive`) or a blocking menu is open. Each recording
-   logs the default capture device Windows chose (`microphone_device`: friendly name and endpoint ID)
+   logs the device it opened (`microphone_device`: how it was chosen, friendly name and endpoint ID)
    and, once the device has really started capturing, `microphone_capture_started`.
 4. **Key up**: the recording ends. Shorter than 0.3 s, silent (peak below 200), at the limit, or
    failed: the player is told why and nothing is sent.
@@ -121,14 +157,16 @@ not have meant to send.
 ## Threads
 
 - Game thread: key, menu and load events, `cancel()`, the hand-back task and notifications.
-- Push-to-talk worker (one thread for the process): the hold wait, WASAPI capture, the upload. At most
-  one take waits for it; COM is initialised for each recording on this thread.
+- Push-to-talk worker (one thread for the process): the startup device listing, the hold wait, WASAPI
+  capture, the upload. At most one take waits for it; COM is initialised for the listing and for each
+  recording on this thread, and the device is opened again for every take.
 - The worker reaches the game thread only through SKSE tasks it does not wait for.
 
 ## Logs
 
 `push_to_talk_*` and `speech_hold_*` lines record take IDs, durations, peak level, HTTP status and the
-transcript's length. Audio and the transcript's words are never logged.
+transcript's length. `microphone_*` lines record device names, endpoint IDs and failure steps. Audio
+and the transcript's words are never logged.
 
 ## Known limits
 
@@ -176,6 +214,12 @@ Not verified before or since:
   including returning before the reply.
 - Typed line, save load or new game during transcription.
 - Device unplug, other device formats, and a denied microphone privacy setting.
+- `[Voice] MicrophoneDeviceId`, pending:
+  - Two-source WAV check: with two microphones hearing different sounds, a take with each one's ID
+    configured, and one with the setting empty, contains only the expected device's sound.
+  - In game: the startup listing, a configured device recording and reaching the NPC, and each
+    refusal (`conversion`, `get_device`, `device_state`, `data_flow`), including a playback device's
+    ID and a disabled or unplugged microphone.
 - The failure path of the key-down `dialogue.cancel` (fence kept until the next accepted line), late
   replies after a silent or failed take, and cancellation latency of a slow upload.
 - Recognition quality with human speakers.
