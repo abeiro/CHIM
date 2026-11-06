@@ -392,9 +392,9 @@ namespace chim {
         runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch]() {
             // BFA hands the face back to the engine when its utterance ends; that only ends this
             // line's own utterance, so it runs even after a load. The actor is cleaned up in the
-            // same game, including while readiness is only suspended (an ordinary save awaiting its
-            // receipt), and left alone once another game was loaded, because its FormID may now be
-            // a different actor. Tasks run in queue order, so a newer line has not begun yet.
+            // same game, including while it is not ready, and left alone once another game was loaded,
+            // because its FormID may now be a different actor. Tasks run in queue order, so a newer
+            // line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
             if (ownsActor(originEpoch)) {
                 clearSpeaker(speakerId, moveMouth);

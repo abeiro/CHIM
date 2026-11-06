@@ -47,7 +47,7 @@ So weather is not left out on every transition: rain or snow that the game repor
 1. `GameEvents` receives `TESActorLocationChangeEvent`. The source does not guarantee it arrives on the game thread. For the player only, it takes three values: the new location's form ID (0 for no location), the ready load epoch and `gametm` (real time). It sends nothing when the epoch is 0, the same rule every context event follows. Then it queues a game-thread task that holds only those three values, not engine pointers.
 2. On the game thread, `ContextEvents::onPlayerLocationChanged` drops the event when the load epoch changed (`location_event_dropped reason=epoch_changed`). It also drops it when the player's current location ID is no longer the event's ID, with 0 equal to 0 (`reason=superseded`). Each drop logs one line and is not retried.
 3. The current location, the parent cell and the sky are read again in that task. The event's old location is never read, so nothing from it can leak into the event.
-4. `sendFrom` drops the event unless `LoadEpoch::isReady` still accepts the captured epoch, because readiness can be revoked from any thread (`SaveState::reportLostAnswer`) as well as on the game thread. It then adds the common fields, using the captured epoch and `gametm` as given. It never replaces the captured epoch with `LoadEpoch::ready()` and never turns 0 into a ready epoch. `gamets` is read in the task, so it can be one task later than `gametm`. `ApiClient::post` still carries the captured epoch, so a newer load withdraws the request.
+4. `sendFrom` drops the event unless `LoadEpoch::isReady` still accepts the captured epoch, because a load may have started on the game thread since the event was captured. It then adds the common fields, using the captured epoch and `gametm` as given. It never replaces the captured epoch with `LoadEpoch::ready()` and never turns 0 into a ready epoch. `gamets` is read in the task, so it can be one task later than `gametm`. `ApiClient::post` still carries the captured epoch, so a newer load withdraws the request.
 
 `send`, which every other context feature uses, reads the epoch and `gametm` once and passes them to `sendFrom`. Its behaviour is unchanged.
 
@@ -60,7 +60,7 @@ These come from the engine and are not solved by this change:
 - The event is not an atomic snapshot taken when the change happened. The JSON describes the current state when the task runs, labelled with the event's `gametm` and the task's `gamets`.
 - Nothing guarantees that `GetCurrentLocation` is updated before the event fires or before the task runs. If it updates late, the event is dropped as `superseded` and nothing is sent in its place.
 - A quick A to B to A change within one load can pass the first A task against the later A state, so A can be sent twice and B dropped as `superseded`. The order in which the location and the parent cell update is not documented. `TESObjectCELL::GetLocation()` does not map one-to-one to the current location, so it is not used as a check.
-- Changes before the server confirms the load are not sent, as before.
+- Changes before the load's session is ready are not sent, as before.
 
 ## Server gates
 

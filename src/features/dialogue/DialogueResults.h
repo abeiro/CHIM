@@ -46,14 +46,16 @@ namespace chim {
     private:
         // Tells the server how a reply ended (spoken, interrupted or skipped), so its context marks the
         // NPC line spoken or drops it. Called on the speaker's worker thread.
-        // argOriginEpoch is the load the reply belongs to; a report of a replaced game is dropped.
+        // argOriginEpoch and argSessionId are the session the reply belongs to; a report of a replaced
+        // game or session is dropped.
         static void reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
-            std::uint64_t argOriginEpoch);
+            std::uint64_t argOriginEpoch, const std::string& argSessionId);
 
         // API worker: the answer to GET /api/v1/messages/{id}. argMicrophoneEpoch is the speaker's
         // microphone epoch when the message was announced, so a reply announced before push-to-talk
         // recorded is never spoken after it. argOriginEpoch is LoadEpoch::ready() at the announcement:
-        // a reply fetched after another load began is dropped.
+        // a reply fetched after another load began, or whose echoed session_id is not that epoch's
+        // session, is dropped before it has any effect.
         static void onMessageFetched(std::int64_t argMessageId, std::uint64_t argMicrophoneEpoch, std::uint64_t argOriginEpoch, const ApiResponse& argResponse);
 
         // The audio file name under /cache/audio/: speech.audio_file, or the part of audio.path after
