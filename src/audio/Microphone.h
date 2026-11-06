@@ -1,6 +1,6 @@
-// Records the player's voice from the default Windows microphone (WASAPI shared mode) as a
-// 16 kHz mono 16-bit WAV, for push-to-talk. No game or network code: the caller decides when to
-// stop and what to do with the recording.
+// Records the player's voice from the default Windows microphone, or one chosen by its endpoint ID,
+// (WASAPI shared mode) as a 16 kHz mono 16-bit WAV, for push-to-talk. No game or network code: the
+// caller decides which device, when to stop and what to do with the recording.
 
 #pragma once
 
@@ -44,7 +44,16 @@ namespace chim {
         // Records until argControl answers FINISH or DISCARD, or argMaxLength is reached. Blocks the
         // calling thread for the whole recording, so call it from a worker, never the game thread.
         // argControl runs on the calling thread about every POLL_INTERVAL and must be quick.
-        static MicrophoneTake record(const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength);
+        // argDeviceId is a Windows endpoint ID in UTF-8, used exactly as given; empty records from the
+        // current default recording device. A given device that cannot be used fails the take; another
+        // device is never used instead.
+        static MicrophoneTake record(const std::string& argDeviceId, const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength);
+
+        // Logs every active recording device (friendly name and the endpoint ID to copy into the
+        // settings), which one is the Windows default, and whether argSelectedId is among them. Only
+        // reads the device list; nothing is opened or recorded. Blocks briefly, so call it from a
+        // worker, never the game thread. Every failure is logged here and never reaches the caller.
+        static void logCaptureDevices(const std::string& argSelectedId) noexcept;
 
     private:
         // Builds the WAV file for argSamples (16 kHz mono 16-bit little-endian PCM).

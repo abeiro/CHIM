@@ -1,5 +1,6 @@
 // Microphone implementation. WASAPI runs in shared mode with Windows converting the device format
 // (AUTOCONVERTPCM), so any microphone arrives as 16 kHz mono 16-bit; only the Windows SDK is used.
+// A device chosen by ID is looked up exactly as given and never replaced by another device.
 
 #include "audio/Microphone.h"
 
@@ -16,6 +17,10 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <format>
+#include <limits>
+#include <memory>
+#include <optional>
 #include <thread>
 
 namespace chim {
@@ -45,55 +50,39 @@ namespace chim {
             HRESULT result;
         };
 
-        // Stops the capture stream on every way out of record(); the COM objects release themselves.
+        // Stops the capture stream exactly once: explicitly when a take ends normally, so its result
+        // can be checked, otherwise on the way out of record(). The COM objects release themselves.
         class StopOnExit {
         public:
             // Keeps the started client; it outlives this guard in record().
             explicit StopOnExit(IAudioClient* argClient) : client(argClient) {}
 
-            // Stop() on a stream that already failed is harmless.
-            ~StopOnExit() { client->Stop(); }
+            // Fallback for exits that return no audio (failure, discard), so the result is not needed.
+            ~StopOnExit() {
+                if (!stopped) {
+                    client->Stop();
+                }
+            }
 
             StopOnExit(const StopOnExit&) = delete;
             StopOnExit& operator=(const StopOnExit&) = delete;
 
+            // Stops the stream now and returns Windows' answer; the destructor then does nothing.
+            HRESULT stop() {
+                stopped = true;
+                return client->Stop();
+            }
+
         private:
             IAudioClient* client;
+            bool          stopped = false;
         };
 
-        // argText (UTF-16 from Windows) as UTF-8; empty when it cannot be converted.
-        std::string toUtf8(const wchar_t* argText) {
-            const int bytes = argText ? WideCharToMultiByte(CP_UTF8, 0, argText, -1, nullptr, 0, nullptr, nullptr) : 0;
-            if (bytes <= 1) {
-                return {};
-            }
-            std::string text(static_cast<std::size_t>(bytes), '\0');
-            WideCharToMultiByte(CP_UTF8, 0, argText, -1, text.data(), bytes, nullptr, nullptr);
-            text.resize(static_cast<std::size_t>(bytes - 1));
-            return text;
-        }
-
-        // Logs which device Windows gave as the default recording device: its name and endpoint ID as
-        // Windows reports them. Diagnostic only; a property that cannot be read is logged as unknown.
-        void logDevice(IMMDevice* argDevice) {
-            std::string id;
-            LPWSTR      rawId = nullptr;
-            if (SUCCEEDED(argDevice->GetId(&rawId))) {
-                id = toUtf8(rawId);
-                CoTaskMemFree(rawId);
-            }
-            std::string           name;
-            ComPtr<IPropertyStore> properties;
-            if (SUCCEEDED(argDevice->OpenPropertyStore(STGM_READ, &properties))) {
-                PROPVARIANT value;
-                PropVariantInit(&value);
-                if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR) {
-                    name = toUtf8(value.pwszVal);
-                }
-                PropVariantClear(&value);
-            }
-            spdlog::info("microphone_device role=default_capture_console name=\"{}\" id={}", name.empty() ? "unknown" : name, id.empty() ? "unknown" : id);
-        }
+        // Log names of the two ways a device is chosen.
+        constexpr auto ROLE_CONFIGURED = "configured";
+        constexpr auto ROLE_DEFAULT = "default_capture_console";
+        // Shown when the device set in chim.ini cannot be used; the log has the details.
+        constexpr auto CONFIGURED_DEVICE_PROBLEM = "The microphone in chim.ini ([Voice] MicrophoneDeviceId) cannot be used; see the CHIM log.";
 
         // The reason a WASAPI call failed, in words the player can act on.
         std::string describe(HRESULT argResult) {
@@ -108,13 +97,133 @@ namespace chim {
             }
             return "The microphone could not be opened.";
         }
+
+        // argText (UTF-16 from Windows) as UTF-8; empty when it cannot be converted.
+        std::string toUtf8(const wchar_t* argText) {
+            const int bytes = argText ? WideCharToMultiByte(CP_UTF8, 0, argText, -1, nullptr, 0, nullptr, nullptr) : 0;
+            if (bytes <= 1) {
+                return {};
+            }
+            std::string text(static_cast<std::size_t>(bytes), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, argText, -1, text.data(), bytes, nullptr, nullptr);
+            text.resize(static_cast<std::size_t>(bytes - 1));
+            return text;
+        }
+
+        // argText (UTF-8 from the settings) as UTF-16 for Windows. Strict: a byte sequence that is not
+        // valid UTF-8 gives nothing instead of being replaced. The caller rejects NUL bytes first.
+        std::optional<std::wstring> toUtf16(const std::string& argText) {
+            if (argText.empty() || argText.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
+                return std::nullopt;
+            }
+            const auto bytes = static_cast<int>(argText.size());
+            const int  chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argText.data(), bytes, nullptr, 0);
+            if (chars <= 0) {
+                return std::nullopt;
+            }
+            std::wstring text(static_cast<std::size_t>(chars), L'\0');
+            if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argText.data(), bytes, text.data(), chars) != chars) {
+                return std::nullopt;
+            }
+            return text;
+        }
+
+        // argDevice's endpoint ID exactly as Windows reports it; empty, with argResult telling why, when
+        // it cannot be read. The string Windows allocates is freed even if the copy throws.
+        std::wstring wideDeviceId(IMMDevice* argDevice, HRESULT& argResult) {
+            LPWSTR rawId = nullptr;
+            argResult = argDevice->GetId(&rawId);
+            if (FAILED(argResult) || !rawId) {
+                return {};
+            }
+            const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owner(rawId, &CoTaskMemFree);
+            return std::wstring(rawId);
+        }
+
+        // argDevice's endpoint ID as UTF-8; empty when Windows does not report it.
+        std::string deviceId(IMMDevice* argDevice) {
+            HRESULT result = S_OK;
+            return toUtf8(wideDeviceId(argDevice, result).c_str());
+        }
+
+        // argDevice's friendly name ("Microphone (USB Audio)") as UTF-8; empty when it cannot be read.
+        std::string friendlyName(IMMDevice* argDevice) {
+            std::string            name;
+            ComPtr<IPropertyStore> properties;
+            if (SUCCEEDED(argDevice->OpenPropertyStore(STGM_READ, &properties))) {
+                PROPVARIANT value;
+                PropVariantInit(&value);
+                // Cleared even if the copy throws; clearing a value GetValue left empty is harmless.
+                const std::unique_ptr<PROPVARIANT, decltype(&PropVariantClear)> clear(&value, &PropVariantClear);
+                if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR) {
+                    name = toUtf8(value.pwszVal);
+                }
+            }
+            return name;
+        }
+
+        // Logs which device this take records from and how it was chosen (argRole): its name and
+        // endpoint ID as Windows reports them. Diagnostic only; a property that cannot be read is logged as unknown.
+        void logDevice(IMMDevice* argDevice, const char* argRole) {
+            const auto id = deviceId(argDevice);
+            const auto name = friendlyName(argDevice);
+            spdlog::info("microphone_device role={} name=\"{}\" id={}", argRole, name.empty() ? "unknown" : name, id.empty() ? "unknown" : id);
+        }
+
+        // Finds the device named by argDeviceId for one take: it must exist, be active and be a recording
+        // device. Each refusal is logged with its own step and the requested ID, and argTake.error tells the
+        // player what to change. Returns nothing then; another device is never chosen instead.
+        ComPtr<IMMDevice> findConfiguredDevice(IMMDeviceEnumerator* argDevices, const std::string& argDeviceId, MicrophoneTake& argTake) {
+            const auto refuse = [&argTake, &argDeviceId](const char* argStep, HRESULT argResult, const std::string& argDetail) {
+                spdlog::warn("microphone_failed step={} role={} hresult={:08X} detail={} requested_id=\"{}\"", argStep, ROLE_CONFIGURED,
+                    static_cast<std::uint32_t>(argResult), argDetail, argDeviceId);
+                argTake.error = argResult == E_ACCESSDENIED ? describe(argResult) : CONFIGURED_DEVICE_PROBLEM;
+                return ComPtr<IMMDevice>();
+            };
+
+            // A NUL byte or text that is not UTF-8 is refused without logging the bytes themselves.
+            const bool                  hasNul = argDeviceId.find('\0') != std::string::npos;
+            std::optional<std::wstring> wideId;
+            if (!hasNul) {
+                wideId = toUtf16(argDeviceId);
+            }
+            if (!wideId) {
+                spdlog::warn("microphone_failed step=conversion role={} detail={} requested_bytes={}", ROLE_CONFIGURED, hasNul ? "embedded_nul" : "not_utf8",
+                    argDeviceId.size());
+                argTake.error = CONFIGURED_DEVICE_PROBLEM;
+                return {};
+            }
+            ComPtr<IMMDevice> device;
+            HRESULT           result = argDevices->GetDevice(wideId->c_str(), &device);
+            if (FAILED(result)) {
+                return refuse("get_device", result, "lookup");
+            }
+            // GetDevice also returns disabled, unplugged and playback devices; only an active recording device is used.
+            DWORD state = 0;
+            result = device->GetState(&state);
+            if (FAILED(result) || state != DEVICE_STATE_ACTIVE) {
+                return refuse("device_state", result, std::format("state={}", state));
+            }
+            ComPtr<IMMEndpoint> endpoint;
+            EDataFlow           flow = eAll;
+            result = device.As(&endpoint);
+            if (SUCCEEDED(result)) {
+                result = endpoint->GetDataFlow(&flow);
+            }
+            if (FAILED(result) || flow != eCapture) {
+                return refuse("data_flow", result, std::format("flow={}", static_cast<int>(flow)));
+            }
+            return device;
+        }
     }
 
-    MicrophoneTake Microphone::record(const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength) {
-        // 1. Open the default recording device in shared mode, converted by Windows to 16 kHz mono 16-bit.
+    MicrophoneTake Microphone::record(const std::string& argDeviceId, const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength) {
+        // 1. Open the device named by argDeviceId, or the current default recording device when it is
+        //    empty, in shared mode, converted by Windows to 16 kHz mono 16-bit. Looked up for every take.
         // 2. Every POLL_INTERVAL copy the captured packets, then ask argControl whether to go on.
         // 3. End at FINISH, DISCARD, a device error or argMaxLength. The buffer is reserved once, so a
-        //    take never grows beyond argMaxLength.
+        //    take never grows beyond argMaxLength. A device error (such as the device being unplugged)
+        //    drops everything recorded so far: no part of that take is ever returned.
         MicrophoneTake take;
         const auto     fail = [&take](const char* argStep, HRESULT argResult) {
             spdlog::warn("microphone_failed step={} hresult={:08X}", argStep, static_cast<std::uint32_t>(argResult));
@@ -132,11 +241,18 @@ namespace chim {
             return fail("device_enumerator", result);
         }
         ComPtr<IMMDevice> device;
-        result = devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device);
-        if (FAILED(result)) {
-            return fail("default_device", result);
+        if (argDeviceId.empty()) {
+            result = devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device);
+            if (FAILED(result)) {
+                return fail("default_device", result);
+            }
+        } else {
+            device = findConfiguredDevice(devices.Get(), argDeviceId, take);
+            if (!device) {
+                return take;
+            }
         }
-        logDevice(device.Get());
+        logDevice(device.Get(), argDeviceId.empty() ? ROLE_DEFAULT : ROLE_CONFIGURED);
         ComPtr<IAudioClient> client;
         result = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.GetAddressOf()));
         if (FAILED(result)) {
@@ -182,7 +298,8 @@ namespace chim {
                 UINT32 frames = 0;
                 DWORD  flags = 0;
                 result = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
-                if (FAILED(result)) {
+                // AUDCLNT_S_BUFFER_EMPTY succeeds with no packet to read or release; wait for the next poll.
+                if (FAILED(result) || result == AUDCLNT_S_BUFFER_EMPTY) {
                     break;
                 }
                 const auto bytes = (std::min)(static_cast<std::size_t>(frames) * format.nBlockAlign, maxBytes - samples.size());
@@ -191,12 +308,17 @@ namespace chim {
                 } else {
                     samples.append(reinterpret_cast<const char*>(data), bytes);
                 }
-                capture->ReleaseBuffer(frames);
+                result = capture->ReleaseBuffer(frames);
+                if (FAILED(result)) {
+                    break;
+                }
                 if (samples.size() >= maxBytes) {
                     take.reachedLimit = true;
                     break;
                 }
             }
+            // A lost device (in GetNextPacketSize, GetBuffer or ReleaseBuffer) ends the take here; the
+            // samples already copied are dropped with it.
             if (FAILED(result)) {
                 return fail("capture", result);
             }
@@ -211,6 +333,11 @@ namespace chim {
             finished = control == Control::FINISH;
         }
 
+        // A device lost by the time the stream stops makes the whole take fail, like a loss above.
+        result = stopOnExit.stop();
+        if (FAILED(result)) {
+            return fail("stop", result);
+        }
         take.seconds = static_cast<double>(samples.size()) / format.nAvgBytesPerSec;
         if (take.reachedLimit) {
             return take;
@@ -222,6 +349,107 @@ namespace chim {
         }
         take.wav = wavFile(samples);
         return take;
+    }
+
+    void Microphone::logCaptureDevices(const std::string& argSelectedId) noexcept {
+        // 1. Read the default recording device's ID, then list every active recording device, marking
+        //    the default and the one argSelectedId names (compared exactly, as Windows reports IDs).
+        // 2. End with one summary line. A presence that could not be established is logged as unknown,
+        //    because a failure here says nothing certain about the next take, which opens its own device.
+        const char* role = argSelectedId.empty() ? ROLE_DEFAULT : ROLE_CONFIGURED;
+        const char* defaultPresent = "unknown";
+        const char* selectedPresent = argSelectedId.empty() ? "not_set" : "unknown";
+        long long   count = -1;
+        try {
+            // The COM scope comes first, so every COM object below is released before COM is uninitialised.
+            ComScope com;
+            if (!com.usable()) {
+                spdlog::warn("microphone_devices_failed step=com");
+            } else {
+                std::optional<std::wstring> selected;
+                if (!argSelectedId.empty() && argSelectedId.find('\0') == std::string::npos) {
+                    selected = toUtf16(argSelectedId);
+                }
+                if (!argSelectedId.empty() && !selected) {
+                    selectedPresent = "invalid";
+                }
+
+                ComPtr<IMMDeviceEnumerator> devices;
+                HRESULT                     result = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices));
+                if (FAILED(result)) {
+                    spdlog::warn("microphone_devices_failed step=device_enumerator hresult={:08X}", static_cast<std::uint32_t>(result));
+                } else {
+                    std::wstring      defaultId;
+                    ComPtr<IMMDevice> defaultDevice;
+                    result = devices->GetDefaultAudioEndpoint(eCapture, eConsole, &defaultDevice);
+                    if (SUCCEEDED(result)) {
+                        defaultId = wideDeviceId(defaultDevice.Get(), result);
+                    }
+                    if (SUCCEEDED(result) && !defaultId.empty()) {
+                        defaultPresent = "yes";
+                    } else if (result == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
+                        defaultPresent = "no";
+                    } else {
+                        spdlog::warn("microphone_devices_failed step=default_device hresult={:08X}", static_cast<std::uint32_t>(result));
+                    }
+
+                    ComPtr<IMMDeviceCollection> collection;
+                    UINT                        total = 0;
+                    result = devices->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &collection);
+                    if (SUCCEEDED(result)) {
+                        result = collection->GetCount(&total);
+                    }
+                    if (FAILED(result)) {
+                        spdlog::warn("microphone_devices_failed step=enumerate hresult={:08X}", static_cast<std::uint32_t>(result));
+                    } else {
+                        // A device whose ID cannot be read leaves the selected device's presence unknown, not "no".
+                        bool complete = true;
+                        bool selectedFound = false;
+                        for (UINT index = 0; index < total; ++index) {
+                            ComPtr<IMMDevice> device;
+                            std::wstring      id;
+                            result = collection->Item(index, &device);
+                            if (SUCCEEDED(result)) {
+                                id = wideDeviceId(device.Get(), result);
+                            }
+                            if (FAILED(result) || id.empty()) {
+                                complete = false;
+                                spdlog::warn("microphone_devices_failed step=device index={} hresult={:08X}", index, static_cast<std::uint32_t>(result));
+                                continue;
+                            }
+                            const bool isDefault = !defaultId.empty() && id == defaultId;
+                            const bool isSelected = selected && id == *selected;
+                            selectedFound = selectedFound || isSelected;
+                            const auto name = friendlyName(device.Get());
+                            const auto idText = toUtf8(id.c_str());
+                            spdlog::info("microphone_available index={} default={} selected={} name=\"{}\" id={}", index, isDefault ? "yes" : "no",
+                                isSelected ? "yes" : "no", name.empty() ? "unknown" : name, idText.empty() ? "unknown" : idText);
+                        }
+                        count = total;
+                        if (selected) {
+                            selectedPresent = selectedFound ? "yes" : (complete ? "no" : "unknown");
+                        }
+                    }
+                }
+            }
+        } catch (const std::exception& argError) {
+            // This function is noexcept, so a log that throws here is dropped like the summary below.
+            try {
+                spdlog::warn("microphone_devices_failed step=exception error={}", argError.what());
+            } catch (...) {
+            }
+        } catch (...) {
+            try {
+                spdlog::warn("microphone_devices_failed step=exception error=unknown");
+            } catch (...) {
+            }
+        }
+        try {
+            spdlog::info("microphone_devices role={} count={} default_present={} selected_present={}", role, count < 0 ? "unknown" : std::to_string(count),
+                defaultPresent, selectedPresent);
+        } catch (...) {
+            // Nothing more can be done if the log itself fails; recording does not depend on this line.
+        }
     }
 
     std::string Microphone::wavFile(const std::string& argSamples) {
