@@ -182,6 +182,24 @@ namespace chim {
         recorder.closeDueWindow(epoch, origin, argNow);
     }
 
+    ObservationRecorder::SequenceAllocation ObservationCapture::allocateSnapshotSequence(const ConfirmedLoadOrigin& argOrigin) {
+        // The origin is read again here, so a caller holding an old copy can neither adopt nor block a load
+        // in the recorder. Nothing else is rebound: the one recorder and its sequence stay as they are.
+        const auto current = SaveState::confirmedOrigin(argOrigin.localEpoch);
+        if (!current || *current != argOrigin) {
+            return {ObservationRecorder::RecordResult::STALE_ORIGIN, 0};
+        }
+        // BLOCKED alone does not say why; the recorder's block reason keeps a repeated exhaustion apart
+        // from a repeated contradiction.
+        auto allocation = recorder.allocateSnapshotSequence(argOrigin);
+        if (allocation.result == ObservationRecorder::RecordResult::BLOCKED) {
+            allocation.result = recorder.blockReason() == ObservationRecorder::BlockReason::SEQUENCE_EXHAUSTED
+                                    ? ObservationRecorder::RecordResult::SEQUENCE_EXHAUSTED
+                                    : ObservationRecorder::RecordResult::CONTRADICTORY_ORIGIN;
+        }
+        return allocation;
+    }
+
     std::optional<ConfirmedLoadOrigin> ObservationCapture::currentOrigin(std::uint64_t argOriginEpoch) {
         // Epoch 0 means the load was not ready when the event arrived, so the fact is not part of any
         // confirmed load. A task queued in an earlier game must not touch the recorder at all, not even
