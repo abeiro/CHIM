@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "core/LoadEpoch.h"
+
 #include <nlohmann/json.hpp>
 
 #include <chrono>
@@ -14,18 +16,6 @@
 #include <string>
 
 namespace chim {
-    // The committed load a dialogue line belongs to: the local epoch it was confirmed in and the fence
-    // the server's activation receipt confirmed for it. A plain copy, made on the game thread by
-    // SaveSync::confirmedOrigin(); nothing changes it afterwards, so it may travel with queued work.
-    struct ConfirmedLoadOrigin {
-        std::uint64_t localEpoch = 0;
-        std::string   playthroughId;
-        std::int64_t  loadGeneration = 0;
-        std::string   clientLoadId;
-
-        bool operator==(const ConfirmedLoadOrigin&) const = default;
-    };
-
     // One server answer as SaveSync sees it.
     struct SaveSyncAnswer {
         int            status = 0;
