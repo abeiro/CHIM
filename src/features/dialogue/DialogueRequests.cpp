@@ -228,7 +228,7 @@ namespace chim {
             }
             onRefused(argResponse, listenerName, session);
         };
-        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
+        const bool queued = ApiClient::get().post(scene ? "/api/v1/dialogue/observe" : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (queued) {
