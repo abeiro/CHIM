@@ -35,6 +35,8 @@ namespace chim {
         std::string phonetic;
         // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.
         std::string audioPath;
+        // A reading passage must have played audio to advance its server cursor.
+        bool requireAudio = false;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
         std::string utteranceId;

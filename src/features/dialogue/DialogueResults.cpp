@@ -155,7 +155,7 @@ namespace chim {
                 spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced", argMessageId);
                 return;
             }
-            nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", SaveState::playthroughId()}, {"message_id", argMessageId},
+            nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", SaveState::playthroughId()}, {"session_id", argSessionId}, {"message_id", argMessageId},
                 {"request_id", argRequestId}, {"chain_id", argChainId}, {"status", status}, {"gamets", SaveState::currentGamets()},
                 {"gametm", ContextEvents::currentGametm()}};
             const auto onAnswer = [argMessageId, status](const ApiResponse& argResponse) {
@@ -200,6 +200,7 @@ namespace chim {
         }
         line.listenerId = formId(listenerRid);
         line.audioPath = audioFile(*result);
+        line.requireAudio = result->value("requires_audio", nlohmann::json(false)) == true;
         line.expression = expressionFor(text(speech, "mood"));
         line.requestId = text(argPayload, "origin_request_id");
         line.chainId = text(argPayload, "chain_id");

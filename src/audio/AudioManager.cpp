@@ -222,6 +222,7 @@ namespace chim {
             voice->GetState(&state);
             if (state.BuffersQueued == 0) {
                 elapsed = voiceWav->durationSeconds();
+                completed = voiceId;
                 release();
             } else {
                 elapsed = static_cast<double>(state.SamplesPlayed) / voiceWav->sampleRate();

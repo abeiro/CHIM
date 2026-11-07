@@ -229,6 +229,11 @@ namespace chim {
         const auto  generation = stopGeneration.load();
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
+        if (argLine.requireAudio && !wav) {
+            spdlog::info("speech_line_skipped reason=audio_required utterance_id={}", argLine.utteranceId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         bool        stopped = false;
         {
             std::lock_guard lock(mutex);
@@ -312,7 +317,8 @@ namespace chim {
         auto       lastTick = std::chrono::steady_clock::now();
         double     lineSeconds = 0;
         bool       paused = false;
-        while (!aborted && lineSeconds < speakingSeconds + TRAILING_SECONDS) {
+        const double playbackSeconds = argLine.requireAudio ? duration : speakingSeconds;
+        while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);
             const auto now = std::chrono::steady_clock::now();
             const double step = std::chrono::duration<double>(now - lastTick).count();
@@ -404,7 +410,8 @@ namespace chim {
             player.stop();
         }
         spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
-        report(argLine, aborted ? SpeechOutcome::INTERRUPTED : SpeechOutcome::SPOKEN);
+        const bool audioFailed = argLine.requireAudio && (!lineId || player.completedId() != lineId);
+        report(argLine, aborted ? SpeechOutcome::INTERRUPTED : audioFailed ? SpeechOutcome::SKIPPED : SpeechOutcome::SPOKEN);
     }
 
     bool SpeakerManager::isCurrent(std::uint64_t argOriginEpoch) {
