@@ -21,6 +21,12 @@ namespace chim {
                ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
     }
 
+    void Soulgaze::onMenuOpened() {
+        if (busy.load() && inputBlocked()) {
+            cancel();
+        }
+    }
+
     void Soulgaze::cancel() {
         std::stop_source request{std::nostopstate};
         {

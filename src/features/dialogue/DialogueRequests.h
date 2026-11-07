@@ -68,6 +68,9 @@ namespace chim {
         // given to a different NPC or session.
         static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget);
 
+        // Queues a non-spoken scene observation for the frozen NPC and session.
+        static bool sendScene(const DialogueTarget& argTarget, const std::string& argDescription);
+
         // The player pressed Cancel reply: stops any line being spoken and asks the server to drop every
         // pending reply to the player (POST /api/v1/dialogue/cancel). Game thread.
         static void cancelReplies();

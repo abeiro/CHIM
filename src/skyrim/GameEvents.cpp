@@ -17,6 +17,7 @@
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/vision/Soulgaze.h"
 #include "features/voices/VoiceExport.h"
 #include "skyrim/MissingEvents.h"
 #include "ui/ChatView.h"
@@ -102,15 +103,18 @@ namespace chim {
                 ChatView::init(
                     static_cast<std::uint32_t>(Config::get().chatToggleKey),
                     [](const std::string& argText, std::uint64_t argOriginEpoch) {
+                        Soulgaze::get().cancel();
                         PushToTalk::get().cancel("typed_line");
                         return DialogueRequests::sendPlayerLine(argText, LoadEpoch::sessionOf(argOriginEpoch));
                     },
                     DialogueRequests::describeTarget,
                     []() {
+                        Soulgaze::get().cancel();
                         PushToTalk::get().cancel("player_cancel");
                         DialogueRequests::cancelReplies();
                     },
                     []() {
+                        Soulgaze::get().cancel();
                         PushToTalk::get().cancel("chat_opened");
                         ConnectionNotice::get().checkNow();
                     });
@@ -132,6 +136,7 @@ namespace chim {
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
+                Soulgaze::get().cancel();
                 PushToTalk::get().cancel("load");
                 SpeakerManager::get().stopAll();
                 break;
@@ -141,6 +146,7 @@ namespace chim {
                 SaveState::invalidate("new_game");
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
+                Soulgaze::get().cancel();
                 PushToTalk::get().cancel("new_game");
                 SpeakerManager::get().stopAll();
                 SaveState::onNewGame();
@@ -250,9 +256,23 @@ namespace chim {
                         continue;
                     }
                     if (button->IsDown()) {
+                        Soulgaze::get().cancel();
                         PushToTalk::get().onKeyDown();
                     } else if (button->IsUp()) {
                         PushToTalk::get().onKeyUp();
+                    }
+                }
+            }));
+        }
+
+        const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
+        if (visionKey != 0 && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([visionKey](RE::InputEvent* const& argEvents) {
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == visionKey) {
+                        PushToTalk::get().cancel("soulgaze");
+                        Soulgaze::get().onKeyDown(DialogueRequests::sendScene);
                     }
                 }
             }));
@@ -273,6 +293,7 @@ namespace chim {
                     ConnectionNotice::get().onLoadingFinished();
                 }
                 if (argEvent.opening) {
+                    Soulgaze::get().onMenuOpened();
                     PushToTalk::get().onMenuOpened(argEvent.menuName);
                 }
             }));

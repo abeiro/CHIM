@@ -17,6 +17,7 @@ namespace chim {
         static Soulgaze& get();
         void onKeyDown(Deliver argDeliver);
         void cancel();
+        void onMenuOpened();
 
     private:
         static bool inputBlocked();
