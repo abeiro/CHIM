@@ -5,6 +5,7 @@
 #include "features/vision/WindowCapture.h"
 #include "net/ApiClient.h"
 #include "ui/ChatView.h"
+#include "ui/UtilitiesView.h"
 
 #include <thread>
 
@@ -16,7 +17,7 @@ namespace chim {
 
     bool Soulgaze::inputBlocked() {
         auto* ui = RE::UI::GetSingleton();
-        return !ui || ChatView::isVisible() || ui->GameIsPaused() || ui->IsItemMenuOpen() ||
+        return !ui || ChatView::isVisible() || UtilitiesView::isVisible() || ui->GameIsPaused() || ui->IsItemMenuOpen() ||
                ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::Console::MENU_NAME) ||
                ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
     }

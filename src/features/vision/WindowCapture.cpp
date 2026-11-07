@@ -119,12 +119,21 @@ namespace chim {
                 static_cast<std::uint64_t>(size.Width) * size.Height > MAX_PIXELS) {
                 throw std::runtime_error("capture_size");
             }
+            // Resolve system entry points on demand so a game-local D3D11 proxy cannot own this device.
+            static const auto d3d11 = LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            const auto createDevice = d3d11 ? reinterpret_cast<decltype(&D3D11CreateDevice)>(
+                GetProcAddress(d3d11, "D3D11CreateDevice")) : nullptr;
+            const auto wrapDevice = d3d11 ? reinterpret_cast<decltype(&CreateDirect3D11DeviceFromDXGIDevice)>(
+                GetProcAddress(d3d11, "CreateDirect3D11DeviceFromDXGIDevice")) : nullptr;
+            if (!createDevice || !wrapDevice) {
+                throw std::runtime_error("capture_d3d11_unavailable");
+            }
             winrt::com_ptr<ID3D11Device> device;
             winrt::com_ptr<ID3D11DeviceContext> context;
-            winrt::check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            winrt::check_hresult(createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 nullptr, 0, D3D11_SDK_VERSION, device.put(), nullptr, context.put()));
             winrt::com_ptr<IInspectable> inspectable;
-            winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(), inspectable.put()));
+            winrt::check_hresult(wrapDevice(device.as<IDXGIDevice>().get(), inspectable.put()));
             auto pool = Direct3D11CaptureFramePool::CreateFreeThreaded(inspectable.as<winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice>(),
                 winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, size);
             auto session = pool.CreateCaptureSession(item);
