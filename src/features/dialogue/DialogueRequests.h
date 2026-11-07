@@ -32,6 +32,7 @@ namespace chim {
     class DialogueRequests {
     public:
         static constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
+        static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";
         // Farthest an NPC can be and still answer, in game units (about 15 metres).
         static constexpr float MAX_LISTENER_DISTANCE = 1024.0f;
         // routing.source: names this routing rule for the server's records.

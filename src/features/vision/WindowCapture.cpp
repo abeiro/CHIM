@@ -77,8 +77,16 @@ namespace chim {
             winrt::check_hresult(factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, encoder.put()));
             winrt::check_hresult(encoder->Initialize(stream.get(), WICBitmapEncoderNoCache));
             winrt::com_ptr<IWICBitmapFrameEncode> frame;
-            winrt::check_hresult(encoder->CreateNewFrame(frame.put(), nullptr));
-            winrt::check_hresult(frame->Initialize(nullptr));
+            winrt::com_ptr<IPropertyBag2> options;
+            winrt::check_hresult(encoder->CreateNewFrame(frame.put(), options.put()));
+            PROPBAG2 qualityProperty{};
+            wchar_t qualityName[] = L"ImageQuality";
+            qualityProperty.pstrName = qualityName;
+            VARIANT quality{};
+            quality.vt = VT_R4;
+            quality.fltVal = 0.78f;
+            winrt::check_hresult(options->Write(1, &qualityProperty, &quality));
+            winrt::check_hresult(frame->Initialize(options.get()));
             winrt::check_hresult(frame->WriteSource(converter.get(), nullptr));
             winrt::check_hresult(frame->Commit());
             winrt::check_hresult(encoder->Commit());
@@ -120,7 +128,15 @@ namespace chim {
                 throw std::runtime_error("capture_size");
             }
             // Resolve system entry points on demand so a game-local D3D11 proxy cannot own this device.
-            static const auto d3d11 = LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            static const auto d3d11 = []() -> HMODULE {
+                wchar_t directory[MAX_PATH]{};
+                const auto length = GetSystemDirectoryW(directory, static_cast<UINT>(std::size(directory)));
+                if (!length || length >= std::size(directory)) {
+                    return nullptr;
+                }
+                const auto path = std::wstring(directory, length) + L"\\d3d11.dll";
+                return LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            }();
             const auto createDevice = d3d11 ? reinterpret_cast<decltype(&D3D11CreateDevice)>(
                 GetProcAddress(d3d11, "D3D11CreateDevice")) : nullptr;
             const auto wrapDevice = d3d11 ? reinterpret_cast<decltype(&CreateDirect3D11DeviceFromDXGIDevice)>(
