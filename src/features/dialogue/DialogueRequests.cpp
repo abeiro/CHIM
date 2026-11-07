@@ -160,6 +160,12 @@ namespace chim {
         return true;
     }
 
+    bool DialogueRequests::sendScene(const DialogueTarget& argTarget, const std::string& argDescription) {
+        auto* listener = RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId);
+        return LoadEpoch::matches(argTarget.session) && canListen(listener) && distanceToPlayer(listener) <= MAX_LISTENER_DISTANCE &&
+               sendTo(listener, argTarget.reason, argDescription, "soulgaze", argTarget.session);
+    }
+
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
         const LoadSession& argSession) {
         // The request is queued after the npc.add for the listener, so the server knows them both.
@@ -184,6 +190,11 @@ namespace chim {
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(argListener->GetFormID())}, {"listener_name", listenerName},
                     {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
             {"listener_inventory", listenerInventory(argListener)}};
+        const bool scene = std::string_view(argInputMode) == "soulgaze";
+        if (scene) {
+            body["dialogue"].erase("text");
+            body["dialogue"]["observation"] = argText;
+        }
         if (auto condition = conditionSnapshot(player, argListener, argSession, gamets, gametm); !condition.is_null()) {
             body["condition_snapshot"] = std::move(condition);
         }
@@ -217,12 +228,14 @@ namespace chim {
             }
             onRefused(argResponse, listenerName, session);
         };
-        const bool queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
+        const bool queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (queued) {
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={} session_id={}", argListener->GetFormID(), chainId, argSession.sessionId);
-            ChatView::addLine(playerName, argText, "player");
+            if (!scene) {
+                ChatView::addLine(playerName, argText, "player");
+            }
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
             tellPlayer("The server queue is full; try again.");

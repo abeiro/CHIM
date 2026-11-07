@@ -32,6 +32,7 @@ namespace chim {
     class DialogueRequests {
     public:
         static constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
+        static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";
         // Farthest an NPC can be and still answer, in game units (about 15 metres).
         static constexpr float MAX_LISTENER_DISTANCE = 1024.0f;
         // routing.source: names this routing rule for the server's records.
@@ -67,6 +68,9 @@ namespace chim {
         // sending nothing, when another load began or that NPC can no longer listen: the line is never
         // given to a different NPC or session.
         static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget);
+
+        // Queues a non-spoken scene observation for the frozen NPC and session.
+        static bool sendScene(const DialogueTarget& argTarget, const std::string& argDescription);
 
         // The player pressed Cancel reply: stops any line being spoken and asks the server to drop every
         // pending reply to the player (POST /api/v1/dialogue/cancel). Game thread.

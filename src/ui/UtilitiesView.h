@@ -40,6 +40,9 @@ namespace chim {
         // Called once at kDataLoaded. argOnOpen runs each time the window opens, to refresh what it shows.
         static void init(std::uint32_t argToggleKey, ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen);
 
+        // Game-thread visibility check used by window capture.
+        static bool isVisible() { return isOpen; }
+
         // Shows the voice export progress. Kept by the page while the window is hidden.
         static void setVoiceExport(const VoiceExportState& argState);
 
