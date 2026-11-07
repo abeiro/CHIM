@@ -69,6 +69,13 @@ namespace chim {
         // which the server turns into context events.
         static nlohmann::json party();
 
+        // Queues an event whose audience the caller captured earlier: argCharacters as [{rid, role}] and
+        // argParty as party() returned it then, with the ready epoch and gametm of that moment. Used
+        // when an observation spans a while, such as an item exchange, so its audience stays the one
+        // it began with. Same readiness rules as send(); game thread, because gamets is read here.
+        static void sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
+            std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId = {});
+
     private:
 
         // The body of send, with the epoch and gametm the caller captured. argOriginEpoch is never read

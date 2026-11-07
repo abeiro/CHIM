@@ -9,6 +9,7 @@
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
+#include "features/context/ItemEvents.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
@@ -284,6 +285,9 @@ namespace chim {
         // also end a push-to-talk take. The UI sends this on the main thread.
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
+                // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
+                // ItemEvents allows for.
+                ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     ContextEvents::onDialogueMenuOpened();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
@@ -363,6 +367,11 @@ namespace chim {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
         }
 
-        spdlog::info("script_events_registered count=18");
+        // Items moved between containers; ItemEvents keeps only those of a followed exchange.
+        listen<RE::TESContainerChangedEvent>([](const RE::TESContainerChangedEvent& argEvent) { ItemEvents::get().onContainerChanged(argEvent); });
+        // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
+        listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) { ItemEvents::get().onEquip(argEvent); });
+
+        spdlog::info("script_events_registered count=20");
     }
 }

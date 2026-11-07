@@ -19,6 +19,31 @@ a server change except group 3.
 | `ambient_dialogue` | `TESTopicInfoEvent` + `SubtitleManager` |
 | `menu_dialogue` | `TESTopicInfoEvent` + `MenuTopicManager` |
 | `npc.action` / `player.action`: `draw_weapon`, `sheathe_weapon` | SKSE `ActionEvent` |
+| `npc.action`: `items_transferred`, `equipment_changed` (follower exchange, player InventoryMenu) | `ContainerMenu` patches + `TESContainerChangedEvent` + `TESEquipEvent` (features/context/ItemEvents) |
+
+Follower exchange facts (ItemEvents, ContainerMenuPatch) follow only a ContainerMenu in NPC mode whose
+partner is a loaded, living player teammate, and only on SkyrimSE 1.6.1170.0 after exact byte checks;
+anything else sends nothing. The partner is checked again at every transfer and at the close. Each give
+and take run is its own fact, in order and never netted (two potions given and one taken back are two
+facts). Worn equipment of the player and the follower is compared between the first transfer and the
+close, and an actor's change is sent only when the equip events that arrived inside the exchange's own
+transfer calls explain exactly that difference; otherwise that actor's equipment is dropped and the
+transfers are still sent. The follower re-equipping inside the transfer call was observed in one native
+run (r5), not proven for every case. All facts are queued when the menu closes, on the game thread,
+before any later dialogue request, with the party captured at the first transfer. At most 8 facts per
+exchange, transfers first: transfers can use all 8 and leave no room for equipment, and once the limit is
+reached every later transfer is dropped too (one warning).
+
+The player's InventoryMenu opens off the game thread, so nothing is read then. Its window only collects
+the player's equip events, which must arrive on the game thread in the same load, name no single
+instance and alternate per item. At the close (game thread) the worn set is read once, and each item
+whose events end opposite to how they began is sent when the worn set confirms it; equip then undo is
+left out, and any mismatch drops the whole window. Its party is read at the close.
+
+Not covered: equipment changed in an exchange before its first transfer or in an exchange without a
+transfer, changes after a menu closed, hotkey or Favorites equipment, an InventoryMenu change without an
+equip event, a second worn copy of the same item (which drops that actor's equipment), gift, barter,
+pickpocket and loot menus.
 
 ## Group 1: easy, no server change
 
@@ -45,9 +70,9 @@ and the player, like the weapon events.
 
 | Action | Old type | Game source | Why it needs care |
 |---|---|---|---|
-| `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Very frequent (looting, crafting, trading). Proposal: only transfers between the player and a managed NPC, grouped per second. The old code used a corrected struct (`TESContainerChangedEventEx`); the layout must be checked first. |
+| `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). Other NPCs, gift, barter and theft remain open. |
 | `use_object`, `mount`, `dismount` | `infoaction` | `TESActivateEvent` | Fires for every door, plant and chest. Proposal: player only, and only some object types (horses, crafting stations, shrines). |
-| `equip` | `book`, `shout` | `TESEquipEvent` | Noisy (outfits on load). Proposal: player only, weapons and spells. |
+| `equip` | `book`, `shout` | `TESEquipEvent` | Noisy (outfits on load). Worn changes in the player's InventoryMenu and in follower exchanges are now sent as `equipment_changed` (see above). Hotkeys, Favorites and spells remain open. |
 | `hit` | (none sent) | `TESHitEvent` | Many per second in combat. Proposal: skip, combat start/end and deaths say enough. |
 
 ## Group 3: needs the server

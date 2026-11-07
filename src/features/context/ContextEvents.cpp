@@ -227,12 +227,8 @@ namespace chim {
 
     void ContextEvents::sendFrom(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
         const std::string& argChainId, std::uint64_t argOriginEpoch, std::int64_t argGametm) {
-        // The server refuses events for a playthrough it does not follow (409), so nothing is sent
-        // while a save is still loading or the caller's epoch is no longer ready. That epoch is never
-        // replaced, so a later revoke still withdraws the queued event, and the answer is used only
-        // while the same load is played.
-        const auto originEpoch = argOriginEpoch;
-        if (!LoadEpoch::isReady(originEpoch) || SaveState::playthroughId().empty()) {
+        // The audience is read now, at the moment of the event.
+        if (!LoadEpoch::isReady(argOriginEpoch) || SaveState::playthroughId().empty()) {
             return;
         }
         auto characters = nlohmann::json::array();
@@ -241,9 +237,22 @@ namespace chim {
                 characters.push_back({{"rid", ReferenceResolver::toRid(character.actor->GetFormID())}, {"role", character.role}});
             }
         }
+        sendCaptured(argEventType, std::move(characters), party(), std::move(argPayload), argOriginEpoch, argGametm, argChainId);
+    }
+
+    void ContextEvents::sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
+        std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId) {
+        // The server refuses events for a playthrough it does not follow (409), so nothing is sent
+        // while a save is still loading or the caller's epoch is no longer ready. That epoch is never
+        // replaced, so a later revoke still withdraws the queued event, and the answer is used only
+        // while the same load is played.
+        const auto originEpoch = argOriginEpoch;
+        if (!LoadEpoch::isReady(originEpoch) || SaveState::playthroughId().empty()) {
+            return;
+        }
         nlohmann::json body = {{"type", "context.event"}, {"playthrough_id", SaveState::playthroughId()}, {"event_type", argEventType},
-            {"gamets", SaveState::currentGamets()}, {"gametm", argGametm}, {"characters_present", std::move(characters)},
-            {"party", party()}, {"payload", std::move(argPayload)}};
+            {"gamets", SaveState::currentGamets()}, {"gametm", argGametm}, {"characters_present", std::move(argCharacters)},
+            {"party", std::move(argParty)}, {"payload", std::move(argPayload)}};
         if (!argChainId.empty()) {
             body["chain_id"] = argChainId;
         }

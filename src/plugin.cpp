@@ -6,6 +6,7 @@
 #include "core/Config.h"
 #include "core/Log.h"
 #include "features/connection/ConnectionNotice.h"
+#include "features/context/ItemEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/rpc/InventoryRpc.h"
 #include "features/saves/SaveState.h"
@@ -37,6 +38,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     }
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
+    // The ContainerMenu patches are written while no game thread runs game code yet.
+    chim::ItemEvents::get().install();
     chim::GameEvents::start();
     // Loaded NPCs wait for a settled name and [Npcs] AddDistance; registered ones are checked for renames.
     chim::NpcRegistration::startPeriodicCheck();
