@@ -121,6 +121,8 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
+		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
+		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
@@ -132,7 +134,8 @@ add_commonlibsse_plugin(
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
 target_include_directories(chim PRIVATE src)
-target_link_libraries(chim PRIVATE chim_net chim_audio)
+target_link_libraries(chim PRIVATE chim_net chim_audio d3d11 runtimeobject windowsapp windowscodecs ole32)
+set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
 

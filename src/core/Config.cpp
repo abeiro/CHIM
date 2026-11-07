@@ -81,6 +81,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
             } else if (section == "utilities" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
+            } else if (section == "soulgaze" && key == "key") {
+                number(key, value, 0.0f, 255.0f, config.soulgazeKey);
             } else if (section == "voice" && key == "pushtotalkkey") {
                 number(key, value, 0.0f, 255.0f, config.voice.pushToTalkKey);
             } else if (section == "voice" && key == "maxseconds") {
@@ -103,6 +105,14 @@ namespace chim {
         if (talkKey != 0.0f && (talkKey == config.chatToggleKey || talkKey == config.utilitiesToggleKey || talkKey == config.npcActivateKey)) {
             spdlog::error("config_ignored key=pushtotalkkey value={} reason=same_as_chat_utilities_or_activate_key", talkKey);
             config.voice.pushToTalkKey = 0.0f;
+        }
+        const auto visionKey = static_cast<std::uint32_t>(config.soulgazeKey);
+        if (visionKey != 0 && (visionKey == static_cast<std::uint32_t>(config.chatToggleKey) ||
+                visionKey == static_cast<std::uint32_t>(config.utilitiesToggleKey) ||
+                visionKey == static_cast<std::uint32_t>(config.npcActivateKey) ||
+                visionKey == static_cast<std::uint32_t>(config.voice.pushToTalkKey))) {
+            spdlog::warn("config_ignored key=soulgaze.key reason=key_conflict");
+            config.soulgazeKey = 0.0f;
         }
         spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={}",
