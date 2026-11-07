@@ -6,7 +6,10 @@
 #include "features/rpc/RpcDispatcher.h"
 
 #include <algorithm>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace chim {
     namespace {

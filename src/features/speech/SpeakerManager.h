@@ -84,6 +84,9 @@ namespace chim {
         // Drops every queued line and ends the one being spoken (any thread).
         void stopAll();
 
+        // A new player turn withdraws passages of the previous chain, including ones still downloading.
+        void setReadingChain(const std::string& argChain);
+
         // Push-to-talk: keeps every voice line silent while argTakeId records and is transcribed.
         // Queued lines and lines offered during the hold are reported SKIPPED, never replayed later.
         // Waits until the line being spoken has ended and the audio thread has carried out the stop,
@@ -165,6 +168,9 @@ namespace chim {
         bool                    running = false;
         // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.
         std::atomic<std::uint64_t> stopGeneration{0};
+        // The chain is read under mutex. The epoch also fences a passage already on the worker.
+        std::string readingChain;
+        std::atomic<std::uint64_t> readingEpoch{0};
         // Under mutex: true from the moment a line may make sound until it has ended, signalled on quiet.
         bool                    speaking = false;
         std::condition_variable quiet;

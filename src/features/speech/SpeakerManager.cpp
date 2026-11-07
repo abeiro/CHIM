@@ -141,6 +141,12 @@ namespace chim {
         AudioManager::get().stop();
     }
 
+    void SpeakerManager::setReadingChain(const std::string& argChain) {
+        std::lock_guard lock(mutex);
+        readingChain = argChain;
+        ++readingEpoch;
+    }
+
     bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout) {
         // 1. Take the hold: later lines are refused, queued ones skipped, the line being spoken stopped.
         // 2. Wait, on the calling worker only, for that line to end; the speaker's worker may be in a
@@ -227,6 +233,22 @@ namespace chim {
         // A stop or microphone hold is checked before the begin task, before BFA and play, and on every
         // tick, so a line downloaded across a stop never makes a sound.
         const auto  generation = stopGeneration.load();
+        std::uint64_t readingOrigin = 0;
+        if (argLine.requireAudio) {
+            bool current = false;
+            {
+                std::lock_guard lock(mutex);
+                current = !readingChain.empty() && argLine.chainId == readingChain;
+                readingOrigin = readingEpoch.load();
+            }
+            if (!current) {
+                report(argLine, SpeechOutcome::SKIPPED);
+                return;
+            }
+        }
+        const auto stoppedByInput = [&]() {
+            return stopGeneration.load() != generation || (argLine.requireAudio && readingEpoch.load() != readingOrigin);
+        };
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
         if (argLine.requireAudio && !wav) {
@@ -237,7 +259,7 @@ namespace chim {
         bool        stopped = false;
         {
             std::lock_guard lock(mutex);
-            stopped = stopGeneration.load() != generation || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
+            stopped = stoppedByInput() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
             speaking = !stopped;
         }
         if (stopped) {
@@ -288,7 +310,7 @@ namespace chim {
                  profile, Config::get().lipSync.intensity);
 
         auto&      player = AudioManager::get();
-        bool       aborted = stopGeneration.load() != generation;
+        bool       aborted = stoppedByInput();
         // Better Facial Animations, when enabled and installed (flat Skyrim only), gets a copy of the WAV
         // before playback. Our own lip sync keeps writing until BFA reports it is animating, and takes
         // over again if BFA stops early. The FacialLine is only touched in game-thread tasks.
@@ -306,7 +328,7 @@ namespace chim {
             });
         }
 
-        aborted = aborted || stopGeneration.load() != generation;
+        aborted = aborted || stoppedByInput();
         const auto lineId = wav && !aborted ? player.play(wav, volume) : 0;
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration);
@@ -331,7 +353,7 @@ namespace chim {
                 snapshot = state->snapshot;
                 hasSnapshot = state->hasSnapshot;
             }
-            if (stopGeneration.load() != generation || (hasSnapshot && snapshot.speakerGone)) {
+            if (stoppedByInput() || (hasSnapshot && snapshot.speakerGone)) {
                 aborted = true;
                 break;
             }
