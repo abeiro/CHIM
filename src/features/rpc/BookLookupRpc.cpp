@@ -1,3 +1,4 @@
+// Resolves an already-held book and copies its text for the server on the game thread.
 #include "features/rpc/BookLookupRpc.h"
 
 #include "core/LoadEpoch.h"
@@ -127,6 +128,7 @@ namespace chim {
         }
     }
 
+    // Installs the lookup before the socket begins dispatching game calls.
     void BookLookupRpc::install() {
         RpcDispatcher::get().add("book.lookup", RpcDispatcher::Thread::Game, lookup);
     }

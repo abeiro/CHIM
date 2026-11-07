@@ -141,6 +141,7 @@ namespace chim {
         AudioManager::get().stop();
     }
 
+    // Withdraws queued or active book speech without stopping unrelated dialogue.
     void SpeakerManager::setReadingChain(const std::string& argChain) {
         std::lock_guard lock(mutex);
         readingChain = argChain;
@@ -367,7 +368,8 @@ namespace chim {
             VisemeFrame frame;
             if (!paused) {
                 lineSeconds += step;
-                if (lineId && player.playingId() != lineId && lineSeconds > TRAILING_SECONDS) {
+                const bool applied = !argLine.requireAudio || player.appliedId() >= lineId;
+                if (lineId && applied && player.playingId() != lineId && lineSeconds > TRAILING_SECONDS) {
                     break;
                 }
                 // After the lead-in the voice follows the speaker; until then it stays where it started.
@@ -428,7 +430,8 @@ namespace chim {
                 clearSpeaker(speakerId, moveMouth);
             }
         });
-        if (lineId && player.playingId() == lineId) {
+        // A cancelled reading may still be waiting for its voice to start.
+        if (lineId && ((argLine.requireAudio && player.appliedId() < lineId) || player.playingId() == lineId)) {
             player.stop();
         }
         spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
