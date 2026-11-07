@@ -238,6 +238,7 @@ namespace chim {
             }
             onRefused(argResponse, listenerName, session);
         };
+        SpeakerManager::get().setReadingChain(chainId);
         const bool queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
@@ -309,8 +310,13 @@ namespace chim {
         // Queued behind earlier requests and ahead of later fetches, so once it is answered no fetch
         // can return a reply it cancelled. A full queue or failed answer leaves the fence up.
         // argOriginEpoch is the non-zero epoch the caller checked, so a newer load withdraws it.
-        nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
-            {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        if (!session) {
+            return;
+        }
+        SpeakerManager::get().setReadingChain({});
+        nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
+            {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
         const auto onAnswer = [argReason, argTicket](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {
                 DialogueResults::releaseOlderReplies(argTicket);

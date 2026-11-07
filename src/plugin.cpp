@@ -9,6 +9,7 @@
 #include "features/context/ItemEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/rpc/InventoryRpc.h"
+#include "features/rpc/BookLookupRpc.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
@@ -47,6 +48,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::Papyrus::install();
     // Game call methods are registered before the socket starts, so the first call already finds them.
     chim::InventoryRpc::install();
+    chim::BookLookupRpc::install();
     // Without the socket the plugin still loads; it only stops receiving server messages.
     // AI voice lines: AudioManager (its own thread, XAudio2) and the SpeakerManager worker.
     chim::SpeakerManager::get().start();

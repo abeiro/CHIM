@@ -141,6 +141,13 @@ namespace chim {
         AudioManager::get().stop();
     }
 
+    // Withdraws queued or active book speech without stopping unrelated dialogue.
+    void SpeakerManager::setReadingChain(const std::string& argChain) {
+        std::lock_guard lock(mutex);
+        readingChain = argChain;
+        ++readingEpoch;
+    }
+
     bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout) {
         // 1. Take the hold: later lines are refused, queued ones skipped, the line being spoken stopped.
         // 2. Wait, on the calling worker only, for that line to end; the speaker's worker may be in a
@@ -227,12 +234,33 @@ namespace chim {
         // A stop or microphone hold is checked before the begin task, before BFA and play, and on every
         // tick, so a line downloaded across a stop never makes a sound.
         const auto  generation = stopGeneration.load();
+        std::uint64_t readingOrigin = 0;
+        if (argLine.requireAudio) {
+            bool current = false;
+            {
+                std::lock_guard lock(mutex);
+                current = !readingChain.empty() && argLine.chainId == readingChain;
+                readingOrigin = readingEpoch.load();
+            }
+            if (!current) {
+                report(argLine, SpeechOutcome::SKIPPED);
+                return;
+            }
+        }
+        const auto stoppedByInput = [&]() {
+            return stopGeneration.load() != generation || (argLine.requireAudio && readingEpoch.load() != readingOrigin);
+        };
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
+        if (argLine.requireAudio && !wav) {
+            spdlog::info("speech_line_skipped reason=audio_required utterance_id={}", argLine.utteranceId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         bool        stopped = false;
         {
             std::lock_guard lock(mutex);
-            stopped = stopGeneration.load() != generation || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
+            stopped = stoppedByInput() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
             speaking = !stopped;
         }
         if (stopped) {
@@ -243,7 +271,11 @@ namespace chim {
         SpeakingScope speakingScope(mutex, speaking, quiet);
         // The task gets its own copy of the line and result, because it may run after a timeout.
         auto began = std::make_shared<std::atomic<bool>>(false);
-        if (!runOnGameThread([began, line = argLine]() { *began = beginOnGameThread(line); })) {
+        if (!runOnGameThread([began, line = argLine, readingOrigin]() {
+                if (!line.requireAudio || get().readingEpoch.load() == readingOrigin) {
+                    *began = beginOnGameThread(line);
+                }
+            })) {
             // The begin task may still run late. Game-thread tasks run in the order they were queued,
             // so this cleanup runs right after it and before any later line's begin: a subtitle it
             // showed for this abandoned line is taken off again, and nothing of a newer line is touched.
@@ -283,7 +315,7 @@ namespace chim {
                  profile, Config::get().lipSync.intensity);
 
         auto&      player = AudioManager::get();
-        bool       aborted = stopGeneration.load() != generation;
+        bool       aborted = stoppedByInput();
         // Better Facial Animations, when enabled and installed (flat Skyrim only), gets a copy of the WAV
         // before playback. Our own lip sync keeps writing until BFA reports it is animating, and takes
         // over again if BFA stops early. The FacialLine is only touched in game-thread tasks.
@@ -301,7 +333,7 @@ namespace chim {
             });
         }
 
-        aborted = aborted || stopGeneration.load() != generation;
+        aborted = aborted || stoppedByInput();
         const auto lineId = wav && !aborted ? player.play(wav, volume) : 0;
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration);
@@ -312,7 +344,8 @@ namespace chim {
         auto       lastTick = std::chrono::steady_clock::now();
         double     lineSeconds = 0;
         bool       paused = false;
-        while (!aborted && lineSeconds < speakingSeconds + TRAILING_SECONDS) {
+        const double playbackSeconds = argLine.requireAudio ? duration : speakingSeconds;
+        while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);
             const auto now = std::chrono::steady_clock::now();
             const double step = std::chrono::duration<double>(now - lastTick).count();
@@ -325,7 +358,7 @@ namespace chim {
                 snapshot = state->snapshot;
                 hasSnapshot = state->hasSnapshot;
             }
-            if (stopGeneration.load() != generation || (hasSnapshot && snapshot.speakerGone)) {
+            if (stoppedByInput() || (hasSnapshot && snapshot.speakerGone)) {
                 aborted = true;
                 break;
             }
@@ -339,7 +372,8 @@ namespace chim {
             VisemeFrame frame;
             if (!paused) {
                 lineSeconds += step;
-                if (lineId && player.playingId() != lineId && lineSeconds > TRAILING_SECONDS) {
+                const bool applied = !argLine.requireAudio || player.appliedId() >= lineId;
+                if (lineId && applied && player.playingId() != lineId && lineSeconds > TRAILING_SECONDS) {
                     break;
                 }
                 // After the lead-in the voice follows the speaker; until then it stays where it started.
@@ -387,6 +421,10 @@ namespace chim {
             }
         }
 
+        // Withdraw book audio before a game-thread cleanup can wait on a busy frame.
+        if (argLine.requireAudio && lineId && (player.appliedId() < lineId || player.playingId() == lineId)) {
+            player.stop();
+        }
         // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
         const auto speakerId = argLine.speakerId;
         runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch]() {
@@ -400,11 +438,12 @@ namespace chim {
                 clearSpeaker(speakerId, moveMouth);
             }
         });
-        if (lineId && player.playingId() == lineId) {
+        if (!argLine.requireAudio && lineId && player.playingId() == lineId) {
             player.stop();
         }
         spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
-        report(argLine, aborted ? SpeechOutcome::INTERRUPTED : SpeechOutcome::SPOKEN);
+        const bool audioFailed = argLine.requireAudio && (!lineId || player.completedId() != lineId);
+        report(argLine, aborted ? SpeechOutcome::INTERRUPTED : audioFailed ? SpeechOutcome::SKIPPED : SpeechOutcome::SPOKEN);
     }
 
     bool SpeakerManager::isCurrent(std::uint64_t argOriginEpoch) {

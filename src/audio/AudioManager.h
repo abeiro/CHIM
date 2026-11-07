@@ -66,6 +66,9 @@ namespace chim {
         // ID of the line the audio thread is playing, or 0 once it has finished or failed.
         std::uint64_t playingId() const { return playing.load(); }
 
+        // Last line whose entire audio buffer was consumed, never a failed or cancelled line.
+        std::uint64_t completedId() const { return completed.load(); }
+
         // Seconds of the current line played so far, refreshed every AUDIO_TICK.
         double elapsedSeconds() const { return elapsed.load(); }
 
@@ -97,6 +100,7 @@ namespace chim {
         bool                    started = false;
         float                   distanceScaler = 2.0f;
         std::atomic<std::uint64_t> playing{0};
+        std::atomic<std::uint64_t> completed{0};
         std::atomic<std::uint64_t> applied{0};
         std::atomic<double>        elapsed{0.0};
     };
