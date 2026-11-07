@@ -16,6 +16,7 @@
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
+#include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
@@ -171,15 +172,21 @@ namespace chim {
         // Every player line starts a new chain: the NPC replies, and later rechat lines between NPCs
         // (player -> NPC1 -> NPC2 -> NPC1...), share it.
         const auto chainId = Uuid::random();
+        // Read once, so the condition snapshot carries exactly the request's game times.
+        const auto gamets = SaveState::currentGamets();
+        const auto gametm = ContextEvents::currentGametm();
 
         nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
-            {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
+            {"gamets", gamets}, {"gametm", gametm},
             {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround()},
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(argListener->GetFormID())}, {"listener_name", listenerName},
                     {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
             {"listener_inventory", listenerInventory(argListener)}};
+        if (auto condition = conditionSnapshot(player, argListener, argSession, gamets, gametm); !condition.is_null()) {
+            body["condition_snapshot"] = std::move(condition);
+        }
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             if (const auto target = pick->target.get()) {
                 const auto* base = target->GetBaseObject();
@@ -422,5 +429,48 @@ namespace chim {
         spdlog::info("dialogue_inventory_attached listener={:08X} items={} read={} truncated={} gold_known={} bytes={}", argListener->GetFormID(),
             items.size(), snapshot.items.size(), truncated, goldKnown, compactSize(inventory));
         return inventory;
+    }
+
+    nlohmann::json DialogueRequests::conditionSnapshot(RE::Actor* argPlayer, RE::Actor* argListener, const LoadSession& argSession,
+        std::int64_t argGamets, std::int64_t argGametm) {
+        // One read per player line, meant for the game thread. ActorCondition reads nothing off the main
+        // thread or from an actor that is gone, so such an actor, and any value it could not trust, is
+        // left out: the server treats a missing value as unknown, never as healthy or empty.
+        const auto actorJson = [](RE::Actor* argActor, bool argWithMagicka) {
+            const auto     reading = ActorCondition::read(argActor, argWithMagicka);
+            nlohmann::json entry = nlohmann::json::object();
+            const auto     put = [&entry](const char* argName, const std::optional<ConditionValue>& argValue) {
+                if (argValue) {
+                    entry[argName] = {{"current", argValue->current}, {"max", argValue->maximum}};
+                }
+            };
+            put("health", reading.health);
+            put("stamina", reading.stamina);
+            put("magicka", reading.magicka);
+            if (!entry.empty()) {
+                entry["owner_rid"] = ReferenceResolver::toRid(argActor->GetFormID());
+            }
+            return entry;
+        };
+
+        auto player = actorJson(argPlayer, false);
+        auto listener = actorJson(argListener, true);
+        if (player.empty() && listener.empty()) {
+            return nullptr;
+        }
+        nlohmann::json snapshot = {{"session_id", argSession.sessionId}, {"gamets", argGamets}, {"gametm", argGametm}};
+        if (!player.empty()) {
+            snapshot["player"] = std::move(player);
+        }
+        if (!listener.empty()) {
+            snapshot["listener"] = std::move(listener);
+        }
+        // Five finite floats, two rids, a UUID and two times stay far below the limit; the check only
+        // keeps a request the server would refuse from being sent if that ever changes.
+        if (compactSize(snapshot) > CONDITION_JSON_BYTES) {
+            spdlog::warn("dialogue_condition_dropped reason=too_large bytes={}", compactSize(snapshot));
+            return nullptr;
+        }
+        return snapshot;
     }
 }
