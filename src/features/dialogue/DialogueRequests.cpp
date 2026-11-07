@@ -204,6 +204,16 @@ namespace chim {
                 body["crosshair_target"] = {{"rid", ReferenceResolver::toRid(target->GetFormID())}, {"name", Text::from(target->GetDisplayFullName())},
                     {"form_type", base ? std::string(RE::FormTypeToString(base->GetFormType())) : std::string()},
                     {"distance", player->GetPosition().GetDistance(target->GetPosition())}};
+                // Capture the base and its loaded owner together on the game thread. The server checks
+                // the owner against its manifest before using the base to find a description.
+                if (base) {
+                    const auto baseFormId = base->GetFormID();
+                    const auto basePlugin = ReferenceResolver::owningPlugin(baseFormId);
+                    if (baseFormId != 0 && !basePlugin.empty()) {
+                        body["crosshair_target"]["base_rid"] = ReferenceResolver::toRid(baseFormId);
+                        body["crosshair_target"]["base_plugin"] = basePlugin;
+                    }
+                }
             }
         }
 
