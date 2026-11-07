@@ -271,7 +271,11 @@ namespace chim {
         SpeakingScope speakingScope(mutex, speaking, quiet);
         // The task gets its own copy of the line and result, because it may run after a timeout.
         auto began = std::make_shared<std::atomic<bool>>(false);
-        if (!runOnGameThread([began, line = argLine]() { *began = beginOnGameThread(line); })) {
+        if (!runOnGameThread([began, line = argLine, readingOrigin]() {
+                if (!line.requireAudio || get().readingEpoch.load() == readingOrigin) {
+                    *began = beginOnGameThread(line);
+                }
+            })) {
             // The begin task may still run late. Game-thread tasks run in the order they were queued,
             // so this cleanup runs right after it and before any later line's begin: a subtitle it
             // showed for this abandoned line is taken off again, and nothing of a newer line is touched.
@@ -417,6 +421,10 @@ namespace chim {
             }
         }
 
+        // Withdraw book audio before a game-thread cleanup can wait on a busy frame.
+        if (argLine.requireAudio && lineId && (player.appliedId() < lineId || player.playingId() == lineId)) {
+            player.stop();
+        }
         // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
         const auto speakerId = argLine.speakerId;
         runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch]() {
@@ -430,8 +438,7 @@ namespace chim {
                 clearSpeaker(speakerId, moveMouth);
             }
         });
-        // A cancelled reading may still be waiting for its voice to start.
-        if (lineId && ((argLine.requireAudio && player.appliedId() < lineId) || player.playingId() == lineId)) {
+        if (!argLine.requireAudio && lineId && player.playingId() == lineId) {
             player.stop();
         }
         spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
