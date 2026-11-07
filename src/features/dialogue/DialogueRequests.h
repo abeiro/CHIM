@@ -45,6 +45,8 @@ namespace chim {
         static constexpr std::size_t INVENTORY_ITEM_LIMIT = 64;
         static constexpr std::size_t INVENTORY_NAME_BYTES = 160;
         static constexpr std::size_t INVENTORY_JSON_BYTES = 16384;
+        // condition_snapshot limit, the same one the server checks, in bytes of compact JSON.
+        static constexpr std::size_t CONDITION_JSON_BYTES = 1024;
 
         // Sends argText as said by the player to the NPC under the crosshair, or else the nearest NPC,
         // in argSession: LoadEpoch::sessionOf() the epoch captured when the line was typed. When nobody
@@ -112,5 +114,12 @@ namespace chim {
         // owner_rid, items (name, count, equipped), gold and truncated within the INVENTORY_ limits.
         // Game thread; the result is plain JSON that holds no game object.
         static nlohmann::json listenerInventory(RE::Actor* argListener);
+
+        // condition_snapshot: the player's health and stamina and argListener's health, stamina and
+        // magicka, read once with ActorCondition, each as current and max, with the session_id, gamets
+        // and gametm of the request it goes in. An actor with no known value is left out; null when
+        // neither is known. Game thread; the result is plain JSON that holds no game object.
+        static nlohmann::json conditionSnapshot(RE::Actor* argPlayer, RE::Actor* argListener, const LoadSession& argSession, std::int64_t argGamets,
+            std::int64_t argGametm);
     };
 }

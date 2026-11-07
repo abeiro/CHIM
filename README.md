@@ -18,6 +18,7 @@ Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - Push-to-talk speech input: [docs/design/push-to-talk.md](docs/design/push-to-talk.md).
+- Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
 
 Save and load sessions: each load or new game starts a new local load epoch (`core/LoadEpoch`) and,
 once the load is set up, a new random `session_id` (`saves/SaveState`). The chat and NPC registration
