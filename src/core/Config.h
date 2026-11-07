@@ -60,6 +60,9 @@ namespace chim {
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
         } audio;
 
+        // [Soulgaze] Key: DirectInput key code. Zero disables window capture.
+        float soulgazeKey = 0.0f;
+
         // [Voice]: push-to-talk speech input. Off unless PushToTalkKey is set.
         struct Voice {
             float pushToTalkKey = 0.0f;              // PushToTalkKey: DirectInput code held while speaking; 0 = off. Must differ from the chat, Utilities and activate keys

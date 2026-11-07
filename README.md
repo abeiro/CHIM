@@ -73,3 +73,20 @@ Client and server must be updated together: this client needs a chevo server tha
   longer exists, so it never becomes ready and sends no dialogue.
 
 Not verified in game or against a live server.
+
+## Soulgaze
+
+Set a free DirectInput keyboard code in the local `chim.ini`. The default is disabled.
+
+```ini
+[Soulgaze]
+Key=0
+```
+
+With a ready Skyrim SE/AE session, look toward a nearby CHIM NPC and press the key once.
+The client sends one JPEG from the foreground Skyrim window to the configured chevo
+vision connector. Game overlays, HUD and subtitles can appear in that frame. Use
+windowed or borderless mode and close any overlays you do not want to share.
+The screenshot stays in memory on the client. The NPC comments on the scene through
+normal dialogue and voice delivery. Loading, changing the target or cell before the
+description returns, and cancelling the turn discard the pending client result.

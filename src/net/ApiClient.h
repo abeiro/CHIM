@@ -97,7 +97,12 @@ namespace chim {
         // them short and free of line breaks. Without them the request is the same as before.
         ApiResponse postWav(const std::string& argPath, const std::string& argWav, std::stop_token argStop, const Headers& argHeaders = {}) const;
 
+        // Uploads one bounded image without delaying queued game events.
+        ApiResponse postJpeg(const std::string& argPath, const std::string& argImage, std::stop_token argStop, const Headers& argHeaders) const;
+
     private:
+        ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
+            std::stop_token argStop, const Headers& argHeaders) const;
         struct Request {
             std::string    path;
             nlohmann::json body;
