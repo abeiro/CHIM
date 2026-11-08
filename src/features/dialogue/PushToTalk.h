@@ -93,7 +93,7 @@ namespace chim {
 
         // Serializes the final queue decision with cancellation. Null means the take is obsolete.
         std::optional<bool> postVoice(std::uint64_t argTakeId, nlohmann::json argBody,
-            ApiClient::Callback argCallback, const LoadSession& argSession);
+            ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId);
 
         // Shows "CHIM: argText" as a game notification, unless argTakeId was replaced or cancelled by then.
         void notify(std::uint64_t argTakeId, const std::string& argText);

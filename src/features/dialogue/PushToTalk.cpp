@@ -361,7 +361,7 @@ namespace chim {
     }
 
     std::optional<bool> PushToTalk::postVoice(std::uint64_t argTakeId, nlohmann::json argBody,
-        ApiClient::Callback argCallback, const LoadSession& argSession) {
+        ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId) {
         if (!gameInForeground()) {
             return std::nullopt;
         }
@@ -369,6 +369,7 @@ namespace chim {
         if (!isCurrent(argTakeId) || !LoadEpoch::matches(argSession)) {
             return std::nullopt;
         }
+        SpeakerManager::get().setReadingChain(argChainId);
         return ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(argBody), std::move(argCallback), argSession.localEpoch);
     }
 

@@ -372,15 +372,15 @@ namespace chim {
             }
             onRefused(argResponse, listenerName, session);
         };
-        SpeakerManager::get().setReadingChain(chainId);
         std::optional<bool> queued;
         if (argVoiceTakeId != 0) {
-            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession);
+            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
             if (!queued) {
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
                 return false;
             }
         } else {
+            SpeakerManager::get().setReadingChain(chainId);
             queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
         }
         // The player's line is shown only once it is really on its way, so a refused line never
