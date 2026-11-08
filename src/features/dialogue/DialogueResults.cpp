@@ -3,14 +3,24 @@
 
 #include "features/dialogue/DialogueResults.h"
 
+#include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
 
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <map>
+#include <mutex>
 #include <unordered_map>
 
 namespace chim {
@@ -33,12 +43,300 @@ namespace chim {
             }
         }
 
+        using RechatClock = std::chrono::steady_clock;
+        constexpr auto RECHAT_WAIT = std::chrono::milliseconds(550);
+        constexpr auto RECHAT_SAMPLE = std::chrono::milliseconds(150);
+        constexpr auto RECHAT_PLAYBACK_FRESH = std::chrono::milliseconds(300);
+        constexpr auto RECHAT_LIFETIME = std::chrono::minutes(2);
+        constexpr std::size_t MAX_RECHAT_AUDIENCE = 8;
+        constexpr float RECHAT_HEARING_DISTANCE = 384.0f;
+
+        struct RechatActor {
+            RE::FormID formId;
+            RE::ActorHandle handle;
+            std::int64_t characterId;
+            std::string registration;
+        };
+
+        struct RechatLine {
+            enum class Phase { Starting, Playing, Ending, Complete, Failed };
+            std::string chain;
+            std::string request;
+            std::string speaker;
+            std::string priorSpeaker;
+            unsigned ordinal = 0;
+            Phase phase = Phase::Starting;
+            RechatClock::time_point sampled{};
+            std::vector<std::string> hearers;
+            nlohmann::json receipt;
+        };
+
+        struct RechatExchange {
+            LoadSession session;
+            std::string chain;
+            std::map<std::string, RechatActor> audience;
+            std::string responder;
+            std::string priorSpeaker;
+            unsigned ordinal = 0;
+            RechatClock::time_point expiry;
+            std::int64_t gamets = 0;
+            std::int64_t gametm = 0;
+            std::shared_ptr<RechatLine> line;
+            std::shared_ptr<RechatLine> pendingParent;
+            std::string pendingResponder;
+        };
+
+        std::mutex rechatMutex;
+        std::condition_variable rechatReady;
+        std::optional<RechatExchange> exchange;
+
+        // Checks exact registration and engine reference on the input-poll thread only.
+        RE::NiPointer<RE::Actor> currentRechatActor(const RechatExchange& argExchange, const std::string& argRid) {
+            const auto found = argExchange.audience.find(argRid);
+            if (found == argExchange.audience.end()) {
+                return {};
+            }
+            const auto& identity = found->second;
+            const auto agent = AgentRegistry::get().findRequest(argRid, argExchange.session.sessionId, identity.registration);
+            if (!agent || !agent->active || agent->state != Agent::State::MANAGED || agent->characterId != identity.characterId) {
+                return {};
+            }
+            auto actor = identity.handle.get();
+            if (!actor || actor->GetFormID() != identity.formId || actor->IsDeleted() || actor->IsDisabled() ||
+                actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess) {
+                return {};
+            }
+            return actor;
+        }
+
+        // Matches the engine distance and visibility checks for one live NPC pair.
+        bool canHear(RE::Actor* argSpeaker, RE::Actor* argHearer) {
+            if (!argSpeaker || !argHearer || argSpeaker == argHearer || argSpeaker->GetParentCell() != argHearer->GetParentCell()) {
+                return false;
+            }
+            const float distance = argSpeaker->GetPosition().GetDistance(argHearer->GetPosition());
+            bool detail = false;
+            return std::isfinite(distance) && distance <= RECHAT_HEARING_DISTANCE && argHearer->HasLineOfSight(argSpeaker, detail);
+        }
+
+        // Called only while holding rechatMutex. Invalidates waiters without touching engine state.
+        void clearRechat() {
+            if (exchange && exchange->line) {
+                exchange->line->phase = RechatLine::Phase::Failed;
+            }
+            exchange.reset();
+            rechatReady.notify_all();
+        }
+
+        // Best-effort closure of only this exchange, even when ordinary root speech is still queued.
+        void closeServerRechat() {
+            if (!exchange || !LoadEpoch::matches(exchange->session)) {
+                return;
+            }
+            const auto& current = *exchange;
+            nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", current.session.playthroughId},
+                {"session_id", current.session.sessionId}, {"chain_id", current.chain}, {"gamets", current.gamets},
+                {"gametm", current.gametm}, {"rechat_only", true}};
+            ApiClient::get().post(DialogueRequests::CANCEL_PATH, std::move(body), nullptr, current.session.localEpoch);
+        }
+
+        // The speaker waits briefly for a real input-poll sample at either edge of the line.
+        bool checkRechatOutput(const std::shared_ptr<RechatLine>& argLine, bool argEnding) {
+            std::unique_lock lock(rechatMutex);
+            if (!exchange || exchange->chain != argLine->chain || exchange->ordinal != argLine->ordinal ||
+                !LoadEpoch::matches(exchange->session) || (argEnding && exchange->line != argLine)) {
+                return false;
+            }
+            if (argEnding && argLine->phase != RechatLine::Phase::Playing) {
+                return false;
+            }
+            if (!argEnding && exchange->line) {
+                return false;
+            }
+            exchange->line = argLine;
+            argLine->phase = argEnding ? RechatLine::Phase::Ending : RechatLine::Phase::Starting;
+            if (!rechatReady.wait_for(lock, RECHAT_WAIT, [&]() {
+                    return argLine->phase != RechatLine::Phase::Starting && argLine->phase != RechatLine::Phase::Ending;
+                })) {
+                argLine->phase = RechatLine::Phase::Failed;
+                return false;
+            }
+            return argLine->phase == (argEnding ? RechatLine::Phase::Complete : RechatLine::Phase::Playing);
+        }
+
+        // Samples hearing at both playback edges and removes listeners that fail any intervening sample.
+        void sampleRechat(RechatExchange& argExchange, RechatClock::time_point argNow) {
+            if (!argExchange.line) {
+                return;
+            }
+            auto& line = *argExchange.line;
+            const bool starting = line.phase == RechatLine::Phase::Starting;
+            const bool ending = line.phase == RechatLine::Phase::Ending;
+            if (!starting && !ending && (line.phase != RechatLine::Phase::Playing || argNow - line.sampled < RECHAT_SAMPLE)) {
+                return;
+            }
+            const auto speaker = currentRechatActor(argExchange, line.speaker);
+            const auto prior = currentRechatActor(argExchange, line.priorSpeaker);
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* ui = RE::UI::GetSingleton();
+            if (!speaker || !player || player->GetParentCell() != speaker->GetParentCell() ||
+                !ui || ui->GameIsPaused() || (!starting && argNow - line.sampled > RECHAT_WAIT) ||
+                (line.ordinal > 0 && !canHear(speaker.get(), prior.get()))) {
+                line.phase = RechatLine::Phase::Failed;
+                rechatReady.notify_all();
+                return;
+            }
+            if (starting) {
+                for (const auto& [rid, identity] : argExchange.audience) {
+                    if (rid != line.speaker) {
+                        line.hearers.push_back(rid);
+                    }
+                }
+            }
+            std::erase_if(line.hearers, [&](const std::string& rid) {
+                const auto hearer = currentRechatActor(argExchange, rid);
+                return !canHear(speaker.get(), hearer.get());
+            });
+            line.sampled = argNow;
+            if (ending) {
+                auto hearers = nlohmann::json::array();
+                for (const auto& rid : line.hearers) {
+                    hearers.push_back({{"rid", rid}, {"character_id", argExchange.audience.at(rid).characterId}});
+                }
+                line.receipt = {{"rechat_hearers", std::move(hearers)}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
+                line.phase = RechatLine::Phase::Complete;
+            } else {
+                line.phase = RechatLine::Phase::Playing;
+            }
+            rechatReady.notify_all();
+        }
+
         // LLM moods to expression names. Unknown moods leave the face unchanged.
         const std::unordered_map<std::string, std::string> MOOD_EXPRESSIONS = {{"happy", "DialogueHappy"}, {"joy", "DialogueHappy"},
             {"amused", "DialogueHappy"}, {"sad", "DialogueSad"}, {"angry", "DialogueAnger"}, {"anger", "DialogueAnger"}, {"annoyed", "DialogueAnger"},
             {"fear", "DialogueFear"}, {"afraid", "DialogueFear"}, {"scared", "DialogueFear"}, {"surprise", "DialogueSurprise"},
             {"surprised", "DialogueSurprise"}, {"puzzled", "DialoguePuzzled"}, {"confused", "DialoguePuzzled"}, {"disgust", "DialogueDisgusted"},
             {"disgusted", "DialogueDisgusted"}, {"neutral", "MoodNeutral"}};
+    }
+
+    void DialogueResults::resetRechat(bool argCloseServer) {
+        // No live actor work is performed when the socket or a new input invalidates the exchange.
+        std::lock_guard lock(rechatMutex);
+        if (argCloseServer) {
+            closeServerRechat();
+        }
+        clearRechat();
+    }
+
+    std::uint64_t DialogueResults::holdOlderReplies() {
+        // A microphone take interrupts the previous exchange before its cancellation is queued.
+        resetRechat();
+        return ++repliesHeld;
+    }
+
+    void DialogueResults::beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder) {
+        // Capture stable handles only on the main thread. Ordinary dialogue still proceeds on failure.
+        resetRechat();
+        const auto& mode = Config::get().rechatMode;
+        if (mode == "off" || !argResponder || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+            return;
+        }
+        RechatExchange fresh;
+        fresh.session = argSession;
+        fresh.chain = text(argRequest, "chain_id");
+        fresh.responder = ReferenceResolver::toRid(argResponder->GetFormID());
+        fresh.expiry = RechatClock::now() + RECHAT_LIFETIME;
+        fresh.gamets = argRequest.value("gamets", std::int64_t{0});
+        fresh.gametm = argRequest.value("gametm", std::int64_t{0});
+        const auto capture = [&](RE::Actor* actor) {
+            if (!actor || actor->GetFormID() == SpeechLine::PLAYER_ID || actor->IsDead() || actor->IsDeleted() || actor->IsDisabled() ||
+                !actor->Is3DLoaded() || !actor->GetParentCell() || actor->GetParentCell() != argResponder->GetParentCell()) {
+                return;
+            }
+            const auto id = actor->GetFormID();
+            const auto rid = ReferenceResolver::toRid(id);
+            const auto agent = AgentRegistry::get().find(rid);
+            RE::ActorHandle handle(actor);
+            if (handle && agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId > 0 &&
+                agent->sessionId == argSession.sessionId && !agent->requestId.empty()) {
+                fresh.audience.try_emplace(rid, RechatActor{id, handle, agent->characterId, agent->requestId});
+            }
+        };
+        capture(argResponder);
+        for (const auto& row : argRequest["actors"]["present"]) {
+            if (fresh.audience.size() >= MAX_RECHAT_AUDIENCE) {
+                break;
+            }
+            const auto id = formId(text(row, "rid"));
+            if (id != 0) {
+                capture(RE::TESForm::LookupByID<RE::Actor>(id));
+            }
+        }
+        if (!fresh.audience.contains(fresh.responder) || fresh.audience.size() < 2) {
+            return;
+        }
+        auto audience = nlohmann::json::array();
+        for (const auto& [rid, identity] : fresh.audience) {
+            audience.push_back({{"rid", rid}, {"character_id", identity.characterId}});
+        }
+        std::lock_guard lock(rechatMutex);
+        if (LoadEpoch::matches(argSession)) {
+            argRequest["rechat_mode"] = mode;
+            argRequest["rechat_audience"] = std::move(audience);
+            exchange = std::move(fresh);
+        }
+    }
+
+    void DialogueResults::onInputPoll() {
+        // Existing input-poll callback, accepting an empty batch when delivered. No engine work off-main.
+        if (Config::get().rechatMode == "off" || !ActorCondition::onMainThread()) {
+            return;
+        }
+        std::lock_guard lock(rechatMutex);
+        const auto now = RechatClock::now();
+        if (!exchange) {
+            return;
+        }
+        if (!LoadEpoch::matches(exchange->session) || now >= exchange->expiry) {
+            closeServerRechat();
+            clearRechat();
+            return;
+        }
+        sampleRechat(*exchange, now);
+        if (!exchange->pendingParent) {
+            return;
+        }
+        const auto parent = std::move(exchange->pendingParent);
+        const auto responder = currentRechatActor(*exchange, exchange->pendingResponder);
+        const auto speaker = currentRechatActor(*exchange, parent->speaker);
+        auto* ui = RE::UI::GetSingleton();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!ui || ui->GameIsPaused() || !player || !speaker || player->GetParentCell() != speaker->GetParentCell() || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
+            parent->ordinal >= 2 || now - parent->sampled > RECHAT_WAIT) {
+            closeServerRechat();
+            clearRechat();
+            return;
+        }
+        const auto chain = exchange->chain;
+        const auto epoch = exchange->session.localEpoch;
+        exchange->responder = std::move(exchange->pendingResponder);
+        exchange->priorSpeaker = parent->speaker;
+        ++exchange->ordinal;
+        const auto& actor = exchange->audience.at(exchange->responder);
+        nlohmann::json body = {{"type", "dialogue.rechat"}, {"playthrough_id", exchange->session.playthroughId},
+            {"session_id", exchange->session.sessionId}, {"chain_id", chain}, {"parent_request_id", parent->request},
+            {"responder_rid", exchange->responder}, {"responder_character_id", actor.characterId},
+            {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
+        if (!ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(body), [chain](const ApiResponse& response) {
+                if (response.withdrawn || response.status != 202) {
+                    std::lock_guard guard(rechatMutex);
+                    if (exchange && exchange->chain == chain) {
+                        clearRechat();
+                    }
+                }
+            }, epoch)) {
+            clearRechat();
+        }
     }
 
     void DialogueResults::onMessageAvailable(const nlohmann::json& argFrame) {
@@ -109,6 +407,85 @@ namespace chim {
                 reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
             };
         }
+        const auto rechat = result.find("rechat");
+        if (!isPlayerLine && rechat != result.end() && rechat->is_object()) {
+            const auto ordinal = rechat->find("ordinal");
+            const auto speaker = text(result, "speaker_rid");
+            const auto speakerCharacter = result.find("speaker_character_id");
+            const auto priorSpeaker = text(result.value("speech", nlohmann::json::object()), "listener_rid");
+            std::shared_ptr<RechatLine> playback;
+            if (ordinal != rechat->end() && ordinal->is_number_integer() && *ordinal >= 0 && *ordinal <= 2) {
+                const auto index = ordinal->get<unsigned>();
+                std::lock_guard lock(rechatMutex);
+                const bool matches = exchange && exchange->chain == line->chainId && exchange->session.sessionId == sessionId &&
+                    exchange->session.localEpoch == argOriginEpoch && exchange->ordinal == index && exchange->responder == speaker &&
+                    speakerCharacter != result.end() && *speakerCharacter == exchange->audience.at(speaker).characterId &&
+                    (index == 0 || exchange->priorSpeaker == priorSpeaker);
+                if (matches) {
+                    playback = std::make_shared<RechatLine>();
+                    playback->chain = line->chainId;
+                    playback->request = line->requestId;
+                    playback->speaker = speaker;
+                    playback->priorSpeaker = priorSpeaker;
+                    playback->ordinal = index;
+                } else if (index > 0) {
+                    line->onEnded(SpeechOutcome::SKIPPED);
+                    return;
+                }
+            }
+            if (playback) {
+                line->rechatChild = playback->ordinal > 0;
+                line->checkRechatOutput = [playback](bool ending) { return checkRechatOutput(playback, ending); };
+                line->rechatActorsCurrent = [playback]() {
+                    std::lock_guard lock(rechatMutex);
+                    return exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing &&
+                        RechatClock::now() - playback->sampled < RECHAT_PLAYBACK_FRESH && LoadEpoch::matches(exchange->session);
+                };
+                const auto ordinary = line->onEnded;
+                line->onEnded = [playback, ordinary, argMessageId](SpeechOutcome outcome) {
+                    std::lock_guard lock(rechatMutex);
+                    if (outcome != SpeechOutcome::OUTPUT_COMPLETED || !exchange || exchange->line != playback ||
+                        playback->phase != RechatLine::Phase::Complete || !LoadEpoch::matches(exchange->session)) {
+                        if (exchange && exchange->chain == playback->chain) {
+                            closeServerRechat();
+                            clearRechat();
+                        }
+                        ordinary(outcome);
+                        return;
+                    }
+                    const auto session = exchange->session;
+                    auto body = std::move(playback->receipt);
+                    body.update({{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
+                        {"chain_id", playback->chain}, {"request_id", playback->request}, {"message_id", argMessageId}, {"status", "spoken"}});
+                    exchange->line.reset();
+                    if (!ApiClient::get().post(SPOKEN_PATH, std::move(body), [playback](const ApiResponse& response) {
+                            std::lock_guard guard(rechatMutex);
+                            if (!exchange || exchange->chain != playback->chain || exchange->ordinal != playback->ordinal) {
+                                return;
+                            }
+                            if (response.withdrawn || response.status != 200 || playback->ordinal == 2) {
+                                clearRechat();
+                                return;
+                            }
+                            const auto next = response.body.find("rechat_next");
+                            if (next == response.body.end() || !next->is_object()) {
+                                return;
+                            }
+                            const auto rid = text(*next, "rid");
+                            const auto actor = exchange->audience.find(rid);
+                            const auto id = next->find("character_id");
+                            if (actor == exchange->audience.end() || id == next->end() || *id != actor->second.characterId) {
+                                clearRechat();
+                                return;
+                            }
+                            exchange->pendingResponder = rid;
+                            exchange->pendingParent = playback;
+                        }, session.localEpoch)) {
+                        clearRechat();
+                    }
+                };
+            }
+        }
         line->utteranceId = "message-" + std::to_string(argMessageId);
         // Requests travel in order on the API worker, so a fetch answered after the confirming cancel
         // or request never returns an interrupted reply; only fetches answered before it are dropped.
@@ -149,7 +526,7 @@ namespace chim {
         if (!tasks) {
             return;
         }
-        const char* status = argOutcome == SpeechOutcome::SPOKEN ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
+        const char* status = (argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED) ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
         tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId]() {
             if (!LoadEpoch::matches(argOriginEpoch, argSessionId)) {
                 spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced", argMessageId);

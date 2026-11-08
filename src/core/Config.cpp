@@ -57,6 +57,11 @@ namespace chim {
                 number(key, value, 0.0f, 300.0f, config.npcNameSettleSeconds);
             } else if (section == "context" && key == "listendistance") {
                 number(key, value, 1.0f, 100000.0f, config.listenDistance);
+            } else if (section == "dialogue" && key == "rechatmode") {
+                const auto mode = lower(value);
+                if (mode == "off" || mode == "tight" || mode == "conversational") {
+                    config.rechatMode = mode;
+                }
             } else if (section == "audio" && key == "volume") {
                 number(key, value, 0.0f, 500.0f, config.audio.volume);
             } else if (section == "audio" && key == "headvoicevolume") {

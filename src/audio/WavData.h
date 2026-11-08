@@ -47,6 +47,9 @@ namespace chim {
         // Playing time in seconds.
         double durationSeconds() const;
 
+        // True when this range of 16-bit PCM frames contains signal above the silence threshold.
+        bool hasSignal(std::size_t argFirstFrame, std::size_t argEndFrame) const;
+
         // Quiet stretches of at least MIN_SILENCE_SECONDS that start after argSkipSeconds. Only 16-bit
         // PCM is analysed; other formats return no silences, so lip sync simply never pauses.
         std::vector<SilenceSpan> findSilences(double argSkipSeconds) const;

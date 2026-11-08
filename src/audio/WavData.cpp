@@ -2,6 +2,7 @@
 
 #include "audio/WavData.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -76,6 +77,22 @@ namespace chim {
     double WavData::durationSeconds() const {
         // The data chunk length over the byte rate; 0 when the rate is unknown.
         return bytesPerSecond ? static_cast<double>(dataSize) / bytesPerSecond : 0.0;
+    }
+
+    bool WavData::hasSignal(std::size_t argFirstFrame, std::size_t argEndFrame) const {
+        // Unknown sample layouts keep ordinary playback but cannot qualify a Rechat receipt.
+        if (formatTag != PCM_FORMAT || sampleBits != 16) {
+            return false;
+        }
+        const auto frames = dataSize / sizeof(std::int16_t) / channelCount;
+        const auto end = std::min(argEndFrame, frames) * channelCount;
+        const auto threshold = static_cast<int>(SILENCE_THRESHOLD * 32767);
+        for (std::size_t sample = std::min(argFirstFrame, frames) * channelCount; sample < end; ++sample) {
+            if (std::abs(static_cast<std::int16_t>(read16(samples() + sample * sizeof(std::int16_t)))) >= threshold) {
+                return true;
+            }
+        }
+        return false;
     }
 
     std::vector<SilenceSpan> WavData::findSilences(double argSkipSeconds) const {

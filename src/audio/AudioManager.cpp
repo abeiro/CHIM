@@ -64,12 +64,13 @@ namespace chim {
         return true;
     }
 
-    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume) {
+    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput) {
         // A new line ID tells the audio thread to drop the old voice and build a new one.
         std::lock_guard lock(mutex);
         desired.wav = std::move(argWav);
         desired.lineId = nextLineId++;
         desired.paused = false;
+        desired.trackOutput = argTrackOutput;
         desired.volume = std::clamp(argVolume, 0.0f, MAX_VOLUME);
         desired.placement = {};
         desired.placementChanged = true;
@@ -115,10 +116,12 @@ namespace chim {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IXAudio2*               engine = nullptr;
         IXAudio2MasteringVoice* master = nullptr;
-        if (FAILED(com) || FAILED(XAudio2Create(&engine)) ||
-            FAILED(engine->RegisterForCallbacks(&engineCompletion)) || FAILED(engine->CreateMasteringVoice(&master))) {
+        bool monitorsErrors = false;
+        if (FAILED(com) || FAILED(XAudio2Create(&engine)) || FAILED(engine->CreateMasteringVoice(&master))) {
             spdlog::error("audio_disabled reason=xaudio2_init_failed");
             master = nullptr;
+        } else {
+            monitorsErrors = SUCCEEDED(engine->RegisterForCallbacks(&engineCompletion));
         }
 
         X3DAUDIO_HANDLE      positioner{};
@@ -151,6 +154,8 @@ namespace chim {
         float                          appliedVolume = -1.0f;
         bool                           outputEligible = false;
         bool                           outputWasNonzero = false;
+        bool                           previousGain = false;
+        std::uint64_t                  previousSamples = 0;
         auto                           voiceStarted = std::chrono::steady_clock::now();
         const auto release = [&]() {
             if (voice) {
@@ -180,11 +185,13 @@ namespace chim {
             if (wanted.lineId != voiceId) {
                 release();
                 voiceId = wanted.lineId;
-                outputEligible = std::isfinite(wanted.volume) && wanted.volume > 0.0f;
+                outputEligible = wanted.trackOutput && monitorsErrors && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
                 outputWasNonzero = false;
+                previousGain = false;
+                previousSamples = 0;
                 voiceCompletion.ended = false;
                 voiceCompletion.failed = false;
-                if (master && wanted.wav && !engineCompletion.failed) {
+                if (master && wanted.wav) {
                     const auto& format = wanted.wav->format();
                     WAVEFORMATEX header{};
                     std::copy_n(format.data(), std::min(format.size(), sizeof(WAVEFORMATEX)), reinterpret_cast<std::uint8_t*>(&header));
@@ -236,7 +243,6 @@ namespace chim {
                     appliedVolume = volume;
                 }
             }
-            outputWasNonzero = outputWasNonzero || (!voicePaused && appliedVolume > 0.0f);
 
             // Only mono voices are positioned; other layouts keep XAudio2's default mix.
             if (wanted.placementChanged && voiceWav->channels() == 1 && !matrix.empty()) {
@@ -264,6 +270,13 @@ namespace chim {
 
             XAUDIO2_VOICE_STATE state{};
             voice->GetState(&state);
+            // The stream counter may reset at end-of-stream. Qualify only signal observed
+            // advancing under gain during a preceding sample interval.
+            if (previousGain && !voicePaused && state.SamplesPlayed > previousSamples) {
+                outputWasNonzero = outputWasNonzero || voiceWav->hasSignal(previousSamples, state.SamplesPlayed);
+            }
+            previousGain = !voicePaused && appliedVolume > 0.0f && outputEligible;
+            previousSamples = state.SamplesPlayed;
             if (state.BuffersQueued == 0) {
                 elapsed = voiceWav->durationSeconds();
                 completed = voiceId;

@@ -47,6 +47,9 @@ namespace chim {
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
         float npcActivateKey = 81.0f;
 
+        // [Dialogue] RechatMode: off, tight or conversational.
+        std::string rechatMode = "off";
+
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
             float volume = 100.0f;           // Volume, percent (old _sound_volume)

@@ -48,7 +48,7 @@ namespace chim {
 
         // Starts argWav from the beginning at argVolume (1 = normal), replacing any line playing.
         // Returns an ID to compare with playingId().
-        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume);
+        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false);
 
         // Stops and releases the current line. Returns the ID of the stop request, to compare with
         // appliedId(): playingId() alone may read 0 before an earlier play() was applied.
@@ -85,6 +85,7 @@ namespace chim {
             std::shared_ptr<const WavData> wav;
             std::uint64_t                  lineId = 0;
             bool                           paused = false;
+            bool                           trackOutput = false;
             float                          volume = 1.0f;
             AudioPlacement                 placement;
             bool                           placementChanged = false;
