@@ -92,3 +92,4 @@ normal dialogue and voice delivery. Loading, changing the target or cell before 
 description returns, and cancelling the turn discard the pending client result.
 
 See [NPC spell awareness](docs/npc-spell-awareness.md) for the direct dialogue spell capture and rollout order.
+See [Guard bounty awareness](docs/guard-bounty-awareness.md) for typed guard dialogue and its rollout order.

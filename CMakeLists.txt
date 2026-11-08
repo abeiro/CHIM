@@ -106,6 +106,7 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
 	src/skyrim/ActorEffects.cpp src/skyrim/ActorEffects.h
+	src/skyrim/GuardBounty.cpp src/skyrim/GuardBounty.h
 		src/skyrim/WorldObservation.cpp src/skyrim/WorldObservation.h
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
