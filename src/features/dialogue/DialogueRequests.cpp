@@ -18,6 +18,7 @@
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
+#include "skyrim/ActorSpells.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
 
@@ -198,6 +199,39 @@ namespace chim {
         if (auto condition = conditionSnapshot(player, argListener, argSession, gamets, gametm); !condition.is_null()) {
             body["condition_snapshot"] = std::move(condition);
         }
+        // Freeze the actual listener's spells before the direct request leaves the game thread.
+        const std::string_view inputMode(argInputMode);
+        if ((inputMode == "standard" || inputMode == "voice") && LoadEpoch::matches(argSession)) {
+            if (auto reading = ActorSpells::read(argListener)) {
+                constexpr std::size_t SPELL_JSON_BYTES = 24 * 1024;
+                nlohmann::json snapshot = {{"owner_rid", ReferenceResolver::toRid(argListener->GetFormID())},
+                    {"session_id", argSession.sessionId}, {"gamets", gamets}, {"gametm", gametm},
+                    {"complete", false}, {"spells", nlohmann::json::array()}};
+                auto bytes = compactSize(snapshot);
+                auto& spells = snapshot["spells"];
+                for (const auto& spell : reading->spells) {
+                    nlohmann::json entry = {{"rid", ReferenceResolver::toRid(spell.formId)}, {"name", spell.name}};
+                    if (!spell.plugin.empty()) {
+                        entry["plugin"] = spell.plugin;
+                    }
+                    try {
+                        const auto entryBytes = entry.dump().size() + (spells.empty() ? 0 : 1);
+                        if (bytes + entryBytes > SPELL_JSON_BYTES) {
+                            reading->complete = false;
+                            break;
+                        }
+                        bytes += entryBytes;
+                        spells.push_back(std::move(entry));
+                    } catch (const nlohmann::json::type_error&) {
+                        // Invalid game text cannot identify a spell in the prompt.
+                        reading->complete = false;
+                    }
+                }
+                snapshot["complete"] = reading->complete;
+                body["listener_spells"] = std::move(snapshot);
+            }
+        }
+
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             if (const auto target = pick->target.get()) {
                 const auto* base = target->GetBaseObject();
