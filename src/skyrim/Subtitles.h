@@ -14,8 +14,8 @@ namespace chim {
         static constexpr std::uint32_t AI_SUBTITLE_MARK = 0xABCD;
 
         // Replaces the subtitles on screen with argText said by argSpeaker, shown even when the speaker
-        // is far away. Game thread only.
-        static void show(RE::TESObjectREFR* argSpeaker, const std::string& argText);
+        // is far away. Returns whether the entry was dispatched. Game thread only.
+        static bool show(RE::TESObjectREFR* argSpeaker, const std::string& argText);
 
         // Removes the plugin's own subtitles said by argSpeaker, leaving the game's subtitles alone.
         // Game thread only.

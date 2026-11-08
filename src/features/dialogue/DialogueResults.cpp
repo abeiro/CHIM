@@ -402,7 +402,15 @@ namespace chim {
         const auto result = payload->value("result", nlohmann::json::object());
         const auto kind = text(result, "kind");
         const bool isPlayerLine = kind.empty() ? line->speakerId == SpeechLine::PLAYER_ID : kind == "player_line";
-        if (!isPlayerLine) {
+        const bool playerPresentation = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID &&
+            result.contains("player_presentation") && result["player_presentation"].is_object();
+        if (playerPresentation) {
+            line->onPresentation = [argMessageId, requestId = line->requestId, chainId = line->chainId,
+                                        argOriginEpoch, sessionId](const char* outcome, bool subtitleDispatched) {
+                reportSpoken(argMessageId, requestId, chainId, SpeechOutcome::SKIPPED, argOriginEpoch, sessionId,
+                    outcome, subtitleDispatched);
+            };
+        } else if (!isPlayerLine) {
             line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId](SpeechOutcome argOutcome) {
                 reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
             };
@@ -493,6 +501,8 @@ namespace chim {
             spdlog::info("dialogue_result_dropped message_id={} reason=cancel_unconfirmed", argMessageId);
             if (line->onEnded) {
                 line->onEnded(SpeechOutcome::SKIPPED);
+            } else if (line->onPresentation) {
+                line->onPresentation("skipped", false);
             }
             return;
         }
@@ -518,7 +528,7 @@ namespace chim {
     }
 
     void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
-        std::uint64_t argOriginEpoch, const std::string& argSessionId) {
+        std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation, bool argSubtitleDispatched) {
         // Speaker thread: the playthrough and the game time are read on the game thread, then the
         // request is queued like any other. A report of a replaced game or session never borrows the
         // new one.
@@ -527,7 +537,7 @@ namespace chim {
             return;
         }
         const char* status = (argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED) ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
-        tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId]() {
+        tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId, argPresentation, argSubtitleDispatched]() {
             if (!LoadEpoch::matches(argOriginEpoch, argSessionId)) {
                 spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced", argMessageId);
                 return;
@@ -535,6 +545,9 @@ namespace chim {
             nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", SaveState::playthroughId()}, {"session_id", argSessionId}, {"message_id", argMessageId},
                 {"request_id", argRequestId}, {"chain_id", argChainId}, {"status", status}, {"gamets", SaveState::currentGamets()},
                 {"gametm", ContextEvents::currentGametm()}};
+            if (argPresentation) {
+                body["player_presentation"] = {{"outcome", argPresentation}, {"subtitle_dispatched", argSubtitleDispatched}};
+            }
             const auto onAnswer = [argMessageId, status](const ApiResponse& argResponse) {
                 if (argResponse.withdrawn) {
                     return;

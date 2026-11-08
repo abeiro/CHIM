@@ -94,3 +94,15 @@ description returns, and cancelling the turn discard the pending client result.
 
 See [NPC spell awareness](docs/npc-spell-awareness.md) for the direct dialogue spell capture and rollout order.
 See [Guard bounty awareness](docs/guard-bounty-awareness.md) for typed guard dialogue and its rollout order.
+
+## Player respeech presentation
+
+Ordinary typed and voice requests advertise player_presentation_receipt: 1.
+When a server returns a marked player_line, DialogueResults correlates the
+report with the originating load epoch, session, request, chain and message.
+SpeakerManager reports audio backend completion and subtitle dispatch
+separately through the existing dialogue.spoken route. A missing or uncertain
+observation stays unknown. The original player entry remains the only chat
+row for the marked rendering. This does not change ordinary NPC or legacy
+player playback reporting. Server settings control whether a rewrite is
+requested, and Player TTS remains independent.

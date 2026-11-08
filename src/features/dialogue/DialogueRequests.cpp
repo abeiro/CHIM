@@ -220,6 +220,9 @@ namespace chim {
         const std::string_view inputMode(argInputMode);
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
         if (directPlayerLine) {
+            body["player_presentation_receipt"] = 1;
+        }
+        if (directPlayerLine) {
             DialogueResults::beginRechat(body, argSession, argListener);
         } else {
             DialogueResults::resetRechat();

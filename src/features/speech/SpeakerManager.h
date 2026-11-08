@@ -60,6 +60,8 @@ namespace chim {
         // Called on the speaker's worker thread when the line ends (played, stopped part way, or never
         // played). Optional; must not touch game objects.
         std::function<void(SpeechOutcome)> onEnded;
+        // Reports only observed presentation on marked player lines.
+        std::function<void(const char*, bool)> onPresentation;
 
         static constexpr RE::FormID PLAYER_ID = 0x14;
         static constexpr RE::FormID NARRATOR_ID = 0;
@@ -143,14 +145,14 @@ namespace chim {
         static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth);
 
         // Calls argLine.onEnded with argOutcome, when set.
-        static void report(const SpeechLine& argLine, SpeechOutcome argOutcome);
+        static void report(const SpeechLine& argLine, SpeechOutcome argOutcome, const char* argPresentation = nullptr, bool argSubtitleDispatched = false);
 
         // Downloads and parses the line's WAV, or returns nullptr for a text-only or failed line.
         std::shared_ptr<const WavData> download(const SpeechLine& argLine) const;
 
         // Game thread: shows the subtitle and applies the expression. Returns false when the speaker is
         // not loaded or is dead, so the line is skipped.
-        static bool beginOnGameThread(const SpeechLine& argLine);
+        static bool beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched);
 
         // Game thread: writes argFrame to the speaker's face (when argMoveMouth) and reads a snapshot.
         static Snapshot tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame);

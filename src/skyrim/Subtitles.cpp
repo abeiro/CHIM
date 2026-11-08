@@ -5,12 +5,12 @@
 #include <vector>
 
 namespace chim {
-    void Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText) {
+    bool Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText) {
         // As in the old plugin: clear the current subtitles, then push one forced entry. The manager's
         // lock is held while its list changes, because the game reads it every frame.
         auto* manager = RE::SubtitleManager::GetSingleton();
         if (!manager || !argSpeaker || argText.empty()) {
-            return;
+            return false;
         }
         RE::SubtitleInfo subtitle;
         subtitle.speaker = argSpeaker->GetHandle();
@@ -23,6 +23,7 @@ namespace chim {
         RE::BSSpinLockGuard lock(manager->lock);
         manager->subtitles.clear();
         manager->subtitles.push_back(subtitle);
+        return true;
     }
 
     void Subtitles::clear(RE::TESObjectREFR* argSpeaker) {
