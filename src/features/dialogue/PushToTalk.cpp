@@ -1,7 +1,7 @@
 // Push-to-talk. See PushToTalk.h. A take moves through: key down (listener chosen, pending server
 // replies cancelled) -> NPC voices held quiet -> recording -> key up -> upload -> text handed to the
-// game thread -> hold released -> normal dialogue request. Any step drops a take that was replaced or
-// cancelled meanwhile, or whose game window lost focus.
+// SKSE task -> hold released -> dialogue request if the task is on the engine main thread.
+// Any step drops a take that was replaced or cancelled meanwhile, or whose game window lost focus.
 
 #include "features/dialogue/PushToTalk.h"
 
@@ -12,6 +12,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
+#include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
 
 #include <Windows.h>
@@ -156,8 +157,8 @@ namespace chim {
     void PushToTalk::process(const Take& argTake) {
         // 1. Silence NPC voices and keep them silent until the text is sent (SpeakerManager hold).
         // 2. Record and transcribe.
-        // 3. Hand the text to the game thread, which ends the hold and sends the line. Every other way
-        //    out ends the hold here, so it never outlives its take.
+        // 3. Queue the transcript. Delivery ends the hold and sends only from the engine main thread.
+        //    Every other way out ends the hold here, so it never outlives its take.
         if (!isCurrent(argTake.id)) {
             return;
         }
@@ -315,6 +316,11 @@ namespace chim {
         SpeakerManager::get().releaseMicrophone(argTake.id);
         if (!isCurrent(argTake.id)) {
             spdlog::info("push_to_talk_discarded take={} reason=stale_before_send", argTake.id);
+            return;
+        }
+        // SKSE can run this task on a gameplay worker. Refuse before reading any live request data.
+        if (!ActorCondition::onMainThread()) {
+            spdlog::warn("push_to_talk_discarded take={} reason=off_main_thread_before_send", argTake.id);
             return;
         }
         const auto* main = RE::Main::GetSingleton();

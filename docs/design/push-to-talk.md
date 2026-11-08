@@ -21,8 +21,8 @@ deferred and are not part of this design. Settings stay in `chim.ini`; there is 
 | `src/audio/Microphone` | Records the default Windows microphone, or the one named by `[Voice] MicrophoneDeviceId` (WASAPI shared mode, converted by Windows to 16 kHz mono 16-bit), into a WAV, and lists the recording devices in the log. No game or network code, no thread of its own |
 | `src/net/ApiClient::postWav` | Blocking, cancellable `audio/wav` upload outside the JSON request queue, like `fetch()`, with its own time and answer-size limits. It fills `ApiResponse::connected` like queued requests but does not tell the connection notice |
 | `src/features/speech/SpeakerManager` | The microphone hold: keeps NPC voices silent from before recording until the text is sent |
-| `src/features/dialogue/PushToTalk` | Coordinates one take: key, hold, recording, upload, hand-back to the game thread |
-| `src/features/dialogue/DialogueRequests` | `prepareTarget()` and `sendPlayerLine(text, target)`: the same routing and payload as a typed line, to the NPC chosen at key down. The listener is registered at once (`NpcRegistration::registerActor`), as for a typed line |
+| `src/features/dialogue/PushToTalk` | Coordinates one take: key, hold, recording, upload, and delivery when the SKSE task runs on the engine main thread |
+| `src/features/dialogue/DialogueRequests` | `prepareTarget()` and `sendPlayerLine(text, target)` use the typed line's routing rules and keep the NPC chosen at key down. The listener is registered at once (`NpcRegistration::registerActor`), as for a typed line |
 | `src/skyrim/GameEvents` | The key sink, menu, load and new-game events, and the chat callbacks. The one chat-open callback first ends a take, then runs the connection check (`ConnectionNotice::checkNow`) |
 | `src/ui/ChatView` | `isVisible()` and the on-open callback; the UI knows nothing about push-to-talk |
 
@@ -109,8 +109,10 @@ connector; installation and migration choose none. The server no longer reads an
    dropped even if focus came back before the answer, and the worker checks once more that the game
    window is in front. A failed upload shows the server's error text when it sent one; otherwise
    `connected` tells "could not be reached" from "did not answer in time".
-6. **Hand-back** (game thread task). The hold is released first, then the take is checked: still the
-   latest; the game window in front and `gameActive`; no pausing, dialogue, item or console menu and
+6. **Hand-back** (SKSE task). The hold is released first. A stale take is discarded. If the task
+   runs off the engine main thread, the transcript is discarded and the log records
+   `off_main_thread_before_send`. On the engine main thread, delivery checks that the game window
+   is in front and `gameActive`, with no pausing, dialogue, item or console menu and
    no chat open (otherwise the player is told the words were not sent); same playthrough, same NPC
    still able to listen. Then `sendPlayerLine(text, target)` sends an ordinary `dialogue.request`
    with `input_mode` `"voice"`. If the NPC is gone the player is told and nothing is sent; the line
@@ -176,11 +178,12 @@ not have meant to send.
 
 ## Threads
 
-- Game thread: key, menu and load events, `cancel()`, the hand-back task and notifications.
+- Transcript delivery checks the engine main thread before reading any live request data.
 - Push-to-talk worker (one thread for the process): the startup device listing, the hold wait, WASAPI
   capture, the upload. At most one take waits for it; COM is initialised for the listing and for each
   recording on this thread, and the device is opened again for every take.
-- The worker reaches the game thread only through SKSE tasks it does not wait for.
+- The worker queues SKSE tasks for delivery, focus/menu checks and notifications without waiting.
+  SKSE can execute these callbacks on a gameplay worker. The delivery guard covers the dialogue request.
 
 ## Logs
 
@@ -190,6 +193,10 @@ and the transcript's words are never logged.
 
 ## Known limits
 
+- Unpaused push-to-talk can lose the transcript after a successful transcription because SKSE may
+  run delivery off the engine main thread. Reliable voice context capture requires a qualified
+  main-thread callback that runs after transcription even while the player is idle. Voice still
+  lacks the typed-only skills, effects and bounty fields.
 - After a cancel that failed (server unreachable, 409 for an inactive playthrough, full queue), every
   dialogue result is dropped until the next accepted player line or confirmed cancel, including NPC
   lines the server sends on its own. Nothing retries the cancel.
