@@ -104,8 +104,8 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
-	src/skyrim/ActorSpells.cpp
-    src/skyrim/ActorSkills.cpp src/skyrim/ActorSpells.h
+	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
+    src/skyrim/ActorSkills.cpp src/skyrim/ActorSkills.h
 	src/skyrim/ActorEffects.cpp src/skyrim/ActorEffects.h
 	src/skyrim/GuardBounty.cpp src/skyrim/GuardBounty.h
 		src/skyrim/WorldObservation.cpp src/skyrim/WorldObservation.h
