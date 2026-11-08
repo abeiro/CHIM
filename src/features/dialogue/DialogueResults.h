@@ -59,7 +59,7 @@ namespace chim {
         // argOriginEpoch and argSessionId are the session the reply belongs to; a report of a replaced
         // game or session is dropped.
         static void reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
-            std::uint64_t argOriginEpoch, const std::string& argSessionId);
+            std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation = nullptr, bool argSubtitleDispatched = false);
 
         // API worker: the answer to GET /api/v1/messages/{id}. argMicrophoneEpoch is the speaker's
         // microphone epoch when the message was announced, so a reply announced before push-to-talk

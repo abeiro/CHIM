@@ -258,6 +258,7 @@ namespace chim {
             return;
         }
         const bool trackRechat = wav && argLine.checkRechatOutput && argLine.checkRechatOutput(false);
+        const bool trackPresentation = static_cast<bool>(argLine.onPresentation);
         if (argLine.rechatChild && !trackRechat) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
@@ -276,9 +277,10 @@ namespace chim {
         SpeakingScope speakingScope(mutex, speaking, quiet);
         // The task gets its own copy of the line and result, because it may run after a timeout.
         auto began = std::make_shared<std::atomic<bool>>(false);
-        if (!runOnGameThread([began, line = argLine, readingOrigin]() {
+        auto subtitleDispatched = trackPresentation ? std::make_shared<std::atomic<bool>>(false) : nullptr;
+        if (!runOnGameThread([began, subtitleDispatched, line = argLine, readingOrigin]() {
                 if (!line.requireAudio || get().readingEpoch.load() == readingOrigin) {
-                    *began = beginOnGameThread(line);
+                    *began = beginOnGameThread(line, subtitleDispatched.get());
                 }
             })) {
             // The begin task may still run late. Game-thread tasks run in the order they were queued,
@@ -294,7 +296,11 @@ namespace chim {
                 });
             }
             spdlog::warn("speech_line_skipped reason=game_thread_timeout utterance_id={}", argLine.utteranceId);
-            report(argLine, SpeechOutcome::SKIPPED);
+            if (trackPresentation) {
+                report(argLine, SpeechOutcome::SKIPPED, "unknown");
+            } else {
+                report(argLine, SpeechOutcome::SKIPPED);
+            }
             return;
         }
         if (!*began) {
@@ -339,7 +345,7 @@ namespace chim {
         }
 
         aborted = aborted || stoppedByInput() || (argLine.rechatChild && !argLine.rechatActorsCurrent());
-        const auto lineId = wav && !aborted ? player.play(wav, volume, trackRechat) : 0;
+        const auto lineId = wav && !aborted ? player.play(wav, volume, trackRechat || trackPresentation) : 0;
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration);
 
@@ -349,7 +355,7 @@ namespace chim {
         auto       lastTick = std::chrono::steady_clock::now();
         double     lineSeconds = 0;
         bool       paused = false;
-        const bool fullPlayback = argLine.requireAudio || trackRechat;
+        const bool fullPlayback = argLine.requireAudio || trackRechat || trackPresentation;
         const double playbackSeconds = fullPlayback ? duration : speakingSeconds;
         while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);
@@ -461,7 +467,19 @@ namespace chim {
         } else if (outputCompleted) {
             outcome = SpeechOutcome::OUTPUT_COMPLETED;
         }
-        report(argLine, outcome);
+        if (trackPresentation) {
+            const char* presentation = "unknown";
+            if (aborted || stoppedByInput()) {
+                presentation = "interrupted";
+            } else if (lineId && player.outputCompletedId() == lineId) {
+                presentation = "audio_completed";
+            } else if (!wav && *subtitleDispatched) {
+                presentation = "subtitle_only";
+            }
+            report(argLine, outcome, presentation, *subtitleDispatched);
+        } else {
+            report(argLine, outcome);
+        }
     }
 
     bool SpeakerManager::isCurrent(std::uint64_t argOriginEpoch) {
@@ -489,13 +507,14 @@ namespace chim {
         }
     }
 
-    void SpeakerManager::report(const SpeechLine& argLine, SpeechOutcome argOutcome) {
+    void SpeakerManager::report(const SpeechLine& argLine, SpeechOutcome argOutcome, const char* argPresentation, bool argSubtitleDispatched) {
         // A failing callback must not stop the worker from serving the next line.
-        if (!argLine.onEnded) {
-            return;
-        }
         try {
-            argLine.onEnded(argOutcome);
+            if (argLine.onPresentation) {
+                argLine.onPresentation(argPresentation ? argPresentation : "skipped", argSubtitleDispatched);
+            } else if (argLine.onEnded) {
+                argLine.onEnded(argOutcome);
+            }
         } catch (const std::exception& argError) {
             spdlog::error("speech_line_report_failed utterance_id={} error={}", argLine.utteranceId, argError.what());
         }
@@ -524,7 +543,7 @@ namespace chim {
         return wav;
     }
 
-    bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine) {
+    bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched) {
         // Subtitle and expression; the actor must be loaded and alive to speak, and the line must
         // still belong to the game being played when this task runs.
         if (!isCurrent(argLine.originEpoch)) {
@@ -534,9 +553,14 @@ namespace chim {
         if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
             return false;
         }
-        Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
-        ChatView::addLine(argLine.speakerId == SpeechLine::NARRATOR_ID ? std::string("Narrator") : Text::from(actor->GetDisplayFullName()),
-            argLine.subtitle.empty() ? argLine.text : argLine.subtitle, "npc");
+        const bool dispatched = Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
+        if (argSubtitleDispatched) {
+            *argSubtitleDispatched = dispatched;
+        }
+        if (!argLine.onPresentation) {
+            ChatView::addLine(argLine.speakerId == SpeechLine::NARRATOR_ID ? std::string("Narrator") : Text::from(actor->GetDisplayFullName()),
+                argLine.subtitle.empty() ? argLine.text : argLine.subtitle, "npc");
+        }
 
         // Muting the vanilla voice needs the NullVoiceType form from the CHIM plugin file, which does
         // not exist yet. The old plugin did, for NPCs only:
