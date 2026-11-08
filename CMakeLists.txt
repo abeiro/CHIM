@@ -104,6 +104,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
 		src/skyrim/WorldObservation.cpp src/skyrim/WorldObservation.h
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h

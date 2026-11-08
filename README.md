@@ -90,3 +90,5 @@ windowed or borderless mode and close any overlays you do not want to share.
 The screenshot stays in memory on the client. The NPC comments on the scene through
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.
+
+See [NPC spell awareness](docs/npc-spell-awareness.md) for the direct dialogue spell capture and rollout order.
