@@ -1,6 +1,6 @@
 // Push-to-talk. See PushToTalk.h. A take moves through: key down (listener chosen, pending server
 // replies cancelled) -> NPC voices held quiet -> recording -> key up -> upload -> text handed to the
-// SKSE task -> hold released -> dialogue request if the task is on the engine main thread.
+// input poll on the engine main thread -> hold released -> dialogue request.
 // Any step drops a take that was replaced or cancelled meanwhile, or whose game window lost focus.
 
 #include "features/dialogue/PushToTalk.h"
@@ -61,38 +61,41 @@ namespace chim {
         // listener is chosen now, when the player starts speaking, and kept for the whole take. Speaking
         // interrupts the NPCs: replies the server has not delivered yet are cancelled now, so none of
         // them is heard after this take, even when it records nothing.
-        if (!running || inputBlocked()) {
+        if (!running || !ActorCondition::onMainThread() || inputBlocked()) {
             return;
         }
+        const auto previousTake = cancel("new_take");
         std::string problem;
-        const auto  target = DialogueRequests::prepareTarget(problem);
+        const auto  target = DialogueRequests::prepareTarget(problem, true);
         if (!target) {
             RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
             return;
         }
-        keyHeld = true;
         DialogueRequests::cancelRepliesForMicrophone();
-        const auto       takeId = ++currentTake;
+        std::uint64_t    takeId = 0;
         const auto       maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
-        std::stop_source olderUpload{std::nostopstate};
         {
             std::lock_guard lock(mutex);
+            if (!isCurrent(previousTake)) {
+                return;
+            }
+            takeId = ++currentTake;
+            heldTake = takeId;
             pending = Take{takeId, *target, maxLength};
-            olderUpload = uploadStop;
+            transcript.reset();
+            notice.clear();
         }
-        wakeUp.notify_one();
-        // An older take still uploading is now stale; stopping it frees the worker sooner.
-        olderUpload.request_stop();
+        wakeUp.notify_all();
         spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={}", takeId, target->listenerId, target->reason);
     }
 
     void PushToTalk::onKeyUp() {
         // Only the release of a press that started a take finishes it.
-        if (!keyHeld) {
-            return;
+        std::lock_guard lock(mutex);
+        if (heldTake != 0) {
+            releasedTake = heldTake;
+            heldTake = 0;
         }
-        keyHeld = false;
-        releasedTake = currentTake.load();
     }
 
     void PushToTalk::onMenuOpened(std::string_view argMenuName) {
@@ -109,24 +112,28 @@ namespace chim {
         }
     }
 
-    void PushToTalk::cancel(const char* argReason) {
+    std::uint64_t PushToTalk::cancel(const char* argReason) {
         // A new take ID makes every later step of the old take drop it, including a transcript already
         // on its way to the game thread. The upload is stopped without waiting for it.
-        const auto       cancelledTake = currentTake.load();
+        std::uint64_t    cancelledTake = 0;
         bool             active = false;
         std::stop_source upload{std::nostopstate};
-        ++currentTake;
-        keyHeld = false;
         {
             std::lock_guard lock(mutex);
-            active = pending.has_value() || busy;
+            cancelledTake = currentTake++;
+            active = pending.has_value() || transcript.has_value() || (activeTake != 0 && activeTake == cancelledTake);
+            heldTake = 0;
             pending.reset();
+            transcript.reset();
+            notice.clear();
             upload = uploadStop;
         }
+        wakeUp.notify_all();
         upload.request_stop();
         if (active) {
             spdlog::info("push_to_talk_cancelled take={} reason={}", cancelledTake, argReason);
         }
+        return cancelledTake + 1;
     }
 
     void PushToTalk::run() {
@@ -138,11 +145,11 @@ namespace chim {
             Take take;
             {
                 std::unique_lock lock(mutex);
-                busy = false;
+                activeTake = 0;
                 wakeUp.wait(lock, [this]() { return pending.has_value(); });
                 take = std::move(*pending);
                 pending.reset();
-                busy = true;
+                activeTake = take.id;
             }
             try {
                 process(take);
@@ -157,8 +164,8 @@ namespace chim {
     void PushToTalk::process(const Take& argTake) {
         // 1. Silence NPC voices and keep them silent until the text is sent (SpeakerManager hold).
         // 2. Record and transcribe.
-        // 3. Queue the transcript. Delivery ends the hold and sends only from the engine main thread.
-        //    Every other way out ends the hold here, so it never outlives its take.
+        // 3. Publish one transcript. The input poll ends the hold before sending. If the poll
+        //    stalls, this worker clears the slot and releases the hold at the deadline.
         if (!isCurrent(argTake.id)) {
             return;
         }
@@ -171,11 +178,17 @@ namespace chim {
             speaker.releaseMicrophone(argTake.id);
             return;
         }
-        const auto  text = listen(argTake);
-        const auto* tasks = SKSE::GetTaskInterface();
-        if (text && tasks) {
-            tasks->AddTask([take = argTake, line = *text]() { get().deliver(take, line); });
-            return;
+        auto text = listen(argTake);
+        if (text) {
+            std::unique_lock lock(mutex);
+            if (isCurrent(argTake.id)) {
+                const auto expires = std::chrono::steady_clock::now() + DELIVERY_TIMEOUT;
+                transcript.emplace(Transcript{argTake, std::move(*text), expires});
+                if (!wakeUp.wait_until(lock, expires, [this, id = argTake.id]() { return !transcript || !isCurrent(id); })) {
+                    transcript.reset();
+                    spdlog::warn("push_to_talk_discarded take={} reason=input_poll_timeout", argTake.id);
+                }
+            }
         }
         speaker.releaseMicrophone(argTake.id);
     }
@@ -196,7 +209,6 @@ namespace chim {
                     focusLost = true;
                     return Microphone::Control::DISCARD;
                 }
-                watch(argTake.id);
                 return releasedTake.load() == argTake.id ? Microphone::Control::FINISH : Microphone::Control::KEEP_RECORDING;
             },
             argTake.maxLength);
@@ -228,11 +240,9 @@ namespace chim {
         }
 
         // The upload is registered under the lock after the stale check, so a cancel either sees it
-        // and stops it or happened before and is caught here. One more game-thread check now catches a
-        // menu or focus loss that came with the key release (alt-tab); it stops the upload if needed.
+        // and stops it or happened before and is caught here. The input poll keeps checking focus and
+        // menus during the upload.
         notify(argTake.id, "Transcribing...");
-        lastWatch = {};
-        watch(argTake.id);
         std::stop_source stop;
         {
             std::lock_guard lock(mutex);
@@ -308,73 +318,65 @@ namespace chim {
         return text;
     }
 
-    void PushToTalk::deliver(const Take& argTake, const std::string& argText) {
-        // The hold ends before the line is sent, so the reply can be heard. A take replaced or
-        // cancelled while its text was on the way only ends its own hold (a newer take's is kept).
-        // The last check before sending: the game must have focus and no blocking menu or chat may be
-        // open, so a transcript never sends itself while the player is away.
-        SpeakerManager::get().releaseMicrophone(argTake.id);
-        if (!isCurrent(argTake.id)) {
-            spdlog::info("push_to_talk_discarded take={} reason=stale_before_send", argTake.id);
+    void PushToTalk::onInputPoll() {
+        if (!running || !ActorCondition::onMainThread()) {
             return;
         }
-        // SKSE can run this task on a gameplay worker. Refuse before reading any live request data.
-        if (!ActorCondition::onMainThread()) {
-            spdlog::warn("push_to_talk_discarded take={} reason=off_main_thread_before_send", argTake.id);
+        std::optional<Transcript> completed;
+        std::string              message;
+        std::uint64_t            takeId;
+        bool                     active;
+        {
+            std::lock_guard lock(mutex);
+            takeId = currentTake.load();
+            active = pending.has_value() || (activeTake != 0 && activeTake == takeId);
+            completed.swap(transcript);
+            message.swap(notice);
+        }
+        if (completed) {
+            wakeUp.notify_all();
+            // Release only this take's hold before a reply can arrive.
+            SpeakerManager::get().releaseMicrophone(completed->take.id);
+        }
+        if (!message.empty() && isCurrent(takeId)) {
+            RE::DebugNotification(message.c_str(), nullptr, false);
+        }
+        if (!active && !completed) {
             return;
         }
+
         const auto* main = RE::Main::GetSingleton();
         const bool  focusLost = !gameInForeground() || (main && !main->gameActive);
         if (focusLost || inputBlocked()) {
-            spdlog::info("push_to_talk_discarded take={} reason={}", argTake.id, focusLost ? "focus_lost_before_send" : "menu_before_send");
-            RE::DebugNotification(focusLost ? "CHIM: The game lost focus; your words were not sent." : "CHIM: A menu is open; your words were not sent.",
-                nullptr, false);
+            cancel(focusLost ? "focus_lost" : "menu");
             return;
         }
-        if (!DialogueRequests::sendPlayerLine(argText, argTake.target)) {
-            RE::DebugNotification(("CHIM: " + argTake.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
+        if (!completed || !isCurrent(completed->take.id) || std::chrono::steady_clock::now() >= completed->expires) {
+            return;
+        }
+        const auto& take = completed->take;
+        if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id)) {
+            RE::DebugNotification(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
         }
     }
 
-    void PushToTalk::notify(std::uint64_t argTakeId, const std::string& argText) const {
-        // The text is copied into the task; a take that is stale by then shows nothing.
-        const auto* tasks = SKSE::GetTaskInterface();
-        if (!tasks) {
-            return;
+    std::optional<bool> PushToTalk::postVoice(std::uint64_t argTakeId, nlohmann::json argBody,
+        ApiClient::Callback argCallback, const LoadSession& argSession) {
+        if (!gameInForeground()) {
+            return std::nullopt;
         }
-        tasks->AddTask([argTakeId, message = "CHIM: " + argText]() {
-            if (get().isCurrent(argTakeId)) {
-                RE::DebugNotification(message.c_str(), nullptr, false);
-            }
-        });
+        std::lock_guard lock(mutex);
+        if (!isCurrent(argTakeId) || !LoadEpoch::matches(argSession)) {
+            return std::nullopt;
+        }
+        return ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(argBody), std::move(argCallback), argSession.localEpoch);
     }
 
-    void PushToTalk::watch(std::uint64_t argTakeId) {
-        // At most one check in flight and one per WATCH_INTERVAL. gameActive is the engine's own flag
-        // for the game window having focus.
-        const auto now = std::chrono::steady_clock::now();
-        if (now - lastWatch < WATCH_INTERVAL || watchPending.exchange(true)) {
-            return;
+    void PushToTalk::notify(std::uint64_t argTakeId, const std::string& argText) {
+        std::lock_guard lock(mutex);
+        if (isCurrent(argTakeId)) {
+            notice = "CHIM: " + argText;
         }
-        lastWatch = now;
-        const auto* tasks = SKSE::GetTaskInterface();
-        if (!tasks) {
-            watchPending = false;
-            return;
-        }
-        tasks->AddTask([argTakeId]() {
-            auto& self = get();
-            self.watchPending = false;
-            if (!self.isCurrent(argTakeId)) {
-                return;
-            }
-            const auto* main = RE::Main::GetSingleton();
-            if (main && !main->gameActive) {
-                self.cancel("focus_lost");
-            } else if (inputBlocked()) {
-                self.cancel("menu");
-            }
-        });
     }
 
     bool PushToTalk::inputBlocked() {

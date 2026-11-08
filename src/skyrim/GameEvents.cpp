@@ -20,11 +20,57 @@
 #include "features/speech/SpeakerManager.h"
 #include "features/vision/Soulgaze.h"
 #include "features/voices/VoiceExport.h"
+#include "skyrim/ActorCondition.h"
 #include "skyrim/MissingEvents.h"
 #include "ui/ChatView.h"
 #include "ui/UtilitiesView.h"
 
 namespace chim {
+    namespace {
+        // The input manager dispatches its poll even with no input events. Service one voice
+        // completion after the batch so a new press can invalidate it first.
+        class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
+        public:
+            explicit PushToTalkInputSink(std::uint32_t argTalkKey) : talkKey(argTalkKey) {}
+
+            RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
+                if (!ActorCondition::onMainThread()) {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                auto& ptt = PushToTalk::get();
+                const auto chatKey = static_cast<std::uint32_t>(Config::get().chatToggleKey);
+                const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
+                bool deferDelivery = false;
+                for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+                        continue;
+                    }
+                    const auto key = button->GetIDCode();
+                    if (button->IsDown() && ((chatKey != 0 && key == chatKey) || (visionKey != 0 && key == visionKey))) {
+                        // Let the other sink handle this interrupt before the next poll.
+                        deferDelivery = true;
+                    }
+                    if (key == talkKey) {
+                        if (button->IsDown()) {
+                            Soulgaze::get().cancel();
+                            ptt.onKeyDown();
+                        } else if (button->IsUp()) {
+                            ptt.onKeyUp();
+                        }
+                    }
+                }
+                if (!deferDelivery) {
+                    ptt.onInputPoll();
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+        private:
+            std::uint32_t talkKey;
+        };
+    }
+
     bool GameEvents::start() {
         // SKSE delivers its lifecycle messages to this listener on the game's main thread.
         const auto* messaging = SKSE::GetMessagingInterface();
@@ -52,7 +98,9 @@ namespace chim {
     }
 
     void GameEvents::onServerDisconnected(bool argWasOpen) {
-        // Only the on-screen notice reacts; ServerSocket already logged the failure and retries.
+        if (argWasOpen) {
+            PushToTalk::get().cancel("disconnect");
+        }
         ConnectionNotice::get().onSocketDisconnected(argWasOpen);
     }
 
@@ -250,20 +298,7 @@ namespace chim {
         // held events), so holding the key never starts a second take.
         const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
         if (talkKey != 0 && input) {
-            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([talkKey](RE::InputEvent* const& argEvents) {
-                for (auto* event = argEvents; event; event = event->next) {
-                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || button->GetIDCode() != talkKey) {
-                        continue;
-                    }
-                    if (button->IsDown()) {
-                        Soulgaze::get().cancel();
-                        PushToTalk::get().onKeyDown();
-                    } else if (button->IsUp()) {
-                        PushToTalk::get().onKeyUp();
-                    }
-                }
-            }));
+            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey));
         }
 
         const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
