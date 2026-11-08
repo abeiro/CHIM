@@ -20,6 +20,7 @@ namespace chim {
     // until the words are known, so they reach that NPC in that game or nobody.
     struct DialogueTarget {
         RE::FormID  listenerId = 0;
+        RE::ActorHandle listenerHandle;
         std::string listenerName;
         // The session when the target was chosen, copied unchanged until the line is sent; the line is
         // dropped once it is no longer the ready session (LoadEpoch::matches).
@@ -62,12 +63,12 @@ namespace chim {
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
         // ready epoch. Nothing when no game is ready or nobody can listen; argProblem then says why, for
         // the player.
-        static std::optional<DialogueTarget> prepareTarget(std::string& argProblem);
+        static std::optional<DialogueTarget> prepareTarget(std::string& argProblem, bool argPinListener = false);
 
         // Sends argText (input_mode "voice") to argTarget, chosen earlier by prepareTarget. Returns false,
         // sending nothing, when another load began or that NPC can no longer listen: the line is never
         // given to a different NPC or session.
-        static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget);
+        static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId);
 
         // Queues a non-spoken scene observation for the frozen NPC and session.
         static bool sendScene(const DialogueTarget& argTarget, const std::string& argDescription);
@@ -93,7 +94,7 @@ namespace chim {
         // playthrough_id go in the body, and its epoch withdraws the queued request after a new load.
         // Returns whether the request was queued.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-            const LoadSession& argSession);
+            const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0);
 
         // The server's answer to a request of argSession that was not accepted (API worker): logs it and
         // tells the player in the chat from the game thread, only while argSession is still the ready

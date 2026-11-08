@@ -11,6 +11,7 @@
 #include "core/Uuid.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
@@ -127,7 +128,7 @@ namespace chim {
         return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
-    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem) {
+    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener) {
         // Same choice and wording as a typed line, kept with the session it was made in.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session) {
@@ -141,26 +142,38 @@ namespace chim {
             return std::nullopt;
         }
         target.listenerId = listener->GetFormID();
+        if (argPinListener) {
+            target.listenerHandle = RE::ActorHandle(listener);
+            if (!target.listenerHandle) {
+                argProblem = "Nobody is close enough to hear you.";
+                return std::nullopt;
+            }
+        }
         target.listenerName = Text::from(listener->GetDisplayFullName());
         target.session = *session;
         return target;
     }
 
-    bool DialogueRequests::sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget) {
+    bool DialogueRequests::sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId) {
+        if (!ActorCondition::onMainThread() || argTakeId == 0 || !PushToTalk::get().isCurrent(argTakeId)) {
+            return true;
+        }
         // The session and the NPC must still be the ones chosen when the player started speaking. The
         // stored session is compared with the ready one (epoch and session_id), never replaced by it.
         if (!LoadEpoch::matches(argTarget.session)) {
             spdlog::info("dialogue_request_dropped reason=load_changed listener={:08X} epoch={}", argTarget.listenerId, argTarget.session.localEpoch);
             return false;
         }
-        auto* listener = RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId);
-        if (!canListen(listener) || distanceToPlayer(listener) > MAX_LISTENER_DISTANCE) {
+        const auto listener = argTarget.listenerHandle.get();
+        if (!listener || listener->GetFormID() != argTarget.listenerId ||
+            RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId) != listener.get() || listener->IsDeleted() || listener->IsDisabled() ||
+            !canListen(listener.get()) || distanceToPlayer(listener.get()) > MAX_LISTENER_DISTANCE) {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
         // no longer hear the player, so the voice path keeps returning true.
-        sendTo(listener, argTarget.reason, argText, "voice", argTarget.session);
+        sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId);
         return true;
     }
 
@@ -171,7 +184,7 @@ namespace chim {
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession) {
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId) {
         // The request is queued after the npc.add for the listener, so the server knows them both.
         // argSession is the session the caller checked; it is not read again here. The world fields
         // are sampled now, on the game thread, within that session.
@@ -204,8 +217,8 @@ namespace chim {
             body["condition_snapshot"] = std::move(condition);
         }
         const std::string_view inputMode(argInputMode);
-        // Unpaused voice dispatch has no qualified skill capture path.
-        if (inputMode == "standard" && LoadEpoch::matches(argSession)) {
+        const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
                 auto values = nlohmann::json::object();
                 for (const auto& skill : reading->skills) {
@@ -227,7 +240,7 @@ namespace chim {
         }
 
         // Freeze the actual listener's spells before the direct request leaves the game thread.
-        if ((inputMode == "standard" || inputMode == "voice") && LoadEpoch::matches(argSession)) {
+        if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (auto reading = ActorSpells::read(argListener)) {
                 constexpr std::size_t SPELL_JSON_BYTES = 24 * 1024;
                 nlohmann::json snapshot = {{"owner_rid", ReferenceResolver::toRid(argListener->GetFormID())},
@@ -258,9 +271,7 @@ namespace chim {
             }
         }
 
-        // Only typed dialogue has a qualified capture path. The reader checks thread affinity
-        // before touching the selected actor. Voice and scenes keep their ordinary dialogue paths.
-        if (inputMode == "standard" && LoadEpoch::matches(argSession)) {
+        if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (auto reading = ActorEffects::read(argListener, listenerRef)) {
                 nlohmann::json snapshot = {{"owner_rid", body["routing"]["listener_rid"]},
                     {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
@@ -296,8 +307,7 @@ namespace chim {
             }
         }
 
-        // Only typed input has a qualified capture path. Voice still sends normally.
-        if (inputMode == "standard" && LoadEpoch::matches(argSession)) {
+        if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto bounty = GuardBounty::read(argListener, listenerRef)) {
                 nlohmann::json snapshot = {{"is_guard", true}, {"player_rid", body["dialogue"]["speaker_rid"]},
                     {"owner_rid", body["routing"]["listener_rid"]}, {"session_id", argSession.sessionId},
@@ -362,11 +372,20 @@ namespace chim {
             }
             onRefused(argResponse, listenerName, session);
         };
-        SpeakerManager::get().setReadingChain(chainId);
-        const bool queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
+        std::optional<bool> queued;
+        if (argVoiceTakeId != 0) {
+            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
+            if (!queued) {
+                spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
+                return false;
+            }
+        } else {
+            SpeakerManager::get().setReadingChain(chainId);
+            queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
+        }
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
-        if (queued) {
+        if (*queued) {
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={} session_id={}", argListener->GetFormID(), chainId, argSession.sessionId);
             if (!scene) {
                 ChatView::addLine(playerName, argText, "player");
@@ -375,7 +394,7 @@ namespace chim {
         } else {
             tellPlayer("The server queue is full; try again.");
         }
-        return queued;
+        return *queued;
     }
 
     void DialogueRequests::onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const LoadSession& argSession) {
