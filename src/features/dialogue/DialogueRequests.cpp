@@ -18,6 +18,7 @@
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorEffects.h"
+#include "skyrim/GuardBounty.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/ActorSpells.h"
 #include "skyrim/WorldObservation.h"
@@ -269,6 +270,32 @@ namespace chim {
                 }
                 snapshot["complete"] = reading->complete;
                 body["listener_effects"] = std::move(snapshot);
+            }
+        }
+
+        // Only typed input has a qualified capture path. Voice still sends normally.
+        if (inputMode == "standard" && LoadEpoch::matches(argSession)) {
+            if (const auto bounty = GuardBounty::read(argListener, listenerRef)) {
+                nlohmann::json snapshot = {{"is_guard", true}, {"player_rid", body["dialogue"]["speaker_rid"]},
+                    {"owner_rid", body["routing"]["listener_rid"]}, {"session_id", argSession.sessionId},
+                    {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm}, {"total", nullptr}};
+                if (bounty->factionId != 0) {
+                    const auto plugin = ReferenceResolver::owningPlugin(bounty->factionId);
+                    if (!plugin.empty() && plugin.size() <= 255) {
+                        try {
+                            // Invalid plugin text cannot establish the faction's provenance.
+                            (void)nlohmann::json(plugin).dump();
+                            snapshot["faction_rid"] = ReferenceResolver::toRid(bounty->factionId);
+                            snapshot["faction_plugin"] = plugin;
+                            if (bounty->total) {
+                                snapshot["total"] = *bounty->total;
+                            }
+                        } catch (const nlohmann::json::type_error&) {
+                            // Send the explicit unknown reading without faction provenance.
+                        }
+                    }
+                }
+                body["guard_bounty"] = std::move(snapshot);
             }
         }
 
