@@ -103,9 +103,10 @@ namespace chim {
                 || ref->IsActivationBlocked() || !base || !base->GetFormID() || !isLooseType(*base)) {
                 continue;
             }
-            bool detail = false;
+            // Require both a successful sight query and a positive visibility result.
+            bool visible = false;
             ++reading.sightChecks;
-            if (!listener->HasLineOfSight(ref, detail)) {
+            if (!listener->HasLineOfSight(ref, visible) || !visible) {
                 continue;
             }
             const char* display = ref->GetDisplayFullName();
