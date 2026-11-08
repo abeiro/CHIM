@@ -15,13 +15,13 @@ identical source and effect FormIDs, orders disease, poison, then other
 effects, and retains up to eight entries. None of the facts imply a cure,
 knowledge of a spell, ownership of an item, or an action.
 
-## Integration pending
+## Dialogue integration
 
-Register `src/skyrim/ActorEffects.cpp` in the normal plugin CMake target.
-At the direct standard or voice send, capture for the exact listener and
-matching load after any transcript and target revalidation. Preserve
-ordinary dialogue if a capture is unavailable. Retain the main-thread
-guard. A PTT callback dispatched by SKSE alone does not prove affinity.
+The plugin captures at direct typed send using the selected actor and the
+current load. If the reading is unavailable, the line proceeds without a
+snapshot. Push-to-talk and Soulgaze omit it. Push-to-talk callbacks have
+been observed on worker threads, and safe capture for that path has not
+been established.
 
 Serialize only the listener's result as `listener_effects`. The server
 contract requires `owner_rid`, `session_id`, `chain_id`, `gamets`,
@@ -31,6 +31,6 @@ request's already sampled binding and mark partial when an entry cannot
 be serialized safely. No other route should send it.
 
 Deploy the compatible server first. Roll back the client first. The
-standalone source check does not establish native effects semantics,
+plugin build does not establish native effects semantics,
 typed/PTT coverage, or voiced replies. Skyrim acceptance was waived
 for the draft review.
