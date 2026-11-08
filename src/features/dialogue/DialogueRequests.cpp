@@ -17,6 +17,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/ActorEffects.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/ActorSpells.h"
 #include "skyrim/WorldObservation.h"
@@ -175,6 +176,7 @@ namespace chim {
         auto*      player = RE::PlayerCharacter::GetSingleton();
         const auto playerName = Text::from(player->GetDisplayFullName());
         const auto listenerName = Text::from(argListener->GetDisplayFullName());
+        const auto listenerRef = argListener->GetFormID();
         NpcRegistration::registerActor(argListener);
         // Every player line starts a new chain: the NPC replies, and later rechat lines between NPCs
         // (player -> NPC1 -> NPC2 -> NPC1...), share it.
@@ -188,7 +190,7 @@ namespace chim {
             {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround()},
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
-                {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(argListener->GetFormID())}, {"listener_name", listenerName},
+                {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
                     {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
             {"listener_inventory", listenerInventory(argListener)}};
         const bool scene = std::string_view(argInputMode) == "soulgaze";
@@ -229,6 +231,44 @@ namespace chim {
                 }
                 snapshot["complete"] = reading->complete;
                 body["listener_spells"] = std::move(snapshot);
+            }
+        }
+
+        // Only typed dialogue has a qualified capture path. The reader checks thread affinity
+        // before touching the selected actor. Voice and scenes keep their ordinary dialogue paths.
+        if (inputMode == "standard" && LoadEpoch::matches(argSession)) {
+            if (auto reading = ActorEffects::read(argListener, listenerRef)) {
+                nlohmann::json snapshot = {{"owner_rid", body["routing"]["listener_rid"]},
+                    {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
+                    {"complete", false}, {"effects", nlohmann::json::array()}};
+                // Leave room under the server's 8 KiB bound for PHP's extra slash escaping.
+                constexpr std::size_t EFFECT_JSON_BYTES = 4096;
+                auto bytes = snapshot.dump(-1, ' ', true).size();
+                auto& effects = snapshot["effects"];
+                for (const auto& effect : reading->effects) {
+                    const char* kind = "effect";
+                    if (effect.kind == ActorEffectKind::Disease) {
+                        kind = "disease";
+                    } else if (effect.kind == ActorEffectKind::Poison) {
+                        kind = "poison";
+                    }
+                    nlohmann::json entry = {{"source_rid", ReferenceResolver::toRid(effect.sourceId)},
+                        {"effect_rid", ReferenceResolver::toRid(effect.effectId)}, {"kind", kind}, {"name", effect.name}};
+                    try {
+                        const auto entryBytes = entry.dump(-1, ' ', true).size() + (effects.empty() ? 0 : 1);
+                        if (bytes + entryBytes > EFFECT_JSON_BYTES) {
+                            reading->complete = false;
+                            break;
+                        }
+                        bytes += entryBytes;
+                        effects.push_back(std::move(entry));
+                    } catch (const nlohmann::json::type_error&) {
+                        // An invalid game name cannot identify an effect in the server prompt.
+                        reading->complete = false;
+                    }
+                }
+                snapshot["complete"] = reading->complete;
+                body["listener_effects"] = std::move(snapshot);
             }
         }
 
