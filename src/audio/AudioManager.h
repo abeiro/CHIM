@@ -48,7 +48,7 @@ namespace chim {
 
         // Starts argWav from the beginning at argVolume (1 = normal), replacing any line playing.
         // Returns an ID to compare with playingId().
-        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume);
+        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false);
 
         // Stops and releases the current line. Returns the ID of the stop request, to compare with
         // appliedId(): playingId() alone may read 0 before an earlier play() was applied.
@@ -69,6 +69,9 @@ namespace chim {
         // Last line whose entire audio buffer was consumed, never a failed or cancelled line.
         std::uint64_t completedId() const { return completed.load(); }
 
+        // Last decoded line fully processed without a known error or a muted output.
+        std::uint64_t outputCompletedId() const { return outputCompleted.load(); }
+
         // Seconds of the current line played so far, refreshed every AUDIO_TICK.
         double elapsedSeconds() const { return elapsed.load(); }
 
@@ -82,6 +85,7 @@ namespace chim {
             std::shared_ptr<const WavData> wav;
             std::uint64_t                  lineId = 0;
             bool                           paused = false;
+            bool                           trackOutput = false;
             float                          volume = 1.0f;
             AudioPlacement                 placement;
             bool                           placementChanged = false;
@@ -101,6 +105,7 @@ namespace chim {
         float                   distanceScaler = 2.0f;
         std::atomic<std::uint64_t> playing{0};
         std::atomic<std::uint64_t> completed{0};
+        std::atomic<std::uint64_t> outputCompleted{0};
         std::atomic<std::uint64_t> applied{0};
         std::atomic<double>        elapsed{0.0};
     };

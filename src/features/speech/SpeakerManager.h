@@ -21,7 +21,7 @@
 
 namespace chim {
     // How a line ended, reported to SpeechLine::onEnded.
-    enum class SpeechOutcome { SPOKEN, INTERRUPTED, SKIPPED };
+    enum class SpeechOutcome { SPOKEN, OUTPUT_COMPLETED, INTERRUPTED, SKIPPED };
 
     // One line to speak, as the server describes it.
     struct SpeechLine {
@@ -37,6 +37,10 @@ namespace chim {
         std::string audioPath;
         // A reading passage must have played audio to advance its server cursor.
         bool requireAudio = false;
+        // Follow-up lines are suppressed if their exact actors cannot be checked before playback.
+        bool rechatChild = false;
+        std::function<bool(bool)> checkRechatOutput;
+        std::function<bool()> rechatActorsCurrent;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
         std::string utteranceId;

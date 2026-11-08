@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "core/LoadEpoch.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 
@@ -15,8 +16,8 @@
 #include <string>
 
 namespace chim {
-    // Turns dialogue.result messages into spoken lines. Runs on the socket and API worker threads
-    // only; it never touches game objects.
+    // Turns dialogue.result messages into spoken lines. Only the guarded input poll
+    // and initial request capture read Rechat actors.
     class DialogueResults {
     public:
         static constexpr auto MESSAGES_PATH = "/api/v1/messages/";
@@ -33,7 +34,16 @@ namespace chim {
         // NPC reply reported skipped), because the server may still hold replies the player has
         // interrupted. Raised (game thread) before a dialogue.cancel is queued; returns the ticket the
         // cancel's acknowledgement passes to releaseOlderReplies().
-        static std::uint64_t holdOlderReplies() { return ++repliesHeld; }
+        static std::uint64_t holdOlderReplies();
+
+        // Captures the original registered audience at player input and opts this request in.
+        static void beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder);
+
+        // Samples active Rechat hearing and queues a confirmed child from the guarded input poll.
+        static void onInputPoll();
+
+        // Invalidates the exchange across new input, disconnect and load.
+        static void resetRechat(bool argCloseServer = false);
 
         // The latest ticket. A request queued now passes it to releaseOlderReplies() once the server
         // accepted it, because the server then cancelled every older undelivered player reply.

@@ -115,6 +115,7 @@ namespace chim {
     bool DialogueRequests::sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
         // A typed line goes to whoever would answer right now, in the session it was typed for. The
         // chat keeps the player's text unless this returns true.
+        DialogueResults::resetRechat(true);
         if (!argSession) {
             tellPlayer(NOT_READY_NOTICE);
             return false;
@@ -218,6 +219,11 @@ namespace chim {
         }
         const std::string_view inputMode(argInputMode);
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        if (directPlayerLine) {
+            DialogueResults::beginRechat(body, argSession, argListener);
+        } else {
+            DialogueResults::resetRechat();
+        }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
                 auto values = nlohmann::json::object();
@@ -429,6 +435,7 @@ namespace chim {
     void DialogueRequests::cancelReplies() {
         // Local playback stops at once; the server cancels the requests still being prepared, so their
         // replies never arrive. Without a request id or chain every pending player request is dropped.
+        DialogueResults::resetRechat();
         SpeakerManager::get().stopAll();
         ChatView::setStatus({});
         tellPlayer("Reply cancelled.");

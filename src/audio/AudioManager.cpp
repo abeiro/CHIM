@@ -14,6 +14,33 @@
 #include <vector>
 
 namespace chim {
+    namespace {
+        // XAudio callbacks record facts only. The audio worker owns all voice calls.
+        struct VoiceCompletion final : IXAudio2VoiceCallback {
+            std::atomic<bool> ended{false};
+            std::atomic<bool> failed{false};
+
+            void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32) override {}
+            void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() override {}
+            void STDMETHODCALLTYPE OnBufferStart(void*) override {}
+            void STDMETHODCALLTYPE OnBufferEnd(void*) override {}
+            void STDMETHODCALLTYPE OnLoopEnd(void*) override {}
+
+            // The end-of-stream marker distinguishes a full stream from a flushed buffer.
+            void STDMETHODCALLTYPE OnStreamEnd() override { ended = true; }
+            void STDMETHODCALLTYPE OnVoiceError(void*, HRESULT) override { failed = true; }
+        };
+
+        // A critical engine error disqualifies output for this engine's remaining lifetime.
+        struct EngineCompletion final : IXAudio2EngineCallback {
+            std::atomic<bool> failed{false};
+
+            void STDMETHODCALLTYPE OnProcessingPassStart() override {}
+            void STDMETHODCALLTYPE OnProcessingPassEnd() override {}
+            void STDMETHODCALLTYPE OnCriticalError(HRESULT) override { failed = true; }
+        };
+    }
+
     AudioManager& AudioManager::get() {
         // Heap allocated and never deleted, so no destructor joins the thread at process exit.
         static auto* instance = new AudioManager();
@@ -37,12 +64,13 @@ namespace chim {
         return true;
     }
 
-    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume) {
+    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput) {
         // A new line ID tells the audio thread to drop the old voice and build a new one.
         std::lock_guard lock(mutex);
         desired.wav = std::move(argWav);
         desired.lineId = nextLineId++;
         desired.paused = false;
+        desired.trackOutput = argTrackOutput;
         desired.volume = std::clamp(argVolume, 0.0f, MAX_VOLUME);
         desired.placement = {};
         desired.placementChanged = true;
@@ -83,12 +111,17 @@ namespace chim {
         // Opens the device, then loops for the whole process (sleeping while nothing plays): copy the desired state, rebuild the
         // voice when the line changes, apply pause, volume (with fade-in) and position, and publish
         // the elapsed time. Without a device the loop still runs and reports nothing playing.
+        EngineCompletion engineCompletion;
+        VoiceCompletion voiceCompletion;
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IXAudio2*               engine = nullptr;
         IXAudio2MasteringVoice* master = nullptr;
+        bool monitorsErrors = false;
         if (FAILED(com) || FAILED(XAudio2Create(&engine)) || FAILED(engine->CreateMasteringVoice(&master))) {
             spdlog::error("audio_disabled reason=xaudio2_init_failed");
             master = nullptr;
+        } else {
+            monitorsErrors = SUCCEEDED(engine->RegisterForCallbacks(&engineCompletion));
         }
 
         X3DAUDIO_HANDLE      positioner{};
@@ -119,6 +152,10 @@ namespace chim {
         std::uint64_t                  voiceId = 0;
         bool                           voicePaused = false;
         float                          appliedVolume = -1.0f;
+        bool                           outputEligible = false;
+        bool                           outputWasNonzero = false;
+        bool                           previousGain = false;
+        std::uint64_t                  previousSamples = 0;
         auto                           voiceStarted = std::chrono::steady_clock::now();
         const auto release = [&]() {
             if (voice) {
@@ -148,6 +185,12 @@ namespace chim {
             if (wanted.lineId != voiceId) {
                 release();
                 voiceId = wanted.lineId;
+                outputEligible = wanted.trackOutput && monitorsErrors && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
+                outputWasNonzero = false;
+                previousGain = false;
+                previousSamples = 0;
+                voiceCompletion.ended = false;
+                voiceCompletion.failed = false;
                 if (master && wanted.wav) {
                     const auto& format = wanted.wav->format();
                     WAVEFORMATEX header{};
@@ -160,7 +203,7 @@ namespace chim {
                     buffer.AudioBytes = static_cast<UINT32>(wanted.wav->sampleBytes());
                     buffer.pAudioData = wanted.wav->samples();
                     buffer.Flags = XAUDIO2_END_OF_STREAM;
-                    if (SUCCEEDED(engine->CreateSourceVoice(&voice, waveFormat)) && SUCCEEDED(voice->SubmitSourceBuffer(&buffer)) &&
+                    if (SUCCEEDED(engine->CreateSourceVoice(&voice, waveFormat, 0, XAUDIO2_DEFAULT_FREQ_RATIO, &voiceCompletion)) && SUCCEEDED(voice->SubmitSourceBuffer(&buffer)) &&
                         SUCCEEDED(voice->SetVolume(0.0f)) && SUCCEEDED(voice->Start(0))) {
                         voiceWav = wanted.wav;
                         voicePaused = false;
@@ -183,7 +226,8 @@ namespace chim {
 
             if (wanted.paused != voicePaused) {
                 voicePaused = wanted.paused;
-                voicePaused ? voice->Stop(XAUDIO2_PLAY_TAILS) : voice->Start(0);
+                const HRESULT pauseResult = voicePaused ? voice->Stop(XAUDIO2_PLAY_TAILS) : voice->Start(0);
+                outputEligible = outputEligible && SUCCEEDED(pauseResult);
                 // The fade-in restarts after a pause, so resuming does not click either.
                 voiceStarted = std::chrono::steady_clock::now();
             }
@@ -191,9 +235,13 @@ namespace chim {
             const auto  sinceStart = std::chrono::steady_clock::now() - voiceStarted;
             const float fade = std::min(1.0f, std::chrono::duration<float>(sinceStart).count() / std::chrono::duration<float>(FADE_IN).count());
             const float volume = wanted.volume * fade;
+            outputEligible = outputEligible && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
             if (std::abs(volume - appliedVolume) > 0.01f) {
-                voice->SetVolume(volume);
-                appliedVolume = volume;
+                const HRESULT volumeResult = voice->SetVolume(volume);
+                outputEligible = outputEligible && SUCCEEDED(volumeResult);
+                if (SUCCEEDED(volumeResult)) {
+                    appliedVolume = volume;
+                }
             }
 
             // Only mono voices are positioned; other layouts keep XAudio2's default mix.
@@ -215,15 +263,30 @@ namespace chim {
                         }
                     }
                 }
-                voice->SetOutputMatrix(master, 1, masterDetails.InputChannels, matrix.data());
+                const HRESULT matrixResult = voice->SetOutputMatrix(master, 1, masterDetails.InputChannels, matrix.data());
+                outputEligible = outputEligible && SUCCEEDED(matrixResult) &&
+                    std::ranges::any_of(matrix, [](float coefficient) { return std::abs(coefficient) > 0.0001f; });
             }
 
             XAUDIO2_VOICE_STATE state{};
             voice->GetState(&state);
+            // The stream counter may reset at end-of-stream. Qualify only signal observed
+            // advancing under gain during a preceding sample interval.
+            if (previousGain && !voicePaused && state.SamplesPlayed > previousSamples) {
+                outputWasNonzero = outputWasNonzero || voiceWav->hasSignal(previousSamples, state.SamplesPlayed);
+            }
+            previousGain = !voicePaused && appliedVolume > 0.0f && outputEligible;
+            previousSamples = state.SamplesPlayed;
             if (state.BuffersQueued == 0) {
                 elapsed = voiceWav->durationSeconds();
                 completed = voiceId;
+                const bool finished = voiceCompletion.ended.load();
                 release();
+                std::lock_guard lock(mutex);
+                if (finished && outputEligible && outputWasNonzero && !voiceCompletion.failed && !engineCompletion.failed &&
+                    desired.lineId == voiceId && desired.volume > 0.0f) {
+                    outputCompleted = voiceId;
+                }
             } else {
                 elapsed = static_cast<double>(state.SamplesPlayed) / voiceWav->sampleRate();
             }

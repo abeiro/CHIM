@@ -27,8 +27,8 @@
 
 namespace chim {
     namespace {
-        // The input manager dispatches its poll even with no input events. Service one voice
-        // completion after the batch so a new press can invalidate it first.
+        // An empty batch may still service pending dialogue work. Process keys first so a
+        // new press can invalidate an earlier exchange.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
             explicit PushToTalkInputSink(std::uint32_t argTalkKey) : talkKey(argTalkKey) {}
@@ -51,7 +51,7 @@ namespace chim {
                         // Let the other sink handle this interrupt before the next poll.
                         deferDelivery = true;
                     }
-                    if (key == talkKey) {
+                    if (talkKey != 0 && key == talkKey) {
                         if (button->IsDown()) {
                             Soulgaze::get().cancel();
                             ptt.onKeyDown();
@@ -62,6 +62,7 @@ namespace chim {
                 }
                 if (!deferDelivery) {
                     ptt.onInputPoll();
+                    DialogueResults::onInputPoll();
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -99,6 +100,7 @@ namespace chim {
 
     void GameEvents::onServerDisconnected(bool argWasOpen) {
         if (argWasOpen) {
+            DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
         }
         ConnectionNotice::get().onSocketDisconnected(argWasOpen);
@@ -187,6 +189,7 @@ namespace chim {
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
                 Soulgaze::get().cancel();
                 PushToTalk::get().cancel("load");
+                DialogueResults::resetRechat();
                 SpeakerManager::get().stopAll();
                 break;
             case SKSE::MessagingInterface::kNewGame:
@@ -197,6 +200,7 @@ namespace chim {
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
                 PushToTalk::get().cancel("new_game");
+                DialogueResults::resetRechat();
                 SpeakerManager::get().stopAll();
                 SaveState::onNewGame();
                 ConnectionNotice::get().onGameStarted();
@@ -297,7 +301,7 @@ namespace chim {
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
         const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
-        if (talkKey != 0 && input) {
+        if (input && (talkKey != 0 || Config::get().rechatMode != "off")) {
             input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey));
         }
 
