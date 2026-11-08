@@ -21,6 +21,7 @@
 #include "skyrim/GuardBounty.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/ActorSpells.h"
+#include "skyrim/ActorSkills.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
 
@@ -202,8 +203,30 @@ namespace chim {
         if (auto condition = conditionSnapshot(player, argListener, argSession, gamets, gametm); !condition.is_null()) {
             body["condition_snapshot"] = std::move(condition);
         }
-        // Freeze the actual listener's spells before the direct request leaves the game thread.
         const std::string_view inputMode(argInputMode);
+        // Unpaused voice dispatch has no qualified skill capture path.
+        if (inputMode == "standard" && LoadEpoch::matches(argSession)) {
+            if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
+                auto values = nlohmann::json::object();
+                for (const auto& skill : reading->skills) {
+                    auto pair = nlohmann::json::object();
+                    if (skill.base) {
+                        pair["base"] = *skill.base;
+                    }
+                    if (skill.current) {
+                        pair["current"] = *skill.current;
+                    }
+                    if (!pair.empty()) {
+                        values[skill.name] = std::move(pair);
+                    }
+                }
+                body["listener_skills"] = {{"owner_rid", body["routing"]["listener_rid"]},
+                    {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets},
+                    {"gametm", gametm}, {"level", reading->level}, {"skills", std::move(values)}};
+            }
+        }
+
+        // Freeze the actual listener's spells before the direct request leaves the game thread.
         if ((inputMode == "standard" || inputMode == "voice") && LoadEpoch::matches(argSession)) {
             if (auto reading = ActorSpells::read(argListener)) {
                 constexpr std::size_t SPELL_JSON_BYTES = 24 * 1024;

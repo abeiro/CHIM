@@ -30,10 +30,10 @@ namespace chim {
         // unknown too.
         static ActorConditionReading read(RE::Actor* argActor, bool argWithMagicka);
 
-    private:
         // True only on the thread the engine names as its main thread (RE::Main::threadID).
         static bool onMainThread();
 
+    private:
         // One value of an actor known to be readable, or nothing when its numbers cannot be trusted.
         static std::optional<ConditionValue> readValue(RE::Actor* argActor, RE::ActorValue argValue);
     };
