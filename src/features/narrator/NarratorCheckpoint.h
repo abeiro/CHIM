@@ -3,6 +3,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
+#include "skyrim/ActorCondition.h"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +27,8 @@ namespace chim {
 
         // The caller must first validate the request and narrator selection generation.
         static bool apply(const LoadSession& argSession, std::string_view argParent, std::string_view argChild) {
-            if (state() == State::Invalid || LoadEpoch::sessionOf(argSession.localEpoch) != argSession ||
+            if (!ActorCondition::onMainThread() || state() == State::Invalid ||
+                LoadEpoch::sessionOf(argSession.localEpoch) != argSession ||
                 token() != argParent || argChild == argParent || !Uuid::isValid(argChild)) {
                 return false;
             }
