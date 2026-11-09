@@ -88,6 +88,8 @@ namespace chim {
         static RpcOutcome takeFactionSnapshot(const nlohmann::json& params);
         // Take the independent nearby item snapshot for the same admitted turn.
         static RpcOutcome takeNearbyItemSnapshot(const nlohmann::json& params);
+        // A player or observed actor cell transition retires that scene's item sample.
+        static void invalidateNearbyScene(RE::FormID actorId);
 
     private:
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
