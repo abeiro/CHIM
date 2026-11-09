@@ -280,6 +280,20 @@ namespace chim {
             tasks->AddTask([formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
         });
 
+        // Cell transitions can happen within one named location. Use the event payload as
+        // an invalidation signal without trying to re-read the actor or the scene here.
+        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+            player->AsBGSActorCellEventSource()->AddEventSink(
+                new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
+                    DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
+                }));
+        }
+        listen<RE::TESMoveAttachDetachEvent>([](const RE::TESMoveAttachDetachEvent& event) {
+            if (event.movedRef) {
+                DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
+            }
+        });
+
         // The player's location changed, also into no location. Nothing guarantees this event arrives on
         // the game thread, so only the new location's ID, the ready epoch and the event time are taken
         // here, and the location is read in a game-thread task. Changes before the session is ready are

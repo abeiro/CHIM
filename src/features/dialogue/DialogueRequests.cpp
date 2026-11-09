@@ -23,6 +23,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorEffects.h"
 #include "skyrim/ActorFactions.h"
+#include "features/rpc/NearbyItemRpc.h"
 #include "skyrim/GuardBounty.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/ActorSpells.h"
@@ -47,9 +48,13 @@ namespace chim {
             nlohmann::json origin;
             std::chrono::steady_clock::time_point expires;
             std::uint64_t generation;
-            nlohmann::json snapshot;
+            nlohmann::json factions;
+            nlohmann::json nearbyItems;
+            std::uint64_t nearbyScene;
         };
         std::atomic_uint64_t observationGeneration{0};
+        std::atomic_uint64_t nearbySceneGeneration{0};
+        std::atomic<RE::FormID> nearbyObserver{0};
         std::mutex observationMutex;
         std::optional<ObservationTurn> observationTurn;
 
@@ -262,22 +267,42 @@ namespace chim {
                     distanceToPlayer(argListener) <= MAX_LISTENER_DISTANCE && agent &&
                     agent->state == Agent::State::MANAGED && agent->sessionId == argSession.sessionId &&
                     agent->characterId > 0 && !agent->requestId.empty() && !socketId.empty()) {
+                    nlohmann::json factions;
                     if (const auto reading = ActorFactions::read(pinnedActor.get(), listenerRef)) {
                         auto entries = nlohmann::json::array();
                         for (const auto& guild : reading->guilds) {
                             entries.push_back({{"plugin", "Skyrim.esm"}, {"local_id", ReferenceResolver::toRid(guild.localId)}, {"rank", guild.rank}});
                         }
-                        std::lock_guard lock(observationMutex);
-                        if (observationGeneration.load() == observationTicket && LoadEpoch::matches(argSession) &&
-                            ServerSocket::get().connectionEpoch() == connection && ServerSocket::get().clientId() == socketId) {
-                            observationTurn = ObservationTurn{argSession, agent->requestId, std::move(socketId), connection,
-                                {{"owner_rid", rid}, {"character_id", agent->characterId}, {"session_id", argSession.sessionId},
-                                    {"playthrough_id", argSession.playthroughId}, {"input_mode", inputMode},
-                                    {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm}},
-                                std::chrono::steady_clock::now() + std::chrono::seconds(10), observationTicket,
-                                {{"capture_gamets", gamets}, {"capture_gametm", gametm}, {"complete", reading->complete}, {"entries", std::move(entries)}}};
+                        factions = {{"complete", reading->complete}, {"entries", std::move(entries)}};
+                    }
+                    nlohmann::json nearbyItems;
+                    nearbyObserver.store(listenerRef);
+                    const auto nearbyScene = nearbySceneGeneration.load();
+                    const auto* cell = player->GetParentCell();
+                    const auto& present = body["actors"]["present"];
+                    if (cell && std::ranges::any_of(present, [&rid](const auto& actor) { return actor["rid"] == rid; })) {
+                        auto reading = NearbyItemRpc::capture(pinnedActor.get(), listenerRef, cell->GetFormID());
+                        if (reading.ok && nearbySceneGeneration.load() == nearbyScene &&
+                            reading.result["cell_rid"] == body["location"]["cell_rid"]) {
+                            nearbyItems = std::move(reading.result);
+                        }
+                    }
+                    std::lock_guard lock(observationMutex);
+                    if ((!factions.is_null() || !nearbyItems.is_null()) &&
+                        observationGeneration.load() == observationTicket && LoadEpoch::matches(argSession) &&
+                        ServerSocket::get().connectionEpoch() == connection && ServerSocket::get().clientId() == socketId) {
+                        if (!factions.is_null()) {
                             body["listener_faction_rpc"] = 1;
                         }
+                        if (!nearbyItems.is_null()) {
+                            body["nearby_item_rpc"] = 1;
+                        }
+                        observationTurn = ObservationTurn{argSession, agent->requestId, std::move(socketId), connection,
+                            {{"owner_rid", rid}, {"character_id", agent->characterId}, {"session_id", argSession.sessionId},
+                                {"playthrough_id", argSession.playthroughId}, {"input_mode", inputMode},
+                                {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm}},
+                            std::chrono::steady_clock::now() + std::chrono::seconds(10), observationTicket,
+                            std::move(factions), std::move(nearbyItems), nearbyScene};
                     }
                 }
             }
@@ -476,21 +501,27 @@ namespace chim {
         return *queued;
     }
 
-    RpcOutcome DialogueRequests::takeFactionSnapshot(const nlohmann::json& params) {
+    static RpcOutcome takeObservationSnapshot(const nlohmann::json& params, nlohmann::json ObservationTurn::*field) {
         // Only the admitted turn can take the snapshot, once. This handler runs on the socket thread.
-        const auto unavailable = RpcOutcome::failure("observation_unavailable", "The faction snapshot is no longer available.");
+        const auto unavailable = RpcOutcome::failure("observation_unavailable", "The dialogue observation is no longer available.");
         std::lock_guard lock(observationMutex);
         if (!observationTurn) {
             return unavailable;
         }
         auto& turn = *observationTurn;
-        const auto current = [generation = turn.generation, epoch = turn.session.localEpoch, expires = turn.expires] {
+        const auto turnIsCurrent = [generation = turn.generation, epoch = turn.session.localEpoch, expires = turn.expires] {
             return observationGeneration.load() == generation && LoadEpoch::isReady(epoch) &&
                 std::chrono::steady_clock::now() < expires;
         };
-        if (!current() || !LoadEpoch::matches(turn.session) ||
+        const auto current = [turnIsCurrent, nearby = field == &ObservationTurn::nearbyItems, scene = turn.nearbyScene] {
+            return turnIsCurrent() && (!nearby || nearbySceneGeneration.load() == scene);
+        };
+        if (!turnIsCurrent() || !LoadEpoch::matches(turn.session) ||
             ServerSocket::get().connectionEpoch() != turn.connection || ServerSocket::get().clientId() != turn.socketId) {
             observationTurn.reset();
+            return unavailable;
+        }
+        if (!current()) {
             return unavailable;
         }
         for (auto field = turn.origin.begin(); field != turn.origin.end(); ++field) {
@@ -506,17 +537,43 @@ namespace chim {
         }
         const auto agent = AgentRegistry::get().findRequest(turn.origin["owner_rid"].get_ref<const std::string&>(),
             turn.session.sessionId, turn.registrationId);
-        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId != turn.origin["character_id"] || !current()) {
+        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId != turn.origin["character_id"] || !turnIsCurrent()) {
             observationTurn.reset();
             return unavailable;
         }
-        auto result = std::move(turn.snapshot);
+        auto& snapshot = turn.*field;
+        if (!current() || snapshot.is_null() || (field == &ObservationTurn::nearbyItems &&
+            (!params.contains("cell_rid") || params["cell_rid"] != snapshot["cell_rid"]))) {
+            return unavailable;
+        }
+        auto result = std::exchange(snapshot, nullptr);
         result.update(turn.origin);
+        result["capture_gamets"] = turn.origin["gamets"];
+        result["capture_gametm"] = turn.origin["gametm"];
         result["request_id"] = *requestId;
-        observationTurn.reset();
+        if (turn.factions.is_null() && turn.nearbyItems.is_null()) {
+            observationTurn.reset();
+        }
         auto outcome = RpcOutcome::success(std::move(result));
         outcome.canSend = current;
         return outcome;
+    }
+
+    RpcOutcome DialogueRequests::takeFactionSnapshot(const nlohmann::json& params) {
+        // Consume the faction value independently of the nearby item sample.
+        return takeObservationSnapshot(params, &ObservationTurn::factions);
+    }
+
+    RpcOutcome DialogueRequests::takeNearbyItemSnapshot(const nlohmann::json& params) {
+        // Consume only the exact turn's nearby item sample without calling into Skyrim.
+        return takeObservationSnapshot(params, &ObservationTurn::nearbyItems);
+    }
+
+    void DialogueRequests::invalidateNearbyScene(RE::FormID actorId) {
+        // Cell event payloads invalidate only nearby objects. The faction snapshot remains usable.
+        if (actorId == SpeechLine::PLAYER_ID || (actorId != 0 && actorId == nearbyObserver.load())) {
+            ++nearbySceneGeneration;
+        }
     }
 
     void DialogueRequests::onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const LoadSession& argSession) {
