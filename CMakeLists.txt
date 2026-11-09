@@ -104,6 +104,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
     src/skyrim/ActorSkills.cpp src/skyrim/ActorSkills.h
 	src/skyrim/ActorEffects.cpp src/skyrim/ActorEffects.h
@@ -112,6 +113,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
+		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
