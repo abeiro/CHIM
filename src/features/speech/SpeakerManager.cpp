@@ -459,7 +459,9 @@ namespace chim {
         auto       lastTick = std::chrono::steady_clock::now();
         double     lineSeconds = 0;
         bool       paused = false;
-        const bool fullPlayback = argLine.requireAudio || trackRechat || trackPresentation;
+        // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
+        const bool fullPlayback = argLine.requireAudio || trackRechat || trackPresentation ||
+            (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         const double playbackSeconds = fullPlayback ? duration : speakingSeconds;
         while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);

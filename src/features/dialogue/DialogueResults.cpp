@@ -296,6 +296,7 @@ namespace chim {
     }
 
     void DialogueResults::resetRechat(bool argCloseServer) {
+        RelationshipCheckpoint::invalidateRequest();
         // No live actor work is performed when the socket or a new input invalidates the exchange.
         std::lock_guard lock(rechatMutex);
         if (argCloseServer) {

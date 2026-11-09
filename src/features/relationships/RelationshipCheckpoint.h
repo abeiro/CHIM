@@ -71,6 +71,13 @@ namespace chim {
         }
 
 
+        // End pending offer application on explicit input cancellation without losing settled evidence.
+        static void invalidateRequest() {
+            std::lock_guard lock(mutex);
+            chain.clear();
+            advance();
+        }
+
         // Revoke this operation before external cancellation without cancelling a newer one.
         static void cancel(const Operation& argOperation) {
             std::lock_guard lock(mutex);
