@@ -7,6 +7,7 @@
 #include "core/Text.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ViewSupport.h"
 
@@ -21,9 +22,12 @@
 #include <nlohmann/json.hpp>
 #include <chrono>
 #include <mutex>
+#include <set>
 
 namespace chim {
     namespace {
+        constexpr std::string_view PRISMA_FOCUS_MENU = "PrismaUI_FocusMenu";
+
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
@@ -52,9 +56,33 @@ namespace chim {
             std::uint64_t sequence = 0;
             std::uint64_t active = 0;
             std::uint64_t epoch = 0;
+            std::uint64_t admission = 1;
             std::chrono::steady_clock::time_point deadline;
             bool available = false;
+            bool chatFocused = false;
+            bool menusKnown = false;
+            bool foregroundHook = false;
+            bool foregroundOwned = false;
+            std::set<std::string, std::less<>> blockingMenus;
             ChatView::CueState state = ChatView::CueState::Unavailable;
+
+            // The chat may submit while its own focus menu is open. The cue still waits for it to close.
+            bool turnAllowed() const {
+                return foregroundHook && menusKnown && (blockingMenus.empty() ||
+                    (chatFocused && blockingMenus.size() == 1 && blockingMenus.contains(PRISMA_FOCUS_MENU)));
+            }
+
+            bool admissionCurrent(std::uint64_t argAdmission) const {
+                return argAdmission != 0 && argAdmission == admission && foregroundHook && foregroundOwned &&
+                    PushToTalk::gameInForeground();
+            }
+
+            // Used only under mutex; current foreground is sampled at every cue boundary.
+            bool validCue(std::uint64_t argCue, std::uint64_t argGeneration) const {
+                return argCue != 0 && active == argCue && available && turnAllowed() && blockingMenus.empty() &&
+                    generation == argGeneration && LoadEpoch::isReady(epoch) && std::chrono::steady_clock::now() < deadline &&
+                    PushToTalk::gameInForeground();
+            }
 
             // Caller holds mutex. The page tombstones the cue ID even if clear arrives before offer.
             CueCall clear() {
@@ -67,8 +95,62 @@ namespace chim {
                 state = ChatView::CueState::Unavailable;
                 return call;
             }
+
+            // Caller holds mutex. Closing one menu leaves every other tracked menu in place.
+            bool observeMenu(std::string_view argName, bool argOpening, CueCall& argClear) {
+                if (argName == RE::HUDMenu::MENU_NAME || argName == RE::CursorMenu::MENU_NAME) {
+                    return false;
+                }
+                const auto existing = blockingMenus.find(argName);
+                if (!argOpening) {
+                    if (existing != blockingMenus.end()) {
+                        blockingMenus.erase(existing);
+                    }
+                    if (argName == RE::LoadingMenu::MENU_NAME) {
+                        menusKnown = true;
+                    }
+                    return false;
+                }
+                if (existing != blockingMenus.end()) {
+                    return false;
+                }
+                blockingMenus.emplace(argName);
+                ++admission;
+                argClear = clear();
+                return true;
+            }
+
+            // A loss retires the admission even if the window is already back by the time a reply arrives.
+            bool observeForeground(bool argOwned, CueCall& argClear) {
+                if (foregroundOwned == argOwned) {
+                    return false;
+                }
+                foregroundOwned = argOwned;
+                if (argOwned) {
+                    return false;
+                }
+                ++admission;
+                argClear = clear();
+                return true;
+            }
         };
         CuePage cuePage;
+
+        // WinEvent supplies the window of the transition, so regaining focus cannot revive an old turn.
+        void CALLBACK narratorForegroundChanged(HWINEVENTHOOK, DWORD, HWND argWindow, LONG, LONG, DWORD, DWORD) {
+            DWORD processId = 0;
+            const bool owned = argWindow && GetWindowThreadProcessId(argWindow, &processId) != 0 && processId == GetCurrentProcessId();
+            CueCall clear;
+            {
+                std::lock_guard lock(cuePage.mutex);
+                if (!cuePage.observeForeground(owned, clear)) {
+                    return;
+                }
+            }
+            SpeakerManager::get().stopObsoleteNarrator();
+            clear.dispatch();
+            spdlog::info("narrator_admission_invalidated reason=foreground_lost");
+        }
     }
 
     void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
@@ -108,6 +190,17 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        // The hook lives with the SKSE plugin. Its callback needs the registering thread's Win32 message pump.
+        const auto foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+            nullptr, narratorForegroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+        {
+            std::lock_guard lock(cuePage.mutex);
+            cuePage.foregroundHook = foregroundHook != nullptr;
+            cuePage.foregroundOwned = PushToTalk::gameInForeground();
+        }
+        if (!foregroundHook) {
+            spdlog::warn("narrator_admission_disabled reason=foreground_hook");
+        }
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             const auto originEpoch = LoadEpoch::ready();
             const auto generation = latestDomGeneration.load();
@@ -116,7 +209,7 @@ namespace chim {
             const auto action = command.is_object() ? command.find("action") : command.end();
             if (action != command.end() && (*action == "narratorCueReady" || *action == "narratorCueRendered")) {
                 std::lock_guard lock(cuePage.mutex);
-                if (cuePage.available && cuePage.active != 0 && cuePage.generation == generation && generation == latestDomGeneration.load() &&
+                if (generation == latestDomGeneration.load() && cuePage.validCue(cuePage.active, generation) &&
                     command.contains("page") && command["page"] == cuePage.page &&
                     command.contains("cue") && command["cue"] == std::to_string(cuePage.active) &&
                     cuePage.epoch == originEpoch && LoadEpoch::isReady(originEpoch) && std::chrono::steady_clock::now() < cuePage.deadline) {
@@ -136,6 +229,32 @@ namespace chim {
             });
         });
         spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+    }
+
+    // The first loading-menu close establishes a baseline. Treat unknown menu opens as blocking.
+    void ChatView::onNarratorMenu(std::string_view argName, bool argOpening) {
+        CueCall clear;
+        {
+            std::lock_guard lock(cuePage.mutex);
+            if (!cuePage.observeMenu(argName, argOpening, clear)) {
+                return;
+            }
+        }
+        SpeakerManager::get().stopObsoleteNarrator();
+        clear.dispatch();
+        spdlog::info("narrator_admission_invalidated reason=menu_open");
+    }
+
+    // Capture at input submission, before any network wait.
+    std::uint64_t ChatView::narratorAdmission() {
+        std::lock_guard lock(cuePage.mutex);
+        return cuePage.turnAllowed() && cuePage.foregroundOwned && PushToTalk::gameInForeground() ? cuePage.admission : 0;
+    }
+
+    // A menu close or foreground regain can admit a fresh input only.
+    bool ChatView::narratorAdmissionCurrent(std::uint64_t argGeneration) {
+        std::lock_guard lock(cuePage.mutex);
+        return cuePage.admissionCurrent(argGeneration);
     }
 
     void ChatView::onDomReady(std::uint64_t argGeneration) {
@@ -201,14 +320,15 @@ namespace chim {
     }
 
     // Offers an identity without private text to the compatible, closed page of the current game.
-    std::uint64_t ChatView::offerNarratorCue(std::uint64_t argEpoch, std::chrono::steady_clock::time_point argDeadline) {
+    std::uint64_t ChatView::offerNarratorCue(std::uint64_t argEpoch, std::uint64_t argAdmission, std::chrono::steady_clock::time_point argDeadline) {
         using namespace std::chrono;
         CueCall clear;
         CueCall offer;
         std::uint64_t id;
         {
             std::lock_guard lock(cuePage.mutex);
-            if (!cuePage.available || cuePage.generation != latestDomGeneration.load() || !LoadEpoch::isReady(argEpoch) ||
+            if (!cuePage.available || !cuePage.turnAllowed() || !cuePage.blockingMenus.empty() || argAdmission != cuePage.admission ||
+                !PushToTalk::gameInForeground() || cuePage.generation != latestDomGeneration.load() || !LoadEpoch::isReady(argEpoch) ||
                 steady_clock::now() >= argDeadline) {
                 return 0;
             }
@@ -232,8 +352,8 @@ namespace chim {
         {
             std::lock_guard lock(cuePage.mutex);
             const auto remaining = cuePage.deadline - steady_clock::now();
-            if (argCue == 0 || cuePage.active != argCue || cuePage.state != CueState::Ready || !cuePage.available ||
-                cuePage.generation != latestDomGeneration.load() || !LoadEpoch::isReady(cuePage.epoch) || remaining <= steady_clock::duration::zero()) {
+            if (cuePage.state != CueState::Ready || !cuePage.validCue(argCue, latestDomGeneration.load()) ||
+                remaining <= steady_clock::duration::zero()) {
                 return false;
             }
             cuePage.state = CueState::Pending;
@@ -249,11 +369,26 @@ namespace chim {
     // Rechecks the page and load while waiting and again before admitting output.
     ChatView::CueState ChatView::narratorCueState(std::uint64_t argCue) {
         std::lock_guard lock(cuePage.mutex);
-        if (argCue == 0 || cuePage.active != argCue || !cuePage.available || !LoadEpoch::isReady(cuePage.epoch) ||
-            cuePage.generation != latestDomGeneration.load() || std::chrono::steady_clock::now() >= cuePage.deadline) {
+        if (!cuePage.validCue(argCue, latestDomGeneration.load())) {
             return CueState::Unavailable;
         }
         return cuePage.state;
+    }
+
+    // Caller owns the speaker lock. Only the local audio start runs under the cue lock.
+    void ChatView::admitNarratorOutput(std::uint64_t argCue, const std::function<void()>& argStart) {
+        std::lock_guard lock(cuePage.mutex);
+        if (cuePage.state == CueState::Rendered && cuePage.validCue(argCue, latestDomGeneration.load())) {
+            argStart();
+        }
+    }
+
+    // Keep the exact delivery commit ordered with admission invalidation, outside the speaker lock.
+    void ChatView::commitNarratorOutput(std::uint64_t argAdmission, const std::function<void()>& argCommit) {
+        std::lock_guard lock(cuePage.mutex);
+        if (cuePage.admissionCurrent(argAdmission)) {
+            argCommit();
+        }
     }
 
     // An obsolete speaker can clear only its own cue.
@@ -347,6 +482,10 @@ namespace chim {
             return;
         }
         isOpen = true;
+        {
+            std::lock_guard lock(cuePage.mutex);
+            cuePage.chatFocused = true;
+        }
         if (onOpen) {
             onOpen();
         }
@@ -360,6 +499,7 @@ namespace chim {
         }
         isOpen = false;
         std::lock_guard lock(cuePage.mutex);
+        cuePage.chatFocused = false;
         cuePage.available = pageCompatible && cuePage.generation == domGeneration && isCurrentPage(domGeneration);
     }
 

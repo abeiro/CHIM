@@ -336,6 +336,7 @@ namespace chim {
         // also end a push-to-talk take. The UI sends this on the main thread.
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
+                ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.
                 ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);

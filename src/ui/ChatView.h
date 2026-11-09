@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 
 namespace chim {
     // Chat methods run on the game's main thread. Cue methods and receipts use separate synchronized state.
@@ -54,11 +55,18 @@ namespace chim {
         // Shows argText as the status line under the conversation; an empty text hides it.
         static void setStatus(const std::string& argText);
 
+        // Menu events supply names only. A turn keeps its original admission generation through playback.
+        static void onNarratorMenu(std::string_view argName, bool argOpening);
+        static std::uint64_t narratorAdmission();
+        static bool narratorAdmissionCurrent(std::uint64_t argGeneration);
+
         // Speaker worker only. A cue receipt attests to the page's render step, not audio output.
         enum class CueState { Unavailable, Offered, Ready, Pending, Rendered };
-        static std::uint64_t offerNarratorCue(std::uint64_t argEpoch, std::chrono::steady_clock::time_point argDeadline);
+        static std::uint64_t offerNarratorCue(std::uint64_t argEpoch, std::uint64_t argAdmission, std::chrono::steady_clock::time_point argDeadline);
         static bool showNarratorCue(std::uint64_t argCue, const std::string& argText);
         static CueState narratorCueState(std::uint64_t argCue);
+        static void admitNarratorOutput(std::uint64_t argCue, const std::function<void()>& argStart);
+        static void commitNarratorOutput(std::uint64_t argAdmission, const std::function<void()>& argCommit);
         static void clearNarratorCue(std::uint64_t argCue);
 
     private:

@@ -6,7 +6,7 @@
 #pragma once
 
 #include "features/dialogue/DialogueRequests.h"
-#include "features/narrator/NarratorCheckpoint.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "net/ApiClient.h"
 
 #include <atomic>
@@ -42,6 +42,9 @@ namespace chim {
         // Returns the shared push-to-talk. It lives for the whole process and is never destroyed.
         static PushToTalk& get();
 
+        // Worker-safe Win32 foreground check shared by the voice paths.
+        static bool gameInForeground();
+
         // Starts the worker when [Voice] PushToTalkKey is set (kDataLoaded). Returns false when
         // push-to-talk stays off: no key, or the thread could not start.
         bool start();
@@ -71,7 +74,7 @@ namespace chim {
         struct Take {
             std::uint64_t             id = 0;
             DialogueTarget            target;
-            std::optional<NarratorCheckpoint::Operation> narrator;
+            std::optional<NarratorDialogue::Turn> narrator;
             std::chrono::milliseconds maxLength{0};
         };
 

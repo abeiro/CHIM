@@ -26,6 +26,7 @@ namespace chim {
     struct NarratorPresentation {
         std::string name;
         std::shared_ptr<const WavData> audio;
+        std::uint64_t admission;
         std::function<bool()> current;
     };
 

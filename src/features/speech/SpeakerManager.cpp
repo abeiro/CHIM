@@ -267,7 +267,7 @@ namespace chim {
         const auto cueDeadline = std::chrono::steady_clock::now() + GAME_THREAD_TIMEOUT;
         std::uint64_t cue = 0;
         while (cue == 0 && current() && std::chrono::steady_clock::now() < cueDeadline) {
-            cue = ChatView::offerNarratorCue(argLine.originEpoch, cueDeadline);
+            cue = ChatView::offerNarratorCue(argLine.originEpoch, narrator.admission, cueDeadline);
             if (cue == 0) {
                 std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
             }
@@ -299,13 +299,13 @@ namespace chim {
             // Feature cancellation clears the witness first, then takes this same speaker lock
             // before stopping an obsolete line. A stopped line cannot be admitted afterward.
             std::lock_guard lock(mutex);
-            if (microphoneHolder == 0 && current() &&
-                (!argLine.microphoneEpoch || *argLine.microphoneEpoch == currentMicrophoneEpoch.load()) &&
-                ChatView::narratorCueState(cue) == ChatView::CueState::Rendered) {
-                player.setPlacement(AudioPlacement{});
-                player.setPaused(false);
-                line = player.play(narrator.audio, volume, true);
-                activeNarrator = std::move(witness);
+            if (microphoneHolder == 0 && current() && (!argLine.microphoneEpoch || *argLine.microphoneEpoch == currentMicrophoneEpoch.load())) {
+                ChatView::admitNarratorOutput(cue, [&]() {
+                    player.setPlacement(AudioPlacement{});
+                    player.setPaused(false);
+                    line = player.play(narrator.audio, volume, true);
+                    activeNarrator = std::move(witness);
+                });
             }
         }
         if (line == 0) {

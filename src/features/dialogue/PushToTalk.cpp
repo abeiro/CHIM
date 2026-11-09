@@ -21,14 +21,11 @@
 #include <format>
 
 namespace chim {
-    namespace {
-        // True while a window of this process (the game) is the foreground window. Plain Win32, so the
-        // worker can ask without the game thread, which may not run while the game is in the background.
-        bool gameInForeground() {
-            const auto window = GetForegroundWindow();
-            DWORD      processId = 0;
-            return window && GetWindowThreadProcessId(window, &processId) != 0 && processId == GetCurrentProcessId();
-        }
+    // Plain Win32 so the worker can check even while the game thread is suspended.
+    bool PushToTalk::gameInForeground() {
+        const auto window = GetForegroundWindow();
+        DWORD      processId = 0;
+        return window && GetWindowThreadProcessId(window, &processId) != 0 && processId == GetCurrentProcessId();
     }
 
     PushToTalk& PushToTalk::get() {
@@ -67,7 +64,7 @@ namespace chim {
         }
         const auto previousTake = cancel("new_take");
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        std::optional<NarratorCheckpoint::Operation> narrator;
+        std::optional<NarratorDialogue::Turn> narrator;
         std::optional<DialogueTarget> target;
         if (session && NarratorDialogue::isTarget(*session)) {
             narrator = NarratorDialogue::begin(*session);
@@ -252,6 +249,9 @@ namespace chim {
         }
         if (recording.peak < SILENCE_PEAK) {
             notify(argTake.id, "Nothing was heard.");
+            return std::nullopt;
+        }
+        if (argTake.narrator && !ChatView::narratorAdmissionCurrent(argTake.narrator->admission)) {
             return std::nullopt;
         }
 
