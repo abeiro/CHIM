@@ -6,6 +6,7 @@
 #pragma once
 
 #include "features/dialogue/DialogueRequests.h"
+#include "features/narrator/NarratorCheckpoint.h"
 #include "net/ApiClient.h"
 
 #include <atomic>
@@ -70,6 +71,7 @@ namespace chim {
         struct Take {
             std::uint64_t             id = 0;
             DialogueTarget            target;
+            std::optional<NarratorCheckpoint::Operation> narrator;
             std::chrono::milliseconds maxLength{0};
         };
 

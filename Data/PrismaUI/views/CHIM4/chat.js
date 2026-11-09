@@ -32,7 +32,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 6;
+    window.chim4ChatVersion = 7;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
@@ -43,6 +43,7 @@
     var cancelButton = document.getElementById('chat-cancel');
     // Game token the text in the box was typed for; kept as a string, never as a number.
     var draftToken = '';
+    var draftTarget = 'npc';
     // Opening given by the plugin when the window last opened; '' before the first opening.
     var opening = '';
     // Random id of this page load, so outcomes meant for an earlier page never match.
@@ -53,6 +54,94 @@
     var editRevision = 0;
     // The one line sent and not yet answered, or null. While set, no other line is sent.
     var pending = null;
+
+    var narratorPanel = document.getElementById('narrator-panel');
+    var narratorForm = document.getElementById('narrator-form');
+    var narratorSelect = document.getElementById('narrator-select');
+    var narratorDefinition = document.getElementById('narrator-definition');
+    var narratorTarget = document.getElementById('narrator-target');
+    var narratorComment = document.getElementById('narrator-comment');
+    var narratorHistory = document.getElementById('narrator-history');
+    var narratorProfile = document.getElementById('narrator-profile');
+    var narratorFields = ['name', 'personality', 'background', 'style', 'voice'];
+    var narratorState = null;
+
+    function narratorCommand(action, data) {
+        if (draftToken === '') {
+            showStatus('Load a game before using the private narrator.');
+            return;
+        }
+        var command = Object.assign({action: action, token: draftToken, opening: opening}, data);
+        if (sendCommand(command) !== 'sent') {
+            showStatus('The narrator action did not reach CHIM.');
+        }
+    }
+
+    function populateNarratorDefinition() {
+        var id = narratorDefinition.value;
+        var entry = narratorState && narratorState.definitions[id];
+        var settings = entry ? entry.settings : {};
+        narratorFields.forEach(function (field) {
+            var value = settings[field];
+            document.getElementById('narrator-' + field).value = typeof value === 'string' ? value : '';
+        });
+        narratorProfile.value = Number.isInteger(settings.profile_id) ? settings.profile_id : '';
+        narratorSelect.disabled = !id || id === (narratorState && narratorState.selected);
+    }
+
+    function showNarrator(data) {
+        narratorState = data && typeof data.definitions === 'object' && data.definitions ? data : null;
+        narratorDefinition.textContent = '';
+        narratorDefinition.add(new Option('New narrator', ''));
+        narratorHistory.textContent = '';
+        if (narratorState) {
+            Object.keys(narratorState.definitions).forEach(function (id) {
+                var entry = narratorState.definitions[id];
+                if (entry && entry.settings && typeof entry.settings.name === 'string') {
+                    narratorDefinition.add(new Option(entry.settings.name, id));
+                }
+            });
+            narratorDefinition.value = narratorState.selected;
+            var selected = narratorState.definitions[narratorState.selected];
+            if (selected && Array.isArray(narratorState.history)) {
+                narratorState.history.forEach(function (line) {
+                    if (line && typeof line.body === 'string') {
+                        var row = document.createElement('p');
+                        row.textContent = (line.role === 'player' ? 'You' : selected.settings.name) + ': ' + line.body;
+                        narratorHistory.appendChild(row);
+                    }
+                });
+            }
+        }
+        narratorTarget.disabled = !narratorState;
+        narratorTarget.textContent = narratorState && narratorState.active ? 'Talk to NPCs' : 'Talk to narrator';
+        narratorComment.disabled = !narratorState;
+        populateNarratorDefinition();
+    }
+
+    window.chim4ChatClearNarrator = function () {
+        showNarrator(null);
+        narratorPanel.open = false;
+    };
+
+    narratorDefinition.addEventListener('change', populateNarratorDefinition);
+    narratorTarget.addEventListener('click', function () {
+        narratorCommand('narratorTarget', {target: narratorState.active ? 'npc' : 'narrator'});
+    });
+    narratorComment.addEventListener('click', function () {
+        narratorCommand('narratorCommentary', {});
+    });
+    narratorSelect.addEventListener('click', function () {
+        narratorCommand('narratorSelect', {narrator: narratorDefinition.value});
+    });
+    narratorForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var settings = {profile_id: narratorProfile.value === '' ? null : narratorProfile.valueAsNumber};
+        narratorFields.forEach(function (field) {
+            settings[field] = document.getElementById('narrator-' + field).value;
+        });
+        narratorCommand('narratorEdit', {narrator: narratorDefinition.value, settings: settings});
+    });
 
     // A random id for this page load; crypto when the browser has it.
     function makePageId() {
@@ -74,14 +163,16 @@
     // whether the plugin got it.
     function sendCommand(command) {
         if (typeof window.chim4ChatCommand !== 'function') {
-            console.log('chim4ChatCommand', command);
+            if (!command.action.startsWith('narrator') && !(command.action === 'send' && command.target !== 'npc')) {
+                console.log('chim4ChatCommand', command);
+            }
             return 'missing';
         }
         try {
             window.chim4ChatCommand(JSON.stringify(command));
             return 'sent';
         } catch (error) {
-            console.log('chim4ChatCommand failed', error);
+            console.log('chim4ChatCommand failed');
             return 'failed';
         }
     }
@@ -159,13 +250,20 @@
             return;
         }
         var token = data.token;
-        if (token !== draftToken) {
+        var currentTarget = 'npc';
+        if (data.narrator && data.narrator.active) {
+            var narrator = data.narrator.definitions[data.narrator.selected];
+            currentTarget = narrator ? data.narrator.selected + '/' + narrator.definition_id : '';
+        }
+        if (token !== draftToken || currentTarget !== draftTarget) {
             input.value = '';
             editRevision++;
             pending = null;
             draftToken = token;
+            draftTarget = currentTarget;
         }
         opening = data.opening;
+        showNarrator(data.narrator);
         target.textContent = typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
         if (pending) {
             queryPending();
@@ -216,7 +314,7 @@
         } else if (text !== '') {
             var sent = {request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
             pending = sent;
-            var result = sendCommand({action: 'send', text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
+            var result = sendCommand({action: 'send', target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
             if (pending === sent && result === 'missing') {
                 pending = null;
                 showStatus('The chat is not connected to the game. Your line was kept.');

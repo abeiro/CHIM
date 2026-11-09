@@ -10,6 +10,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -65,13 +66,24 @@ namespace chim {
             return;
         }
         const auto previousTake = cancel("new_take");
-        std::string problem;
-        const auto  target = DialogueRequests::prepareTarget(problem, true);
-        if (!target) {
-            RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
-            return;
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        std::optional<NarratorCheckpoint::Operation> narrator;
+        std::optional<DialogueTarget> target;
+        if (session && NarratorDialogue::isTarget(*session)) {
+            narrator = NarratorDialogue::begin(*session);
+            if (!narrator) {
+                RE::DebugNotification("CHIM: Select a ready narrator before speaking.", nullptr, false);
+                return;
+            }
+        } else {
+            std::string problem;
+            target = DialogueRequests::prepareTarget(problem, true);
+            if (!target) {
+                RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
+                return;
+            }
+            DialogueRequests::cancelRepliesForMicrophone();
         }
-        DialogueRequests::cancelRepliesForMicrophone();
         std::uint64_t    takeId = 0;
         const auto       maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
         {
@@ -81,12 +93,16 @@ namespace chim {
             }
             takeId = ++currentTake;
             heldTake = takeId;
-            pending = Take{takeId, *target, maxLength};
+            pending = Take{takeId, target.value_or(DialogueTarget{}), std::move(narrator), maxLength};
             transcript.reset();
             notice.clear();
         }
         wakeUp.notify_all();
-        spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={}", takeId, target->listenerId, target->reason);
+        if (target) {
+            spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={}", takeId, target->listenerId, target->reason);
+        } else {
+            spdlog::info("push_to_talk_pressed take={} mode=narrator", takeId);
+        }
     }
 
     void PushToTalk::onKeyUp() {
@@ -275,7 +291,7 @@ namespace chim {
                     std::this_thread::sleep_for(Microphone::POLL_INTERVAL);
                 }
             });
-            response = ApiClient::get().postWav(TRANSCRIBE_PATH, recording.wav, stop.get_token(), uploadHeaders);
+            response = ApiClient::get().postWav(argTake.narrator ? NarratorDialogue::TRANSCRIBE_PATH : TRANSCRIBE_PATH, recording.wav, stop.get_token(), uploadHeaders);
         }
         {
             std::lock_guard lock(mutex);
@@ -355,6 +371,12 @@ namespace chim {
             return;
         }
         const auto& take = completed->take;
+        if (take.narrator) {
+            if (!NarratorDialogue::sendLine(*take.narrator, std::move(completed->text))) {
+                RE::DebugNotification("CHIM: The narrator changed. Nothing was sent.", nullptr, false);
+            }
+            return;
+        }
         if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id)) {
             RE::DebugNotification(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
         }

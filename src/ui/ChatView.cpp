@@ -5,6 +5,9 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "features/dialogue/PushToTalk.h"
+#include "features/narrator/NarratorDialogue.h"
+#include "skyrim/ActorCondition.h"
 #include "ui/ViewSupport.h"
 
 // The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
@@ -159,9 +162,19 @@ namespace chim {
         const auto currentEpoch = LoadEpoch::current();
         const auto token = currentEpoch == 0 ? std::string() : std::to_string(currentEpoch);
         ++openingSequence;
-        callPage(SET_TARGET_FUNCTION, nlohmann::json{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token},
-                                          {"opening", std::to_string(openingSequence)}}
-                                          .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token},
+            {"opening", std::to_string(openingSequence)}};
+        if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
+            if (const auto narrator = NarratorCheckpoint::view(*session)) {
+                const bool active = NarratorDialogue::isTarget(*session);
+                target["narrator"] = {{"selected", narrator->narratorId}, {"active", active},
+                    {"definitions", narrator->narrators}, {"history", narrator->history}};
+                if (active) {
+                    target["name"] = narrator->name;
+                }
+            }
+        }
+        callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         api(prisma)->Show(view);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         if (!api(prisma)->Focus(view, true, false)) {
@@ -176,6 +189,7 @@ namespace chim {
     }
 
     void ChatView::close() {
+        callPage("chim4ChatClearNarrator", "{}");
         // Gives keyboard focus back to the game before hiding the page.
         if (prisma && view) {
             api(prisma)->Unfocus(view);
@@ -218,7 +232,51 @@ namespace chim {
             if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
                 spdlog::info("chat_command_refused action=cancel reason=other_game");
             } else if (onCancel) {
+                if (const auto session = LoadEpoch::sessionOf(argOriginEpoch)) {
+                    NarratorDialogue::cancel(*session);
+                }
                 onCancel();
+            }
+        } else if (action == "narratorTarget" || action == "narratorSelect" || action == "narratorEdit" || action == "narratorCommentary") {
+            if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
+                return;
+            }
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            if (!session) {
+                return;
+            }
+            if (action == "narratorTarget") {
+                const bool narrator = readText("target") == "narrator";
+                if (narrator && !NarratorCheckpoint::view(*session)) {
+                    setStatus("Create or select a ready narrator first.");
+                    NarratorDialogue::onLoad(*session);
+                    return;
+                }
+                PushToTalk::get().cancel("chat_target_changed");
+                if (!narrator) {
+                    NarratorDialogue::cancel(*session);
+                }
+                NarratorDialogue::setTarget(*session, narrator);
+                close();
+                return;
+            }
+            bool queued = false;
+            if (action == "narratorSelect") {
+                queued = NarratorDialogue::select(*session, readText("narrator"));
+            } else if (action == "narratorEdit") {
+                const auto settings = command.find("settings");
+                if (settings != command.end() && settings->is_object() && settings->dump().size() <= 20000) {
+                    const auto narrator = readText("narrator");
+                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings);
+                }
+            } else {
+                const auto operation = NarratorDialogue::begin(*session);
+                queued = operation && NarratorDialogue::requestCommentary(*operation);
+            }
+            if (queued) {
+                close();
+            } else {
+                setStatus("The narrator action could not be queued.");
             }
         } else if (action == "send" || action == "query") {
             // A request is a positive decimal number, unique and increasing within one page.
@@ -229,7 +287,7 @@ namespace chim {
                 return;
             }
             if (action == "send") {
-                onSend(page, request, readText("text"), token, argOriginEpoch);
+                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch);
             } else {
                 onQuery(page, request);
             }
@@ -238,7 +296,7 @@ namespace chim {
         }
     }
 
-    void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+    void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
         std::uint64_t argOriginEpoch) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
@@ -258,7 +316,21 @@ namespace chim {
         const auto text = Text::limit(argText, MAX_LINE_LENGTH);
         std::string outcome;
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
-            outcome = !text.empty() && onSubmit && onSubmit(text, argOriginEpoch) ? "accepted" : "not_sent";
+            outcome = "not_sent";
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            if (!text.empty() && session) {
+                if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch)) {
+                    outcome = "accepted";
+                } else if (argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
+                    const auto operation = NarratorDialogue::begin(*session);
+                    if (operation && argTarget == operation->applied->narratorId + "/" + operation->applied->definitionId) {
+                        PushToTalk::get().cancel("typed_narrator_line");
+                        if (NarratorDialogue::sendLine(*operation, text)) {
+                            outcome = "accepted";
+                        }
+                    }
+                }
+            }
         } else if (argToken != 0 && argToken == LoadEpoch::current() && (argOriginEpoch == 0 || argOriginEpoch == argToken)) {
             outcome = "not_ready";
         } else {

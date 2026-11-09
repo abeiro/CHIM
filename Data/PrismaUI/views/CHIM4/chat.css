@@ -214,3 +214,56 @@ body {
 .chat-cancel {
     color: #c9bfae;
 }
+
+.narrator-panel {
+    margin: 4px 10px 0;
+    max-height: 48%;
+    overflow: auto;
+    color: #e6e0d2;
+}
+
+.narrator-panel summary {
+    cursor: pointer;
+    color: #d9c79c;
+}
+
+.narrator-form,
+.narrator-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 8px 0;
+}
+
+.narrator-form label {
+    display: flex;
+    flex: 1 1 145px;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.narrator-panel input,
+.narrator-panel select,
+.narrator-panel textarea,
+.narrator-panel button {
+    min-width: 0;
+    padding: 4px 7px;
+    border: 1px solid #74674d;
+    border-radius: 2px;
+    color: #f2ecdc;
+    background: #29251e;
+    font: inherit;
+}
+
+.narrator-panel button:disabled {
+    opacity: 0.55;
+}
+
+.narrator-history {
+    overflow-wrap: anywhere;
+    font-size: 14px;
+}
+
+.narrator-history p {
+    margin: 0 0 6px;
+}
