@@ -5,7 +5,6 @@
 #include "core/LoadEpoch.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
-#include "ui/ChatView.h"
 
 #include <algorithm>
 #include <exception>
@@ -156,11 +155,21 @@ namespace chim {
                     std::lock_guard lock(inputMutex);
                     wakeQueued = false;
                 }
-                // Normal gameplay retains the input sink's interrupt ordering. The overlay pauses
-                // that poll, so only the visible typed-chat turn needs the separate task.
-                if (inputPending.load() && ActorCondition::onMainThread() && ChatView::isVisible()) {
-                    drainOptionalRead(true);
+                if (!inputPending.load()) {
+                    return;
                 }
+                if (!ActorCondition::onMainThread()) {
+                    spdlog::warn("rpc_optional_task_skipped reason=off_main_thread");
+                    return;
+                }
+                // The chat closes when it queues the line. Give the typed turn a wake while
+                // gameplay resumes, even though no new input event may arrive.
+                auto* ui = RE::UI::GetSingleton();
+                if (!ui || ui->GameIsPaused()) {
+                    spdlog::info("rpc_optional_task_skipped reason=game_paused");
+                    return;
+                }
+                drainOptionalRead(true);
             });
         } catch (const std::exception& argError) {
             std::lock_guard lock(inputMutex);

@@ -100,7 +100,7 @@ namespace chim {
         static void respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome,
             std::uint64_t argConnectionEpoch = 0);
 
-        // Wakes the optional read while the chat overlay is paused and input polls may stop.
+        // Wakes the typed-turn read after the overlay closes, without waiting for new input.
         void wakeOptionalRead();
         void drainOptionalRead(bool argFromWake = false);
 
