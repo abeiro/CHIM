@@ -298,7 +298,7 @@ namespace chim {
             return;
         }
         pending.store(comment);
-        spdlog::info("companion_comment_submitted chain_id={} rid={} character_id={}", comment->chain, comment->rid, comment->character);
+        spdlog::info("companion_comment_selected chain_id={} rid={} character_id={}", comment->chain, comment->rid, comment->character);
 
         nlohmann::json body = {{"type", "dialogue.companion_comment"}, {"chain_id", comment->chain},
             {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},

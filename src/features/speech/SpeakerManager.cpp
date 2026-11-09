@@ -555,7 +555,7 @@ namespace chim {
                 aborted = true;
                 break;
             }
-            if (argLine.commentCurrent && !commentAudible && lineId && player.playingId() == lineId && player.elapsedSeconds() > 0.0) {
+            if (argLine.commentCurrent && !commentAudible && lineId && player.outputStartedId() == lineId) {
                 commentAudible = true;
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
                     tasks->AddTask([line = argLine]() { beginOnGameThread(line, nullptr, true); });
@@ -590,7 +590,7 @@ namespace chim {
                     continue;
                 }
                 const auto speakerId = argLine.speakerId;
-                const bool writeMouth = moveMouth && !paused;
+                const bool writeMouth = moveMouth && !paused && (!argLine.commentCurrent || commentAudible);
                 const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
                 tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds, originEpoch,
                                    handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
@@ -605,7 +605,7 @@ namespace chim {
                         state->taskPending = false;
                         return;
                     }
-                    if (facial->utterance != 0) {
+                    if (facial->utterance != 0 && (!current || writeMouth)) {
                         FacialAnimation::observe(*facial);
                         FacialAnimation::sync(*facial, audioSeconds);
                     }
@@ -653,7 +653,7 @@ namespace chim {
             (argLine.rechatChild && !outputCompleted);
         auto outcome = SpeechOutcome::SPOKEN;
         if (aborted || stoppedByInput()) {
-            outcome = argLine.commentCurrent && !commentAudible ? SpeechOutcome::SKIPPED : SpeechOutcome::INTERRUPTED;
+            outcome = argLine.commentCurrent && (!lineId || player.outputStartedId() != lineId) ? SpeechOutcome::SKIPPED : SpeechOutcome::INTERRUPTED;
         } else if (audioFailed) {
             outcome = SpeechOutcome::SKIPPED;
         } else if (outputCompleted) {
