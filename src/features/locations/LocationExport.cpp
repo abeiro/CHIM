@@ -48,7 +48,7 @@ namespace chim {
     }
 
     void LocationExport::start() {
-        // Every loaded location is listed once by FormID; the records are built batch by batch.
+        // Every loaded location with a name is listed once by FormID; the records are built batch by batch.
         if (progress.running) {
             report();
             return;
@@ -57,14 +57,14 @@ namespace chim {
         std::deque<RE::FormID> locations;
         if (dataHandler) {
             for (const auto* location : dataHandler->GetFormArray<RE::BGSLocation>()) {
-                if (location) {
+                if (location && isNamed(location)) {
                     locations.push_back(location->GetFormID());
                 }
             }
         }
         if (locations.empty()) {
             progress = {};
-            finish("No locations are loaded.");
+            finish("No named locations are loaded.");
             return;
         }
 
@@ -93,7 +93,8 @@ namespace chim {
 
     void LocationExport::sendOnFirstEntry(RE::BGSLocation* argLocation) {
         // Once per location and process: the catalog keeps it, and a full export refreshes it.
-        if (!argLocation || argLocation->IsDynamicForm() || !sentThisSession.insert(argLocation->GetFormID()).second) {
+        // Unnamed locations are never sent.
+        if (!argLocation || argLocation->IsDynamicForm() || !isNamed(argLocation) || !sentThisSession.insert(argLocation->GetFormID()).second) {
             return;
         }
         nlohmann::json body{{"type", "locations.upsert"}, {"location", recordOf(argLocation)}};
@@ -120,8 +121,8 @@ namespace chim {
         if (const auto editorId = usableEditorId(argLocation->GetFormEditorID()); !editorId.empty()) {
             record["editor_id"] = editorId;
         }
-        if (argLocation->parentLoc && !argLocation->parentLoc->IsDynamicForm()) {
-            record["parent_rid"] = ReferenceResolver::toRid(argLocation->parentLoc->GetFormID());
+        if (const auto* parent = namedParentOf(argLocation)) {
+            record["parent_rid"] = ReferenceResolver::toRid(parent->GetFormID());
         }
 
         auto keywords = nlohmann::json::array();
@@ -193,6 +194,27 @@ namespace chim {
             worldspace["parent_rid"] = ReferenceResolver::toRid(argWorldspace->parentWorld->GetFormID());
         }
         return worldspace;
+    }
+
+    bool LocationExport::isNamed(const RE::BGSLocation* argLocation) {
+        // A location without a full name cannot be named to an NPC, so the server does not store it.
+        const auto name = Text::from(argLocation ? argLocation->GetFullName() : nullptr);
+        return name.find_first_not_of(" \t\r\n") != std::string::npos;
+    }
+
+    const RE::BGSLocation* LocationExport::namedParentOf(const RE::BGSLocation* argLocation) {
+        // Unnamed parents are not sent, so the hierarchy skips over them. The depth limit guards
+        // against a mod that makes locations each other's parent.
+        const auto* parent = argLocation->parentLoc;
+        for (std::size_t depth = 0; parent && depth < MAX_PARENT_DEPTH; ++depth, parent = parent->parentLoc) {
+            if (parent->IsDynamicForm()) {
+                return nullptr;
+            }
+            if (isNamed(parent)) {
+                return parent;
+            }
+        }
+        return nullptr;
     }
 
     const char* LocationExport::markerTypeOf(RE::FormID argRefTypeId) {

@@ -31,11 +31,13 @@ namespace chim {
         static constexpr std::size_t MAX_MARKERS = 32;
         static constexpr std::size_t MAX_KEYWORDS = 64;
         static constexpr std::size_t MAX_NAME_BYTES = 255;
+        // Parents looked through for a named one; the server walks at most 16 levels as well.
+        static constexpr std::size_t MAX_PARENT_DEPTH = 16;
 
         // What the Utilities window shows. Counts cover the current or last export.
         struct Progress {
             bool        running = false;
-            // Locations in the load order.
+            // Named locations in the load order.
             std::size_t total = 0;
             // Locations sent so far, whatever the answer.
             std::size_t sent = 0;
@@ -68,6 +70,9 @@ namespace chim {
         // so the server can give that event its stable location ID. ApiClient keeps the order.
         void sendOnFirstEntry(RE::BGSLocation* argLocation);
 
+        // True when the location has a full name. Unnamed locations are neither exported nor sent on entry.
+        static bool isNamed(const RE::BGSLocation* argLocation);
+
         // Builds the record the server expects for one location. Game thread: reads engine objects.
         static nlohmann::json recordOf(RE::BGSLocation* argLocation);
 
@@ -77,6 +82,9 @@ namespace chim {
         // Builds one marker: the reference's rid and, when the reference is in memory, its cell,
         // worldspace, position and disabled flag. Game thread.
         static nlohmann::json markerOf(const char* argType, RE::FormID argRefId);
+
+        // The nearest parent with a name, skipping unnamed ones, or null when there is none.
+        static const RE::BGSLocation* namedParentOf(const RE::BGSLocation* argLocation);
 
         // Describes a worldspace and whether it shows its parent's map (the walled cities in Tamriel).
         static nlohmann::json worldspaceOf(RE::TESWorldSpace* argWorldspace);
