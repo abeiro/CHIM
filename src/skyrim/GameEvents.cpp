@@ -14,6 +14,7 @@
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
@@ -103,6 +104,9 @@ namespace chim {
         if (argWasOpen) {
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
+            if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
+                NarratorDialogue::cancel(*session);
+            }
         }
         ConnectionNotice::get().onSocketDisconnected(argWasOpen);
     }
@@ -119,6 +123,7 @@ namespace chim {
         // type is routed here. Handlers that touch the game must go through SKSE::GetTaskInterface()->AddTask.
         if (argMessage.value("type", nlohmann::json()) == "message_available") {
             DialogueResults::onMessageAvailable(argMessage);
+            NarratorDialogue::onMessageAvailable(argMessage);
             return;
         }
         if (argMessage.value("type", nlohmann::json()) == RpcDispatcher::REQUEST_TYPE) {
@@ -163,7 +168,10 @@ namespace chim {
                     []() {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("player_cancel");
-                        DialogueRequests::cancelReplies();
+                        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+                        if (!session || !NarratorDialogue::isTarget(*session)) {
+                            DialogueRequests::cancelReplies();
+                        }
                     },
                     []() {
                         Soulgaze::get().cancel();
@@ -176,6 +184,9 @@ namespace chim {
                 // queued: the manifest first, so the server knows the load order before any rid, then the
                 // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
+                    if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
+                        NarratorDialogue::onLoad(*session);
+                    }
                     ReferenceResolver::sendPluginManifest();
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
