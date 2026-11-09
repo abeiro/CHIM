@@ -52,6 +52,23 @@ body {
     filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.75));
 }
 
+.chat[hidden],
+.narrator-cue[hidden] {
+    display: none;
+}
+
+.narrator-cue {
+    margin: 0;
+    max-width: min(720px, 86vw);
+    padding: 8px 18px;
+    border-radius: 4px;
+    background: rgba(18, 16, 13, 0.86);
+    color: #f2ecdc;
+    text-align: center;
+    overflow-wrap: break-word;
+    pointer-events: none;
+}
+
 .chat-head {
     position: relative;
     display: flex;

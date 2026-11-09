@@ -19,12 +19,56 @@
 #include "ui/PrismaUI_API.h"
 
 #include <nlohmann/json.hpp>
+#include <chrono>
+#include <mutex>
 
 namespace chim {
     namespace {
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
+
+        // Dispatch outside the state lock: the SDK is free to invoke a listener synchronously.
+        struct CueCall {
+            PRISMA_UI_API::IVPrismaUI1* bridge = nullptr;
+            PrismaView view = 0;
+            const char* function = nullptr;
+            std::string data;
+
+            void dispatch() const {
+                if (bridge) {
+                    bridge->InteropCall(view, function, data.c_str());
+                }
+            }
+        };
+
+        // Worker and Prisma callbacks use this published page identity, never the chat window fields.
+        struct CuePage {
+            std::mutex mutex;
+            PRISMA_UI_API::IVPrismaUI1* bridge = nullptr;
+            PrismaView view = 0;
+            std::string page;
+            std::uint64_t generation = 0;
+            std::uint64_t sequence = 0;
+            std::uint64_t active = 0;
+            std::uint64_t epoch = 0;
+            std::chrono::steady_clock::time_point deadline;
+            bool available = false;
+            ChatView::CueState state = ChatView::CueState::Unavailable;
+
+            // Caller holds mutex. The page tombstones the cue ID even if clear arrives before offer.
+            CueCall clear() {
+                CueCall call;
+                if (active != 0 && bridge) {
+                    call = {bridge, view, "chim4ChatClearCue",
+                        nlohmann::json{{"page", page}, {"cue", std::to_string(active)}}.dump()};
+                }
+                active = 0;
+                state = ChatView::CueState::Unavailable;
+                return call;
+            }
+        };
+        CuePage cuePage;
     }
 
     void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
@@ -49,7 +93,13 @@ namespace chim {
         }
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
             // Counted here, not on the game thread, so the old page is refused from this moment on.
-            const auto generation = latestDomGeneration.fetch_add(1) + 1;
+            std::uint64_t generation;
+            {
+                std::lock_guard lock(cuePage.mutex);
+                generation = latestDomGeneration.fetch_add(1) + 1;
+                cuePage.available = false;
+                cuePage.active = 0;
+            }
             ViewSupport::onGameThread([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
@@ -59,10 +109,29 @@ namespace chim {
         }
         api(prisma)->Hide(view);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
+            const auto originEpoch = LoadEpoch::ready();
+            const auto generation = latestDomGeneration.load();
+            const auto json = Text::from(argJson);
+            const auto command = nlohmann::json::parse(json, nullptr, false);
+            const auto action = command.is_object() ? command.find("action") : command.end();
+            if (action != command.end() && (*action == "narratorCueReady" || *action == "narratorCueRendered")) {
+                std::lock_guard lock(cuePage.mutex);
+                if (cuePage.available && cuePage.active != 0 && cuePage.generation == generation && generation == latestDomGeneration.load() &&
+                    command.contains("page") && command["page"] == cuePage.page &&
+                    command.contains("cue") && command["cue"] == std::to_string(cuePage.active) &&
+                    cuePage.epoch == originEpoch && LoadEpoch::isReady(originEpoch) && std::chrono::steady_clock::now() < cuePage.deadline) {
+                    if (*action == "narratorCueReady" && cuePage.state == CueState::Offered) {
+                        cuePage.state = CueState::Ready;
+                    } else if (*action == "narratorCueRendered" && cuePage.state == CueState::Pending) {
+                        cuePage.state = CueState::Rendered;
+                    }
+                }
+                return;
+            }
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep. The game
             // being played and the page load are noted now, so a command that waits across a game load
             // or a page load is refused.
-            ViewSupport::onGameThread([json = Text::from(argJson), originEpoch = LoadEpoch::ready(), generation = latestDomGeneration.load()]() {
+            ViewSupport::onGameThread([json, originEpoch, generation]() {
                 onCommand(json, originEpoch, generation);
             });
         });
@@ -82,6 +151,8 @@ namespace chim {
         pageCompatible = false;
         pageChecked = false;
         domGeneration = argGeneration;
+        domPageId.clear();
+        api(prisma)->Hide(view);
         ++openingSequence;
         if (isOpen) {
             close();
@@ -104,13 +175,97 @@ namespace chim {
                     spdlog::info("chat_page_check_ignored reason=other_page found={}", result);
                     return;
                 }
-                pageCompatible = answer.substr(0, separator) == PAGE_VERSION;
+                const auto pageSeparator = answer.find('/');
+                const auto page = pageSeparator < separator ? answer.substr(pageSeparator + 1, separator - pageSeparator - 1) : std::string();
+                pageCompatible = answer.substr(0, pageSeparator) == PAGE_VERSION && !page.empty() &&
+                    page.size() <= MAX_PAGE_ID_LENGTH && page.find_first_not_of("0123456789abcdef") == std::string::npos;
                 pageChecked = true;
                 if (!pageCompatible) {
                     spdlog::error("chat_disabled reason=page_version_mismatch expected={} found={}", PAGE_VERSION, result);
+                    return;
                 }
+                domPageId = page;
+                // The compatible page starts transparent and unfocused. Only JavaScript toggles its panels.
+                api(prisma)->Show(view);
+                std::lock_guard lock(cuePage.mutex);
+                if (!isCurrentPage(domGeneration)) {
+                    return;
+                }
+                cuePage.bridge = api(prisma);
+                cuePage.view = view;
+                cuePage.page = page;
+                cuePage.generation = domGeneration;
+                cuePage.available = !isOpen;
             });
         });
+    }
+
+    // Offers an identity without private text to the compatible, closed page of the current game.
+    std::uint64_t ChatView::offerNarratorCue(std::uint64_t argEpoch, std::chrono::steady_clock::time_point argDeadline) {
+        using namespace std::chrono;
+        CueCall clear;
+        CueCall offer;
+        std::uint64_t id;
+        {
+            std::lock_guard lock(cuePage.mutex);
+            if (!cuePage.available || cuePage.generation != latestDomGeneration.load() || !LoadEpoch::isReady(argEpoch) ||
+                steady_clock::now() >= argDeadline) {
+                return 0;
+            }
+            clear = cuePage.clear();
+            id = cuePage.active = ++cuePage.sequence;
+            cuePage.epoch = argEpoch;
+            cuePage.deadline = argDeadline;
+            cuePage.state = CueState::Offered;
+            offer = {cuePage.bridge, cuePage.view, "chim4ChatOfferCue",
+                nlohmann::json{{"page", cuePage.page}, {"cue", std::to_string(id)}}.dump()};
+        }
+        clear.dispatch();
+        offer.dispatch();
+        return id;
+    }
+
+    // The speaker rechecks its operation before sending text to the page that accepted the offer.
+    bool ChatView::showNarratorCue(std::uint64_t argCue, const std::string& argText) {
+        using namespace std::chrono;
+        CueCall show;
+        {
+            std::lock_guard lock(cuePage.mutex);
+            const auto remaining = cuePage.deadline - steady_clock::now();
+            if (argCue == 0 || cuePage.active != argCue || cuePage.state != CueState::Ready || !cuePage.available ||
+                cuePage.generation != latestDomGeneration.load() || !LoadEpoch::isReady(cuePage.epoch) || remaining <= steady_clock::duration::zero()) {
+                return false;
+            }
+            cuePage.state = CueState::Pending;
+            const auto expires = duration_cast<milliseconds>(system_clock::now().time_since_epoch() + remaining).count();
+            show = {cuePage.bridge, cuePage.view, "chim4ChatShowCue",
+                nlohmann::json{{"page", cuePage.page}, {"cue", std::to_string(argCue)}, {"expires", expires}, {"text", argText}}
+                    .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)};
+        }
+        show.dispatch();
+        return true;
+    }
+
+    // Rechecks the page and load while waiting and again before admitting output.
+    ChatView::CueState ChatView::narratorCueState(std::uint64_t argCue) {
+        std::lock_guard lock(cuePage.mutex);
+        if (argCue == 0 || cuePage.active != argCue || !cuePage.available || !LoadEpoch::isReady(cuePage.epoch) ||
+            cuePage.generation != latestDomGeneration.load() || std::chrono::steady_clock::now() >= cuePage.deadline) {
+            return CueState::Unavailable;
+        }
+        return cuePage.state;
+    }
+
+    // An obsolete speaker can clear only its own cue.
+    void ChatView::clearNarratorCue(std::uint64_t argCue) {
+        CueCall clear;
+        {
+            std::lock_guard lock(cuePage.mutex);
+            if (argCue != 0 && cuePage.active == argCue) {
+                clear = cuePage.clear();
+            }
+        }
+        clear.dispatch();
     }
 
     void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind) {
@@ -155,6 +310,13 @@ namespace chim {
         if (api(prisma)->HasAnyActiveFocus()) {
             return;
         }
+        CueCall clear;
+        {
+            std::lock_guard lock(cuePage.mutex);
+            cuePage.available = false;
+            clear = cuePage.clear();
+        }
+        clear.dispatch();
         // The token tells the page which load its draft belongs to: the newest local epoch, confirmed or
         // not, so a draft survives a temporary suspension of the same load and every real load (even
         // between two unconfirmed ones) clears it. It never makes a send acceptable: readiness is checked
@@ -162,7 +324,7 @@ namespace chim {
         const auto currentEpoch = LoadEpoch::current();
         const auto token = currentEpoch == 0 ? std::string() : std::to_string(currentEpoch);
         ++openingSequence;
-        nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token},
+        nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)}};
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
@@ -178,10 +340,9 @@ namespace chim {
             }
         }
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
-        api(prisma)->Show(view);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         if (!api(prisma)->Focus(view, true, false)) {
-            api(prisma)->Hide(view);
+            close();
             spdlog::warn("chat_open_failed reason=focus_refused");
             return;
         }
@@ -192,13 +353,14 @@ namespace chim {
     }
 
     void ChatView::close() {
-        callPage("chim4ChatClearNarrator", "{}");
-        // Gives keyboard focus back to the game before hiding the page.
+        callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
+        // Gives keyboard focus back to the game; the closed page remains transparent.
         if (prisma && view) {
             api(prisma)->Unfocus(view);
-            api(prisma)->Hide(view);
         }
         isOpen = false;
+        std::lock_guard lock(cuePage.mutex);
+        cuePage.available = pageCompatible && cuePage.generation == domGeneration && isCurrentPage(domGeneration);
     }
 
     bool ChatView::isCurrentPage(std::uint64_t argGeneration) {

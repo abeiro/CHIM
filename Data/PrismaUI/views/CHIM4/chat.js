@@ -13,7 +13,7 @@
  * at most once, so a repeated or late line is never sent twice.
  * Native -> web:
  *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system"}
- *   window.chim4ChatSetTarget(json) {"name", "token", "opening"}  who answers, shown when the window opens;
+ *   window.chim4ChatSetTarget(json) {"name", "token", "opening", "page"}  who answers, shown when the window opens;
  *     opening is a whole number above 0 as text and token "" or such a number; a target that is malformed
  *     or not of a newer opening than the last is ignored
  *   window.chim4ChatSetStatus(json) {"text"}  a status line such as "Waiting for Lydia..."; "" hides it
@@ -32,7 +32,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 7;
+    window.chim4ChatVersion = 8;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
@@ -48,6 +48,14 @@
     var opening = '';
     // Random id of this page load, so outcomes meant for an earlier page never match.
     var pageId = makePageId();
+    window.chim4ChatPageId = pageId;
+    var chat = document.querySelector('.chat');
+    var narratorCue = document.getElementById('narrator-cue');
+    // Clear also advances the receipt so a delayed show cannot resurrect a retired cue.
+    var latestCue = '';
+    var offeredCue = '';
+    var cueTimer = 0;
+    var cueTicket = null;
     // Next request number; requests are strings on the wire.
     var nextRequest = 1;
     // Counts every edit of the box: a line is cleared only if the player has not typed since sending it.
@@ -120,9 +128,94 @@
         populateNarratorDefinition();
     }
 
-    window.chim4ChatClearNarrator = function () {
+    window.chim4ChatClearNarrator = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) ||
+            (data.opening !== opening && !isNewerOpening(data.opening, opening))) {
+            return;
+        }
+        opening = data.opening;
+        chat.hidden = true;
         showNarrator(null);
         narratorPanel.open = false;
+        acknowledgeCueOffer();
+    };
+
+    // Drops text as well as visibility. Pending frame callbacks recheck the same cue identity.
+    function hideCue() {
+        cueTicket = null;
+        offeredCue = '';
+        clearTimeout(cueTimer);
+        narratorCue.hidden = true;
+        narratorCue.textContent = '';
+    }
+
+    function readCue(json) {
+        var data = parse(json);
+        return data && data.page === pageId && typeof data.cue === 'string' &&
+            NUMBER_PATTERN.test(data.cue) && data.cue.length <= 20 ? data : null;
+    }
+
+    window.chim4ChatClearCue = function (json) {
+        var data = readCue(json);
+        if (!data) {
+            return;
+        }
+        if (isNewerOpening(data.cue, latestCue)) {
+            latestCue = data.cue;
+        }
+        if (data.cue === offeredCue || (cueTicket && data.cue === cueTicket.id)) {
+            hideCue();
+        }
+    };
+
+    function acknowledgeCueOffer() {
+        if (chat.hidden && offeredCue) {
+            sendCommand({action: 'narratorCueReady', page: pageId, cue: offeredCue});
+        }
+    }
+
+    window.chim4ChatOfferCue = function (json) {
+        var data = readCue(json);
+        if (!data || !isNewerOpening(data.cue, latestCue)) {
+            return;
+        }
+        latestCue = data.cue;
+        hideCue();
+        offeredCue = data.cue;
+        acknowledgeCueOffer();
+    };
+
+    window.chim4ChatShowCue = function (json) {
+        var data = readCue(json);
+        if (!data || !chat.hidden || data.cue !== offeredCue || !Number.isSafeInteger(data.expires) ||
+            typeof data.text !== 'string' || !data.text || data.text.length > 256) {
+            return;
+        }
+        hideCue();
+        // The ticket identity also distinguishes an exact clear from a second show of the same ID.
+        var ticket = {id: data.cue};
+        cueTicket = ticket;
+        function isCurrentCue() {
+            return cueTicket === ticket && chat.hidden && Date.now() < data.expires;
+        }
+        requestAnimationFrame(function () {
+            if (!isCurrentCue()) {
+                return;
+            }
+            narratorCue.textContent = data.text;
+            narratorCue.hidden = false;
+            cueTimer = setTimeout(function () {
+                if (cueTicket === ticket) {
+                    hideCue();
+                }
+            }, Math.max(0, data.expires - Date.now()));
+            requestAnimationFrame(function () {
+                if (isCurrentCue() && !narratorCue.hidden && narratorCue.textContent === data.text) {
+                    sendCommand({action: 'narratorCueRendered', page: pageId, cue: data.cue});
+                }
+            });
+        });
     };
 
     narratorDefinition.addEventListener('change', populateNarratorDefinition);
@@ -249,10 +342,12 @@
     // page back to an earlier opening, whose commands the plugin would ignore.
     window.chim4ChatSetTarget = function (json) {
         var data = parse(json);
-        if (!data || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) || !isNewerOpening(data.opening, opening)
+        if (!data || data.page !== pageId || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) || !isNewerOpening(data.opening, opening)
             || typeof data.token !== 'string' || (data.token !== '' && !NUMBER_PATTERN.test(data.token))) {
             return;
         }
+        hideCue();
+        chat.hidden = false;
         var token = data.token;
         var currentTarget = 'npc';
         if (data.narrator && data.narrator.active) {

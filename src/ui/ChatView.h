@@ -5,13 +5,13 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <string>
 
 namespace chim {
-    // Single chat window. Every public method runs on the game's main thread; PrismaUI callbacks,
-    // which arrive on PrismaUI's own thread, are moved to the game thread before they act.
+    // Chat methods run on the game's main thread. Cue methods and receipts use separate synchronized state.
     class ChatView {
     public:
         static constexpr auto VIEW_PATH = "CHIM4/chat.html";
@@ -26,8 +26,8 @@ namespace chim {
         static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "7";
-        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion)";
+        static constexpr auto PAGE_VERSION = "8";
+        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
         // before any game-thread queue; the handler resolves its load from that original epoch, never
@@ -53,6 +53,13 @@ namespace chim {
 
         // Shows argText as the status line under the conversation; an empty text hides it.
         static void setStatus(const std::string& argText);
+
+        // Speaker worker only. A cue receipt attests to the page's render step, not audio output.
+        enum class CueState { Unavailable, Offered, Ready, Pending, Rendered };
+        static std::uint64_t offerNarratorCue(std::uint64_t argEpoch, std::chrono::steady_clock::time_point argDeadline);
+        static bool showNarratorCue(std::uint64_t argCue, const std::string& argText);
+        static CueState narratorCueState(std::uint64_t argCue);
+        static void clearNarratorCue(std::uint64_t argCue);
 
     private:
         // Shows and focuses the window, or hides it when it is open.
@@ -103,6 +110,7 @@ namespace chim {
         static inline bool                pageCompatible = false;
         static inline bool                pageChecked = false;
         static inline std::uint64_t       domGeneration = 0;
+        static inline std::string         domPageId;
         static inline bool                isOpen = false;
         // Changes on each opening and page load; the page echoes it, so a command or outcome of an
         // earlier opening cannot send, close or clear anything in a newer one.
