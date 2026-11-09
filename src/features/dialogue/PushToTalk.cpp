@@ -59,7 +59,16 @@ namespace chim {
         // listener is chosen now, when the player starts speaking, and kept for the whole take. Speaking
         // interrupts the NPCs: replies the server has not delivered yet are cancelled now, so none of
         // them is heard after this take, even when it records nothing.
-        if (!running || !ActorCondition::onMainThread() || inputBlocked()) {
+        if (!running) {
+            spdlog::info("push_to_talk_press_refused reason=not_running");
+            return;
+        }
+        if (!ActorCondition::onMainThread()) {
+            spdlog::info("push_to_talk_press_refused reason=press_thread");
+            return;
+        }
+        if (inputBlocked()) {
+            spdlog::info("push_to_talk_press_refused reason=ui_blocked");
             return;
         }
         const auto previousTake = cancel("new_take");
@@ -69,6 +78,7 @@ namespace chim {
         if (session && NarratorDialogue::isTarget(*session)) {
             narrator = NarratorDialogue::begin(*session);
             if (!narrator) {
+                spdlog::info("push_to_talk_press_refused reason=narrator_unavailable");
                 RE::DebugNotification("CHIM: Select a ready narrator before speaking.", nullptr, false);
                 return;
             }

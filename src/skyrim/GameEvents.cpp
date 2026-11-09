@@ -36,6 +36,16 @@ namespace chim {
 
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
                 if (!ActorCondition::onMainThread()) {
+                    // Inspect only the borrowed input payload for the configured first press.
+                    if (talkKey != 0) {
+                        for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
+                            const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                            if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == talkKey) {
+                                spdlog::info("push_to_talk_input_receipt key={} outcome=input_thread_refused", talkKey);
+                                break;
+                            }
+                        }
+                    }
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 auto& ptt = PushToTalk::get();
@@ -54,6 +64,7 @@ namespace chim {
                     }
                     if (talkKey != 0 && key == talkKey) {
                         if (button->IsDown()) {
+                            spdlog::info("push_to_talk_input_receipt key={} outcome=dispatch", talkKey);
                             Soulgaze::get().cancel();
                             ptt.onKeyDown();
                         } else if (button->IsUp()) {

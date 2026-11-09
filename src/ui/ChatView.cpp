@@ -21,8 +21,13 @@
 
 #include <nlohmann/json.hpp>
 #include <chrono>
+#include <future>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <set>
+#include <thread>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -87,12 +92,12 @@ namespace chim {
             // Caller holds mutex. The page tombstones the cue ID even if clear arrives before offer.
             CueCall clear() {
                 CueCall call;
-                if (active != 0 && bridge) {
-                    call = {bridge, view, "chim4ChatClearCue",
-                        nlohmann::json{{"page", page}, {"cue", std::to_string(active)}}.dump()};
-                }
-                active = 0;
+                const auto retired = std::exchange(active, 0);
                 state = ChatView::CueState::Unavailable;
+                if (retired != 0 && bridge) {
+                    call = {bridge, view, "chim4ChatClearCue",
+                        nlohmann::json{{"page", page}, {"cue", std::to_string(retired)}}.dump()};
+                }
                 return call;
             }
 
@@ -134,23 +139,138 @@ namespace chim {
                 return true;
             }
         };
-        CuePage cuePage;
+        // SKSE keeps the plugin loaded. Avoid tearing down this state during DLL detach.
+        CuePage& cuePage = *new CuePage;
+        thread_local HANDLE foregroundStopEvent = nullptr;
 
-        // WinEvent supplies the window of the transition, so regaining focus cannot revive an old turn.
-        void CALLBACK narratorForegroundChanged(HWINEVENTHOOK, DWORD, HWND argWindow, LONG, LONG, DWORD, DWORD) {
-            DWORD processId = 0;
-            const bool owned = argWindow && GetWindowThreadProcessId(argWindow, &processId) != 0 && processId == GetCurrentProcessId();
-            CueCall clear;
-            {
-                std::lock_guard lock(cuePage.mutex);
-                if (!cuePage.observeForeground(owned, clear)) {
-                    return;
+        // Disable before stopping the pump. Invalidation, speaker cancellation and Prisma stay separately ordered.
+        void disableNarratorForeground() noexcept {
+            try {
+                CueCall clear;
+                {
+                    std::lock_guard lock(cuePage.mutex);
+                    if (!cuePage.foregroundHook) {
+                        return;
+                    }
+                    cuePage.foregroundHook = false;
+                    cuePage.foregroundOwned = false;
+                    ++cuePage.admission;
+                    clear = cuePage.clear();
+                }
+                SpeakerManager::get().stopObsoleteNarrator();
+                clear.dispatch();
+            } catch (...) {
+                // The admission and active cue are retired before allocating the clear message.
+            }
+        }
+
+        // WinEvent supplies the window of the transition, even if focus has since returned.
+        void CALLBACK narratorForegroundChanged(HWINEVENTHOOK, DWORD, HWND argWindow, LONG, LONG, DWORD, DWORD) noexcept {
+            try {
+                DWORD processId = 0;
+                const bool owned = argWindow && GetWindowThreadProcessId(argWindow, &processId) != 0 && processId == GetCurrentProcessId();
+                CueCall clear;
+                {
+                    std::lock_guard lock(cuePage.mutex);
+                    if (!cuePage.foregroundHook || !cuePage.observeForeground(owned, clear)) {
+                        return;
+                    }
+                }
+                SpeakerManager::get().stopObsoleteNarrator();
+                clear.dispatch();
+                spdlog::info("narrator_admission_invalidated reason=foreground_lost thread={}", GetCurrentThreadId());
+            } catch (...) {
+                disableNarratorForeground();
+                if (foregroundStopEvent) {
+                    SetEvent(foregroundStopEvent);
                 }
             }
-            SpeakerManager::get().stopObsoleteNarrator();
-            clear.dispatch();
-            spdlog::info("narrator_admission_invalidated reason=foreground_lost");
         }
+
+        // The same thread installs the hook, pumps callbacks and unhooks. It lives until process exit.
+        struct NarratorForegroundPump {
+            HANDLE stopEvent = nullptr;
+            std::thread worker;
+            std::atomic<bool> stopping = false;
+
+            // Keep admission closed until the queue exists and the hook reports successful installation.
+            bool start() {
+                stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                if (!stopEvent) {
+                    return false;
+                }
+                try {
+                    std::promise<bool> started;
+                    auto ready = started.get_future();
+                    worker = std::thread([this, started = std::move(started)]() mutable { run(std::move(started)); });
+                    if (ready.wait_for(std::chrono::seconds(2)) == std::future_status::ready && ready.get()) {
+                        return true;
+                    }
+                } catch (...) {
+                    // A startup error follows the same rollback as a failed registration.
+                }
+                stop();
+                return false;
+            }
+
+            // Called only for controlled rollback, outside loader, cue and speaker locks.
+            void stop() {
+                stopping = true;
+                disableNarratorForeground();
+                SetEvent(stopEvent);
+                if (worker.joinable()) {
+                    worker.join();
+                }
+                CloseHandle(std::exchange(stopEvent, nullptr));
+            }
+
+            // Wait for either shutdown or the thread's message queue without polling the game window.
+            void run(std::promise<bool> argStarted) noexcept {
+                foregroundStopEvent = stopEvent;
+                HWINEVENTHOOK hook = nullptr;
+                try {
+                    MSG message{};
+                    PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+                    hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+                        nullptr, narratorForegroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+                    bool ready = false;
+                    {
+                        std::lock_guard lock(cuePage.mutex);
+                        ready = hook && !stopping;
+                        cuePage.foregroundOwned = ready && PushToTalk::gameInForeground();
+                        cuePage.foregroundHook = ready;
+                    }
+                    if (ready) {
+                        spdlog::info("narrator_foreground_hook_ready thread={}", GetCurrentThreadId());
+                    }
+                    argStarted.set_value(ready);
+                    while (ready) {
+                        const auto wait = MsgWaitForMultipleObjectsEx(1, &stopEvent, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                        if (wait != WAIT_OBJECT_0 + 1) {
+                            if (wait == WAIT_FAILED) {
+                                spdlog::warn("narrator_admission_disabled reason=foreground_wait code={}", GetLastError());
+                            }
+                            break;
+                        }
+                        while (WaitForSingleObject(stopEvent, 0) == WAIT_TIMEOUT && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                            if (message.message == WM_QUIT) {
+                                ready = false;
+                                break;
+                            }
+                            TranslateMessage(&message);
+                            DispatchMessageW(&message);
+                        }
+                    }
+                } catch (...) {
+                    // The caller sees a broken startup promise if registration never completed.
+                }
+                disableNarratorForeground();
+                if (hook) {
+                    UnhookWinEvent(hook);
+                }
+                foregroundStopEvent = nullptr;
+            }
+        };
     }
 
     void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
@@ -190,17 +310,6 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
-        // The hook lives with the SKSE plugin. Its callback needs the registering thread's Win32 message pump.
-        const auto foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
-            nullptr, narratorForegroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
-        {
-            std::lock_guard lock(cuePage.mutex);
-            cuePage.foregroundHook = foregroundHook != nullptr;
-            cuePage.foregroundOwned = PushToTalk::gameInForeground();
-        }
-        if (!foregroundHook) {
-            spdlog::warn("narrator_admission_disabled reason=foreground_hook");
-        }
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             const auto originEpoch = LoadEpoch::ready();
             const auto generation = latestDomGeneration.load();
@@ -228,6 +337,13 @@ namespace chim {
                 onCommand(json, originEpoch, generation);
             });
         });
+        auto foreground = std::unique_ptr<NarratorForegroundPump>(new (std::nothrow) NarratorForegroundPump);
+        if (foreground && foreground->start()) {
+            // No SKSE unload callback is available. Never join from a static destructor or DllMain.
+            static_cast<void>(foreground.release());
+        } else {
+            spdlog::warn("narrator_admission_disabled reason=foreground_hook_start");
+        }
         spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
     }
 
