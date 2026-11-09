@@ -99,6 +99,9 @@ namespace chim {
         // Drops every queued line and ends the one being spoken (any thread).
         void stopAll();
 
+        // Stops a narrator line after its feature witness was invalidated.
+        void stopObsoleteNarrator();
+
         // A new player turn withdraws passages of the previous chain, including ones still downloading.
         void setReadingChain(const std::string& argChain);
 
@@ -117,6 +120,9 @@ namespace chim {
         std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
 
     private:
+        // Only set while actorless playback has been admitted under mutex.
+        std::function<bool()> activeNarrator;
+
         // What the game thread reports on each tick about the speaker and the listener.
         struct Snapshot {
             bool  speakerGone = false;

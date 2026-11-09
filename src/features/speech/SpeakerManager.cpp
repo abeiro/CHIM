@@ -142,6 +142,13 @@ namespace chim {
         AudioManager::get().stop();
     }
 
+    void SpeakerManager::stopObsoleteNarrator() {
+        std::lock_guard lock(mutex);
+        if (activeNarrator && !activeNarrator()) {
+            AudioManager::get().stop();
+        }
+    }
+
     // Withdraws queued or active book speech without stopping unrelated dialogue.
     void SpeakerManager::setReadingChain(const std::string& argChain) {
         std::lock_guard lock(mutex);
@@ -241,13 +248,16 @@ namespace chim {
         const auto current = [&]() {
             return stopGeneration.load() == generation && isCurrent(argLine.originEpoch) && narrator.current();
         };
+        bool admitted = false;
         {
             std::lock_guard lock(mutex);
-            if (microphoneHolder != 0 || !current() ||
-                (argLine.microphoneEpoch && *argLine.microphoneEpoch != currentMicrophoneEpoch.load())) {
-                return;
-            }
-            speaking = true;
+            admitted = microphoneHolder == 0 && current() &&
+                (!argLine.microphoneEpoch || *argLine.microphoneEpoch == currentMicrophoneEpoch.load());
+            speaking = admitted;
+        }
+        if (!admitted) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
         }
         SpeakingScope speakingScope(mutex, speaking, quiet);
 
@@ -275,18 +285,45 @@ namespace chim {
         const auto& audio = Config::get().audio;
         const auto volume = audio.volume / 100.0f * (audio.headVoiceVolume / 100.0f);
         auto& player = AudioManager::get();
-        player.setPlacement(AudioPlacement{});
-        player.setPaused(false);
-        const auto line = player.play(narrator.audio, volume, true);
-        const auto timeout = std::chrono::steady_clock::now() +
-            std::chrono::duration<double>(narrator.audio->durationSeconds() + 2.0);
-        while (current() && std::chrono::steady_clock::now() < timeout &&
-            (player.appliedId() < line || player.playingId() == line)) {
-            std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+        std::uint64_t line = 0;
+        {
+            // Feature cancellation clears the witness first, then takes this same speaker lock
+            // before stopping an obsolete line. A stopped line cannot be admitted afterward.
+            std::lock_guard lock(mutex);
+            if (microphoneHolder == 0 && current()) {
+                player.setPlacement(AudioPlacement{});
+                player.setPaused(false);
+                line = player.play(narrator.audio, volume, true);
+                activeNarrator = narrator.current;
+            }
+        }
+        if (line == 0) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
         }
 
-        const bool delivered = current() && player.outputCompletedId() == line;
-        player.stop();
+        const auto timeout = std::chrono::steady_clock::now() +
+            std::chrono::duration<double>(narrator.audio->durationSeconds() + 2.0);
+        bool delivered = false;
+        while (current() && std::chrono::steady_clock::now() < timeout) {
+            if (player.outputCompletedId() == line) {
+                delivered = true;
+                break;
+            }
+            // The backend clears playing before publishing qualified output for a drained buffer.
+            if (player.appliedId() >= line && player.playingId() != line && player.completedId() != line) {
+                break;
+            }
+            std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+        }
+        {
+            std::lock_guard lock(mutex);
+            delivered = delivered && current();
+            if (!delivered) {
+                player.stop();
+            }
+            activeNarrator = nullptr;
+        }
         report(argLine, delivered ? SpeechOutcome::OUTPUT_COMPLETED : SpeechOutcome::INTERRUPTED);
     }
 
