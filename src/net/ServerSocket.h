@@ -6,9 +6,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -58,10 +60,15 @@ namespace chim {
         // disconnected or before the welcome arrives. Safe from any thread.
         std::string clientId() const;
 
+        // Changes whenever the writer's socket is published or withdrawn.
+        std::uint64_t connectionEpoch() const;
+
         // Queues argMessage to be written as one text frame and returns at once, so it is safe from
         // any thread, the game thread included. Returns false, and logs why, when the client is not
         // running or the queue is full. A message still queued when the link drops is discarded.
-        bool send(nlohmann::json argMessage);
+        // A nonzero epoch binds the frame to the socket that received its request.
+        // The optional write check runs under the socket lock and must be lock-free and nonthrowing.
+        bool send(nlohmann::json argMessage, std::uint64_t argExpectedEpoch = 0, std::function<bool()> argCanSend = {});
 
         // Ends the current wait between connection attempts, so a link that is down is tried again
         // at once (for example when the player opens the chat). Does nothing while connected.
@@ -104,11 +111,17 @@ namespace chim {
         // Outgoing messages, guarded by sendQueueMutex and drained by the sender thread.
         std::mutex                 sendQueueMutex;
         std::condition_variable    sendQueueReady;
-        std::deque<nlohmann::json> sendQueue;
+        struct QueuedSend {
+            nlohmann::json message;
+            std::uint64_t expectedEpoch = 0;
+            std::function<bool()> canSend;
+        };
+        std::deque<QueuedSend> sendQueue;
         std::thread                sender;
         // The reader's open connection, guarded by socketMutex. The reader withdraws it under the
         // lock before destroying it, so the sender never writes to a closed client.
         std::mutex                    socketMutex;
         httplib::ws::WebSocketClient* openSocket = nullptr;
+        std::atomic_uint64_t socketEpoch{0};
     };
 }

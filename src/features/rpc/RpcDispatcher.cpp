@@ -61,6 +61,13 @@ namespace chim {
             return;
         }
 
+        if (found->second.thread == Thread::BoundSocket) {
+            const auto connection = ServerSocket::get().connectionEpoch();
+            const auto outcome = invoke(found->second.handler, params);
+            respond(id, method, outcome, connection, deadline);
+            return;
+        }
+
         // Game calls take an in-flight slot until the game thread has handled them.
         if (inFlight.fetch_add(1) >= MAX_IN_FLIGHT) {
             inFlight.fetch_sub(1);
@@ -125,7 +132,8 @@ namespace chim {
         }
     }
 
-    void RpcDispatcher::respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome) {
+    void RpcDispatcher::respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome,
+        std::uint64_t argConnectionEpoch, std::chrono::steady_clock::time_point argDeadline) {
         // ServerSocket only queues the message, so this is cheap on the game thread too.
         nlohmann::json message = {{"type", RESPONSE_TYPE}, {"id", argId}, {"ok", argOutcome.ok}};
         if (argOutcome.ok) {
@@ -135,6 +143,12 @@ namespace chim {
             message["error"] = {{"code", argOutcome.errorCode}, {"message", argOutcome.errorMessage}};
             spdlog::warn("rpc_failed id={} method={} code={}", argId, argMethod, argOutcome.errorCode);
         }
-        ServerSocket::get().send(std::move(message));
+        if (argConnectionEpoch) {
+            ServerSocket::get().send(std::move(message), argConnectionEpoch, [check = argOutcome.canSend, argDeadline] {
+                return std::chrono::steady_clock::now() < argDeadline && (!check || check());
+            });
+        } else {
+            ServerSocket::get().send(std::move(message));
+        }
     }
 }

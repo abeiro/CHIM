@@ -4,6 +4,8 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
+#include "features/narrator/NarratorCheckpoint.h"
+#include "features/relationships/RelationshipCheckpoint.h"
 #include "net/ApiClient.h"
 
 #include <array>
@@ -22,6 +24,8 @@ namespace chim {
         serialization->SetSaveCallback(onSave);
         serialization->SetLoadCallback(onLoad);
         serialization->SetRevertCallback(onRevert);
+        NarratorCheckpoint::enableSerialization();
+        RelationshipCheckpoint::enableSerialization();
         return true;
     }
 
@@ -35,6 +39,8 @@ namespace chim {
         // moves before queued requests are withdrawn, so the API worker can never send old work under
         // the new epoch and no reader pairs the new epoch with the old session. The last epoch is never
         // played: it still withdraws the old game's work, then latches, so the counter never wraps.
+        NarratorCheckpoint::invalidate();
+        RelationshipCheckpoint::invalidate();
         LoadEpoch::readyEpoch = 0;
         {
             std::lock_guard lock(LoadEpoch::sessionMutex);
@@ -58,6 +64,8 @@ namespace chim {
         // The server notices a new playthrough at its first save or load; a save/created right away
         // is the earliest point the game allows.
         invalidate("new_game");
+        NarratorCheckpoint::reset();
+        RelationshipCheckpoint::reset();
         currentPlaythroughId = Uuid::random();
         spdlog::info("playthrough_created playthrough_id={}", currentPlaythroughId);
         activate(true, currentGamets());
@@ -90,6 +98,7 @@ namespace chim {
         epochUnused = false;
         const auto epoch = LoadEpoch::current();
         const auto sessionId = Uuid::random();
+        RelationshipCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
         if (argNewGame) {
             post(CREATED_PATH, "save.created", argGamets, sessionId, epoch);
         } else {
@@ -101,6 +110,7 @@ namespace chim {
         }
         LoadEpoch::readyEpoch = epoch;
         spdlog::info("load_session_started epoch={} session_id={} playthrough_id={} gamets={}", epoch, sessionId, currentPlaythroughId, argGamets);
+        NarratorCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
         if (readyHandler) {
             readyHandler();
         }
@@ -126,6 +136,8 @@ namespace chim {
     }
 
     void SaveState::onSave(SKSE::SerializationInterface* argInterface) {
+        const auto narrator = NarratorCheckpoint::snapshot();
+        const auto relationships = RelationshipCheckpoint::snapshot();
         // The gamets written here is the exact value sent with save/created, because save/loaded
         // must send it back unchanged when this save is loaded. The save exists on disk whatever load
         // comes next, so its save/created is never withdrawn; it carries the session it was made in.
@@ -141,6 +153,8 @@ namespace chim {
             !argInterface->WriteRecordData(&gamets, sizeof(gamets))) {
             spdlog::error("save_state_write_failed playthrough_id={}", currentPlaythroughId);
         }
+        NarratorCheckpoint::write(*argInterface, narrator);
+        RelationshipCheckpoint::write(*argInterface, relationships);
         if (epochExhausted) {
             spdlog::warn("save_state_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
             return;
@@ -150,12 +164,20 @@ namespace chim {
     }
 
     void SaveState::onLoad(SKSE::SerializationInterface* argInterface) {
-        // Reads the one record this plugin writes; other types or versions are skipped, so a newer
+        // Reads the legacy save and feature checkpoint records. Other types or versions are skipped, so a newer
         // record version never crashes an older plugin.
         std::uint32_t type = 0;
         std::uint32_t version = 0;
         std::uint32_t length = 0;
         while (argInterface->GetNextRecordInfo(type, version, length)) {
+            if (type == NarratorCheckpoint::RECORD_TYPE) {
+                NarratorCheckpoint::read(*argInterface, version, length);
+                continue;
+            }
+            if (type == RelationshipCheckpoint::RECORD_TYPE) {
+                RelationshipCheckpoint::read(*argInterface, version, length);
+                continue;
+            }
             if (type != RECORD_TYPE || version != RECORD_VERSION) {
                 spdlog::warn("save_state_record_skipped type={:08X} version={}", type, version);
                 continue;
@@ -177,6 +199,8 @@ namespace chim {
         // The previous game is gone. kPreLoadGame or kNewGame normally started the epoch already, in
         // which case this keeps it.
         invalidate("revert");
+        NarratorCheckpoint::reset();
+        RelationshipCheckpoint::reset();
         currentPlaythroughId.clear();
         loadedGamets = -1;
     }
@@ -190,11 +214,39 @@ namespace chim {
             body["session_id"] = argSessionId;
         }
         const std::string path = argPath;
-        const bool queued = ApiClient::get().post(path, std::move(body), [path](const ApiResponse& argResponse) {
+        const auto relationshipLoad = path == LOADED_PATH ?
+            RelationshipCheckpoint::captureLoad({argOriginEpoch, argSessionId, currentPlaythroughId}) : std::nullopt;
+        if (relationshipLoad) {
+            const auto state = relationshipLoad->record;
+            body["relationship_checkpoint"] = {
+                {"version", RelationshipCheckpoint::RECORD_VERSION},
+                {"state", state == RelationshipCheckpoint::Record::Present ? "present" :
+                          state == RelationshipCheckpoint::Record::Missing ? "missing" : "invalid"},
+            };
+            if (state == RelationshipCheckpoint::Record::Present) {
+                body["relationship_checkpoint"]["token"] = relationshipLoad->operation.parent;
+            }
+        }
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={}", path);
             } else if (argResponse.status == 200) {
-                spdlog::info("save_state_synchronized path={} answer={}", path, argResponse.body.dump());
+                if (relationshipLoad && argResponse.body.is_object() && argResponse.body.contains("relationship_checkpoint")) {
+                    const auto& reply = argResponse.body["relationship_checkpoint"];
+                    const auto& operation = relationshipLoad->operation;
+                    bool accepted = false;
+                    if (reply.is_object() && reply.contains("token") && reply.contains("grant") && reply["grant"].is_string() &&
+                        reply.contains("version") && reply["version"].is_number_integer() &&
+                        reply["version"] == RelationshipCheckpoint::RECORD_VERSION &&
+                        reply.contains("playthrough_id") && reply["playthrough_id"] == operation.session.playthroughId &&
+                        reply.contains("session_id") && reply["session_id"] == operation.session.sessionId &&
+                        (operation.parent.empty() ? reply["token"].is_null() : reply["token"] == operation.parent)) {
+                        accepted = RelationshipCheckpoint::acknowledgeLoad(operation, reply["grant"].get<std::string>());
+                    }
+                    spdlog::info("save_state_synchronized path={} relationship_grant_accepted={}", path, accepted);
+                } else {
+                    spdlog::info("save_state_synchronized path={} answer={}", path, argResponse.body.dump());
+                }
             } else {
                 spdlog::error("save_state_failed path={} status={} error={} answer={}", path, argResponse.status, argResponse.error,
                     argResponse.body.dump());
