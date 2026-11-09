@@ -1,74 +1,164 @@
-// The applied narrator checkpoint is copied into each save on the game thread.
+// Owns narrator state for the active load and snapshots its immutable manifest reference.
 #pragma once
 
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
-#include "skyrim/ActorCondition.h"
 
-#include <algorithm>
 #include <array>
-#include <cstdint>
-#include <string_view>
+#include <limits>
+#include <memory>
+#include <utility>
 
 namespace chim {
     class NarratorCheckpoint {
     public:
+        struct Manifest {
+            std::string token;
+            std::string narratorId;
+            std::string definitionId;
+        };
+
+        struct Operation {
+            LoadSession session;
+            std::uint64_t generation;
+            std::string parent;
+            std::shared_ptr<const Manifest> applied;
+        };
+
         static constexpr std::uint32_t RECORD_TYPE = 'NRTR';
         static constexpr std::uint32_t RECORD_VERSION = 1;
-        enum class State { Missing, Applied, Invalid };
 
-        static void enableSerialization() { serializationAvailable = true; }
-        static State state() { return serializationAvailable ? recordState : State::Invalid; }
-
-        // Only the current game-thread caller may read this view. Copy it before queuing work.
-        static std::string_view token() {
-            return state() == State::Applied ? std::string_view(applied.data(), applied.size()) : std::string_view{};
+        // Freeze the full binding and parent before starting external work.
+        static std::optional<Operation> begin(const LoadSession& argSession) {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || recordState == State::Invalid || !advance()) {
+                return std::nullopt;
+            }
+            return Operation{*session, generation, token, manifest};
         }
 
-        // The caller must first validate the request and narrator selection generation.
-        static bool apply(const LoadSession& argSession, std::string_view argParent, std::string_view argChild) {
-            if (!ActorCondition::onMainThread() || state() == State::Invalid ||
-                LoadEpoch::sessionOf(argSession.localEpoch) != argSession ||
-                token() != argParent || argChild == argParent || !Uuid::isValid(argChild)) {
+        // Call before stopping external work. An old load cannot cancel the current load.
+        static void cancel(const LoadSession& argSession) {
+            std::lock_guard lock(mutex);
+            if (session && *session == argSession) {
+                advance();
+            }
+        }
+
+        // The caller has resolved this exact saved token in the operation's playthrough.
+        static bool restore(const Operation& argOperation, Manifest argManifest) {
+            auto resolved = std::make_shared<const Manifest>(std::move(argManifest));
+            std::lock_guard lock(mutex);
+            if (!matches(argOperation) || recordState != State::Present || manifest || resolved->token != token) {
                 return false;
             }
-            std::ranges::copy(argChild, applied.begin());
-            recordState = State::Applied;
+            manifest = std::move(resolved);
             return true;
         }
 
+        // Apply a server-prepared immutable child only while its exact parent is still current.
+        static bool apply(const Operation& argOperation, Manifest argChild) {
+            if (!Uuid::isValid(argChild.token) || argChild.token == argOperation.parent) {
+                return false;
+            }
+            auto child = std::make_shared<const Manifest>(std::move(argChild));
+            std::lock_guard lock(mutex);
+            if (!matches(argOperation) || (recordState == State::Present && !manifest)) {
+                return false;
+            }
+            token = child->token;
+            manifest = std::move(child);
+            recordState = State::Present;
+            return true;
+        }
+
+    private:
+        friend class SaveState;
+        enum class State { Missing, Present, Invalid };
+        struct Snapshot {
+            State state;
+            std::array<char, 36> token{};
+        };
+
+        // Caller holds mutex. Saturation permanently refuses further work until the next binding.
+        static bool advance() {
+            if (generation == std::numeric_limits<std::uint64_t>::max()) {
+                return false;
+            }
+            return ++generation != std::numeric_limits<std::uint64_t>::max();
+        }
+
+        // Caller holds mutex. Use the original full witness throughout the operation.
+        static bool matches(const Operation& argOperation) {
+            return session && *session == argOperation.session && generation == argOperation.generation &&
+                   generation != std::numeric_limits<std::uint64_t>::max() && token == argOperation.parent &&
+                   recordState != State::Invalid;
+        }
+
+        static void invalidate() {
+            std::lock_guard lock(mutex);
+            session.reset();
+        }
+
         static void reset() {
-            applied.fill(0);
+            std::lock_guard lock(mutex);
+            session.reset();
+            manifest.reset();
+            token.clear();
             recordState = State::Missing;
         }
 
-        // Keep an invalid record invalid across saves, including after an unsupported version.
-        static void write(SKSE::SerializationInterface& argInterface) {
-            if (recordState == State::Missing) {
+        static void bind(const LoadSession& argSession) {
+            std::lock_guard lock(mutex);
+            session = argSession;
+            generation = 0;
+        }
+
+        // Take exactly one owned copy before writing any co-save record.
+        static Snapshot snapshot() {
+            std::lock_guard lock(mutex);
+            Snapshot saved{recordState};
+            token.copy(saved.token.data(), saved.token.size());
+            return saved;
+        }
+
+        // A zero token preserves invalid state if the player saves after a malformed load.
+        static void write(SKSE::SerializationInterface& argInterface, const Snapshot& argSaved) {
+            if (argSaved.state == State::Missing) {
                 return;
             }
+            const auto length = static_cast<std::uint32_t>(argSaved.token.size());
             if (!argInterface.OpenRecord(RECORD_TYPE, RECORD_VERSION) ||
-                !argInterface.WriteRecordData(applied.data(), static_cast<std::uint32_t>(applied.size()))) {
+                !argInterface.WriteRecordData(argSaved.token.data(), length)) {
                 spdlog::error("narrator_checkpoint_write_failed");
             }
         }
 
-        // Duplicates, unsupported versions and malformed tokens fail closed for narrator operations.
+        // Read through SKSE before taking the state lock. The raw token is unqualified until bind.
         static void read(SKSE::SerializationInterface& argInterface, std::uint32_t argVersion, std::uint32_t argLength) {
-            if (recordState == State::Missing && argVersion == RECORD_VERSION && argLength == applied.size() &&
-                argInterface.ReadRecordData(applied.data(), static_cast<std::uint32_t>(applied.size())) == applied.size() &&
-                Uuid::isValid(std::string_view(applied.data(), applied.size()))) {
-                recordState = State::Applied;
-                return;
+            std::array<char, 36> bytes{};
+            const std::string_view loaded(bytes.data(), bytes.size());
+            const bool valid = argVersion == RECORD_VERSION && argLength == bytes.size() &&
+                argInterface.ReadRecordData(bytes.data(), argLength) == argLength && Uuid::isValid(loaded);
+            {
+                std::lock_guard lock(mutex);
+                if (recordState == State::Missing && valid) {
+                    token.assign(loaded);
+                    recordState = State::Present;
+                    return;
+                }
+                manifest.reset();
+                token.clear();
+                recordState = State::Invalid;
             }
-            applied.fill(0);
-            recordState = State::Invalid;
             spdlog::warn("narrator_checkpoint_record_invalid version={} length={}", argVersion, argLength);
         }
 
-    private:
-        static inline std::array<char, 36> applied{};
+        static inline std::mutex mutex;
+        static inline std::optional<LoadSession> session;
+        static inline std::uint64_t generation = 0;
+        static inline std::string token;
+        static inline std::shared_ptr<const Manifest> manifest;
         static inline State recordState = State::Missing;
-        static inline bool serializationAvailable = false;
     };
 }

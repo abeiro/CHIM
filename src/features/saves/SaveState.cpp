@@ -23,7 +23,6 @@ namespace chim {
         serialization->SetSaveCallback(onSave);
         serialization->SetLoadCallback(onLoad);
         serialization->SetRevertCallback(onRevert);
-        NarratorCheckpoint::enableSerialization();
         return true;
     }
 
@@ -37,6 +36,7 @@ namespace chim {
         // moves before queued requests are withdrawn, so the API worker can never send old work under
         // the new epoch and no reader pairs the new epoch with the old session. The last epoch is never
         // played: it still withdraws the old game's work, then latches, so the counter never wraps.
+        NarratorCheckpoint::invalidate();
         LoadEpoch::readyEpoch = 0;
         {
             std::lock_guard lock(LoadEpoch::sessionMutex);
@@ -104,6 +104,7 @@ namespace chim {
         }
         LoadEpoch::readyEpoch = epoch;
         spdlog::info("load_session_started epoch={} session_id={} playthrough_id={} gamets={}", epoch, sessionId, currentPlaythroughId, argGamets);
+        NarratorCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
         if (readyHandler) {
             readyHandler();
         }
@@ -129,6 +130,7 @@ namespace chim {
     }
 
     void SaveState::onSave(SKSE::SerializationInterface* argInterface) {
+        const auto narrator = NarratorCheckpoint::snapshot();
         // The gamets written here is the exact value sent with save/created, because save/loaded
         // must send it back unchanged when this save is loaded. The save exists on disk whatever load
         // comes next, so its save/created is never withdrawn; it carries the session it was made in.
@@ -144,7 +146,7 @@ namespace chim {
             !argInterface->WriteRecordData(&gamets, sizeof(gamets))) {
             spdlog::error("save_state_write_failed playthrough_id={}", currentPlaythroughId);
         }
-        NarratorCheckpoint::write(*argInterface);
+        NarratorCheckpoint::write(*argInterface, narrator);
         if (epochExhausted) {
             spdlog::warn("save_state_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
             return;
