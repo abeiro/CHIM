@@ -67,7 +67,8 @@ namespace chim {
         // any thread, the game thread included. Returns false, and logs why, when the client is not
         // running or the queue is full. A message still queued when the link drops is discarded.
         // A nonzero epoch binds the frame to the socket that received its request.
-        bool send(nlohmann::json argMessage, std::uint64_t argExpectedEpoch = 0);
+        // The optional write check runs under the socket lock and must be lock-free and nonthrowing.
+        bool send(nlohmann::json argMessage, std::uint64_t argExpectedEpoch = 0, std::function<bool()> argCanSend = {});
 
         // Ends the current wait between connection attempts, so a link that is down is tried again
         // at once (for example when the player opens the chat). Does nothing while connected.
@@ -113,6 +114,7 @@ namespace chim {
         struct QueuedSend {
             nlohmann::json message;
             std::uint64_t expectedEpoch = 0;
+            std::function<bool()> canSend;
         };
         std::deque<QueuedSend> sendQueue;
         std::thread                sender;

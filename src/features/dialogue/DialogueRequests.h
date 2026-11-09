@@ -84,8 +84,8 @@ namespace chim {
         // silenced by the push-to-talk hold, not here. Game thread; never waits.
         static void cancelRepliesForMicrophone();
 
-        // Read the factions of the listener pinned to this exact admitted direct turn.
-        static RpcOutcome readFactions(const nlohmann::json& params);
+        // Take the one-use request-time faction snapshot for this exact admitted direct turn.
+        static RpcOutcome takeFactionSnapshot(const nlohmann::json& params);
 
     private:
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply

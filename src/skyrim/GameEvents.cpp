@@ -62,7 +62,6 @@ namespace chim {
                 }
                 if (!deferDelivery) {
                     ptt.onInputPoll();
-                    RpcDispatcher::get().onInputPoll();
                     DialogueResults::onInputPoll();
                 }
                 return RE::BSEventNotifyControl::kContinue;
@@ -302,7 +301,7 @@ namespace chim {
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
         const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
-        if (input) {
+        if (input && (talkKey != 0 || Config::get().rechatMode != "off")) {
             input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey));
         }
 

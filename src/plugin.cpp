@@ -51,8 +51,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Game call methods are registered before the socket starts, so the first call already finds them.
     chim::InventoryRpc::install();
     chim::BookLookupRpc::install();
-    chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::InputPoll,
-        chim::DialogueRequests::readFactions);
+    chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
+        chim::DialogueRequests::takeFactionSnapshot);
     // Without the socket the plugin still loads; it only stops receiving server messages.
     // AI voice lines: AudioManager (its own thread, XAudio2) and the SpeakerManager worker.
     chim::SpeakerManager::get().start();

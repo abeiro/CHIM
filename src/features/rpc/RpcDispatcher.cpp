@@ -4,7 +4,6 @@
 
 #include "core/LoadEpoch.h"
 #include "net/ServerSocket.h"
-#include "skyrim/ActorCondition.h"
 
 #include <algorithm>
 #include <exception>
@@ -62,46 +61,10 @@ namespace chim {
             return;
         }
 
-        if (found->second.thread == Thread::InputPoll) {
+        if (found->second.thread == Thread::BoundSocket) {
             const auto connection = ServerSocket::get().connectionEpoch();
-            const auto socketId = ServerSocket::get().clientId();
-            const auto epoch = LoadEpoch::ready();
-            if (socketId.empty() || !epoch) {
-                respond(id, method, RpcOutcome::failure("not_in_game", "No ready game connection."), connection);
-                return;
-            }
-            const bool typed = params.value("input_mode", nlohmann::json()) == "standard";
-            bool accepted = false;
-            {
-                std::lock_guard lock(inputMutex);
-                if (!inputWork || std::chrono::steady_clock::now() >= inputDeadline) {
-                    inputDeadline = deadline;
-                    inputIsTyped = typed;
-                    inputWork = [id, method, params, handler = found->second.handler, deadline, socketId, epoch, connection] {
-                        const auto current = [&] {
-                            return ServerSocket::get().connectionEpoch() == connection &&
-                                std::chrono::steady_clock::now() < deadline && LoadEpoch::isReady(epoch) &&
-                                ServerSocket::get().clientId() == socketId;
-                        };
-                        if (!current()) {
-                            return;
-                        }
-                        auto* ui = RE::UI::GetSingleton();
-                        auto outcome = ui && !ui->IsMenuOpen(RE::Console::MENU_NAME) && isGameReady() ? invoke(handler, params) :
-                            RpcOutcome::failure("not_in_game", "No game is loaded.");
-                        if (current()) {
-                            respond(id, method, outcome, connection);
-                        }
-                    };
-                    inputPending.store(true);
-                    accepted = true;
-                }
-            }
-            if (accepted && typed) {
-                wakeOptionalRead();
-            } else if (!accepted) {
-                respond(id, method, RpcOutcome::failure("busy", "An optional game read is waiting."), connection);
-            }
+            const auto outcome = invoke(found->second.handler, params);
+            respond(id, method, outcome, connection, deadline);
             return;
         }
 
@@ -128,79 +91,6 @@ namespace chim {
             respond(id, method, RpcOutcome::failure("internal_error", "The call could not be queued for the game."));
         }
     }
-
-    void RpcDispatcher::onInputPoll() {
-        // Do not lock or touch engine state on the ordinary empty poll.
-        if (!inputPending.load() || !ActorCondition::onMainThread()) {
-            return;
-        }
-        drainOptionalRead();
-    }
-
-    void RpcDispatcher::wakeOptionalRead() {
-        const auto* tasks = SKSE::GetTaskInterface();
-        if (!tasks) {
-            return;
-        }
-        {
-            std::lock_guard lock(inputMutex);
-            if (!inputWork || !inputIsTyped || wakeQueued) {
-                return;
-            }
-            wakeQueued = true;
-        }
-        try {
-            // The regular SKSE task queue can run on a worker in active gameplay.
-            tasks->AddUITask([this] {
-                {
-                    std::lock_guard lock(inputMutex);
-                    wakeQueued = false;
-                }
-                if (!inputPending.load()) {
-                    return;
-                }
-                if (!ActorCondition::onMainThread()) {
-                    spdlog::warn("rpc_optional_task_skipped reason=off_main_thread");
-                    return;
-                }
-                // The chat closes when it queues the line. Give the typed turn a wake while
-                // gameplay resumes, even though no new input event may arrive.
-                auto* ui = RE::UI::GetSingleton();
-                if (!ui || ui->GameIsPaused()) {
-                    spdlog::info("rpc_optional_task_skipped reason=game_paused");
-                    return;
-                }
-                drainOptionalRead(true);
-            });
-        } catch (const std::exception& argError) {
-            std::lock_guard lock(inputMutex);
-            wakeQueued = false;
-            spdlog::warn("rpc_optional_task_failed error={}", argError.what());
-        }
-    }
-
-    void RpcDispatcher::drainOptionalRead(bool argFromWake) {
-        std::function<void()> work;
-        {
-            std::lock_guard lock(inputMutex);
-            if (argFromWake && !inputIsTyped) {
-                return;
-            }
-            if (std::chrono::steady_clock::now() < inputDeadline) {
-                work.swap(inputWork);
-            } else {
-                inputWork = {};
-            }
-            inputPending.store(false);
-        }
-        if (work) {
-            auto* ui = RE::UI::GetSingleton();
-            spdlog::info("rpc_optional_dispatch source={} main_thread={} paused={}", argFromWake ? "ui_task" : "input_poll",
-                RE::Main::GetSingleton()->threadID, ui && ui->GameIsPaused());
-            work();
-        }
-    }
-
 
     void RpcDispatcher::runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
         std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch) {
@@ -243,7 +133,7 @@ namespace chim {
     }
 
     void RpcDispatcher::respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome,
-        std::uint64_t argConnectionEpoch) {
+        std::uint64_t argConnectionEpoch, std::chrono::steady_clock::time_point argDeadline) {
         // ServerSocket only queues the message, so this is cheap on the game thread too.
         nlohmann::json message = {{"type", RESPONSE_TYPE}, {"id", argId}, {"ok", argOutcome.ok}};
         if (argOutcome.ok) {
@@ -253,6 +143,12 @@ namespace chim {
             message["error"] = {{"code", argOutcome.errorCode}, {"message", argOutcome.errorMessage}};
             spdlog::warn("rpc_failed id={} method={} code={}", argId, argMethod, argOutcome.errorCode);
         }
-        ServerSocket::get().send(std::move(message), argConnectionEpoch);
+        if (argConnectionEpoch) {
+            ServerSocket::get().send(std::move(message), argConnectionEpoch, [check = argOutcome.canSend, argDeadline] {
+                return std::chrono::steady_clock::now() < argDeadline && (!check || check());
+            });
+        } else {
+            ServerSocket::get().send(std::move(message));
+        }
     }
 }
