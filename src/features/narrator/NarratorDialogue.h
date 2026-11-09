@@ -28,7 +28,8 @@ namespace chim {
         static std::optional<Turn> begin(const LoadSession& argSession, std::string_view argExpectedTarget = {});
         static std::optional<Turn> beginVoice(const LoadSession& argSession, std::uint64_t argAdmission);
         static bool voiceCurrent(const Turn& argTurn);
-        static void voiceStatus(const Turn& argTurn, std::string_view argText);
+        static void voiceStatus(const Turn& argTurn, std::uint64_t argTake, std::string_view argText);
+        static void retireVoiceStatus(std::uint64_t argTake);
         static bool sendLine(Turn argTurn, std::string argText);
         static bool sendVoice(Turn argTurn, std::string argText, VoiceCommit argCommit);
         static bool requestCommentary(Turn argTurn);

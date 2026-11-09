@@ -201,6 +201,9 @@ namespace chim {
             }
             active = pending.has_value() || transcript.has_value() || (activeTake != 0 && activeTake == cancelledTake);
             heldTake = 0;
+            if (narratorTakeAdmission != 0) {
+                NarratorDialogue::retireVoiceStatus(cancelledTake);
+            }
             narratorTakeAdmission = 0;
             pending.reset();
             transcript.reset();
@@ -300,7 +303,10 @@ namespace chim {
         // Recording ends when the key is released; a replaced or cancelled take, or one whose game window
         // left the foreground, is discarded at once. Reaching the limit with the key still down usually
         // means its release was lost (such as alt-tab), so that recording is discarded rather than sent.
-        notify(argTake, "Listening...");
+        // Narrator capture requires closed chat. Persist only a terminal notice for the next opening.
+        if (!argTake.narrator) {
+            notify(argTake, "Listening...");
+        }
         bool       focusLost = false;
         const auto recording = Microphone::record(
             Config::get().voice.microphoneDeviceId,
@@ -345,7 +351,9 @@ namespace chim {
         // The upload is registered under the lock after the stale check, so a cancel either sees it
         // and stops it or happened before and is caught here. The input poll keeps checking focus and
         // menus during the upload.
-        notify(argTake, "Transcribing...");
+        if (!argTake.narrator) {
+            notify(argTake, "Transcribing...");
+        }
         std::stop_source stop;
         {
             std::lock_guard lock(mutex);
@@ -490,7 +498,7 @@ namespace chim {
             return;
         }
         if (argTake.narrator) {
-            NarratorDialogue::voiceStatus(*argTake.narrator, argText);
+            NarratorDialogue::voiceStatus(*argTake.narrator, argTake.id, argText);
         } else {
             notice = "CHIM: " + argText;
         }

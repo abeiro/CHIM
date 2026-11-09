@@ -32,7 +32,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 9;
+    window.chim4ChatVersion = 10;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
@@ -40,6 +40,7 @@
     var target = document.getElementById('chat-target');
     var closeButton = document.getElementById('chat-close');
     var status = document.getElementById('chat-status');
+    var statusFromNarrator = false;
     var cancelButton = document.getElementById('chat-cancel');
     // Game token the text in the box was typed for; kept as a string, never as a number.
     var draftToken = '';
@@ -279,9 +280,10 @@
         }
     }
 
-    // Shows a status line of the page itself.
-    function showStatus(text) {
+    // Track narrator text separately so a new opening preserves an unrelated page notice.
+    function showStatus(text, fromNarrator = false) {
         status.textContent = text;
+        statusFromNarrator = fromNarrator;
     }
 
     // Reads the plugin's JSON argument; anything malformed is ignored.
@@ -369,7 +371,9 @@
         opening = data.opening;
         showNarrator(data.narrator);
         if (data.narratorStatus) {
-            showStatus(data.narratorStatus);
+            showStatus(data.narratorStatus, true);
+        } else if (statusFromNarrator) {
+            showStatus('');
         }
         target.textContent = typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
         if (pending) {
@@ -381,7 +385,7 @@
     // Shows or hides the status line under the conversation.
     window.chim4ChatSetStatus = function (json) {
         var data = parse(json);
-        status.textContent = data && typeof data.text === 'string' ? data.text : '';
+        showStatus(data && typeof data.text === 'string' ? data.text : '');
     };
 
     // Settles the line waited on. Only an outcome for this page, this opening and the waited request

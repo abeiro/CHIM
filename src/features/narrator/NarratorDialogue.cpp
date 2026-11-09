@@ -32,6 +32,7 @@ namespace chim {
         std::mutex pendingMutex;
         std::optional<PendingReply> pending;
         std::uint64_t statusEpoch = 0;
+        std::uint64_t statusTake = 0;
         std::string statusText;
 
         std::string field(const Json& argBody, const std::string& argField) {
@@ -54,10 +55,12 @@ namespace chim {
                    NarratorCheckpoint::current(argOperation);
         }
 
-        void setStatus(const Operation& argOperation, std::string_view argText) {
+        // Only capture notices carry a take ID. Other narrator statuses belong to their operation.
+        void setStatus(const Operation& argOperation, std::string_view argText, std::uint64_t argTake = 0) {
             std::lock_guard lock(pendingMutex);
             if (NarratorCheckpoint::current(argOperation)) {
                 statusEpoch = argOperation.session.localEpoch;
+                statusTake = argTake;
                 statusText = argText;
             }
         }
@@ -388,9 +391,19 @@ namespace chim {
             ChatView::narratorVoiceAdmissionCurrent(argTurn.admission);
     }
 
-    void NarratorDialogue::voiceStatus(const Turn& argTurn, std::string_view argText) {
+    // Keep the capture notice attached to the take that produced it.
+    void NarratorDialogue::voiceStatus(const Turn& argTurn, std::uint64_t argTake, std::string_view argText) {
         if (voiceCurrent(argTurn)) {
-            setStatus(argTurn.checkpoint, argText);
+            setStatus(argTurn.checkpoint, argText, argTake);
+        }
+    }
+
+    // Retirement cannot clear a newer take's notice or an unrelated operation's status.
+    void NarratorDialogue::retireVoiceStatus(std::uint64_t argTake) {
+        std::lock_guard lock(pendingMutex);
+        if (argTake != 0 && statusTake == argTake) {
+            statusTake = 0;
+            statusText.clear();
         }
     }
 
