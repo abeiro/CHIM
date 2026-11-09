@@ -108,8 +108,16 @@ namespace chim {
             recordState = State::Missing;
         }
 
+        static void enableSerialization() {
+            std::lock_guard lock(mutex);
+            serializationAvailable = true;
+        }
+
         static void bind(const LoadSession& argSession) {
             std::lock_guard lock(mutex);
+            if (!serializationAvailable) {
+                return;
+            }
             session = argSession;
             generation = 0;
         }
@@ -155,6 +163,7 @@ namespace chim {
         }
 
         static inline std::mutex mutex;
+        static inline bool serializationAvailable = false;
         static inline std::optional<LoadSession> session;
         static inline std::uint64_t generation = 0;
         static inline std::string token;

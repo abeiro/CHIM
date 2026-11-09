@@ -23,6 +23,7 @@ namespace chim {
         serialization->SetSaveCallback(onSave);
         serialization->SetLoadCallback(onLoad);
         serialization->SetRevertCallback(onRevert);
+        NarratorCheckpoint::enableSerialization();
         return true;
     }
 
