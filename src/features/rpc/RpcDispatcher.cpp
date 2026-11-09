@@ -150,7 +150,8 @@ namespace chim {
             wakeQueued = true;
         }
         try {
-            tasks->AddTask([this] {
+            // The regular SKSE task queue can run on a worker in active gameplay.
+            tasks->AddUITask([this] {
                 {
                     std::lock_guard lock(inputMutex);
                     wakeQueued = false;
@@ -194,7 +195,7 @@ namespace chim {
         }
         if (work) {
             auto* ui = RE::UI::GetSingleton();
-            spdlog::info("rpc_optional_dispatch source={} main_thread={} paused={}", argFromWake ? "chat_task" : "input_poll",
+            spdlog::info("rpc_optional_dispatch source={} main_thread={} paused={}", argFromWake ? "ui_task" : "input_poll",
                 RE::Main::GetSingleton()->threadID, ui && ui->GameIsPaused());
             work();
         }
