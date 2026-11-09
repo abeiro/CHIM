@@ -14,11 +14,14 @@
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
+#include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorEffects.h"
+#include "skyrim/ActorFactions.h"
 #include "skyrim/GuardBounty.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/ActorSpells.h"
@@ -27,10 +30,29 @@
 #include "ui/ChatView.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 
 namespace chim {
     namespace {
+        // Only the main thread owns the handle. Any new turn or cancel can invalidate it atomically.
+        struct ObservationTurn {
+            LoadSession session;
+            RE::ActorHandle actor;
+            RE::FormID actorId;
+            RE::FormID cellId;
+            std::string registrationId;
+            std::string socketId;
+            std::uint64_t connection;
+            nlohmann::json origin;
+            std::chrono::steady_clock::time_point expires;
+            std::uint64_t generation;
+            bool factionsRead = false;
+        };
+        std::atomic_uint64_t observationGeneration{0};
+        std::optional<ObservationTurn> observationTurn;
+
         // Distance from the player to argActor, in game units.
         float distanceToPlayer(RE::Actor* argActor) {
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -186,6 +208,7 @@ namespace chim {
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
         const LoadSession& argSession, std::uint64_t argVoiceTakeId) {
+        const auto observationTicket = ++observationGeneration;
         // The request is queued after the npc.add for the listener, so the server knows them both.
         // argSession is the session the caller checked; it is not read again here. The world fields
         // are sampled now, on the game thread, within that session.
@@ -221,6 +244,23 @@ namespace chim {
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
         if (directPlayerLine) {
             body["player_presentation_receipt"] = 1;
+            if (ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
+                const auto rid = ReferenceResolver::toRid(listenerRef);
+                const auto agent = AgentRegistry::get().find(rid);
+                const auto connection = ServerSocket::get().connectionEpoch();
+                auto socketId = ServerSocket::get().clientId();
+                const auto* cell = player->GetParentCell();
+                if (agent && agent->state == Agent::State::MANAGED && agent->sessionId == argSession.sessionId &&
+                    agent->characterId > 0 && !agent->requestId.empty() && cell && !socketId.empty()) {
+                    observationTurn = ObservationTurn{argSession, RE::ActorHandle(argListener), listenerRef,
+                        cell->GetFormID(), agent->requestId, std::move(socketId), connection,
+                        {{"owner_rid", rid}, {"character_id", agent->characterId}, {"session_id", argSession.sessionId},
+                            {"playthrough_id", argSession.playthroughId}, {"input_mode", inputMode},
+                            {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm}},
+                        std::chrono::steady_clock::now() + std::chrono::seconds(10), observationTicket};
+                    body["listener_faction_rpc"] = 1;
+                }
+            }
         }
         if (directPlayerLine) {
             DialogueResults::beginRechat(body, argSession, argListener);
@@ -385,6 +425,8 @@ namespace chim {
         if (argVoiceTakeId != 0) {
             queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
             if (!queued) {
+                auto ticket = observationTicket;
+                observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
                 return false;
             }
@@ -401,9 +443,78 @@ namespace chim {
             }
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
+            auto ticket = observationTicket;
+            observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
         }
         return *queued;
+    }
+
+    RpcOutcome DialogueRequests::readFactions(const nlohmann::json& params) {
+        // Only the exact admitted direct turn may spend its one read. Recheck live identity after reading.
+        const auto unavailable = RpcOutcome::failure("observation_unavailable", "The listener is no longer available.");
+        if (!ActorCondition::onMainThread() || !observationTurn || observationTurn->factionsRead) {
+            return unavailable;
+        }
+        auto& turn = *observationTurn;
+        for (auto field = turn.origin.begin(); field != turn.origin.end(); ++field) {
+            const auto supplied = params.find(field.key());
+            if (supplied == params.end() || *supplied != field.value()) {
+                return unavailable;
+            }
+        }
+        const auto requestId = params.find("request_id");
+        if (requestId == params.end() || !requestId->is_string() || requestId->get_ref<const std::string&>().empty() ||
+            requestId->get_ref<const std::string&>().size() > 128) {
+            return unavailable;
+        }
+        const auto bindingIsCurrent = [&] {
+            return observationGeneration.load() == turn.generation && ServerSocket::get().connectionEpoch() == turn.connection &&
+                LoadEpoch::matches(turn.session) &&
+                std::chrono::steady_clock::now() < turn.expires && ServerSocket::get().clientId() == turn.socketId;
+        };
+        if (!bindingIsCurrent()) {
+            return unavailable;
+        }
+        const auto actor = turn.actor.get();
+        const auto current = [&] {
+            if (!bindingIsCurrent()) {
+                return false;
+            }
+            const auto* main = RE::Main::GetSingleton();
+            const auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto* cell = player ? player->GetParentCell() : nullptr;
+            if (!main || !main->gameActive || !cell || cell->GetFormID() != turn.cellId || !actor ||
+                actor->IsDeleted() || actor->IsDisabled() || !canListen(actor.get()) ||
+                RE::TESForm::LookupByID<RE::Actor>(turn.actorId) != actor.get() ||
+                distanceToPlayer(actor.get()) > MAX_LISTENER_DISTANCE) {
+                return false;
+            }
+            const auto agent = AgentRegistry::get().findRequest(turn.origin["owner_rid"].get_ref<const std::string&>(),
+                turn.session.sessionId, turn.registrationId);
+            return agent && agent->state == Agent::State::MANAGED && agent->characterId == turn.origin["character_id"];
+        };
+        if (!current()) {
+            return unavailable;
+        }
+        turn.factionsRead = true;
+        const auto reading = ActorFactions::read(actor.get(), turn.actorId);
+        const auto captureGamets = SaveState::currentGamets();
+        const auto captureGametm = ContextEvents::currentGametm();
+        if (!reading || !current()) {
+            return unavailable;
+        }
+        auto result = turn.origin;
+        result["request_id"] = *requestId;
+        result["capture_gamets"] = captureGamets;
+        result["capture_gametm"] = captureGametm;
+        result["complete"] = reading->complete;
+        auto entries = nlohmann::json::array();
+        for (const auto& guild : reading->guilds) {
+            entries.push_back({{"plugin", "Skyrim.esm"}, {"local_id", ReferenceResolver::toRid(guild.localId)}, {"rank", guild.rank}});
+        }
+        result["entries"] = std::move(entries);
+        return RpcOutcome::success(std::move(result));
     }
 
     void DialogueRequests::onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const LoadSession& argSession) {
@@ -436,6 +547,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelReplies() {
+        ++observationGeneration;
         // Local playback stops at once; the server cancels the requests still being prepared, so their
         // replies never arrive. Without a request id or chain every pending player request is dropped.
         DialogueResults::resetRechat();
@@ -450,6 +562,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
+        ++observationGeneration;
         // Until a session is ready no line of this game was sent, so there is no reply to cancel.
         ChatView::setStatus({});
         const auto originEpoch = LoadEpoch::ready();

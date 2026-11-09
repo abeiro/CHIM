@@ -15,6 +15,7 @@
 
 namespace chim {
     struct ApiResponse;
+    struct RpcOutcome;
 
     // The NPC chosen to answer a line, kept from the moment the player starts speaking (push-to-talk)
     // until the words are known, so they reach that NPC in that game or nobody.
@@ -82,6 +83,9 @@ namespace chim {
         // fence first; the server's 200, or a later accepted line or cancel, drops it. Local voices are
         // silenced by the push-to-talk hold, not here. Game thread; never waits.
         static void cancelRepliesForMicrophone();
+
+        // Read the factions of the listener pinned to this exact admitted direct turn.
+        static RpcOutcome readFactions(const nlohmann::json& params);
 
     private:
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply

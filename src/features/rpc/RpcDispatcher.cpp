@@ -4,6 +4,7 @@
 
 #include "core/LoadEpoch.h"
 #include "net/ServerSocket.h"
+#include "skyrim/ActorCondition.h"
 
 #include <algorithm>
 #include <exception>
@@ -61,6 +62,41 @@ namespace chim {
             return;
         }
 
+        if (found->second.thread == Thread::InputPoll) {
+            const auto connection = ServerSocket::get().connectionEpoch();
+            const auto socketId = ServerSocket::get().clientId();
+            const auto epoch = LoadEpoch::ready();
+            if (socketId.empty() || !epoch) {
+                respond(id, method, RpcOutcome::failure("not_in_game", "No ready game connection."), connection);
+                return;
+            }
+            {
+                std::lock_guard lock(inputMutex);
+                if (!inputWork || std::chrono::steady_clock::now() >= inputDeadline) {
+                    inputDeadline = deadline;
+                    inputWork = [id, method, params, handler = found->second.handler, deadline, socketId, epoch, connection] {
+                        const auto current = [&] {
+                            return ServerSocket::get().connectionEpoch() == connection &&
+                                std::chrono::steady_clock::now() < deadline && LoadEpoch::isReady(epoch) &&
+                                ServerSocket::get().clientId() == socketId;
+                        };
+                        if (!current()) {
+                            return;
+                        }
+                        auto outcome = isGameReady() ? invoke(handler, params) :
+                            RpcOutcome::failure("not_in_game", "No game is loaded.");
+                        if (current()) {
+                            respond(id, method, outcome, connection);
+                        }
+                    };
+                    inputPending.store(true);
+                    return;
+                }
+            }
+            respond(id, method, RpcOutcome::failure("busy", "An optional game read is waiting."), connection);
+            return;
+        }
+
         // Game calls take an in-flight slot until the game thread has handled them.
         if (inFlight.fetch_add(1) >= MAX_IN_FLIGHT) {
             inFlight.fetch_sub(1);
@@ -84,6 +120,23 @@ namespace chim {
             respond(id, method, RpcOutcome::failure("internal_error", "The call could not be queued for the game."));
         }
     }
+
+    void RpcDispatcher::onInputPoll() {
+        // Do not lock or touch engine state on the ordinary empty poll.
+        if (!inputPending.load() || !ActorCondition::onMainThread()) {
+            return;
+        }
+        std::function<void()> work;
+        {
+            std::lock_guard lock(inputMutex);
+            work.swap(inputWork);
+            inputPending.store(false);
+        }
+        if (work) {
+            work();
+        }
+    }
+
 
     void RpcDispatcher::runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
         std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch) {
@@ -125,7 +178,8 @@ namespace chim {
         }
     }
 
-    void RpcDispatcher::respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome) {
+    void RpcDispatcher::respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome,
+        std::uint64_t argConnectionEpoch) {
         // ServerSocket only queues the message, so this is cheap on the game thread too.
         nlohmann::json message = {{"type", RESPONSE_TYPE}, {"id", argId}, {"ok", argOutcome.ok}};
         if (argOutcome.ok) {
@@ -135,6 +189,6 @@ namespace chim {
             message["error"] = {{"code", argOutcome.errorCode}, {"message", argOutcome.errorMessage}};
             spdlog::warn("rpc_failed id={} method={} code={}", argId, argMethod, argOutcome.errorCode);
         }
-        ServerSocket::get().send(std::move(message));
+        ServerSocket::get().send(std::move(message), argConnectionEpoch);
     }
 }
