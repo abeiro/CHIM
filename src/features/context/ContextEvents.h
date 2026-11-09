@@ -27,9 +27,8 @@ namespace chim {
 
         // The player's location changed to argLocationId (0 for no location). GameEvents captured the
         // ID, the ready epoch and gametm when the event arrived and queued this on the game thread.
-        // Sends one location event built from the player's current surroundings, unless the load
-        // changed or the player's current location no longer equals argLocationId; each of those
-        // drops is logged once and never retried. The old location is never read.
+        // The change waits [Context] LocationSettleSeconds; a later change replaces it. See
+        // onLocationSettled for when it is sent.
         static void onPlayerLocationChanged(RE::FormID argLocationId, std::uint64_t argOriginEpoch, std::int64_t argGametm);
 
         // Turns a WorldSnapshot into the location JSON shared by location events and dialogue requests.
@@ -84,6 +83,12 @@ namespace chim {
         static void sendFrom(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
             const std::string& argChainId, std::uint64_t argOriginEpoch, std::int64_t argGametm);
 
+        // Game thread, LocationSettleSeconds after change argChange: sends one location event built from
+        // the player's current surroundings, unless a later change replaced it, the load changed, the
+        // player's current location is no longer the announced one, or that location is the last one
+        // reported in this load. Each drop is logged and never retried. The old location is never read.
+        static void onLocationSettled(std::uint64_t argChange, RE::FormID argLocationId, std::uint64_t argOriginEpoch, std::int64_t argGametm);
+
         // Dialogue menu: sends menu_dialogue for the player's selected line, and for the NPC's full reply once
         // argEnded, with the conversation's chain_id.
         static void captureMenuDialogue(const RE::MenuTopicManager* argMenu, RE::Actor* argNpc, bool argEnded);
@@ -103,5 +108,12 @@ namespace chim {
         static inline std::string lastMenuReply;
         // chain_id of the current dialogue-menu conversation.
         static inline std::string menuChainId;
+
+        // Counts location changes; only the newest one may be sent once it settles. Game thread only.
+        static inline std::uint64_t locationChange = 0;
+        // Location last reported (0 = no location) and the ready epoch it was reported in, so the same
+        // location is not reported twice in a row within one load. Game thread only.
+        static inline RE::FormID    lastReportedLocation = 0;
+        static inline std::uint64_t lastReportedEpoch = 0;
     };
 }

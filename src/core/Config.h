@@ -17,6 +17,7 @@ namespace chim {
         static constexpr float DEFAULT_LISTEN_DISTANCE = 2048.0f;
         static constexpr float DEFAULT_NPC_ADD_DISTANCE = 4096.0f;
         static constexpr float DEFAULT_NPC_NAME_SETTLE_SECONDS = 10.0f;
+        static constexpr float DEFAULT_LOCATION_SETTLE_SECONDS = 5.0f;
         // Longest push-to-talk recording, in seconds; the server's speech route accepts up to the same.
         static constexpr float MAX_VOICE_SECONDS = 15.0f;
 
@@ -39,6 +40,9 @@ namespace chim {
         // [Context] ListenDistance: ambient dialogue farther than this from the player (game units,
         // about 70 per metre) is not reported.
         float listenDistance = DEFAULT_LISTEN_DISTANCE;
+        // [Context] LocationSettleSeconds: a new player location is reported only after the player has
+        // stayed in it this long, so walking along a border does not report it over and over. 0 = at once.
+        float locationSettleSeconds = DEFAULT_LOCATION_SETTLE_SECONDS;
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;

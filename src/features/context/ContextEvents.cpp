@@ -13,12 +13,40 @@
 #include "skyrim/Subtitles.h"
 #include "skyrim/WorldObservation.h"
 
+#include <algorithm>
 #include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace chim {
     void ContextEvents::onPlayerLocationChanged(RE::FormID argLocationId, std::uint64_t argOriginEpoch, std::int64_t argGametm) {
+        // Walking along the edge of a location switches it on and off several times a second, so a
+        // change is only reported once the player has stayed in it. The event keeps the time of the
+        // change itself, not of the moment it settled.
+        const auto change = ++locationChange;
+        const auto settle = std::chrono::duration<float>(std::max(0.0f, Config::get().locationSettleSeconds));
+        if (settle.count() <= 0.0f) {
+            onLocationSettled(change, argLocationId, argOriginEpoch, argGametm);
+            return;
+        }
+        // The waiting thread never touches the game: it only queues the check on the game thread.
+        std::thread([change, argLocationId, argOriginEpoch, argGametm, settle]() {
+            std::this_thread::sleep_for(settle);
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([change, argLocationId, argOriginEpoch, argGametm]() {
+                    onLocationSettled(change, argLocationId, argOriginEpoch, argGametm);
+                });
+            }
+        }).detach();
+    }
+
+    void ContextEvents::onLocationSettled(std::uint64_t argChange, RE::FormID argLocationId, std::uint64_t argOriginEpoch, std::int64_t argGametm) {
+        // A newer change is waiting: this one was only a step on the way.
+        if (argChange != locationChange) {
+            spdlog::debug("location_event_dropped reason=replaced location={:08X}", argLocationId);
+            return;
+        }
         // A change that began in an older load is dropped, never relabelled with the current epoch.
         // Readiness can still be revoked from any thread, so sendFrom checks the same token again.
         if (!LoadEpoch::isReady(argOriginEpoch)) {
@@ -40,6 +68,14 @@ namespace chim {
             spdlog::info("location_event_dropped reason=superseded location={:08X} current={:08X}", argLocationId, currentId);
             return;
         }
+        // Leaving and coming back before the change settled is no change at all.
+        if (lastReportedEpoch == argOriginEpoch && lastReportedLocation == currentId) {
+            spdlog::info("location_event_dropped reason=unchanged location={:08X}", currentId);
+            return;
+        }
+        lastReportedEpoch = argOriginEpoch;
+        lastReportedLocation = currentId;
+
         auto payload = locationJson(WorldObservation::read(current, player->GetParentCell()));
         // The catalog learns a location the first time the player enters it, before the event names it.
         LocationExport::get().sendOnFirstEntry(current);

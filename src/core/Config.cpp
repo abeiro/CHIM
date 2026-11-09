@@ -57,6 +57,8 @@ namespace chim {
                 number(key, value, 0.0f, 300.0f, config.npcNameSettleSeconds);
             } else if (section == "context" && key == "listendistance") {
                 number(key, value, 1.0f, 100000.0f, config.listenDistance);
+            } else if (section == "context" && key == "locationsettleseconds") {
+                number(key, value, 0.0f, 120.0f, config.locationSettleSeconds);
             } else if (section == "dialogue" && key == "rechatmode") {
                 const auto mode = lower(value);
                 if (mode == "off" || mode == "tight" || mode == "conversational") {
@@ -120,9 +122,9 @@ namespace chim {
             config.soulgazeKey = 0.0f;
         }
         spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
-                     "listen_distance={}",
+                     "listen_distance={} location_settle_seconds={}",
             argPath.string(), config.apiUrl, config.socketUrl, fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.npcAddDistance,
-            config.npcNameSettleSeconds, config.listenDistance);
+            config.npcNameSettleSeconds, config.listenDistance, config.locationSettleSeconds);
         spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
                      "pre_clip={} post_clip={} lip_resolution_us={} lip_intensity={}",
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
