@@ -4,6 +4,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
+#include "features/narrator/NarratorCheckpoint.h"
 #include "net/ApiClient.h"
 
 #include <array>
@@ -22,6 +23,7 @@ namespace chim {
         serialization->SetSaveCallback(onSave);
         serialization->SetLoadCallback(onLoad);
         serialization->SetRevertCallback(onRevert);
+        NarratorCheckpoint::enableSerialization();
         return true;
     }
 
@@ -58,6 +60,7 @@ namespace chim {
         // The server notices a new playthrough at its first save or load; a save/created right away
         // is the earliest point the game allows.
         invalidate("new_game");
+        NarratorCheckpoint::reset();
         currentPlaythroughId = Uuid::random();
         spdlog::info("playthrough_created playthrough_id={}", currentPlaythroughId);
         activate(true, currentGamets());
@@ -141,6 +144,7 @@ namespace chim {
             !argInterface->WriteRecordData(&gamets, sizeof(gamets))) {
             spdlog::error("save_state_write_failed playthrough_id={}", currentPlaythroughId);
         }
+        NarratorCheckpoint::write(*argInterface);
         if (epochExhausted) {
             spdlog::warn("save_state_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
             return;
@@ -150,12 +154,16 @@ namespace chim {
     }
 
     void SaveState::onLoad(SKSE::SerializationInterface* argInterface) {
-        // Reads the one record this plugin writes; other types or versions are skipped, so a newer
+        // Reads the legacy save and narrator records. Other types or versions are skipped, so a newer
         // record version never crashes an older plugin.
         std::uint32_t type = 0;
         std::uint32_t version = 0;
         std::uint32_t length = 0;
         while (argInterface->GetNextRecordInfo(type, version, length)) {
+            if (type == NarratorCheckpoint::RECORD_TYPE) {
+                NarratorCheckpoint::read(*argInterface, version, length);
+                continue;
+            }
             if (type != RECORD_TYPE || version != RECORD_VERSION) {
                 spdlog::warn("save_state_record_skipped type={:08X} version={}", type, version);
                 continue;
@@ -177,6 +185,7 @@ namespace chim {
         // The previous game is gone. kPreLoadGame or kNewGame normally started the epoch already, in
         // which case this keeps it.
         invalidate("revert");
+        NarratorCheckpoint::reset();
         currentPlaythroughId.clear();
         loadedGamets = -1;
     }
