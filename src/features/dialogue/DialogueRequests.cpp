@@ -11,14 +11,19 @@
 #include "core/Uuid.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
+#include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorEffects.h"
+#include "skyrim/ActorFactions.h"
+#include "features/rpc/NearbyItemRpc.h"
 #include "skyrim/GuardBounty.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/ActorSpells.h"
@@ -27,10 +32,39 @@
 #include "ui/ChatView.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <mutex>
 
 namespace chim {
     namespace {
+        // One request-time snapshot. The socket thread can redeem it without touching the game.
+        struct ObservationTurn {
+            LoadSession session;
+            std::string registrationId;
+            std::string socketId;
+            std::uint64_t connection;
+            nlohmann::json origin;
+            std::chrono::steady_clock::time_point expires;
+            std::uint64_t generation;
+            nlohmann::json factions;
+            nlohmann::json nearbyItems;
+            std::uint64_t nearbyScene;
+        };
+        std::atomic_uint64_t observationGeneration{0};
+        std::atomic_uint64_t nearbySceneGeneration{0};
+        std::atomic<RE::FormID> nearbyObserver{0};
+        std::mutex observationMutex;
+        std::optional<ObservationTurn> observationTurn;
+
+        // A replacement or cancellation drops the one stored snapshot and fences queued replies.
+        std::uint64_t invalidateObservation() {
+            std::lock_guard lock(observationMutex);
+            observationTurn.reset();
+            return ++observationGeneration;
+        }
+
         // Distance from the player to argActor, in game units.
         float distanceToPlayer(RE::Actor* argActor) {
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -186,6 +220,7 @@ namespace chim {
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
         const LoadSession& argSession, std::uint64_t argVoiceTakeId) {
+        const auto observationTicket = invalidateObservation();
         // The request is queued after the npc.add for the listener, so the server knows them both.
         // argSession is the session the caller checked; it is not read again here. The world fields
         // are sampled now, on the game thread, within that session.
@@ -221,6 +256,56 @@ namespace chim {
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
         if (directPlayerLine) {
             body["player_presentation_receipt"] = 1;
+            if (ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
+                const auto rid = ReferenceResolver::toRid(listenerRef);
+                const auto agent = AgentRegistry::get().find(rid);
+                const auto connection = ServerSocket::get().connectionEpoch();
+                auto socketId = ServerSocket::get().clientId();
+                const auto pinnedActor = RE::ActorHandle(argListener).get();
+                if (player->GetParentCell() && pinnedActor.get() == argListener &&
+                    RE::TESForm::LookupByID<RE::Actor>(listenerRef) == argListener &&
+                    distanceToPlayer(argListener) <= MAX_LISTENER_DISTANCE && agent &&
+                    agent->state == Agent::State::MANAGED && agent->sessionId == argSession.sessionId &&
+                    agent->characterId > 0 && !agent->requestId.empty() && !socketId.empty()) {
+                    nlohmann::json factions;
+                    if (const auto reading = ActorFactions::read(pinnedActor.get(), listenerRef)) {
+                        auto entries = nlohmann::json::array();
+                        for (const auto& guild : reading->guilds) {
+                            entries.push_back({{"plugin", "Skyrim.esm"}, {"local_id", ReferenceResolver::toRid(guild.localId)}, {"rank", guild.rank}});
+                        }
+                        factions = {{"complete", reading->complete}, {"entries", std::move(entries)}};
+                    }
+                    nlohmann::json nearbyItems;
+                    nearbyObserver.store(listenerRef);
+                    const auto nearbyScene = nearbySceneGeneration.load();
+                    const auto* cell = player->GetParentCell();
+                    const auto& present = body["actors"]["present"];
+                    if (cell && std::ranges::any_of(present, [&rid](const auto& actor) { return actor["rid"] == rid; })) {
+                        auto reading = NearbyItemRpc::capture(pinnedActor.get(), listenerRef, cell->GetFormID());
+                        if (reading.ok && nearbySceneGeneration.load() == nearbyScene &&
+                            reading.result["cell_rid"] == body["location"]["cell_rid"]) {
+                            nearbyItems = std::move(reading.result);
+                        }
+                    }
+                    std::lock_guard lock(observationMutex);
+                    if ((!factions.is_null() || !nearbyItems.is_null()) &&
+                        observationGeneration.load() == observationTicket && LoadEpoch::matches(argSession) &&
+                        ServerSocket::get().connectionEpoch() == connection && ServerSocket::get().clientId() == socketId) {
+                        if (!factions.is_null()) {
+                            body["listener_faction_rpc"] = 1;
+                        }
+                        if (!nearbyItems.is_null()) {
+                            body["nearby_item_rpc"] = 1;
+                        }
+                        observationTurn = ObservationTurn{argSession, agent->requestId, std::move(socketId), connection,
+                            {{"owner_rid", rid}, {"character_id", agent->characterId}, {"session_id", argSession.sessionId},
+                                {"playthrough_id", argSession.playthroughId}, {"input_mode", inputMode},
+                                {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm}},
+                            std::chrono::steady_clock::now() + std::chrono::seconds(10), observationTicket,
+                            std::move(factions), std::move(nearbyItems), nearbyScene};
+                    }
+                }
+            }
         }
         if (directPlayerLine) {
             DialogueResults::beginRechat(body, argSession, argListener);
@@ -381,10 +466,18 @@ namespace chim {
             }
             onRefused(argResponse, listenerName, session);
         };
+        if (!scene) {
+            auto relationship = RelationshipCheckpoint::requestContext(argSession, chainId);
+            if (!relationship.is_null()) {
+                body["relationship_context"] = std::move(relationship);
+            }
+        }
         std::optional<bool> queued;
         if (argVoiceTakeId != 0) {
             queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
             if (!queued) {
+                auto ticket = observationTicket;
+                observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
                 return false;
             }
@@ -401,9 +494,86 @@ namespace chim {
             }
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
+            auto ticket = observationTicket;
+            observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
         }
         return *queued;
+    }
+
+    static RpcOutcome takeObservationSnapshot(const nlohmann::json& params, nlohmann::json ObservationTurn::*field) {
+        // Only the admitted turn can take the snapshot, once. This handler runs on the socket thread.
+        const auto unavailable = RpcOutcome::failure("observation_unavailable", "The dialogue observation is no longer available.");
+        std::lock_guard lock(observationMutex);
+        if (!observationTurn) {
+            return unavailable;
+        }
+        auto& turn = *observationTurn;
+        const auto turnIsCurrent = [generation = turn.generation, epoch = turn.session.localEpoch, expires = turn.expires] {
+            return observationGeneration.load() == generation && LoadEpoch::isReady(epoch) &&
+                std::chrono::steady_clock::now() < expires;
+        };
+        const auto current = [turnIsCurrent, nearby = field == &ObservationTurn::nearbyItems, scene = turn.nearbyScene] {
+            return turnIsCurrent() && (!nearby || nearbySceneGeneration.load() == scene);
+        };
+        if (!turnIsCurrent() || !LoadEpoch::matches(turn.session) ||
+            ServerSocket::get().connectionEpoch() != turn.connection || ServerSocket::get().clientId() != turn.socketId) {
+            observationTurn.reset();
+            return unavailable;
+        }
+        if (!current()) {
+            return unavailable;
+        }
+        for (auto field = turn.origin.begin(); field != turn.origin.end(); ++field) {
+            const auto supplied = params.find(field.key());
+            if (supplied == params.end() || *supplied != field.value()) {
+                return unavailable;
+            }
+        }
+        const auto requestId = params.find("request_id");
+        if (requestId == params.end() || !requestId->is_string() || requestId->get_ref<const std::string&>().empty() ||
+            requestId->get_ref<const std::string&>().size() > 128) {
+            return unavailable;
+        }
+        const auto agent = AgentRegistry::get().findRequest(turn.origin["owner_rid"].get_ref<const std::string&>(),
+            turn.session.sessionId, turn.registrationId);
+        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId != turn.origin["character_id"] || !turnIsCurrent()) {
+            observationTurn.reset();
+            return unavailable;
+        }
+        auto& snapshot = turn.*field;
+        if (!current() || snapshot.is_null() || (field == &ObservationTurn::nearbyItems &&
+            (!params.contains("cell_rid") || params["cell_rid"] != snapshot["cell_rid"]))) {
+            return unavailable;
+        }
+        auto result = std::exchange(snapshot, nullptr);
+        result.update(turn.origin);
+        result["capture_gamets"] = turn.origin["gamets"];
+        result["capture_gametm"] = turn.origin["gametm"];
+        result["request_id"] = *requestId;
+        if (turn.factions.is_null() && turn.nearbyItems.is_null()) {
+            observationTurn.reset();
+        }
+        auto outcome = RpcOutcome::success(std::move(result));
+        outcome.canSend = current;
+        return outcome;
+    }
+
+    RpcOutcome DialogueRequests::takeFactionSnapshot(const nlohmann::json& params) {
+        // Consume the faction value independently of the nearby item sample.
+        return takeObservationSnapshot(params, &ObservationTurn::factions);
+    }
+
+    RpcOutcome DialogueRequests::takeNearbyItemSnapshot(const nlohmann::json& params) {
+        // Consume only the exact turn's nearby item sample without calling into Skyrim.
+        return takeObservationSnapshot(params, &ObservationTurn::nearbyItems);
+    }
+
+    void DialogueRequests::invalidateNearbyScene(RE::FormID actorId) {
+        // Cell event payloads invalidate only nearby objects. The faction snapshot remains usable.
+        if (actorId == SpeechLine::PLAYER_ID || (actorId != 0 && actorId == nearbyObserver.load())) {
+            ++nearbySceneGeneration;
+        }
     }
 
     void DialogueRequests::onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const LoadSession& argSession) {
@@ -436,6 +606,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelReplies() {
+        invalidateObservation();
         // Local playback stops at once; the server cancels the requests still being prepared, so their
         // replies never arrive. Without a request id or chain every pending player request is dropped.
         DialogueResults::resetRechat();
@@ -450,6 +621,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
+        invalidateObservation();
         // Until a session is ready no line of this game was sent, so there is no reply to cancel.
         ChatView::setStatus({});
         const auto originEpoch = LoadEpoch::ready();

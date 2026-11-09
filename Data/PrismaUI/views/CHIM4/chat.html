@@ -12,12 +12,37 @@
     <link rel="stylesheet" href="chat.css">
 </head>
 <body>
-    <main class="chat" aria-labelledby="chat-title">
+    <p id="narrator-cue" class="narrator-cue" role="status" hidden></p>
+    <main class="chat" aria-labelledby="chat-title" hidden>
         <header class="chat-head">
             <h1 id="chat-title" class="chat-brand">CHIM</h1>
             <p class="chat-target"><span class="chat-target-label">Talking to</span> <span id="chat-target">nobody</span></p>
             <button type="button" id="chat-close" class="chat-close" aria-label="Close chat" title="Close (Esc)">&times;</button>
         </header>
+        <details id="narrator-panel" class="narrator-panel">
+            <summary>Private narrator</summary>
+            <div class="narrator-actions">
+                <button type="button" id="narrator-target">Talk to narrator</button>
+                <button type="button" id="narrator-comment">Comment on this scene</button>
+            </div>
+            <form id="narrator-form" class="narrator-form">
+                <div class="narrator-definition-controls">
+                    <label>Definition <select id="narrator-definition"></select></label>
+                    <button type="button" id="narrator-new">New narrator</button>
+                </div>
+                <label>Name <input id="narrator-name" required maxlength="120"></label>
+                <label>Personality <textarea id="narrator-personality" maxlength="4000" rows="2"></textarea></label>
+                <label>Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
+                <label>Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
+                <label>Voice <input id="narrator-voice" maxlength="256"></label>
+                <label>Profile ID <input id="narrator-profile" type="number" min="1" max="2147483647" placeholder="Default"></label>
+                <div class="narrator-actions">
+                    <button type="submit">Save definition</button>
+                    <button type="button" id="narrator-select">Select narrator</button>
+                </div>
+            </form>
+            <div id="narrator-history" class="narrator-history" aria-label="Private narrator transcript"></div>
+        </details>
         <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-label="Conversation"></div>
         <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
         <form id="chat-form" class="chat-compose" autocomplete="off">

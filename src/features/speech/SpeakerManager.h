@@ -23,6 +23,13 @@ namespace chim {
     // How a line ended, reported to SpeechLine::onEnded.
     enum class SpeechOutcome { SPOKEN, OUTPUT_COMPLETED, INTERRUPTED, SKIPPED };
 
+    struct NarratorPresentation {
+        std::string name;
+        std::shared_ptr<const WavData> audio;
+        std::uint64_t admission;
+        std::function<bool()> current;
+    };
+
     // One line to speak, as the server describes it.
     struct SpeechLine {
         // Reference that speaks: an NPC, PLAYER_ID for the player, or NARRATOR_ID for the narrator.
@@ -60,8 +67,13 @@ namespace chim {
         // Called on the speaker's worker thread when the line ends (played, stopped part way, or never
         // played). Optional; must not touch game objects.
         std::function<void(SpeechOutcome)> onEnded;
+        // Opt-in NPC proof of observed full audio. It does not change the legacy outcome.
+        std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.
         std::function<void(const char*, bool)> onPresentation;
+
+        // Separate playback path with no actor, mouth, face or subtitle manager.
+        std::optional<NarratorPresentation> narrator;
 
         static constexpr RE::FormID PLAYER_ID = 0x14;
         static constexpr RE::FormID NARRATOR_ID = 0;
@@ -90,6 +102,9 @@ namespace chim {
         // Drops every queued line and ends the one being spoken (any thread).
         void stopAll();
 
+        // Stops a narrator line after its feature witness was invalidated.
+        void stopObsoleteNarrator();
+
         // A new player turn withdraws passages of the previous chain, including ones still downloading.
         void setReadingChain(const std::string& argChain);
 
@@ -99,7 +114,7 @@ namespace chim {
         // up to argTimeout. Blocks, so call it from a worker thread: the speaker's own worker waits on
         // game-thread tasks. Returns false, with the hold released, when the voice did not stop in
         // time. A hold by a newer take replaces an older one.
-        bool holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout);
+        bool holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout, const std::function<bool()>& argCurrent = {});
 
         // Ends the hold of argTakeId (any thread). Ignored when another take holds it now.
         void releaseMicrophone(std::uint64_t argTakeId);
@@ -108,6 +123,9 @@ namespace chim {
         std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
 
     private:
+        // Only set while actorless playback has been admitted under mutex.
+        std::function<bool()> activeNarrator;
+
         // What the game thread reports on each tick about the speaker and the listener.
         struct Snapshot {
             bool  speakerGone = false;
@@ -133,6 +151,7 @@ namespace chim {
 
         // Speaks one line from start to end (worker thread).
         void speak(const SpeechLine& argLine);
+        void speakNarrator(const SpeechLine& argLine);
 
         // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
         static bool isCurrent(std::uint64_t argOriginEpoch);

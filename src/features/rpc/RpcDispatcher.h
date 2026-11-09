@@ -22,6 +22,7 @@ namespace chim {
         nlohmann::json result;
         std::string    errorCode;
         std::string    errorMessage;
+        std::function<bool()> canSend; // Optional lock-free check immediately before the socket write.
 
         // A successful call with argResult as its result.
         static RpcOutcome success(nlohmann::json argResult) {
@@ -53,7 +54,7 @@ namespace chim {
         static constexpr int MAX_TIMEOUT_MS = 10000;
 
         // Where a handler runs. Socket handlers must not touch game objects.
-        enum class Thread { Socket, Game };
+        enum class Thread { Socket, Game, BoundSocket };
 
         // Runs one call with its params object and returns the outcome.
         using Handler = std::function<RpcOutcome(const nlohmann::json& argParams)>;
@@ -92,7 +93,8 @@ namespace chim {
         static RpcOutcome invoke(const Handler& argHandler, const nlohmann::json& argParams);
 
         // Queues the rpc.response for argId on the server socket.
-        static void respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome);
+        static void respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome,
+            std::uint64_t argConnectionEpoch = 0, std::chrono::steady_clock::time_point argDeadline = {});
 
         std::unordered_map<std::string, Method> methods;
         std::atomic<std::size_t>                inFlight = 0;
