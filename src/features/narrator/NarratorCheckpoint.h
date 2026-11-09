@@ -34,9 +34,22 @@ namespace chim {
         static constexpr std::uint32_t RECORD_VERSION = 1;
 
         // Freeze the full binding and parent before starting external work.
-        static std::optional<Operation> begin(const LoadSession& argSession, bool argExclusive = false) {
+        static std::optional<Operation> begin(const LoadSession& argSession, bool argExclusive = false,
+            std::optional<std::string_view> argExpectedParent = {}, std::string_view argExpectedTarget = {}) {
             std::lock_guard lock(mutex);
-            if (!session || *session != argSession || recordState == State::Invalid || exclusive || !advance()) {
+            if (!session || *session != argSession || recordState == State::Invalid || exclusive ||
+                (argExpectedParent && *argExpectedParent != token)) {
+                return std::nullopt;
+            }
+            if (!argExpectedTarget.empty()) {
+                const auto separator = argExpectedTarget.find('/');
+                if (!manifest || separator == std::string_view::npos ||
+                    argExpectedTarget.substr(0, separator) != manifest->narratorId ||
+                    argExpectedTarget.substr(separator + 1) != manifest->definitionId) {
+                    return std::nullopt;
+                }
+            }
+            if (!advance()) {
                 return std::nullopt;
             }
             exclusive = argExclusive;

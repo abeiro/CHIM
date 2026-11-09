@@ -71,7 +71,8 @@
             showStatus('Load a game before using the private narrator.');
             return;
         }
-        var command = Object.assign({action: action, token: draftToken, opening: opening}, data);
+        var checkpoint = narratorState && typeof narratorState.checkpoint === 'string' ? narratorState.checkpoint : '';
+        var command = Object.assign({action: action, token: draftToken, opening: opening, checkpoint: checkpoint}, data);
         if (sendCommand(command) !== 'sent') {
             showStatus('The narrator action did not reach CHIM.');
         }
@@ -129,7 +130,10 @@
         narratorCommand('narratorTarget', {target: narratorState.active ? 'npc' : 'narrator'});
     });
     narratorComment.addEventListener('click', function () {
-        narratorCommand('narratorCommentary', {});
+        var selected = narratorState && narratorState.definitions[narratorState.selected];
+        if (selected) {
+            narratorCommand('narratorCommentary', {target: narratorState.selected + '/' + selected.definition_id});
+        }
     });
     narratorSelect.addEventListener('click', function () {
         narratorCommand('narratorSelect', {narrator: narratorDefinition.value});
@@ -264,6 +268,9 @@
         }
         opening = data.opening;
         showNarrator(data.narrator);
+        if (data.narratorStatus) {
+            showStatus(data.narratorStatus);
+        }
         target.textContent = typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
         if (pending) {
             queryPending();

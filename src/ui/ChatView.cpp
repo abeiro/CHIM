@@ -165,13 +165,16 @@ namespace chim {
         nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token},
             {"opening", std::to_string(openingSequence)}};
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
+            target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
                 const bool active = NarratorDialogue::isTarget(*session);
-                target["narrator"] = {{"selected", narrator->narratorId}, {"active", active},
+                target["narrator"] = {{"selected", narrator->narratorId}, {"checkpoint", narrator->token}, {"active", active},
                     {"definitions", narrator->narrators}, {"history", narrator->history}};
                 if (active) {
                     target["name"] = narrator->name;
                 }
+            } else {
+                NarratorDialogue::onLoad(*session);
             }
         }
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
@@ -262,15 +265,16 @@ namespace chim {
             }
             bool queued = false;
             if (action == "narratorSelect") {
-                queued = NarratorDialogue::select(*session, readText("narrator"));
+                queued = NarratorDialogue::select(*session, readText("narrator"), readText("checkpoint"));
             } else if (action == "narratorEdit") {
                 const auto settings = command.find("settings");
                 if (settings != command.end() && settings->is_object() && settings->dump().size() <= 20000) {
                     const auto narrator = readText("narrator");
-                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings);
+                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings, readText("checkpoint"));
                 }
             } else {
-                const auto operation = NarratorDialogue::begin(*session);
+                const auto expected = readText("target");
+                const auto operation = expected.empty() ? std::nullopt : NarratorDialogue::begin(*session, expected);
                 queued = operation && NarratorDialogue::requestCommentary(*operation);
             }
             if (queued) {
@@ -321,9 +325,9 @@ namespace chim {
             if (!text.empty() && session) {
                 if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch)) {
                     outcome = "accepted";
-                } else if (argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
-                    const auto operation = NarratorDialogue::begin(*session);
-                    if (operation && argTarget == operation->applied->narratorId + "/" + operation->applied->definitionId) {
+                } else if (!argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
+                    const auto operation = NarratorDialogue::begin(*session, argTarget);
+                    if (operation) {
                         PushToTalk::get().cancel("typed_narrator_line");
                         if (NarratorDialogue::sendLine(*operation, text)) {
                             outcome = "accepted";

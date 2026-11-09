@@ -17,10 +17,11 @@ namespace chim {
         // The chat target is opt-in; choosing an NPC leaves the saved narrator selection intact.
         static void setTarget(const LoadSession& argSession, bool argNarrator);
         static bool isTarget(const LoadSession& argSession);
-        static std::optional<NarratorCheckpoint::Operation> begin(const LoadSession& argSession);
+        static std::string status(const LoadSession& argSession);
+        static std::optional<NarratorCheckpoint::Operation> begin(const LoadSession& argSession, std::string_view argExpectedTarget = {});
         static bool sendLine(NarratorCheckpoint::Operation argOperation, std::string argText);
         static bool requestCommentary(NarratorCheckpoint::Operation argOperation);
-        static bool edit(const LoadSession& argSession, std::string argNarrator, nlohmann::json argSettings);
-        static bool select(const LoadSession& argSession, std::string argNarrator);
+        static bool edit(const LoadSession& argSession, std::string argNarrator, nlohmann::json argSettings, std::string_view argExpectedParent);
+        static bool select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent);
     };
 }

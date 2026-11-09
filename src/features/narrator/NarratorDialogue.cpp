@@ -29,6 +29,8 @@ namespace chim {
 
         std::mutex pendingMutex;
         std::optional<PendingReply> pending;
+        std::uint64_t statusEpoch = 0;
+        std::string_view statusText;
 
         std::string field(const Json& argBody, const std::string& argField) {
             if (argBody.is_object()) {
@@ -48,6 +50,14 @@ namespace chim {
                    field(argBody, "session_id") == argOperation.session.sessionId &&
                    field(argBody, "playthrough_id") == argOperation.session.playthroughId &&
                    NarratorCheckpoint::current(argOperation);
+        }
+
+        void setStatus(const Operation& argOperation, std::string_view argText) {
+            std::lock_guard lock(pendingMutex);
+            if (NarratorCheckpoint::current(argOperation)) {
+                statusEpoch = argOperation.session.localEpoch;
+                statusText = argText;
+            }
         }
 
         std::optional<Manifest> manifestOf(const Json& argBody) {
@@ -114,6 +124,7 @@ namespace chim {
         void present(const PendingReply& argReply, const ApiResponse& argResponse) {
             const auto& operation = argReply.operation;
             if (argResponse.status != 200 || !matches(argResponse.body, operation, argReply.id)) {
+                setStatus(operation, "The narrator reply is no longer available.");
                 return;
             }
             auto child = manifestOf(argResponse.body);
@@ -124,6 +135,7 @@ namespace chim {
             }
             const auto wav = parseAudio(argResponse.body);
             if (!wav || !NarratorCheckpoint::current(operation)) {
+                setStatus(operation, "The narrator audio is unavailable.");
                 return;
             }
             SpeechLine line;
@@ -135,9 +147,13 @@ namespace chim {
             line.onEnded = [operation, child = std::move(*child)](SpeechOutcome argOutcome) {
                 if (argOutcome == SpeechOutcome::OUTPUT_COMPLETED) {
                     NarratorCheckpoint::apply(operation, child);
+                } else {
+                    setStatus(operation, "The narrator reply could not be played.");
                 }
             };
-            SpeakerManager::get().say(std::move(line));
+            if (!SpeakerManager::get().say(std::move(line))) {
+                setStatus(operation, "The narrator reply could not be queued for playback.");
+            }
         }
 
         // Capture only plain location values, and only when the caller is on the engine thread.
@@ -184,6 +200,7 @@ namespace chim {
             const auto queued = ApiClient::get().post(PATH, std::move(body), [operation = argOperation, id](const ApiResponse& argResponse) {
                 if (argResponse.status != 202) {
                     discardReply(operation, id);
+                    setStatus(operation, "The narrator model or voice is unavailable.");
                 }
             }, argOperation.session.localEpoch);
             if (!queued) {
@@ -192,14 +209,15 @@ namespace chim {
             return queued;
         }
 
-        bool mutate(const LoadSession& argSession, const char* argAction, std::string argNarrator, Json argSettings = {}) {
+        bool mutate(const LoadSession& argSession, const char* argAction, std::string argNarrator, std::string_view argExpectedParent, Json argSettings = {}) {
             if (!Uuid::isValid(argNarrator)) {
                 return false;
             }
-            const auto operation = NarratorCheckpoint::begin(argSession, true);
+            const auto operation = NarratorCheckpoint::begin(argSession, true, argExpectedParent);
             if (!operation) {
                 return false;
             }
+            setStatus(*operation, {});
             SpeakerManager::get().stopObsoleteNarrator();
             if (!operation->parent.empty() && !operation->applied) {
                 NarratorCheckpoint::abandon(*operation);
@@ -219,6 +237,7 @@ namespace chim {
                         }
                     }
                 }
+                setStatus(operation, "The narrator change could not be saved.");
                 NarratorCheckpoint::abandon(operation);
             }, argSession.localEpoch);
             if (!queued) {
@@ -243,11 +262,13 @@ namespace chim {
         const auto queued = ApiClient::get().post(PATH, request(*operation, "resolve"), [operation = *operation](const ApiResponse& argResponse) {
             if (argResponse.status == 200 && matches(argResponse.body, operation, {})) {
                 if (auto saved = manifestOf(argResponse.body)) {
+                    setStatus(operation, {});
                     if (NarratorCheckpoint::restore(operation, std::move(*saved))) {
                         return;
                     }
                 }
             }
+            setStatus(operation, "The saved narrator is unavailable. Reopen chat to retry.");
             NarratorCheckpoint::abandon(operation);
         }, argSession.localEpoch);
         if (!queued) {
@@ -277,13 +298,16 @@ namespace chim {
             {
                 std::lock_guard lock(pendingMutex);
                 if (!pending || pending->operation.session.localEpoch != epoch ||
-                    !matches(notice, pending->operation, pending->id)) {
+                    field(notice, "session_id") != pending->operation.session.sessionId ||
+                    field(notice, "playthrough_id") != pending->operation.session.playthroughId ||
+                    field(notice, "operation_id") != pending->id || !NarratorCheckpoint::current(pending->operation)) {
                     return;
                 }
                 reply = std::move(pending);
                 pending.reset();
             }
-            if (field(notice, "outcome") != "ready" || !NarratorCheckpoint::current(reply->operation)) {
+            if (field(notice, "outcome") != "ready") {
+                setStatus(reply->operation, "The narrator could not prepare a reply.");
                 return;
             }
             const auto body = request(reply->operation, "reply", reply->id);
@@ -294,12 +318,14 @@ namespace chim {
     }
 
     void NarratorDialogue::cancel(const LoadSession& argSession) {
-        NarratorCheckpoint::cancel(argSession);
-        SpeakerManager::get().stopObsoleteNarrator();
-        std::lock_guard lock(pendingMutex);
-        if (pending && pending->operation.session == argSession) {
-            pending.reset();
+        {
+            std::lock_guard lock(pendingMutex);
+            NarratorCheckpoint::cancel(argSession);
+            if (pending && pending->operation.session == argSession) {
+                pending.reset();
+            }
         }
+        SpeakerManager::get().stopObsoleteNarrator();
     }
 
     void NarratorDialogue::setTarget(const LoadSession& argSession, bool argNarrator) {
@@ -312,9 +338,15 @@ namespace chim {
         return targetEpoch.load() == argSession.localEpoch && LoadEpoch::matches(argSession);
     }
 
-    std::optional<Operation> NarratorDialogue::begin(const LoadSession& argSession) {
-        auto operation = NarratorCheckpoint::begin(argSession);
+    std::string NarratorDialogue::status(const LoadSession& argSession) {
+        std::lock_guard lock(pendingMutex);
+        return statusEpoch == argSession.localEpoch ? std::string(statusText) : std::string();
+    }
+
+    std::optional<Operation> NarratorDialogue::begin(const LoadSession& argSession, std::string_view argExpectedTarget) {
+        auto operation = NarratorCheckpoint::begin(argSession, false, {}, argExpectedTarget);
         if (operation) {
+            setStatus(*operation, {});
             SpeakerManager::get().stopObsoleteNarrator();
         }
         return operation && operation->applied ? std::move(operation) : std::nullopt;
@@ -331,6 +363,7 @@ namespace chim {
         const auto epoch = argOperation.session.localEpoch;
         return ApiClient::get().post(PATH, std::move(body), [operation = std::move(argOperation), id, scene = currentScene()](const ApiResponse& argResponse) mutable {
             if (argResponse.status != 200 || !matches(argResponse.body, operation, id)) {
+                setStatus(operation, "The narrator input could not be saved.");
                 return;
             }
             auto child = manifestOf(argResponse.body);
@@ -339,7 +372,9 @@ namespace chim {
                 return;
             }
             operation.parent = child->token;
-            generate(std::move(operation), std::move(scene));
+            if (!generate(operation, std::move(scene))) {
+                setStatus(operation, "The narrator reply could not be queued.");
+            }
         }, epoch);
     }
 
@@ -348,11 +383,11 @@ namespace chim {
         return !scene.is_null() && generate(std::move(argOperation), std::move(scene), true);
     }
 
-    bool NarratorDialogue::edit(const LoadSession& argSession, std::string argNarrator, Json argSettings) {
-        return mutate(argSession, "edit", std::move(argNarrator), std::move(argSettings));
+    bool NarratorDialogue::edit(const LoadSession& argSession, std::string argNarrator, Json argSettings, std::string_view argExpectedParent) {
+        return mutate(argSession, "edit", std::move(argNarrator), argExpectedParent, std::move(argSettings));
     }
 
-    bool NarratorDialogue::select(const LoadSession& argSession, std::string argNarrator) {
-        return mutate(argSession, "select", std::move(argNarrator));
+    bool NarratorDialogue::select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent) {
+        return mutate(argSession, "select", std::move(argNarrator), argExpectedParent);
     }
 }
