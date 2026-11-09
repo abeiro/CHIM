@@ -404,6 +404,10 @@ namespace chim {
             {"session_id", exchange->session.sessionId}, {"chain_id", chain}, {"parent_request_id", parent->request},
             {"responder_rid", exchange->responder}, {"responder_character_id", actor.characterId},
             {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
+        auto relationship = RelationshipCheckpoint::requestContext(exchange->session, chain);
+        if (!relationship.is_null()) {
+            body["relationship_context"] = std::move(relationship);
+        }
         if (!ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(body), [chain](const ApiResponse& response) {
                 if (response.withdrawn || response.status != 202) {
                     std::lock_guard guard(rechatMutex);
