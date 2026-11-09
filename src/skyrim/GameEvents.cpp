@@ -32,26 +32,19 @@ namespace chim {
         // new press can invalidate an earlier exchange.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
-            explicit PushToTalkInputSink(std::uint32_t argTalkKey) : talkKey(argTalkKey) {}
+            PushToTalkInputSink(std::uint32_t argTalkKey, std::uint32_t argChatKey, std::uint32_t argVisionKey) :
+                talkKey(argTalkKey), chatKey(argChatKey), visionKey(argVisionKey) {}
 
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
-                if (!ActorCondition::onMainThread()) {
-                    // Inspect only the borrowed input payload for the configured first press.
-                    if (talkKey != 0) {
-                        for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
-                            const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                            if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == talkKey) {
-                                spdlog::info("push_to_talk_input_receipt key={} outcome=input_thread_refused", talkKey);
-                                break;
-                            }
-                        }
-                    }
-                    return RE::BSEventNotifyControl::kContinue;
-                }
                 auto& ptt = PushToTalk::get();
-                const auto chatKey = static_cast<std::uint32_t>(Config::get().chatToggleKey);
-                const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
                 bool deferDelivery = false;
+                std::optional<bool> actorThread;
+                const auto onActorThread = [&]() {
+                    if (!actorThread.has_value()) {
+                        actorThread = ActorCondition::onMainThread();
+                    }
+                    return *actorThread;
+                };
                 for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
                     if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
@@ -63,16 +56,28 @@ namespace chim {
                         deferDelivery = true;
                     }
                     if (talkKey != 0 && key == talkKey) {
-                        if (button->IsDown()) {
+                        const bool down = button->IsDown();
+                        const bool up = button->IsUp();
+                        if ((down && ptt.onNarratorKeyDown()) || (up && ptt.onNarratorKeyUp())) {
+                            spdlog::info("push_to_talk_input_receipt key={} outcome=narrator_{}", talkKey, down ? "down" : "up");
+                            continue;
+                        }
+                        if ((!down && !up) || !onActorThread()) {
+                            if (down) {
+                                spdlog::info("push_to_talk_input_receipt key={} outcome=input_thread_refused", talkKey);
+                            }
+                            continue;
+                        }
+                        if (down) {
                             spdlog::info("push_to_talk_input_receipt key={} outcome=dispatch", talkKey);
                             Soulgaze::get().cancel();
                             ptt.onKeyDown();
-                        } else if (button->IsUp()) {
+                        } else {
                             ptt.onKeyUp();
                         }
                     }
                 }
-                if (!deferDelivery) {
+                if (!deferDelivery && onActorThread()) {
                     ptt.onInputPoll();
                     RpcDispatcher::get().onInputPoll();
                     DialogueResults::onInputPoll();
@@ -82,6 +87,8 @@ namespace chim {
 
         private:
             std::uint32_t talkKey;
+            std::uint32_t chatKey;
+            std::uint32_t visionKey;
         };
     }
 
@@ -324,11 +331,11 @@ namespace chim {
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
         const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
+        const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
         if (input) {
-            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey));
+            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey, static_cast<std::uint32_t>(Config::get().chatToggleKey), visionKey));
         }
 
-        const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
         if (visionKey != 0 && input) {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([visionKey](RE::InputEvent* const& argEvents) {
                 for (auto* event = argEvents; event; event = event->next) {

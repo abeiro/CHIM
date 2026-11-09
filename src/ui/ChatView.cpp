@@ -82,6 +82,11 @@ namespace chim {
                     PushToTalk::gameInForeground();
             }
 
+            // Voice begins and sends only in the closed game world, unlike typed chat submission.
+            bool voiceAllowed() const {
+                return menusKnown && blockingMenus.empty() && available && !chatFocused;
+            }
+
             // Used only under mutex; current foreground is sampled at every cue boundary.
             bool validCue(std::uint64_t argCue, std::uint64_t argGeneration) const {
                 return argCue != 0 && active == argCue && available && turnAllowed() && blockingMenus.empty() &&
@@ -147,6 +152,7 @@ namespace chim {
         void disableNarratorForeground() noexcept {
             try {
                 CueCall clear;
+                std::uint64_t retired;
                 {
                     std::lock_guard lock(cuePage.mutex);
                     if (!cuePage.foregroundHook) {
@@ -154,9 +160,10 @@ namespace chim {
                     }
                     cuePage.foregroundHook = false;
                     cuePage.foregroundOwned = false;
-                    ++cuePage.admission;
+                    retired = cuePage.admission++;
                     clear = cuePage.clear();
                 }
+                PushToTalk::get().cancelNarrator(retired, "foreground_disabled");
                 SpeakerManager::get().stopObsoleteNarrator();
                 clear.dispatch();
             } catch (...) {
@@ -170,12 +177,15 @@ namespace chim {
                 DWORD processId = 0;
                 const bool owned = argWindow && GetWindowThreadProcessId(argWindow, &processId) != 0 && processId == GetCurrentProcessId();
                 CueCall clear;
+                std::uint64_t retired;
                 {
                     std::lock_guard lock(cuePage.mutex);
+                    retired = cuePage.admission;
                     if (!cuePage.foregroundHook || !cuePage.observeForeground(owned, clear)) {
                         return;
                     }
                 }
+                PushToTalk::get().cancelNarrator(retired, "focus_lost");
                 SpeakerManager::get().stopObsoleteNarrator();
                 clear.dispatch();
                 spdlog::info("narrator_admission_invalidated reason=foreground_lost thread={}", GetCurrentThreadId());
@@ -350,12 +360,15 @@ namespace chim {
     // The first loading-menu close establishes a baseline. Treat unknown menu opens as blocking.
     void ChatView::onNarratorMenu(std::string_view argName, bool argOpening) {
         CueCall clear;
+        std::uint64_t retired;
         {
             std::lock_guard lock(cuePage.mutex);
+            retired = cuePage.admission;
             if (!cuePage.observeMenu(argName, argOpening, clear)) {
                 return;
             }
         }
+        PushToTalk::get().cancelNarrator(retired, "menu");
         SpeakerManager::get().stopObsoleteNarrator();
         clear.dispatch();
         spdlog::info("narrator_admission_invalidated reason=menu_open");
@@ -371,6 +384,17 @@ namespace chim {
     bool ChatView::narratorAdmissionCurrent(std::uint64_t argGeneration) {
         std::lock_guard lock(cuePage.mutex);
         return cuePage.admissionCurrent(argGeneration);
+    }
+
+    // The input callback reads only the closed-chat, menu and foreground state published here.
+    std::uint64_t ChatView::narratorVoiceAdmission() {
+        std::lock_guard lock(cuePage.mutex);
+        return cuePage.voiceAllowed() && cuePage.admissionCurrent(cuePage.admission) ? cuePage.admission : 0;
+    }
+
+    bool ChatView::narratorVoiceAdmissionCurrent(std::uint64_t argGeneration) {
+        std::lock_guard lock(cuePage.mutex);
+        return cuePage.voiceAllowed() && cuePage.admissionCurrent(argGeneration);
     }
 
     void ChatView::onDomReady(std::uint64_t argGeneration) {
@@ -499,12 +523,10 @@ namespace chim {
         }
     }
 
-    // Keep the exact delivery commit ordered with admission invalidation, outside the speaker lock.
-    void ChatView::commitNarratorOutput(std::uint64_t argAdmission, const std::function<void()>& argCommit) {
+    // Order a local checkpoint mutation or queue insertion with admission invalidation.
+    bool ChatView::withNarratorAdmission(std::uint64_t argGeneration, bool argVoice, const std::function<bool()>& argWork) {
         std::lock_guard lock(cuePage.mutex);
-        if (cuePage.admissionCurrent(argAdmission)) {
-            argCommit();
-        }
+        return cuePage.admissionCurrent(argGeneration) && (!argVoice || cuePage.voiceAllowed()) && argWork();
     }
 
     // An obsolete speaker can clear only its own cue.

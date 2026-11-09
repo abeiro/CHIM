@@ -59,6 +59,9 @@ namespace chim {
         static void onNarratorMenu(std::string_view argName, bool argOpening);
         static std::uint64_t narratorAdmission();
         static bool narratorAdmissionCurrent(std::uint64_t argGeneration);
+        static std::uint64_t narratorVoiceAdmission();
+        static bool narratorVoiceAdmissionCurrent(std::uint64_t argGeneration);
+        static bool withNarratorAdmission(std::uint64_t argGeneration, bool argVoice, const std::function<bool()>& argWork);
 
         // Speaker worker only. A cue receipt attests to the page's render step, not audio output.
         enum class CueState { Unavailable, Offered, Ready, Pending, Rendered };
@@ -66,7 +69,6 @@ namespace chim {
         static bool showNarratorCue(std::uint64_t argCue, const std::string& argText);
         static CueState narratorCueState(std::uint64_t argCue);
         static void admitNarratorOutput(std::uint64_t argCue, const std::function<void()>& argStart);
-        static void commitNarratorOutput(std::uint64_t argAdmission, const std::function<void()>& argCommit);
         static void clearNarratorCue(std::uint64_t argCue);
 
     private:

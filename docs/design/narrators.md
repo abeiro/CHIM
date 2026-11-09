@@ -8,4 +8,4 @@ A Skyrim save captures the applied narrator checkpoint. Loading that save restor
 
 The client records player input before requesting a reply. A narrator reply advances the saved transcript after the audio backend confirms complete output and the reply still belongs to the same load, definition and parent checkpoint. Cancel Reply, switching narrators, and loading a different game invalidate pending replies.
 
-The server uses its configured language, speech recognition and text-to-speech providers. The reply uses the selected narrator's definition and history, the authored player background, and a small set of scene facts. Narrator content stays outside NPC dialogue and memory.
+The server uses its configured language, speech recognition and text-to-speech providers. The reply uses the selected narrator's definition and history, plus the authored player background. Typed replies can include a small set of scene facts when the game can safely read them. Push-to-talk uses the definition, history and authored background. Explicit scene commentary requires a current scene. Narrator content stays outside NPC dialogue and memory.

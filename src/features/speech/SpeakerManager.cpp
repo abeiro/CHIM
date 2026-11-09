@@ -153,7 +153,7 @@ namespace chim {
         ++readingEpoch;
     }
 
-    bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout) {
+    bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout, const std::function<bool()>& argCurrent) {
         // 1. Take the hold: later lines are refused, queued ones skipped, the line being spoken stopped.
         // 2. Wait, on the calling worker only, for that line to end; the speaker's worker may be in a
         //    game-thread task, which keeps running because the game thread never waits here.
@@ -164,6 +164,10 @@ namespace chim {
         bool                   workerRunning = false;
         {
             std::lock_guard lock(mutex);
+            // A retired narrator take cannot clear speech that entered before this lock.
+            if (argCurrent && !argCurrent()) {
+                return false;
+            }
             microphoneHolder = argTakeId;
             ++currentMicrophoneEpoch;
             ++stopGeneration;

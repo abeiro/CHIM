@@ -1,6 +1,6 @@
 // Push-to-talk. See PushToTalk.h. A take moves through: key down (listener chosen, pending server
-// replies cancelled) -> NPC voices held quiet -> recording -> key up -> upload -> text handed to the
-// input poll on the engine main thread -> hold released -> dialogue request.
+// replies cancelled) -> speech held quiet -> recording -> key up -> upload. NPC text goes to the
+// guarded input poll. Narrator text uses the worker and its frozen admission.
 // Any step drops a take that was replaced or cancelled meanwhile, or whose game window lost focus.
 
 #include "features/dialogue/PushToTalk.h"
@@ -12,6 +12,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/vision/Soulgaze.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
@@ -54,6 +55,58 @@ namespace chim {
         return true;
     }
 
+    // This path uses the explicit target and published admission only, even on the input thread.
+    bool PushToTalk::onNarratorKeyDown() {
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session || !NarratorDialogue::isTarget(*session)) {
+            return false;
+        }
+        const auto admission = ChatView::narratorVoiceAdmission();
+        if (!running || admission == 0) {
+            spdlog::info("push_to_talk_press_refused reason=narrator_voice_admission");
+            return true;
+        }
+        const auto press = cancelTake("new_take", 0, true);
+        if (press == 0) {
+            return true;
+        }
+        Soulgaze::get().cancel();
+        const auto maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
+        std::uint64_t takeId;
+        {
+            std::lock_guard lock(mutex);
+            if (narratorPress != press || !isCurrent(press)) {
+                return true;
+            }
+            auto turn = NarratorDialogue::beginVoice(*session, admission);
+            if (!turn || !NarratorDialogue::voiceCurrent(*turn)) {
+                spdlog::info("push_to_talk_press_refused reason=narrator_unavailable");
+                return true;
+            }
+            takeId = ++currentTake;
+            heldTake = takeId;
+            narratorTakeAdmission = admission;
+            pending = Take{takeId, {}, std::move(turn), maxLength};
+        }
+        wakeUp.notify_all();
+        spdlog::info("push_to_talk_pressed take={} mode=narrator", takeId);
+        return true;
+    }
+
+    // A changed target or cancelled take cannot redirect the original narrator key release.
+    bool PushToTalk::onNarratorKeyUp() {
+        std::lock_guard lock(mutex);
+        if (narratorPress == 0) {
+            return false;
+        }
+        narratorPress = 0;
+        if (heldTake != 0 && narratorTakeAdmission != 0) {
+            releasedTake = heldTake;
+            heldTake = 0;
+        }
+        return true;
+    }
+
     void PushToTalk::onKeyDown() {
         // Presses in menus and the chat are ignored, as the key may mean something else there. The
         // listener is chosen now, when the player starts speaking, and kept for the whole take. Speaking
@@ -72,25 +125,13 @@ namespace chim {
             return;
         }
         const auto previousTake = cancel("new_take");
-        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        std::optional<NarratorDialogue::Turn> narrator;
-        std::optional<DialogueTarget> target;
-        if (session && NarratorDialogue::isTarget(*session)) {
-            narrator = NarratorDialogue::begin(*session);
-            if (!narrator) {
-                spdlog::info("push_to_talk_press_refused reason=narrator_unavailable");
-                RE::DebugNotification("CHIM: Select a ready narrator before speaking.", nullptr, false);
-                return;
-            }
-        } else {
-            std::string problem;
-            target = DialogueRequests::prepareTarget(problem, true);
-            if (!target) {
-                RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
-                return;
-            }
-            DialogueRequests::cancelRepliesForMicrophone();
+        std::string problem;
+        const auto target = DialogueRequests::prepareTarget(problem, true);
+        if (!target) {
+            RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
+            return;
         }
+        DialogueRequests::cancelRepliesForMicrophone();
         std::uint64_t    takeId = 0;
         const auto       maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
         {
@@ -100,16 +141,12 @@ namespace chim {
             }
             takeId = ++currentTake;
             heldTake = takeId;
-            pending = Take{takeId, target.value_or(DialogueTarget{}), std::move(narrator), maxLength};
+            pending = Take{takeId, *target, std::nullopt, maxLength};
             transcript.reset();
             notice.clear();
         }
         wakeUp.notify_all();
-        if (target) {
-            spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={}", takeId, target->listenerId, target->reason);
-        } else {
-            spdlog::info("push_to_talk_pressed take={} mode=narrator", takeId);
-        }
+        spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={}", takeId, target->listenerId, target->reason);
     }
 
     void PushToTalk::onKeyUp() {
@@ -136,6 +173,16 @@ namespace chim {
     }
 
     std::uint64_t PushToTalk::cancel(const char* argReason) {
+        return cancelTake(argReason, 0, false);
+    }
+
+    void PushToTalk::cancelNarrator(std::uint64_t argAdmission, const char* argReason) {
+        if (argAdmission != 0) {
+            cancelTake(argReason, argAdmission, false);
+        }
+    }
+
+    std::uint64_t PushToTalk::cancelTake(const char* argReason, std::uint64_t argAdmission, bool argReserveNarrator) {
         // A new take ID makes every later step of the old take drop it, including a transcript already
         // on its way to the game thread. The upload is stopped without waiting for it.
         std::uint64_t    cancelledTake = 0;
@@ -143,9 +190,18 @@ namespace chim {
         std::stop_source upload{std::nostopstate};
         {
             std::lock_guard lock(mutex);
+            // A new first press can recover when focus loss swallowed the cancelled take's key-up.
+            const bool narratorPressActive = narratorPress != 0 && (isCurrent(narratorPress) || (heldTake != 0 && narratorTakeAdmission != 0));
+            if ((argAdmission != 0 && narratorTakeAdmission != argAdmission) || (argReserveNarrator && narratorPressActive)) {
+                return 0;
+            }
             cancelledTake = currentTake++;
+            if (argReserveNarrator) {
+                narratorPress = cancelledTake + 1;
+            }
             active = pending.has_value() || transcript.has_value() || (activeTake != 0 && activeTake == cancelledTake);
             heldTake = 0;
+            narratorTakeAdmission = 0;
             pending.reset();
             transcript.reset();
             notice.clear();
@@ -179,7 +235,7 @@ namespace chim {
             } catch (const std::exception& argError) {
                 spdlog::error("push_to_talk_failed take={} error={}", take.id, argError.what());
                 SpeakerManager::get().releaseMicrophone(take.id);
-                notify(take.id, "Voice input failed.");
+                notify(take, "Voice input failed.");
             }
         }
     }
@@ -189,19 +245,38 @@ namespace chim {
         // 2. Record and transcribe.
         // 3. Publish one transcript. The input poll ends the hold before sending. If the poll
         //    stalls, this worker clears the slot and releases the hold at the deadline.
-        if (!isCurrent(argTake.id)) {
+        if (!takeCurrent(argTake)) {
             return;
         }
         auto& speaker = SpeakerManager::get();
-        if (!speaker.holdForMicrophone(argTake.id, QUIET_TIMEOUT)) {
-            notify(argTake.id, "NPC voices did not stop in time; nothing was recorded.");
+        std::function<bool()> holdCurrent;
+        if (argTake.narrator) {
+            holdCurrent = [&]() { return takeCurrent(argTake); };
+        }
+        if (!speaker.holdForMicrophone(argTake.id, QUIET_TIMEOUT, holdCurrent)) {
+            notify(argTake, "NPC voices did not stop in time; nothing was recorded.");
             return;
         }
-        if (!isCurrent(argTake.id)) {
+        if (!takeCurrent(argTake)) {
             speaker.releaseMicrophone(argTake.id);
             return;
         }
         auto text = listen(argTake);
+        if (argTake.narrator) {
+            speaker.releaseMicrophone(argTake.id);
+            if (text) {
+                std::lock_guard lock(mutex);
+                // The input response must win against cancellation again before applying its child.
+                const auto commit = [this, id = argTake.id](const std::function<bool()>& argApply) {
+                    std::lock_guard commitLock(mutex);
+                    return isCurrent(id) && argApply();
+                };
+                if (takeCurrent(argTake) && NarratorDialogue::sendVoice(*argTake.narrator, std::move(*text), commit)) {
+                    spdlog::info("push_to_talk_narrator_enqueued take={}", argTake.id);
+                }
+            }
+            return;
+        }
         if (text) {
             std::unique_lock lock(mutex);
             if (isCurrent(argTake.id)) {
@@ -216,16 +291,21 @@ namespace chim {
         speaker.releaseMicrophone(argTake.id);
     }
 
+    // The worker holds only the frozen turn and never consults engine objects for narrator voice.
+    bool PushToTalk::takeCurrent(const Take& argTake) const {
+        return isCurrent(argTake.id) && (!argTake.narrator || NarratorDialogue::voiceCurrent(*argTake.narrator));
+    }
+
     std::optional<std::string> PushToTalk::listen(const Take& argTake) {
         // Recording ends when the key is released; a replaced or cancelled take, or one whose game window
         // left the foreground, is discarded at once. Reaching the limit with the key still down usually
         // means its release was lost (such as alt-tab), so that recording is discarded rather than sent.
-        notify(argTake.id, "Listening...");
+        notify(argTake, "Listening...");
         bool       focusLost = false;
         const auto recording = Microphone::record(
             Config::get().voice.microphoneDeviceId,
             [this, &argTake, &focusLost]() {
-                if (!isCurrent(argTake.id)) {
+                if (!takeCurrent(argTake)) {
                     return Microphone::Control::DISCARD;
                 }
                 if (!gameInForeground()) {
@@ -237,42 +317,39 @@ namespace chim {
             argTake.maxLength);
         if (focusLost) {
             spdlog::info("push_to_talk_discarded take={} reason=focus_lost", argTake.id);
-            notify(argTake.id, "The game lost focus; that recording was discarded.");
+            notify(argTake, "The game lost focus; that recording was discarded.");
             return std::nullopt;
         }
-        if (!isCurrent(argTake.id) || recording.discarded) {
+        if (!takeCurrent(argTake) || recording.discarded) {
             spdlog::info("push_to_talk_discarded take={} reason=cancelled", argTake.id);
             return std::nullopt;
         }
         if (!recording.error.empty()) {
-            notify(argTake.id, recording.error);
+            notify(argTake, recording.error);
             return std::nullopt;
         }
         spdlog::info("push_to_talk_recorded take={} seconds={:.2f} peak={} limit={}", argTake.id, recording.seconds, recording.peak, recording.reachedLimit);
         if (recording.reachedLimit) {
-            notify(argTake.id, std::format("The key was held for {} seconds; that recording was discarded.", argTake.maxLength.count() / 1000));
+            notify(argTake, std::format("The key was held for {} seconds; that recording was discarded.", argTake.maxLength.count() / 1000));
             return std::nullopt;
         }
         if (recording.seconds < std::chrono::duration<double>(MIN_RECORDING).count()) {
-            notify(argTake.id, "Hold the key while you speak.");
+            notify(argTake, "Hold the key while you speak.");
             return std::nullopt;
         }
         if (recording.peak < SILENCE_PEAK) {
-            notify(argTake.id, "Nothing was heard.");
-            return std::nullopt;
-        }
-        if (argTake.narrator && !ChatView::narratorAdmissionCurrent(argTake.narrator->admission)) {
+            notify(argTake, "Nothing was heard.");
             return std::nullopt;
         }
 
         // The upload is registered under the lock after the stale check, so a cancel either sees it
         // and stops it or happened before and is caught here. The input poll keeps checking focus and
         // menus during the upload.
-        notify(argTake.id, "Transcribing...");
+        notify(argTake, "Transcribing...");
         std::stop_source stop;
         {
             std::lock_guard lock(mutex);
-            if (!isCurrent(argTake.id)) {
+            if (!takeCurrent(argTake)) {
                 return std::nullopt;
             }
             uploadStop = stop;
@@ -291,10 +368,14 @@ namespace chim {
         }
         ApiResponse response;
         {
-            std::jthread observer([&uploadFocusLost, stop](std::stop_token argStop) mutable {
+            std::jthread observer([this, &argTake, &uploadFocusLost, stop](std::stop_token argStop) mutable {
                 while (!argStop.stop_requested()) {
                     if (!gameInForeground()) {
                         uploadFocusLost = true;
+                        stop.request_stop();
+                        return;
+                    }
+                    if (argTake.narrator && !takeCurrent(argTake)) {
                         stop.request_stop();
                         return;
                     }
@@ -307,13 +388,13 @@ namespace chim {
             std::lock_guard lock(mutex);
             uploadStop = std::stop_source(std::nostopstate);
         }
-        if (!isCurrent(argTake.id)) {
+        if (!takeCurrent(argTake)) {
             spdlog::info("push_to_talk_discarded take={} reason=stale_transcript", argTake.id);
             return std::nullopt;
         }
         if (uploadFocusLost || !gameInForeground()) {
             spdlog::info("push_to_talk_discarded take={} reason=focus_lost", argTake.id);
-            notify(argTake.id, "The game lost focus; your words were not sent.");
+            notify(argTake, "The game lost focus; your words were not sent.");
             return std::nullopt;
         }
         const auto& body = response.body;
@@ -324,13 +405,13 @@ namespace chim {
             spdlog::warn("push_to_talk_transcribe_failed take={} status={} connected={} error={}", argTake.id, response.status, response.connected,
                 hasError ? body["error"].get<std::string>() : response.error);
             if (hasError) {
-                notify(argTake.id, Text::limit(body["error"].get<std::string>(), 200));
+                notify(argTake, Text::limit(body["error"].get<std::string>(), 200));
             } else if (!response.connected) {
-                notify(argTake.id, "The CHIM server could not be reached.");
+                notify(argTake, "The CHIM server could not be reached.");
             } else if (response.status == 0) {
-                notify(argTake.id, "The CHIM server did not answer in time.");
+                notify(argTake, "The CHIM server did not answer in time.");
             } else {
-                notify(argTake.id, "Speech recognition failed.");
+                notify(argTake, "Speech recognition failed.");
             }
             return std::nullopt;
         }
@@ -338,7 +419,7 @@ namespace chim {
         // Only the length is logged: the words are the player's.
         spdlog::info("push_to_talk_transcribed take={} bytes={}", argTake.id, text.size());
         if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
-            notify(argTake.id, "No words were recognised.");
+            notify(argTake, "No words were recognised.");
             return std::nullopt;
         }
         return text;
@@ -354,6 +435,9 @@ namespace chim {
         bool                     active;
         {
             std::lock_guard lock(mutex);
+            if (narratorTakeAdmission != 0) {
+                return;
+            }
             takeId = currentTake.load();
             active = pending.has_value() || (activeTake != 0 && activeTake == takeId);
             completed.swap(transcript);
@@ -381,12 +465,6 @@ namespace chim {
             return;
         }
         const auto& take = completed->take;
-        if (take.narrator) {
-            if (!NarratorDialogue::sendLine(*take.narrator, std::move(completed->text))) {
-                RE::DebugNotification("CHIM: The narrator changed. Nothing was sent.", nullptr, false);
-            }
-            return;
-        }
         if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id)) {
             RE::DebugNotification(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
         }
@@ -405,9 +483,15 @@ namespace chim {
         return ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(argBody), std::move(argCallback), argSession.localEpoch);
     }
 
-    void PushToTalk::notify(std::uint64_t argTakeId, const std::string& argText) {
+    // Narrator notices are owned status for the next chat opening, never engine notifications.
+    void PushToTalk::notify(const Take& argTake, const std::string& argText) {
         std::lock_guard lock(mutex);
-        if (isCurrent(argTakeId)) {
+        if (!isCurrent(argTake.id)) {
+            return;
+        }
+        if (argTake.narrator) {
+            NarratorDialogue::voiceStatus(*argTake.narrator, argText);
+        } else {
             notice = "CHIM: " + argText;
         }
     }
