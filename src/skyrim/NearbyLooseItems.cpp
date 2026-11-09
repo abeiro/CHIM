@@ -7,6 +7,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <string_view>
 #include <tuple>
 
@@ -109,7 +110,8 @@ namespace chim {
             return std::nullopt;
         }
         const auto filter = static_cast<std::uint32_t>(RE::COL_LAYER::kCamera) | systemGroup;
-        RE::NiPoint3 eye{}, direction{};
+        const auto unknown = std::numeric_limits<float>::quiet_NaN();
+        RE::NiPoint3 eye{unknown, unknown, unknown}, direction{unknown, unknown, unknown};
         listener->GetEyeVector(eye, direction, false);
         const auto eyeOffset = eye.GetSquaredDistance(origin);
         if (!std::isfinite(eyeOffset) || eyeOffset <= 0.0f || eyeOffset > MAX_EYE_OFFSET * MAX_EYE_OFFSET) {
