@@ -11,6 +11,7 @@
 #include "net/ApiClient.h"
 #include "skyrim/Subtitles.h"
 #include "ui/ChatView.h"
+#include "skyrim/ActorCondition.h"
 
 #include <algorithm>
 #include <cctype>
@@ -132,13 +133,18 @@ namespace chim {
     }
 
     void SpeakerManager::stopAll() {
-        // The worker notices the new generation on its next tick and ends the current line.
-        {
-            std::lock_guard lock(mutex);
-            queue.clear();
-        }
+        // Serialize a stop with the narrator's last admission check and start.
+        std::lock_guard lock(mutex);
+        queue.clear();
         ++stopGeneration;
         AudioManager::get().stop();
+    }
+
+    void SpeakerManager::stopObsoleteNarrator() {
+        std::lock_guard lock(mutex);
+        if (activeNarrator && !activeNarrator()) {
+            AudioManager::get().stop();
+        }
     }
 
     // Withdraws queued or active book speech without stopping unrelated dialogue.
@@ -218,12 +224,108 @@ namespace chim {
                 queue.pop_front();
             }
             try {
-                speak(line);
+                if (line.narrator) {
+                    speakNarrator(line);
+                } else {
+                    speak(line);
+                }
             } catch (const std::exception& argError) {
                 spdlog::error("speech_line_failed utterance_id={} error={}", line.utteranceId, argError.what());
+                std::lock_guard lock(mutex);
+                activeNarrator = nullptr;
                 AudioManager::get().stop();
             }
         }
+    }
+
+    void SpeakerManager::speakNarrator(const SpeechLine& argLine) {
+        const auto& narrator = *argLine.narrator;
+        if (!narrator.audio || !narrator.current || narrator.name.empty() || argLine.text.empty()) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+        const auto generation = stopGeneration.load();
+        const auto current = [&]() {
+            return stopGeneration.load() == generation && isCurrent(argLine.originEpoch) && narrator.current();
+        };
+        bool admitted = false;
+        {
+            std::lock_guard lock(mutex);
+            admitted = microphoneHolder == 0 && current() &&
+                (!argLine.microphoneEpoch || *argLine.microphoneEpoch == currentMicrophoneEpoch.load());
+            speaking = admitted;
+        }
+        if (!admitted) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+        SpeakingScope speakingScope(mutex, speaking, quiet);
+
+        const auto deadline = std::chrono::steady_clock::now() + GAME_THREAD_TIMEOUT;
+        const auto presented = std::make_shared<std::atomic<bool>>(false);
+        const auto cue = Text::limit(narrator.name, 60) + ": " + Text::limit(argLine.text, 160);
+        const auto epoch = argLine.originEpoch;
+        if (!runOnGameThread([presented, cue, deadline, epoch, generation, qualifies = narrator.current]() {
+            if (!ActorCondition::onMainThread() || std::chrono::steady_clock::now() >= deadline ||
+                !isCurrent(epoch) || get().stopGeneration.load() != generation || !qualifies()) {
+                return;
+            }
+            auto* ui = RE::UI::GetSingleton();
+            const auto* main = RE::Main::GetSingleton();
+            if (!ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::Console::MENU_NAME) || (main && !main->gameActive)) {
+                return;
+            }
+            RE::DebugNotification(cue.c_str(), nullptr, false);
+            *presented = true;
+        }) || !*presented || !current()) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+
+        const auto& audio = Config::get().audio;
+        const auto volume = audio.volume / 100.0f * (audio.headVoiceVolume / 100.0f);
+        auto& player = AudioManager::get();
+        auto witness = narrator.current;
+        std::uint64_t line = 0;
+        {
+            // Feature cancellation clears the witness first, then takes this same speaker lock
+            // before stopping an obsolete line. A stopped line cannot be admitted afterward.
+            std::lock_guard lock(mutex);
+            if (microphoneHolder == 0 && current()) {
+                player.setPlacement(AudioPlacement{});
+                player.setPaused(false);
+                line = player.play(narrator.audio, volume, true);
+                activeNarrator = std::move(witness);
+            }
+        }
+        if (line == 0) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+
+        const auto timeout = std::chrono::steady_clock::now() +
+            std::chrono::duration<double>(narrator.audio->durationSeconds() + 2.0);
+        bool delivered = false;
+        while (current() && std::chrono::steady_clock::now() < timeout) {
+            if (player.outputCompletedId() == line) {
+                delivered = true;
+                break;
+            }
+            // The backend clears playing before publishing qualified output for a drained buffer.
+            if (player.appliedId() >= line && player.playingId() != line && player.completedId() != line) {
+                break;
+            }
+            std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+        }
+        {
+            std::lock_guard lock(mutex);
+            delivered = delivered && current();
+            if (!delivered) {
+                player.stop();
+            }
+            activeNarrator = nullptr;
+        }
+        report(argLine, delivered ? SpeechOutcome::OUTPUT_COMPLETED : SpeechOutcome::INTERRUPTED);
     }
 
     void SpeakerManager::speak(const SpeechLine& argLine) {
