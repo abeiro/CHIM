@@ -116,7 +116,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             heldBack = microphoneHolder != 0 || (argLine.microphoneEpoch && *argLine.microphoneEpoch != currentMicrophoneEpoch.load());
             if (!heldBack) {
-                if (!running || queue.size() >= MAX_QUEUED_LINES) {
+                if (!running || queue.size() >= MAX_QUEUED_LINES || (argLine.commentCurrent && (processingOrdinaryLine || !queue.empty()))) {
                     spdlog::warn("speech_line_refused reason={} utterance_id={}", running ? "queue_full" : "not_running", argLine.utteranceId);
                     return false;
                 }
@@ -146,6 +146,22 @@ namespace chim {
         if (activeNarrator && !activeNarrator()) {
             AudioManager::get().stop();
         }
+    }
+
+    // The worker publishes this witness under the same lock as its audio start.
+    void SpeakerManager::stopObsoleteCompanionComment() {
+        std::lock_guard lock(mutex);
+        if (activeComment && !activeComment()) {
+            AudioManager::get().stop();
+            activeComment = nullptr;
+        }
+    }
+
+    // Generation is checked by its owner; this covers everything already in speech.
+    bool SpeakerManager::busyForCompanionComment() {
+        std::lock_guard lock(mutex);
+        return microphoneHolder || processingOrdinaryLine ||
+            std::any_of(queue.begin(), queue.end(), [](const SpeechLine& line) { return !line.commentCurrent; });
     }
 
     // Withdraws queued or active book speech without stopping unrelated dialogue.
@@ -228,6 +244,7 @@ namespace chim {
                 wakeUp.wait(lock, [this]() { return !queue.empty(); });
                 line = std::move(queue.front());
                 queue.pop_front();
+                processingOrdinaryLine = !line.commentCurrent;
                 generation = stopGeneration.load();
             }
             try {
@@ -241,6 +258,11 @@ namespace chim {
                 std::lock_guard lock(mutex);
                 activeNarrator = nullptr;
                 AudioManager::get().stop();
+            }
+            {
+                std::lock_guard lock(mutex);
+                activeComment = nullptr;
+                processingOrdinaryLine = false;
             }
         }
     }
@@ -381,11 +403,12 @@ namespace chim {
             }
         }
         const auto stoppedByInput = [&]() {
-            return stopGeneration.load() != argGeneration || (argLine.requireAudio && readingEpoch.load() != readingOrigin);
+            return stopGeneration.load() != argGeneration || (argLine.requireAudio && readingEpoch.load() != readingOrigin) ||
+                (argLine.commentCurrent && !argLine.commentCurrent());
         };
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
-        if ((argLine.requireAudio || argLine.rechatChild) && !wav) {
+        if ((argLine.requireAudio || argLine.rechatChild || argLine.commentCurrent) && !wav) {
             spdlog::info("speech_line_skipped reason=audio_required utterance_id={}", argLine.utteranceId);
             report(argLine, SpeechOutcome::SKIPPED);
             return;
@@ -412,7 +435,8 @@ namespace chim {
         auto began = std::make_shared<std::atomic<bool>>(false);
         auto subtitleDispatched = trackPresentation ? std::make_shared<std::atomic<bool>>(false) : nullptr;
         if (!runOnGameThread([began, subtitleDispatched, line = argLine, readingOrigin]() {
-                if (!line.requireAudio || get().readingEpoch.load() == readingOrigin) {
+                if ((!line.requireAudio || get().readingEpoch.load() == readingOrigin) &&
+                    (!line.commentActorsCurrent || line.commentActorsCurrent())) {
                     *began = beginOnGameThread(line, subtitleDispatched.get());
                 }
             })) {
@@ -483,9 +507,14 @@ namespace chim {
         std::uint64_t lineId = 0;
         {
             std::lock_guard lock(mutex);
-            aborted = aborted || stoppedByInput();
+            aborted = aborted || stoppedByInput() || (argLine.commentCurrent &&
+                std::any_of(queue.begin(), queue.end(), [](const SpeechLine& line) { return !line.commentCurrent; }));
             if (wav && !aborted) {
-                lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship);
+                lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship || argLine.commentCurrent);
+                if (lineId && argLine.commentCurrent) {
+                    activeComment = argLine.commentCurrent;
+                    argLine.commentStarted();
+                }
             }
         }
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
@@ -498,7 +527,7 @@ namespace chim {
         double     lineSeconds = 0;
         bool       paused = false;
         // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
-        const bool fullPlayback = argLine.requireAudio || trackRechat || trackPresentation ||
+        const bool fullPlayback = argLine.requireAudio || argLine.commentCurrent || trackRechat || trackPresentation ||
             (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         const double playbackSeconds = fullPlayback ? duration : speakingSeconds;
         while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
@@ -605,11 +634,12 @@ namespace chim {
             lineId && player.outputCompletedId() == lineId) {
             argLine.relationshipOutputCompleted->store(true);
         }
-        const bool audioFailed = (argLine.requireAudio && (!lineId || player.completedId() != lineId)) ||
+        const bool audioFailed = ((argLine.requireAudio || argLine.commentCurrent) &&
+            (!lineId || (argLine.commentCurrent ? player.outputCompletedId() : player.completedId()) != lineId)) ||
             (argLine.rechatChild && !outputCompleted);
         auto outcome = SpeechOutcome::SPOKEN;
         if (aborted || stoppedByInput()) {
-            outcome = SpeechOutcome::INTERRUPTED;
+            outcome = argLine.commentCurrent && (!lineId || lineSeconds == 0.0) ? SpeechOutcome::SKIPPED : SpeechOutcome::INTERRUPTED;
         } else if (audioFailed) {
             outcome = SpeechOutcome::SKIPPED;
         } else if (outputCompleted) {

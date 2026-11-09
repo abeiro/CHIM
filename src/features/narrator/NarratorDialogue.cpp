@@ -1,3 +1,4 @@
+#include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorDialogue.h"
 
 #include "audio/WavData.h"
@@ -292,6 +293,12 @@ namespace chim {
         }
     }
 
+    // Uses the existing pending reply; no new narrator state.
+    bool NarratorDialogue::hasPendingReply() {
+        std::lock_guard lock(pendingMutex);
+        return pending.has_value();
+    }
+
     void NarratorDialogue::onMessageAvailable(const Json& argFrame) {
         if (field(argFrame, "message_type") != "narrator" || !argFrame.contains("message_id") ||
             !argFrame["message_id"].is_number_integer()) {
@@ -417,6 +424,7 @@ namespace chim {
 
     // Voice deliberately omits scene. Input applies under the original admission before generating.
     bool NarratorDialogue::sendInput(Turn argTurn, std::string argText, VoiceCommit argCommit) {
+        DialogueRequests::invalidateCompanionComment();
         const bool voice = static_cast<bool>(argCommit);
         auto& operation = argTurn.checkpoint;
         if (!operation.applied || argText.empty() || !NarratorCheckpoint::current(operation) ||
@@ -469,6 +477,7 @@ namespace chim {
     }
 
     bool NarratorDialogue::requestCommentary(Turn argTurn) {
+        DialogueRequests::invalidateCompanionComment();
         auto scene = currentScene();
         return !scene.is_null() && generate(std::move(argTurn.checkpoint), std::move(scene), argTurn.admission, true);
     }

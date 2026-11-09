@@ -44,6 +44,10 @@ namespace chim {
         std::string audioPath;
         // A reading passage must have played audio to advance its server cursor.
         bool requireAudio = false;
+        // A companion comment has an independent encounter witness and needs actual audio.
+        std::function<bool()> commentCurrent;
+        std::function<bool()> commentActorsCurrent;
+        std::function<void()> commentStarted;
         // Follow-up lines are suppressed if their exact actors cannot be checked before playback.
         bool rechatChild = false;
         std::function<bool(bool)> checkRechatOutput;
@@ -105,6 +109,12 @@ namespace chim {
         // Stops a narrator line after its feature witness was invalidated.
         void stopObsoleteNarrator();
 
+        // Only an invalidated comment owned by the current speech worker can be stopped here.
+        void stopObsoleteCompanionComment();
+
+        // Includes download and queued work, while excluding the comment itself.
+        bool busyForCompanionComment();
+
         // A new player turn withdraws passages of the previous chain, including ones still downloading.
         void setReadingChain(const std::string& argChain);
 
@@ -125,6 +135,8 @@ namespace chim {
     private:
         // Only set while actorless playback has been admitted under mutex.
         std::function<bool()> activeNarrator;
+        std::function<bool()> activeComment;
+        bool processingOrdinaryLine = false;
 
         // What the game thread reports on each tick about the speaker and the listener.
         struct Snapshot {
