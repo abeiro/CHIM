@@ -11,6 +11,7 @@
 #include "core/Uuid.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
@@ -421,6 +422,12 @@ namespace chim {
             }
             onRefused(argResponse, listenerName, session);
         };
+        if (!scene) {
+            auto relationship = RelationshipCheckpoint::requestContext(argSession, chainId);
+            if (!relationship.is_null()) {
+                body["relationship_context"] = std::move(relationship);
+            }
+        }
         std::optional<bool> queued;
         if (argVoiceTakeId != 0) {
             queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);

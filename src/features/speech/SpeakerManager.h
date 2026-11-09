@@ -66,6 +66,8 @@ namespace chim {
         // Called on the speaker's worker thread when the line ends (played, stopped part way, or never
         // played). Optional; must not touch game objects.
         std::function<void(SpeechOutcome)> onEnded;
+        // Opt-in NPC proof of observed full audio. It does not change the legacy outcome.
+        std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.
         std::function<void(const char*, bool)> onPresentation;
 

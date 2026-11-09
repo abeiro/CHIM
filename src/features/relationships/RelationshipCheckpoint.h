@@ -4,8 +4,12 @@
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
 #include <array>
 #include <limits>
+#include <vector>
 
 namespace chim {
     class RelationshipCheckpoint {
@@ -25,6 +29,47 @@ namespace chim {
             }
             return Operation{*session, generation, token, grant};
         }
+
+        // Binds this optional echo to the original request's copied session and chain.
+        static nlohmann::json requestContext(const LoadSession& argSession, const std::string& argChain) {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || grant.empty() || argChain.empty() || !advance()) {
+                return nullptr;
+            }
+            chain = argChain;
+            return {{"version", 1}, {"grant", grant}, {"token", token.empty() ? nlohmann::json(nullptr) : nlohmann::json(token)},
+                {"evidence_ids", evidence}};
+        }
+
+        // A queued result may use only the grant and generation frozen by its current request.
+        static std::optional<Operation> witness(const LoadSession& argSession, const std::string& argChain) {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || grant.empty() || chain != argChain ||
+                generation == std::numeric_limits<std::uint64_t>::max()) {
+                return std::nullopt;
+            }
+            return Operation{*session, generation, token, grant};
+        }
+
+        // Receipts name only evidence already checked against their own published exchange.
+        static void acknowledgeEvidence(const Operation& argOperation, const std::string& argEvidence) {
+            std::lock_guard lock(mutex);
+            if (session && *session == argOperation.session && grant == argOperation.grant &&
+                evidence.size() < 32 && std::find(evidence.begin(), evidence.end(), argEvidence) == evidence.end()) {
+                evidence.push_back(argEvidence);
+            }
+        }
+
+        // Drop echoed IDs once the exact request result confirms that the server has seen them.
+        static void forgetEvidence(const Operation& argOperation, const std::vector<std::string>& argSeen) {
+            std::lock_guard lock(mutex);
+            if (matches(argOperation)) {
+                std::erase_if(evidence, [&](const std::string& id) {
+                    return std::find(argSeen.begin(), argSeen.end(), id) != argSeen.end();
+                });
+            }
+        }
+
 
         // Revoke this operation before external cancellation without cancelling a newer one.
         static void cancel(const Operation& argOperation) {
@@ -89,6 +134,8 @@ namespace chim {
             std::lock_guard lock(mutex);
             session.reset();
             grant.clear();
+            chain.clear();
+            evidence.clear();
         }
 
         // Prepare an empty, unqualified value before reading the next co-save.
@@ -96,6 +143,8 @@ namespace chim {
             std::lock_guard lock(mutex);
             session.reset();
             grant.clear();
+            chain.clear();
+            evidence.clear();
             token.clear();
             record = Record::Missing;
         }
@@ -107,6 +156,8 @@ namespace chim {
                 session = argSession;
                 generation = 0;
                 grant.clear();
+                chain.clear();
+                evidence.clear();
             }
         }
 
@@ -167,6 +218,8 @@ namespace chim {
                 }
                 session.reset();
                 grant.clear();
+                chain.clear();
+                evidence.clear();
                 token.clear();
                 record = Record::Invalid;
             }
@@ -178,6 +231,8 @@ namespace chim {
         static inline std::optional<LoadSession> session;
         static inline std::uint64_t generation = 0;
         static inline std::string grant;
+        static inline std::string chain;
+        static inline std::vector<std::string> evidence;
         static inline std::string token;
         static inline Record record = Record::Missing;
     };

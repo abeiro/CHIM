@@ -9,6 +9,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/relationships/RelationshipCheckpoint.h"
 #include "features/saves/SaveState.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
@@ -33,6 +34,81 @@ namespace chim {
             const auto found = argObject.find(argKey);
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
         }
+
+        struct RelationshipOutput {
+            RelationshipCheckpoint::Operation witness;
+            std::string exchange;
+            std::string offer;
+        };
+
+        // Reads proof and any offer only for this exact originating request and message.
+        std::optional<RelationshipOutput> relationshipOutput(const nlohmann::json& payload, const LoadSession& session,
+            const std::string& request, const std::string& chain, std::int64_t message) {
+            const auto origin = payload.find("relationship_origin");
+            if (origin == payload.end() || !origin->is_object() || !origin->contains("version") || (*origin)["version"] != 1 ||
+                text(*origin, "playthrough_id") != session.playthroughId || text(*origin, "exchange_id") != request) {
+                return std::nullopt;
+            }
+            const auto ids = origin->find("message_ids");
+            const auto op = RelationshipCheckpoint::witness(session, chain);
+            if (!op || text(*origin, "grant") != op->grant || ids == origin->end() || !ids->is_array() ||
+                ids->size() > 8 || std::find(ids->begin(), ids->end(), nlohmann::json(message)) == ids->end()) {
+                return std::nullopt;
+            }
+            if (const auto seen = payload.find("relationship_acknowledged"); seen != payload.end() && seen->is_array() && seen->size() <= 32) {
+                std::vector<std::string> acknowledged;
+                for (const auto& id : *seen) {
+                    if (id.is_string() && Uuid::isValid(id.get_ref<const std::string&>())) {
+                        acknowledged.push_back(id.get<std::string>());
+                    }
+                }
+                RelationshipCheckpoint::forgetEvidence(*op, acknowledged);
+            }
+            std::string token;
+            if (const auto offer = payload.find("relationship_offer"); offer != payload.end() && offer->is_object() &&
+                offer->contains("version") && (*offer)["version"] == 1 && text(*offer, "grant") == op->grant &&
+                offer->contains("parent") && (op->parent.empty() ? (*offer)["parent"].is_null() : (*offer)["parent"] == op->parent) &&
+                offer->contains("message_ids") && (*offer)["message_ids"] == *ids) {
+                token = text(*offer, "token");
+            }
+            return RelationshipOutput{*op, request, std::move(token)};
+        }
+
+        // Whole-exchange evidence is required before applying a child offered on that exchange.
+        void acknowledgeRelationshipOutput(const RelationshipOutput& proof, const ApiResponse& response) {
+            if (response.withdrawn || response.status != 200 || !response.body.is_object()) {
+                return;
+            }
+            const auto receipt = response.body.find("relationship_evidence");
+            if (receipt == response.body.end() || !receipt->is_object() || !receipt->contains("version") ||
+                (*receipt)["version"] != 1 || text(*receipt, "evidence_id") != proof.exchange || !Uuid::isValid(proof.exchange)) {
+                return;
+            }
+            RelationshipCheckpoint::acknowledgeEvidence(proof.witness, proof.exchange);
+            if (!proof.offer.empty()) {
+                RelationshipCheckpoint::apply(proof.witness, proof.offer);
+            }
+        }
+
+        // Sends the ordinary terminal receipt once, adding the exact full-output observation.
+        void postRelationshipOutput(RelationshipOutput proof, std::int64_t message, std::string request, std::string chain) {
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([proof = std::move(proof), message, request = std::move(request), chain = std::move(chain)]() {
+                    const auto& session = proof.witness.session;
+                    if (!LoadEpoch::matches(session)) {
+                        return;
+                    }
+                    nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId},
+                        {"session_id", session.sessionId}, {"message_id", message}, {"request_id", request}, {"chain_id", chain},
+                        {"status", "spoken"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
+                        {"relationship_output", {{"version", 1}, {"outcome", "audio_completed"}, {"grant", proof.witness.grant}}}};
+                    ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [proof](const ApiResponse& response) {
+                        acknowledgeRelationshipOutput(proof, response);
+                    }, session.localEpoch);
+                });
+            }
+        }
+
 
         // A rid ("0001A694") as a FormID; 0 when it is missing or not hexadecimal.
         RE::FormID formId(const std::string& argRid) {
@@ -404,6 +480,12 @@ namespace chim {
         const bool isPlayerLine = kind.empty() ? line->speakerId == SpeechLine::PLAYER_ID : kind == "player_line";
         const bool playerPresentation = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID &&
             result.contains("player_presentation") && result["player_presentation"].is_object();
+        const auto load = LoadEpoch::sessionOf(argOriginEpoch);
+        const auto relationship = !isPlayerLine && kind == "npc_reply" && load && load->sessionId == sessionId && !line->audioPath.empty()
+            ? relationshipOutput(*payload, *load, line->requestId, line->chainId, argMessageId) : std::nullopt;
+        if (relationship && !result.contains("rechat")) {
+            line->relationshipOutputCompleted = std::make_shared<std::atomic_bool>(false);
+        }
         if (playerPresentation) {
             line->onPresentation = [argMessageId, requestId = line->requestId, chainId = line->chainId,
                                         argOriginEpoch, sessionId](const char* outcome, bool subtitleDispatched) {
@@ -411,8 +493,13 @@ namespace chim {
                     outcome, subtitleDispatched);
             };
         } else if (!isPlayerLine) {
-            line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId](SpeechOutcome argOutcome) {
-                reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
+            line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId,
+                                relationship, completed = line->relationshipOutputCompleted](SpeechOutcome argOutcome) {
+                if (relationship && completed && completed->load() && argOutcome == SpeechOutcome::SPOKEN) {
+                    postRelationshipOutput(*relationship, argMessageId, requestId, chainId);
+                } else {
+                    reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
+                }
             };
         }
         const auto rechat = result.find("rechat");
@@ -450,7 +537,7 @@ namespace chim {
                         RechatClock::now() - playback->sampled < RECHAT_PLAYBACK_FRESH && LoadEpoch::matches(exchange->session);
                 };
                 const auto ordinary = line->onEnded;
-                line->onEnded = [playback, ordinary, argMessageId](SpeechOutcome outcome) {
+                line->onEnded = [playback, ordinary, argMessageId, relationship](SpeechOutcome outcome) {
                     std::lock_guard lock(rechatMutex);
                     if (outcome != SpeechOutcome::OUTPUT_COMPLETED || !exchange || exchange->line != playback ||
                         playback->phase != RechatLine::Phase::Complete || !LoadEpoch::matches(exchange->session)) {
@@ -466,7 +553,13 @@ namespace chim {
                     body.update({{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
                         {"chain_id", playback->chain}, {"request_id", playback->request}, {"message_id", argMessageId}, {"status", "spoken"}});
                     exchange->line.reset();
-                    if (!ApiClient::get().post(SPOKEN_PATH, std::move(body), [playback](const ApiResponse& response) {
+                    if (relationship) {
+                        body["relationship_output"] = {{"version", 1}, {"outcome", "audio_completed"}, {"grant", relationship->witness.grant}};
+                    }
+                    if (!ApiClient::get().post(SPOKEN_PATH, std::move(body), [playback, relationship](const ApiResponse& response) {
+                            if (relationship) {
+                                acknowledgeRelationshipOutput(*relationship, response);
+                            }
                             std::lock_guard guard(rechatMutex);
                             if (!exchange || exchange->chain != playback->chain || exchange->ordinal != playback->ordinal) {
                                 return;
