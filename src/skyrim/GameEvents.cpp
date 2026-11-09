@@ -27,6 +27,9 @@
 
 namespace chim {
     namespace {
+        // The player's FormID, for the events that report only plain FormIDs.
+        constexpr RE::FormID PLAYER_FORM_ID = 0x14;
+
         // An empty batch may still service pending dialogue work. Process keys first so a
         // new press can invalidate an earlier exchange.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
@@ -406,8 +409,25 @@ namespace chim {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
         }
 
-        // Items moved between containers; ItemEvents keeps only those of a followed exchange.
-        listen<RE::TESContainerChangedEvent>([](const RE::TESContainerChangedEvent& argEvent) { ItemEvents::get().onContainerChanged(argEvent); });
+        // Items moved between containers; ItemEvents keeps only those of a followed exchange. An item
+        // that reaches the player from no container came from the world when it has a reference; one
+        // without a reference was created or added by a script, and is only logged.
+        listen<RE::TESContainerChangedEvent>([](const RE::TESContainerChangedEvent& argEvent) {
+            ItemEvents::get().onContainerChanged(argEvent);
+            if (argEvent.oldContainer != 0 || argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
+                return;
+            }
+            if (!argEvent.reference) {
+                spdlog::info("item_added_without_reference base={:08X} count={}", argEvent.baseObj, argEvent.itemCount);
+                return;
+            }
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                spdlog::warn("item_pickup_dropped reason=no_task_interface base={:08X}", argEvent.baseObj);
+                return;
+            }
+            tasks->AddTask([itemId = argEvent.baseObj, count = argEvent.itemCount]() { ActionEvents::onItemPickedUp(itemId, count); });
+        });
         // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
         listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) { ItemEvents::get().onEquip(argEvent); });
 
