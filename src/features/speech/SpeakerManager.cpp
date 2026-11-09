@@ -446,8 +446,8 @@ namespace chim {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 const auto speakerId = argLine.speakerId;
                 const auto originEpoch = argLine.originEpoch;
-                tasks->AddTask([began, speakerId, originEpoch]() {
-                    if (*began && ownsActor(originEpoch)) {
+                tasks->AddTask([began, speakerId, originEpoch, isComment = static_cast<bool>(argLine.commentCurrent)]() {
+                    if (!isComment && *began && ownsActor(originEpoch)) {
                         clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
                     }
                 });
@@ -491,8 +491,8 @@ namespace chim {
         const auto originEpoch = argLine.originEpoch;
         if (!aborted && wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
             const auto prepareSpeaker = argLine.speakerId;
-            runOnGameThread([facial, prepareSpeaker, wav, originEpoch]() {
-                if (!isCurrent(originEpoch)) {
+            runOnGameThread([facial, prepareSpeaker, wav, originEpoch, handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
+                if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(prepareSpeaker)))) {
                     return;
                 }
                 if (auto* actor = speakerActor(prepareSpeaker)) {
@@ -502,6 +502,12 @@ namespace chim {
         }
 
         aborted = aborted || stoppedByInput() || (argLine.rechatChild && !argLine.rechatActorsCurrent());
+        if (!aborted && argLine.commentActorsCurrent) {
+            auto qualified = std::make_shared<std::atomic_bool>(false);
+            aborted = !runOnGameThread([qualified, check = argLine.commentActorsCurrent]() {
+                *qualified = check();
+            }) || !qualified->load();
+        }
         const bool trackRelationship = argLine.relationshipOutputCompleted && !argLine.requireAudio && !trackPresentation &&
             argLine.speakerId != SpeechLine::PLAYER_ID && argLine.speakerId != SpeechLine::NARRATOR_ID;
         std::uint64_t lineId = 0;
@@ -530,6 +536,7 @@ namespace chim {
         const bool fullPlayback = argLine.requireAudio || argLine.commentCurrent || trackRechat || trackPresentation ||
             (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         const double playbackSeconds = fullPlayback ? duration : speakingSeconds;
+        bool commentAudible = false;
         while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);
             const auto now = std::chrono::steady_clock::now();
@@ -547,6 +554,12 @@ namespace chim {
                 (argLine.rechatChild && !argLine.rechatActorsCurrent())) {
                 aborted = true;
                 break;
+            }
+            if (argLine.commentCurrent && !commentAudible && lineId && player.playingId() == lineId && player.elapsedSeconds() > 0.0) {
+                commentAudible = true;
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([line = argLine]() { beginOnGameThread(line, nullptr, true); });
+                }
             }
             const bool shouldPause = audio.pauseWithMenus && hasSnapshot && snapshot.gamePaused;
             if (shouldPause != paused) {
@@ -579,11 +592,12 @@ namespace chim {
                 const auto speakerId = argLine.speakerId;
                 const bool writeMouth = moveMouth && !paused;
                 const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
-                tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds, originEpoch]() {
+                tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds, originEpoch,
+                                   handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
                     // A line of a replaced game reads as a gone speaker, so the same FormID in the new
                     // game is never touched. BFA follows the audio clock; while it animates, our own
                     // mouth frames are not written.
-                    if (!isCurrent(originEpoch)) {
+                    if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(speakerId)))) {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = Snapshot{};
                         state->snapshot.speakerGone = true;
@@ -613,14 +627,14 @@ namespace chim {
         }
         // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
         const auto speakerId = argLine.speakerId;
-        runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch]() {
+        runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch, handle = argLine.commentSpeaker, commentAudible]() {
             // BFA hands the face back to the engine when its utterance ends; that only ends this
             // line's own utterance, so it runs even after a load. The actor is cleaned up in the
             // same game, including while it is not ready, and left alone once another game was loaded,
             // because its FormID may now be a different actor. Tasks run in queue order, so a newer
             // line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
-            if (ownsActor(originEpoch)) {
+            if (ownsActor(originEpoch) && (!handle || (commentAudible && handle.get().get() == speakerActor(speakerId)))) {
                 clearSpeaker(speakerId, moveMouth);
             }
         });
@@ -639,7 +653,7 @@ namespace chim {
             (argLine.rechatChild && !outputCompleted);
         auto outcome = SpeechOutcome::SPOKEN;
         if (aborted || stoppedByInput()) {
-            outcome = argLine.commentCurrent && (!lineId || lineSeconds == 0.0) ? SpeechOutcome::SKIPPED : SpeechOutcome::INTERRUPTED;
+            outcome = argLine.commentCurrent && !commentAudible ? SpeechOutcome::SKIPPED : SpeechOutcome::INTERRUPTED;
         } else if (audioFailed) {
             outcome = SpeechOutcome::SKIPPED;
         } else if (outputCompleted) {
@@ -721,7 +735,7 @@ namespace chim {
         return wav;
     }
 
-    bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched) {
+    bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched, bool argCommentAudible) {
         // Subtitle and expression; the actor must be loaded and alive to speak, and the line must
         // still belong to the game being played when this task runs.
         if (!isCurrent(argLine.originEpoch)) {
@@ -730,6 +744,12 @@ namespace chim {
         auto* actor = speakerActor(argLine.speakerId);
         if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
             return false;
+        }
+        if (argLine.commentCurrent && (!argLine.commentCurrent() || argLine.commentSpeaker.get().get() != actor)) {
+            return false;
+        }
+        if (argLine.commentCurrent && !argCommentAudible) {
+            return true;  // Show the comment only after observing its own audio play.
         }
         const bool dispatched = Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
         if (argSubtitleDispatched) {

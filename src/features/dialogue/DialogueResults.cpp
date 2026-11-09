@@ -508,6 +508,7 @@ namespace chim {
             };
         }
         if (kind == "companion_comment") {
+            line->utteranceId = "message-" + std::to_string(argMessageId);
             const auto report = line->onEnded;
             if (!DialogueRequests::bindCompanionComment(*line, result)) {
                 if (report) {

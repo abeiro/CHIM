@@ -45,6 +45,7 @@ namespace chim {
         // A reading passage must have played audio to advance its server cursor.
         bool requireAudio = false;
         // A companion comment has an independent encounter witness and needs actual audio.
+        RE::ActorHandle commentSpeaker;
         std::function<bool()> commentCurrent;
         std::function<bool()> commentActorsCurrent;
         std::function<void()> commentStarted;
@@ -183,7 +184,7 @@ namespace chim {
 
         // Game thread: shows the subtitle and applies the expression. Returns false when the speaker is
         // not loaded or is dead, so the line is skipped.
-        static bool beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched);
+        static bool beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched, bool argCommentAudible = false);
 
         // Game thread: writes argFrame to the speaker's face (when argMoveMouth) and reads a snapshot.
         static Snapshot tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame);

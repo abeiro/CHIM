@@ -28,6 +28,7 @@ namespace chim {
             Operation operation;
             std::string id;
             std::uint64_t admission;
+            bool fetching = false;
         };
 
         std::mutex pendingMutex;
@@ -296,7 +297,7 @@ namespace chim {
     // Uses the existing pending reply; no new narrator state.
     bool NarratorDialogue::hasPendingReply() {
         std::lock_guard lock(pendingMutex);
-        return pending.has_value();
+        return pending && NarratorCheckpoint::current(pending->operation);
     }
 
     void NarratorDialogue::onMessageAvailable(const Json& argFrame) {
@@ -320,23 +321,27 @@ namespace chim {
             std::optional<PendingReply> reply;
             {
                 std::lock_guard lock(pendingMutex);
-                if (!pending || pending->operation.session.localEpoch != epoch ||
+                if (!pending || pending->fetching || pending->operation.session.localEpoch != epoch ||
                     field(notice, "session_id") != pending->operation.session.sessionId ||
                     field(notice, "playthrough_id") != pending->operation.session.playthroughId ||
                     field(notice, "operation_id") != pending->id || !NarratorCheckpoint::current(pending->operation)) {
                     return;
                 }
-                reply = std::move(pending);
-                pending.reset();
+                pending->fetching = true;
+                reply = *pending;
             }
             if (field(notice, "outcome") != "ready") {
+                discardReply(reply->operation, reply->id);
                 setStatus(reply->operation, "The narrator could not prepare a reply.");
                 return;
             }
             const auto body = request(reply->operation, "reply", reply->id);
-            ApiClient::get().post(PATH, body, [reply = *reply](const ApiResponse& argResult) {
-                present(reply, argResult);
-            }, epoch);
+            if (!ApiClient::get().post(PATH, body, [reply = *reply](const ApiResponse& argResult) {
+                    present(reply, argResult);
+                    discardReply(reply.operation, reply.id);
+                }, epoch)) {
+                discardReply(reply->operation, reply->id);
+            }
         }, epoch);
     }
 

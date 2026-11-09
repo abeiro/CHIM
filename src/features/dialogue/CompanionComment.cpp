@@ -33,6 +33,7 @@ namespace chim {
             std::optional<Clock::time_point> quietSince;
             Clock::time_point nextSample{};
             bool tracking = false;
+            bool suppressed = false;
         };
         Encounter encounter;
 
@@ -91,11 +92,20 @@ namespace chim {
                 return false;
             }
             for (const auto& handle : comment.companions) {
-                if (const auto participant = handle.get(); participant && fighting(*participant)) {
+                const auto participant = handle.get();
+                if (!participant || fighting(*participant)) {
                     return false;
                 }
             }
-            return true;
+            // A different teammate can resume fighting before the player's own flag updates.
+            auto* process = RE::ProcessLists::GetSingleton();
+            if (!process || process->highActorHandles.size() > MAX_ACTORS_SCANNED) {
+                return false;
+            }
+            return std::none_of(process->highActorHandles.begin(), process->highActorHandles.end(), [&](const auto& handle) {
+                const auto companion = handle.get();
+                return companion && nearbyCompanion(player, *companion) && fighting(*companion);
+            });
         }
 
         // Only the owner can retire this chain or stop its audio, even if a late callback follows a new encounter.
@@ -130,25 +140,39 @@ namespace chim {
         const auto input = inputGeneration.load();
         const auto connection = ServerSocket::get().connectionEpoch();
         const auto cell = player.GetParentCell();
-        if (encounter.epoch != epoch || encounter.cell != cell) {
+        if (encounter.epoch != epoch) {
             encounter = {};
             encounter.epoch = epoch;
             encounter.cell = cell;
             invalidateCompanionComment();
             return;
         }
+        if (encounter.cell != cell) {
+            // Keep earlier participants across adjacent cells, but retire a line pinned to the old scene.
+            encounter.cell = cell;
+            encounter.quietSince.reset();
+            invalidateCompanionComment();
+            return;
+        }
 
         const bool playerBusy = fighting(player);
-        if (const auto comment = pending.load()) {
-            if (!current(comment) || !actorsCurrent(*comment, player) ||
-                SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply()) {
-                retire(comment, true);
-            }
+        if (const auto comment = pending.load(); comment && (playerBusy || !current(comment))) {
+            retire(comment, true);
         }
         if (!epoch || !cell || now < encounter.nextSample) {
             return;
         }
         encounter.nextSample = now + SAMPLE_INTERVAL;
+        if (const auto comment = pending.load(); comment && (!actorsCurrent(*comment, player) ||
+            SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply())) {
+            retire(comment, true);
+        }
+        if (encounter.suppressed) {
+            if (!playerBusy) {
+                encounter.suppressed = false;
+            }
+            return;
+        }
         if (playerBusy && !encounter.tracking) {
             encounter.tracking = true;
             encounter.companions.clear();
@@ -159,6 +183,7 @@ namespace chim {
         auto* process = RE::ProcessLists::GetSingleton();
         if (!process || process->highActorHandles.size() > MAX_ACTORS_SCANNED) {
             // An incomplete census cannot prove that everyone stopped fighting.
+            encounter.suppressed = true;
             encounter.tracking = false;
             encounter.quietSince.reset();
             return;
@@ -182,6 +207,7 @@ namespace chim {
                     continue;
                 }
                 if (encounter.companions.size() == MAX_COMPANIONS) {
+                    encounter.suppressed = true;
                     encounter.tracking = false;
                     encounter.quietSince.reset();
                     return;
@@ -192,6 +218,7 @@ namespace chim {
         for (const auto& handle : encounter.companions) {
             const auto actor = handle.get();
             if (!actor) {
+                encounter.suppressed = true;
                 encounter.tracking = false;
                 encounter.quietSince.reset();
                 return;
@@ -271,6 +298,7 @@ namespace chim {
             return;
         }
         pending.store(comment);
+        spdlog::info("companion_comment_submitted chain_id={} rid={} character_id={}", comment->chain, comment->rid, comment->character);
 
         nlohmann::json body = {{"type", "dialogue.companion_comment"}, {"chain_id", comment->chain},
             {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
@@ -297,11 +325,14 @@ namespace chim {
         }
         // The reading flag also requires a book's chain. Comments require audio through their own witness.
         line.requireAudio = false;
+        line.commentSpeaker = comment->speaker;
         line.commentCurrent = [comment]() { return current(comment); };
         line.commentActorsCurrent = [comment]() {
+            if (!ActorCondition::onMainThread() || !current(comment)) {
+                return false;
+            }
             auto* player = RE::PlayerCharacter::GetSingleton();
-            return ActorCondition::onMainThread() && player && current(comment) &&
-                !PushToTalk::inputBlocked() && actorsCurrent(*comment, *player);
+            return player && !PushToTalk::inputBlocked() && actorsCurrent(*comment, *player);
         };
         line.commentStarted = [comment]() { comment->started = true; };
         const auto report = std::move(line.onEnded);
