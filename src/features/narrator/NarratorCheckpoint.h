@@ -26,7 +26,7 @@ namespace chim {
 
         // The caller must first validate the request and narrator selection generation.
         static bool apply(const LoadSession& argSession, std::string_view argParent, std::string_view argChild) {
-            if (state() == State::Invalid || !LoadEpoch::matches(argSession) ||
+            if (state() == State::Invalid || LoadEpoch::sessionOf(argSession.localEpoch) != argSession ||
                 token() != argParent || argChild == argParent || !Uuid::isValid(argChild)) {
                 return false;
             }
