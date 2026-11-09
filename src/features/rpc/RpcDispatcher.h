@@ -100,11 +100,17 @@ namespace chim {
         static void respond(const std::string& argId, const std::string& argMethod, const RpcOutcome& argOutcome,
             std::uint64_t argConnectionEpoch = 0);
 
+        // Wakes the optional read while the chat overlay is paused and input polls may stop.
+        void wakeOptionalRead();
+        void drainOptionalRead(bool argFromWake = false);
+
         std::unordered_map<std::string, Method> methods;
         std::atomic<std::size_t>                inFlight = 0;
         std::atomic_bool inputPending = false;
         std::mutex inputMutex;
         std::function<void()> inputWork;
         std::chrono::steady_clock::time_point inputDeadline{};
+        bool inputIsTyped = false; // Protected by inputMutex.
+        bool wakeQueued = false; // Protected by inputMutex, including after the input poll drains the slot.
     };
 }

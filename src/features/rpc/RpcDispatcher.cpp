@@ -5,6 +5,7 @@
 #include "core/LoadEpoch.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
+#include "ui/ChatView.h"
 
 #include <algorithm>
 #include <exception>
@@ -70,10 +71,13 @@ namespace chim {
                 respond(id, method, RpcOutcome::failure("not_in_game", "No ready game connection."), connection);
                 return;
             }
+            const bool typed = params.value("input_mode", nlohmann::json()) == "standard";
+            bool accepted = false;
             {
                 std::lock_guard lock(inputMutex);
                 if (!inputWork || std::chrono::steady_clock::now() >= inputDeadline) {
                     inputDeadline = deadline;
+                    inputIsTyped = typed;
                     inputWork = [id, method, params, handler = found->second.handler, deadline, socketId, epoch, connection] {
                         const auto current = [&] {
                             return ServerSocket::get().connectionEpoch() == connection &&
@@ -83,17 +87,22 @@ namespace chim {
                         if (!current()) {
                             return;
                         }
-                        auto outcome = isGameReady() ? invoke(handler, params) :
+                        auto* ui = RE::UI::GetSingleton();
+                        auto outcome = ui && !ui->IsMenuOpen(RE::Console::MENU_NAME) && isGameReady() ? invoke(handler, params) :
                             RpcOutcome::failure("not_in_game", "No game is loaded.");
                         if (current()) {
                             respond(id, method, outcome, connection);
                         }
                     };
                     inputPending.store(true);
-                    return;
+                    accepted = true;
                 }
             }
-            respond(id, method, RpcOutcome::failure("busy", "An optional game read is waiting."), connection);
+            if (accepted && typed) {
+                wakeOptionalRead();
+            } else if (!accepted) {
+                respond(id, method, RpcOutcome::failure("busy", "An optional game read is waiting."), connection);
+            }
             return;
         }
 
@@ -126,13 +135,58 @@ namespace chim {
         if (!inputPending.load() || !ActorCondition::onMainThread()) {
             return;
         }
+        drainOptionalRead();
+    }
+
+    void RpcDispatcher::wakeOptionalRead() {
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            return;
+        }
+        {
+            std::lock_guard lock(inputMutex);
+            if (!inputWork || !inputIsTyped || wakeQueued) {
+                return;
+            }
+            wakeQueued = true;
+        }
+        try {
+            tasks->AddTask([this] {
+                {
+                    std::lock_guard lock(inputMutex);
+                    wakeQueued = false;
+                }
+                // Normal gameplay retains the input sink's interrupt ordering. The overlay pauses
+                // that poll, so only the visible typed-chat turn needs the separate task.
+                if (inputPending.load() && ActorCondition::onMainThread() && ChatView::isVisible()) {
+                    drainOptionalRead(true);
+                }
+            });
+        } catch (const std::exception& argError) {
+            std::lock_guard lock(inputMutex);
+            wakeQueued = false;
+            spdlog::warn("rpc_optional_task_failed error={}", argError.what());
+        }
+    }
+
+    void RpcDispatcher::drainOptionalRead(bool argFromWake) {
         std::function<void()> work;
         {
             std::lock_guard lock(inputMutex);
-            work.swap(inputWork);
+            if (argFromWake && !inputIsTyped) {
+                return;
+            }
+            if (std::chrono::steady_clock::now() < inputDeadline) {
+                work.swap(inputWork);
+            } else {
+                inputWork = {};
+            }
             inputPending.store(false);
         }
         if (work) {
+            auto* ui = RE::UI::GetSingleton();
+            spdlog::info("rpc_optional_dispatch source={} main_thread={} paused={}", argFromWake ? "chat_task" : "input_poll",
+                RE::Main::GetSingleton()->threadID, ui && ui->GameIsPaused());
             work();
         }
     }
