@@ -188,7 +188,7 @@ namespace chim {
         return socketEpoch.load();
     }
 
-    bool ServerSocket::send(nlohmann::json argMessage, std::uint64_t argExpectedEpoch) {
+    bool ServerSocket::send(nlohmann::json argMessage, std::uint64_t argExpectedEpoch, std::function<bool()> argCanSend) {
         // Only the queue is touched here; serializing and writing happen on the sender thread.
         {
             std::lock_guard lock(mutex);
@@ -203,7 +203,7 @@ namespace chim {
                 spdlog::warn("socket_send_refused reason=queue_full queued={}", sendQueue.size());
                 return false;
             }
-            sendQueue.push_back({std::move(argMessage), argExpectedEpoch});
+            sendQueue.push_back({std::move(argMessage), argExpectedEpoch, std::move(argCanSend)});
         }
         sendQueueReady.notify_one();
         return true;
@@ -245,6 +245,8 @@ namespace chim {
                 spdlog::warn("socket_send_dropped reason=disconnected type={} bytes={}", type, frame.size());
             } else if (queued.expectedEpoch && queued.expectedEpoch != socketEpoch.load()) {
                 spdlog::info("socket_send_dropped reason=connection_changed type={} bytes={}", type, frame.size());
+            } else if (queued.canSend && !queued.canSend()) {
+                spdlog::info("socket_send_dropped reason=stale_response type={} bytes={}", type, frame.size());
             } else if (!openSocket->send(frame)) {
                 spdlog::warn("socket_send_failed reason=write type={} bytes={}", type, frame.size());
             } else {
