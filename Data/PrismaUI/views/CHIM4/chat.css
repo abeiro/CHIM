@@ -217,8 +217,10 @@ body {
 
 .narrator-panel {
     margin: 4px 10px 0;
-    max-height: 48%;
+    max-height: 66%;
     overflow: auto;
+    scrollbar-color: #74674d #29251e;
+    scrollbar-width: thin;
     color: #e6e0d2;
 }
 
