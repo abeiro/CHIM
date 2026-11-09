@@ -11,6 +11,7 @@
 #include "net/ApiClient.h"
 #include "skyrim/Subtitles.h"
 #include "ui/ChatView.h"
+#include "skyrim/ActorCondition.h"
 
 #include <algorithm>
 #include <cctype>
@@ -218,12 +219,75 @@ namespace chim {
                 queue.pop_front();
             }
             try {
-                speak(line);
+                if (line.narrator) {
+                    speakNarrator(line);
+                } else {
+                    speak(line);
+                }
             } catch (const std::exception& argError) {
                 spdlog::error("speech_line_failed utterance_id={} error={}", line.utteranceId, argError.what());
                 AudioManager::get().stop();
             }
         }
+    }
+
+    void SpeakerManager::speakNarrator(const SpeechLine& argLine) {
+        const auto& narrator = *argLine.narrator;
+        if (!narrator.audio || !narrator.current || narrator.name.empty() || argLine.text.empty()) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+        const auto generation = stopGeneration.load();
+        const auto current = [&]() {
+            return stopGeneration.load() == generation && isCurrent(argLine.originEpoch) && narrator.current();
+        };
+        {
+            std::lock_guard lock(mutex);
+            if (microphoneHolder != 0 || !current() ||
+                (argLine.microphoneEpoch && *argLine.microphoneEpoch != currentMicrophoneEpoch.load())) {
+                return;
+            }
+            speaking = true;
+        }
+        SpeakingScope speakingScope(mutex, speaking, quiet);
+
+        const auto deadline = std::chrono::steady_clock::now() + GAME_THREAD_TIMEOUT;
+        const auto presented = std::make_shared<std::atomic<bool>>(false);
+        const auto cue = Text::limit(narrator.name, 60) + ": " + Text::limit(argLine.text, 160);
+        const auto epoch = argLine.originEpoch;
+        if (!runOnGameThread([presented, cue, deadline, epoch, generation, qualifies = narrator.current]() {
+            if (!ActorCondition::onMainThread() || std::chrono::steady_clock::now() >= deadline ||
+                !isCurrent(epoch) || get().stopGeneration.load() != generation || !qualifies()) {
+                return;
+            }
+            auto* ui = RE::UI::GetSingleton();
+            const auto* main = RE::Main::GetSingleton();
+            if (!ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::Console::MENU_NAME) || (main && !main->gameActive)) {
+                return;
+            }
+            RE::DebugNotification(cue.c_str(), nullptr, false);
+            *presented = true;
+        }) || !*presented || !current()) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+
+        const auto& audio = Config::get().audio;
+        const auto volume = audio.volume / 100.0f * (audio.headVoiceVolume / 100.0f);
+        auto& player = AudioManager::get();
+        player.setPlacement(AudioPlacement{});
+        player.setPaused(false);
+        const auto line = player.play(narrator.audio, volume, true);
+        const auto timeout = std::chrono::steady_clock::now() +
+            std::chrono::duration<double>(narrator.audio->durationSeconds() + 2.0);
+        while (current() && std::chrono::steady_clock::now() < timeout &&
+            (player.appliedId() < line || player.playingId() == line)) {
+            std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+        }
+
+        const bool delivered = current() && player.outputCompletedId() == line;
+        player.stop();
+        report(argLine, delivered ? SpeechOutcome::OUTPUT_COMPLETED : SpeechOutcome::INTERRUPTED);
     }
 
     void SpeakerManager::speak(const SpeechLine& argLine) {

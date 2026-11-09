@@ -23,6 +23,12 @@ namespace chim {
     // How a line ended, reported to SpeechLine::onEnded.
     enum class SpeechOutcome { SPOKEN, OUTPUT_COMPLETED, INTERRUPTED, SKIPPED };
 
+    struct NarratorPresentation {
+        std::string name;
+        std::shared_ptr<const WavData> audio;
+        std::function<bool()> current;
+    };
+
     // One line to speak, as the server describes it.
     struct SpeechLine {
         // Reference that speaks: an NPC, PLAYER_ID for the player, or NARRATOR_ID for the narrator.
@@ -62,6 +68,9 @@ namespace chim {
         std::function<void(SpeechOutcome)> onEnded;
         // Reports only observed presentation on marked player lines.
         std::function<void(const char*, bool)> onPresentation;
+
+        // Separate playback path with no actor, mouth, face or subtitle manager.
+        std::optional<NarratorPresentation> narrator;
 
         static constexpr RE::FormID PLAYER_ID = 0x14;
         static constexpr RE::FormID NARRATOR_ID = 0;
@@ -133,6 +142,7 @@ namespace chim {
 
         // Speaks one line from start to end (worker thread).
         void speak(const SpeechLine& argLine);
+        void speakNarrator(const SpeechLine& argLine);
 
         // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
         static bool isCurrent(std::uint64_t argOriginEpoch);
