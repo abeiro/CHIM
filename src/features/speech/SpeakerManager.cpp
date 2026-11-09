@@ -133,11 +133,9 @@ namespace chim {
     }
 
     void SpeakerManager::stopAll() {
-        // The worker notices the new generation on its next tick and ends the current line.
-        {
-            std::lock_guard lock(mutex);
-            queue.clear();
-        }
+        // Serialize a stop with the narrator's last admission check and start.
+        std::lock_guard lock(mutex);
+        queue.clear();
         ++stopGeneration;
         AudioManager::get().stop();
     }
@@ -233,6 +231,8 @@ namespace chim {
                 }
             } catch (const std::exception& argError) {
                 spdlog::error("speech_line_failed utterance_id={} error={}", line.utteranceId, argError.what());
+                std::lock_guard lock(mutex);
+                activeNarrator = nullptr;
                 AudioManager::get().stop();
             }
         }
