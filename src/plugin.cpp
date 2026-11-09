@@ -53,6 +53,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::BookLookupRpc::install();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
         chim::DialogueRequests::takeFactionSnapshot);
+    chim::RpcDispatcher::get().add("dialogue.nearby_items.get", chim::RpcDispatcher::Thread::BoundSocket,
+        chim::DialogueRequests::takeNearbyItemSnapshot);
     // Without the socket the plugin still loads; it only stops receiving server messages.
     // AI voice lines: AudioManager (its own thread, XAudio2) and the SpeakerManager worker.
     chim::SpeakerManager::get().start();

@@ -86,6 +86,8 @@ namespace chim {
 
         // Take the one-use request-time faction snapshot for this exact admitted direct turn.
         static RpcOutcome takeFactionSnapshot(const nlohmann::json& params);
+        // Take the independent nearby item snapshot for the same admitted turn.
+        static RpcOutcome takeNearbyItemSnapshot(const nlohmann::json& params);
 
     private:
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
