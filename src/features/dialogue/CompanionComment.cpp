@@ -12,7 +12,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
-#include "skyrim/ActorCondition.h"
+#include <thread>
 
 namespace chim {
     namespace {
@@ -54,6 +54,8 @@ namespace chim {
             std::atomic_bool claimed{false};
             std::atomic_bool started{false};
             std::atomic_bool settled{false};
+            std::atomic_uint64_t validationRequested{0};
+            std::atomic_uint64_t validationPassed{0};
         };
         std::atomic<std::shared_ptr<Comment>> pending;
         std::atomic_uint64_t inputGeneration{0};
@@ -156,8 +158,19 @@ namespace chim {
         }
 
         const bool playerBusy = fighting(player);
-        if (const auto comment = pending.load(); comment && (playerBusy || !current(comment))) {
-            retire(comment, true);
+        if (const auto comment = pending.load()) {
+            const auto request = comment->validationRequested.load();
+            if (playerBusy || !current(comment)) {
+                retire(comment, true);
+            } else if (request != comment->validationPassed.load()) {
+                // The speech worker asks this qualified update, not a generic SKSE task, to read live actors.
+                if (PushToTalk::inputBlocked() || !actorsCurrent(*comment, player) ||
+                    SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply()) {
+                    retire(comment, true);
+                } else {
+                    comment->validationPassed.store(request);
+                }
+            }
         }
         if (!epoch || !cell || now < encounter.nextSample) {
             return;
@@ -328,11 +341,16 @@ namespace chim {
         line.commentSpeaker = comment->speaker;
         line.commentCurrent = [comment]() { return current(comment); };
         line.commentActorsCurrent = [comment]() {
-            if (!ActorCondition::onMainThread() || !current(comment)) {
-                return false;
+            // Only the existing speech worker waits; the player update never blocks for speech.
+            const auto ticket = ++comment->validationRequested;
+            const auto deadline = Clock::now() + std::chrono::milliseconds(350);
+            while (current(comment) && Clock::now() < deadline) {
+                if (comment->validationPassed.load() == ticket) {
+                    return true;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            return player && !PushToTalk::inputBlocked() && actorsCurrent(*comment, *player);
+            return false;
         };
         line.commentStarted = [comment]() { comment->started = true; };
         const auto report = std::move(line.onEnded);

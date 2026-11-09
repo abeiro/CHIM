@@ -413,6 +413,11 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+        if (argLine.commentActorsCurrent && !argLine.commentActorsCurrent()) {
+            spdlog::info("companion_comment_playback_refused reason=actor_recheck chain_id={}", argLine.chainId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         const bool trackRechat = wav && argLine.checkRechatOutput && argLine.checkRechatOutput(false);
         const bool trackPresentation = static_cast<bool>(argLine.onPresentation);
         if (argLine.rechatChild && !trackRechat) {
@@ -435,8 +440,7 @@ namespace chim {
         auto began = std::make_shared<std::atomic<bool>>(false);
         auto subtitleDispatched = trackPresentation ? std::make_shared<std::atomic<bool>>(false) : nullptr;
         if (!runOnGameThread([began, subtitleDispatched, line = argLine, readingOrigin]() {
-                if ((!line.requireAudio || get().readingEpoch.load() == readingOrigin) &&
-                    (!line.commentActorsCurrent || line.commentActorsCurrent())) {
+                if (!line.requireAudio || get().readingEpoch.load() == readingOrigin) {
                     *began = beginOnGameThread(line, subtitleDispatched.get());
                 }
             })) {
@@ -503,10 +507,7 @@ namespace chim {
 
         aborted = aborted || stoppedByInput() || (argLine.rechatChild && !argLine.rechatActorsCurrent());
         if (!aborted && argLine.commentActorsCurrent) {
-            auto qualified = std::make_shared<std::atomic_bool>(false);
-            aborted = !runOnGameThread([qualified, check = argLine.commentActorsCurrent]() {
-                *qualified = check();
-            }) || !qualified->load();
+            aborted = !argLine.commentActorsCurrent();
         }
         const bool trackRelationship = argLine.relationshipOutputCompleted && !argLine.requireAudio && !trackPresentation &&
             argLine.speakerId != SpeechLine::PLAYER_ID && argLine.speakerId != SpeechLine::NARRATOR_ID;
