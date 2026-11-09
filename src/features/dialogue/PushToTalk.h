@@ -6,6 +6,7 @@
 #pragma once
 
 #include "features/dialogue/DialogueRequests.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "net/ApiClient.h"
 
 #include <atomic>
@@ -41,9 +42,16 @@ namespace chim {
         // Returns the shared push-to-talk. It lives for the whole process and is never destroyed.
         static PushToTalk& get();
 
+        // Worker-safe Win32 foreground check shared by the voice paths.
+        static bool gameInForeground();
+
         // Starts the worker when [Voice] PushToTalkKey is set (kDataLoaded). Returns false when
         // push-to-talk stays off: no key, or the thread could not start.
         bool start();
+        // Handles only the explicit narrator press or the release of an originally latched narrator key.
+        bool onNarratorKeyDown();
+        bool onNarratorKeyUp();
+        void cancelNarrator(std::uint64_t argAdmission, const char* argReason);
 
         // The key went down (a first press; key repeats arrive as held events and never get here).
         // Chooses the listener now, cancels the server's undelivered replies to the player
@@ -70,6 +78,7 @@ namespace chim {
         struct Take {
             std::uint64_t             id = 0;
             DialogueTarget            target;
+            std::optional<NarratorDialogue::Turn> narrator;
             std::chrono::milliseconds maxLength{0};
         };
 
@@ -96,7 +105,11 @@ namespace chim {
             ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId);
 
         // Shows "CHIM: argText" as a game notification, unless argTakeId was replaced or cancelled by then.
-        void notify(std::uint64_t argTakeId, const std::string& argText);
+        void notify(const Take& argTake, const std::string& argText);
+
+        // Optionally retire only the narrator take from one admission, or reserve a narrator press.
+        std::uint64_t cancelTake(const char* argReason, std::uint64_t argAdmission, bool argReserveNarrator);
+        bool takeCurrent(const Take& argTake) const;
 
         // Game thread: true when a line cannot be started now (pausing, dialogue, item or console menu, or the chat).
         static bool inputBlocked();
@@ -112,13 +125,14 @@ namespace chim {
         std::string             notice;
         std::uint64_t           heldTake = 0;
         std::uint64_t           activeTake = 0;
+        std::uint64_t           narratorPress = 0;
+        std::uint64_t           narratorTakeAdmission = 0;
         std::stop_source        uploadStop{std::nostopstate};
         std::thread             worker;
         // Written under mutex, read anywhere.
         std::atomic<std::uint64_t> currentTake{0};
         // The take whose key was released.
         std::atomic<std::uint64_t> releasedTake{0};
-        // Game thread only.
-        bool running = false;
+        std::atomic<bool> running{false};
     };
 }

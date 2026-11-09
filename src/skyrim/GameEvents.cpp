@@ -14,6 +14,7 @@
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
@@ -31,16 +32,19 @@ namespace chim {
         // new press can invalidate an earlier exchange.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
-            explicit PushToTalkInputSink(std::uint32_t argTalkKey) : talkKey(argTalkKey) {}
+            PushToTalkInputSink(std::uint32_t argTalkKey, std::uint32_t argChatKey, std::uint32_t argVisionKey) :
+                talkKey(argTalkKey), chatKey(argChatKey), visionKey(argVisionKey) {}
 
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
-                if (!ActorCondition::onMainThread()) {
-                    return RE::BSEventNotifyControl::kContinue;
-                }
                 auto& ptt = PushToTalk::get();
-                const auto chatKey = static_cast<std::uint32_t>(Config::get().chatToggleKey);
-                const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
                 bool deferDelivery = false;
+                std::optional<bool> actorThread;
+                const auto onActorThread = [&]() {
+                    if (!actorThread.has_value()) {
+                        actorThread = ActorCondition::onMainThread();
+                    }
+                    return *actorThread;
+                };
                 for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
                     if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
@@ -52,15 +56,28 @@ namespace chim {
                         deferDelivery = true;
                     }
                     if (talkKey != 0 && key == talkKey) {
-                        if (button->IsDown()) {
+                        const bool down = button->IsDown();
+                        const bool up = button->IsUp();
+                        if ((down && ptt.onNarratorKeyDown()) || (up && ptt.onNarratorKeyUp())) {
+                            spdlog::info("push_to_talk_input_receipt key={} outcome=narrator_{}", talkKey, down ? "down" : "up");
+                            continue;
+                        }
+                        if ((!down && !up) || !onActorThread()) {
+                            if (down) {
+                                spdlog::info("push_to_talk_input_receipt key={} outcome=input_thread_refused", talkKey);
+                            }
+                            continue;
+                        }
+                        if (down) {
+                            spdlog::info("push_to_talk_input_receipt key={} outcome=dispatch", talkKey);
                             Soulgaze::get().cancel();
                             ptt.onKeyDown();
-                        } else if (button->IsUp()) {
+                        } else {
                             ptt.onKeyUp();
                         }
                     }
                 }
-                if (!deferDelivery) {
+                if (!deferDelivery && onActorThread()) {
                     ptt.onInputPoll();
                     DialogueResults::onInputPoll();
                 }
@@ -69,6 +86,8 @@ namespace chim {
 
         private:
             std::uint32_t talkKey;
+            std::uint32_t chatKey;
+            std::uint32_t visionKey;
         };
     }
 
@@ -102,6 +121,9 @@ namespace chim {
         if (argWasOpen) {
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
+            if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
+                NarratorDialogue::cancel(*session);
+            }
         }
         ConnectionNotice::get().onSocketDisconnected(argWasOpen);
     }
@@ -118,6 +140,7 @@ namespace chim {
         // type is routed here. Handlers that touch the game must go through SKSE::GetTaskInterface()->AddTask.
         if (argMessage.value("type", nlohmann::json()) == "message_available") {
             DialogueResults::onMessageAvailable(argMessage);
+            NarratorDialogue::onMessageAvailable(argMessage);
             return;
         }
         if (argMessage.value("type", nlohmann::json()) == RpcDispatcher::REQUEST_TYPE) {
@@ -162,7 +185,10 @@ namespace chim {
                     []() {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("player_cancel");
-                        DialogueRequests::cancelReplies();
+                        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+                        if (!session || !NarratorDialogue::isTarget(*session)) {
+                            DialogueRequests::cancelReplies();
+                        }
                     },
                     []() {
                         Soulgaze::get().cancel();
@@ -175,6 +201,9 @@ namespace chim {
                 // queued: the manifest first, so the server knows the load order before any rid, then the
                 // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
+                    if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
+                        NarratorDialogue::onLoad(*session);
+                    }
                     ReferenceResolver::sendPluginManifest();
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
@@ -301,11 +330,11 @@ namespace chim {
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
         const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
-        if (input && (talkKey != 0 || Config::get().rechatMode != "off")) {
-            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey));
+        const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey, static_cast<std::uint32_t>(Config::get().chatToggleKey), visionKey));
         }
 
-        const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
         if (visionKey != 0 && input) {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([visionKey](RE::InputEvent* const& argEvents) {
                 for (auto* event = argEvents; event; event = event->next) {
@@ -324,6 +353,7 @@ namespace chim {
         // also end a push-to-talk take. The UI sends this on the main thread.
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
+                ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.
                 ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);

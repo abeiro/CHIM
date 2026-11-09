@@ -52,6 +52,23 @@ body {
     filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.75));
 }
 
+.chat[hidden],
+.narrator-cue[hidden] {
+    display: none;
+}
+
+.narrator-cue {
+    margin: 0;
+    max-width: min(720px, 86vw);
+    padding: 8px 18px;
+    border-radius: 4px;
+    background: rgba(18, 16, 13, 0.86);
+    color: #f2ecdc;
+    text-align: center;
+    overflow-wrap: break-word;
+    pointer-events: none;
+}
+
 .chat-head {
     position: relative;
     display: flex;
@@ -213,4 +230,83 @@ body {
 
 .chat-cancel {
     color: #c9bfae;
+}
+
+.narrator-panel {
+    margin: 4px 10px 0;
+    max-height: 66%;
+    overflow: auto;
+    scrollbar-color: #74674d #29251e;
+    scrollbar-width: thin;
+    color: #e6e0d2;
+}
+
+.narrator-panel summary {
+    cursor: pointer;
+    color: #d9c79c;
+}
+
+.narrator-form,
+.narrator-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 8px 0;
+}
+
+.narrator-form label {
+    display: flex;
+    flex: 1 1 145px;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.narrator-definition-controls {
+    display: flex;
+    flex: 1 1 230px;
+    align-items: flex-end;
+    gap: 6px;
+    min-width: 0;
+}
+
+.narrator-definition-controls label {
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.narrator-definition-controls button {
+    flex-shrink: 0;
+}
+
+.narrator-form button:focus,
+#narrator-definition:focus,
+#narrator-name:focus {
+    outline: 2px solid #d9c79c;
+    outline-offset: -2px;
+}
+
+.narrator-panel input,
+.narrator-panel select,
+.narrator-panel textarea,
+.narrator-panel button {
+    min-width: 0;
+    padding: 4px 7px;
+    border: 1px solid #74674d;
+    border-radius: 2px;
+    color: #f2ecdc;
+    background: #29251e;
+    font: inherit;
+}
+
+.narrator-panel button:disabled {
+    opacity: 0.55;
+}
+
+.narrator-history {
+    overflow-wrap: anywhere;
+    font-size: 14px;
+}
+
+.narrator-history p {
+    margin: 0 0 6px;
 }
