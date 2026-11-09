@@ -133,9 +133,10 @@ namespace chim {
     }
 
     void SpeakerManager::stopAll() {
-        // Serialize a stop with the narrator's last admission check and start.
+        // Invalidate fetched lines and serialize the stop with the final playback check.
         std::lock_guard lock(mutex);
         queue.clear();
+        ++currentMicrophoneEpoch;
         ++stopGeneration;
         AudioManager::get().stop();
     }
@@ -221,17 +222,19 @@ namespace chim {
         // A line that throws is logged and skipped; the worker keeps serving the queue.
         while (true) {
             SpeechLine line;
+            std::uint64_t generation;
             {
                 std::unique_lock lock(mutex);
                 wakeUp.wait(lock, [this]() { return !queue.empty(); });
                 line = std::move(queue.front());
                 queue.pop_front();
+                generation = stopGeneration.load();
             }
             try {
                 if (line.narrator) {
-                    speakNarrator(line);
+                    speakNarrator(line, generation);
                 } else {
-                    speak(line);
+                    speak(line, generation);
                 }
             } catch (const std::exception& argError) {
                 spdlog::error("speech_line_failed utterance_id={} error={}", line.utteranceId, argError.what());
@@ -243,16 +246,15 @@ namespace chim {
     }
 
     // An actorless reply can play only after its guarded HUD cue is admitted.
-    void SpeakerManager::speakNarrator(const SpeechLine& argLine) {
+    void SpeakerManager::speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration) {
         const auto& narrator = *argLine.narrator;
         if (!narrator.audio || !narrator.current || narrator.name.empty() || argLine.text.empty()) {
             spdlog::info("narrator_playback_skipped reason=incomplete_line");
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
-        const auto generation = stopGeneration.load();
         const auto current = [&]() {
-            return stopGeneration.load() == generation && isCurrent(argLine.originEpoch) && narrator.current();
+            return stopGeneration.load() == argGeneration && isCurrent(argLine.originEpoch) && narrator.current();
         };
         bool admitted = false;
         {
@@ -358,14 +360,13 @@ namespace chim {
         report(argLine, delivered ? SpeechOutcome::OUTPUT_COMPLETED : SpeechOutcome::INTERRUPTED);
     }
 
-    void SpeakerManager::speak(const SpeechLine& argLine) {
+    void SpeakerManager::speak(const SpeechLine& argLine, std::uint64_t argGeneration) {
         // 1. Download the audio (a failed download falls back to timed subtitles, as before).
         // 2. Begin on the game thread: subtitle and expression; skip the line if the speaker is gone.
         // 3. Play and tick: each tick moves the mouth and reads positions, pause and speaker state.
         // 4. End: close the mouth and stop the audio.
         // A stop or microphone hold is checked before the begin task, before BFA and play, and on every
         // tick, so a line downloaded across a stop never makes a sound.
-        const auto  generation = stopGeneration.load();
         std::uint64_t readingOrigin = 0;
         if (argLine.requireAudio) {
             bool current = false;
@@ -380,7 +381,7 @@ namespace chim {
             }
         }
         const auto stoppedByInput = [&]() {
-            return stopGeneration.load() != generation || (argLine.requireAudio && readingEpoch.load() != readingOrigin);
+            return stopGeneration.load() != argGeneration || (argLine.requireAudio && readingEpoch.load() != readingOrigin);
         };
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
@@ -479,7 +480,14 @@ namespace chim {
         aborted = aborted || stoppedByInput() || (argLine.rechatChild && !argLine.rechatActorsCurrent());
         const bool trackRelationship = argLine.relationshipOutputCompleted && !argLine.requireAudio && !trackPresentation &&
             argLine.speakerId != SpeechLine::PLAYER_ID && argLine.speakerId != SpeechLine::NARRATOR_ID;
-        const auto lineId = wav && !aborted ? player.play(wav, volume, trackRechat || trackPresentation || trackRelationship) : 0;
+        std::uint64_t lineId = 0;
+        {
+            std::lock_guard lock(mutex);
+            aborted = aborted || stoppedByInput();
+            if (wav && !aborted) {
+                lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship);
+            }
+        }
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration);
 

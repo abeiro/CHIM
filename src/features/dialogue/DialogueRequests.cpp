@@ -607,9 +607,8 @@ namespace chim {
 
     void DialogueRequests::cancelReplies() {
         invalidateObservation();
-        // Local playback stops at once; the server cancels the requests still being prepared, so their
-        // replies never arrive. Without a request id or chain every pending player request is dropped.
-        DialogueResults::resetRechat();
+        // Hold replies before stopping playback so an in-flight fetch cannot bring back the old turn.
+        const auto ticket = DialogueResults::holdOlderReplies();
         SpeakerManager::get().stopAll();
         ChatView::setStatus({});
         tellPlayer("Reply cancelled.");
@@ -617,7 +616,7 @@ namespace chim {
         if (originEpoch == 0) {
             return;
         }
-        postCancel("player_cancel", DialogueResults::olderRepliesTicket(), originEpoch);
+        postCancel("player_cancel", ticket, originEpoch);
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {

@@ -1,7 +1,8 @@
 # Copies everything that makes up an installable CHIM mod into one folder. The
 # folder mirrors Skyrim's Data folder, as MO2 mods do:
 #
-#   CHIM.esp, LICENSE      top-level files from the repository root, when they exist
+#   CHIM.esp               from plugin/, unless provided at the root or in Data/
+#   LICENSE                from the repository root, when it exists
 #   PrismaUI/, SKSE/, ...  the contents of the repository's Data folder, as is
 #   SKSE/Plugins/chim.dll  the plugin from this build
 #   Scripts/*.pex          Papyrus scripts compiled by this build, when the compiler was found
@@ -36,6 +37,8 @@ file(MAKE_DIRECTORY "${CHIM_DEPLOY_DIR}")
 foreach(rootFile IN LISTS CHIM_DEPLOY_ROOT_FILES)
 	if(EXISTS "${CHIM_SOURCE_DIR}/${rootFile}")
 		file(COPY "${CHIM_SOURCE_DIR}/${rootFile}" DESTINATION "${CHIM_DEPLOY_DIR}")
+	elseif(rootFile STREQUAL "CHIM.esp" AND NOT EXISTS "${CHIM_SOURCE_DIR}/Data/CHIM.esp" AND EXISTS "${CHIM_SOURCE_DIR}/plugin/CHIM.esp")
+		file(COPY "${CHIM_SOURCE_DIR}/plugin/CHIM.esp" DESTINATION "${CHIM_DEPLOY_DIR}")
 	elseif(NOT EXISTS "${CHIM_SOURCE_DIR}/Data/${rootFile}")
 		message(STATUS "Deploy: ${rootFile} is not in the repository yet, skipped.")
 	endif()
