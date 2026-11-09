@@ -79,7 +79,6 @@ namespace chim {
                 }
                 if (!deferDelivery && onActorThread()) {
                     ptt.onInputPoll();
-                    RpcDispatcher::get().onInputPoll();
                     DialogueResults::onInputPoll();
                 }
                 return RE::BSEventNotifyControl::kContinue;
