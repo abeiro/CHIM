@@ -6,27 +6,89 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/locations/LocationExport.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "skyrim/Subtitles.h"
 #include "skyrim/WorldObservation.h"
 
+#include <algorithm>
 #include <chrono>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <vector>
 
 namespace chim {
     void ContextEvents::onPlayerLocationChanged(RE::FormID argLocationId, std::uint64_t argOriginEpoch, std::int64_t argGametm) {
+        // Walking along the edge of a location switches it on and off several times a second, so a
+        // change is only reported once the player has stayed in it. The newest change replaces the
+        // waiting one and restarts the wait; the event keeps the time of the change itself.
+        pendingLocation = {true, argLocationId, argOriginEpoch, argGametm};
+        const auto settle = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::duration<float>(std::max(0.0f, Config::get().locationSettleSeconds)));
+        if (settle.count() <= 0) {
+            onLocationSettled();
+            return;
+        }
+        settleDeadline = (std::chrono::steady_clock::now() + settle).time_since_epoch().count();
+        if (!startSettleWaiter()) {
+            // Without a thread to wait, the change is reported at once rather than lost.
+            onLocationSettled();
+        }
+    }
+
+    bool ContextEvents::startSettleWaiter() {
+        // One thread at most: it sleeps until the deadline, sleeps again when a newer change moved it,
+        // then queues the check on the game thread. It never touches the game itself.
+        if (settleWaiterRunning.exchange(true)) {
+            return true;
+        }
+        try {
+            std::thread([]() {
+                while (true) {
+                    const auto deadline = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(settleDeadline.load()));
+                    const auto now = std::chrono::steady_clock::now();
+                    if (now >= deadline) {
+                        break;
+                    }
+                    std::this_thread::sleep_for(deadline - now);
+                }
+                settleWaiterRunning = false;
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([]() { onLocationSettled(); });
+                }
+            }).detach();
+        } catch (const std::system_error& error) {
+            settleWaiterRunning = false;
+            spdlog::error("location_settle_waiter_failed error={}", error.what());
+            return false;
+        }
+        return true;
+    }
+
+    void ContextEvents::onLocationSettled() {
+        // Reports the waiting change once. A change that arrived after the waiter last looked moved
+        // the deadline, so the wait starts again instead.
+        if (!pendingLocation.waiting) {
+            return;
+        }
+        if (std::chrono::steady_clock::now().time_since_epoch().count() < settleDeadline.load() && startSettleWaiter()) {
+            return;
+        }
+        const auto pending = pendingLocation;
+        pendingLocation.waiting = false;
+
         // A change that began in an older load is dropped, never relabelled with the current epoch.
         // Readiness can still be revoked from any thread, so sendFrom checks the same token again.
-        if (!LoadEpoch::isReady(argOriginEpoch)) {
-            spdlog::info("location_event_dropped reason=epoch_changed location={:08X}", argLocationId);
+        if (!LoadEpoch::isReady(pending.originEpoch)) {
+            spdlog::info("location_event_dropped reason=epoch_changed location={:08X}", pending.locationId);
             return;
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) {
-            spdlog::warn("location_event_dropped reason=no_player location={:08X}", argLocationId);
+            spdlog::warn("location_event_dropped reason=no_player location={:08X}", pending.locationId);
             return;
         }
 
@@ -35,12 +97,22 @@ namespace chim {
         // and the sky are whatever the game reports now.
         auto*      current = player->GetCurrentLocation();
         const auto currentId = current ? current->GetFormID() : 0;
-        if (currentId != argLocationId) {
-            spdlog::info("location_event_dropped reason=superseded location={:08X} current={:08X}", argLocationId, currentId);
+        if (currentId != pending.locationId) {
+            spdlog::info("location_event_dropped reason=superseded location={:08X} current={:08X}", pending.locationId, currentId);
             return;
         }
+        // Leaving and coming back before the change settled is no change at all.
+        if (lastReportedEpoch == pending.originEpoch && lastReportedLocation == currentId) {
+            spdlog::info("location_event_dropped reason=unchanged location={:08X}", currentId);
+            return;
+        }
+        lastReportedEpoch = pending.originEpoch;
+        lastReportedLocation = currentId;
+
         auto payload = locationJson(WorldObservation::read(current, player->GetParentCell()));
-        sendFrom("location", {{player, "actor"}}, std::move(payload), {}, argOriginEpoch, argGametm);
+        // The catalog learns a location the first time the player enters it, before the event names it.
+        LocationExport::get().sendOnFirstEntry(current);
+        sendFrom("location", {{player, "actor"}}, std::move(payload), {}, pending.originEpoch, pending.gametm);
     }
 
     nlohmann::json ContextEvents::locationJson(const WorldSnapshot& argSnapshot) {
@@ -300,7 +372,9 @@ namespace chim {
             for (const auto& reference : *unresolved) {
                 const auto rid = reference.is_object() ? reference.value("rid", nlohmann::json()) : nlohmann::json();
                 const auto reason = reference.is_object() ? reference.value("reason", nlohmann::json()) : nlohmann::json();
-                if (rid.is_string() && reason == "unknown_reference") {
+                const auto field = reference.is_object() ? reference.value("field", nlohmann::json()) : nlohmann::json();
+                // A location the server does not know yet is not an actor; the export or the next upsert fills it in.
+                if (rid.is_string() && reason == "unknown_reference" && field != "location") {
                     try {
                         unknown.push_back(static_cast<RE::FormID>(std::stoul(rid.get<std::string>(), nullptr, 16)));
                     } catch (const std::exception&) {
