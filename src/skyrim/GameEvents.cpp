@@ -13,6 +13,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
+#include "features/locations/LocationExport.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -231,9 +232,17 @@ namespace chim {
             UtilitiesView::setVoiceExport({argProgress.running, argProgress.total, argProgress.stored, argProgress.failed, argProgress.missing, argProgress.message});
         };
         VoiceExport::get().setProgressHandler(showProgress);
+        const auto showLocations = [](const LocationExport::Progress& argProgress) {
+            UtilitiesView::setLocationExport({argProgress.running, argProgress.total, argProgress.sent, argProgress.stored, argProgress.refused, argProgress.message});
+        };
+        LocationExport::get().setProgressHandler(showLocations);
         UtilitiesView::init(
             static_cast<std::uint32_t>(Config::get().utilitiesToggleKey), []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
-            [showProgress]() { showProgress(VoiceExport::get().getProgress()); });
+            [showProgress, showLocations]() {
+                showProgress(VoiceExport::get().getProgress());
+                showLocations(LocationExport::get().getProgress());
+            });
+        UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
     }
 
     void GameEvents::registerScriptEvents() {

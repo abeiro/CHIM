@@ -1,0 +1,320 @@
+// Location export. See LocationExport.h. Like the voice export, one batch is built on the game
+// thread at a time and the next one only after the server answered, so the game never stalls and
+// the ApiClient queue never fills up, however many locations the load order has. The DLL sends
+// only what the game knows; the server works out parents, holds, tags and map positions.
+
+#include "features/locations/LocationExport.h"
+
+#include "core/Text.h"
+#include "core/Uuid.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
+#include "net/ApiClient.h"
+
+#include <cmath>
+#include <format>
+#include <set>
+#include <utility>
+
+namespace chim {
+    namespace {
+        // Runs argWork on the game thread. Returns false when SKSE has no task interface.
+        bool onGameThread(std::function<void()> argWork) {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                return false;
+            }
+            tasks->AddTask(std::move(argWork));
+            return true;
+        }
+
+        // The BGSLocationRefType forms the previous plugin used to place a location; all are in Skyrim.esm.
+        constexpr RE::FormID LOCATION_CENTER_REF_TYPE = 0x0001BDF1;
+        constexpr RE::FormID INSIDE_ENTRANCE_REF_TYPE = 0x000130FC;
+        constexpr RE::FormID BOSS_TREASURE_REF_TYPE = 0x000130F9;
+        constexpr RE::FormID OUTSIDE_ENTRANCE_REF_TYPE = 0x000130FB;
+        constexpr RE::FormID MAP_MARKER_REF_TYPE = 0x0010F63C;
+    }
+
+    LocationExport& LocationExport::get() {
+        // Heap allocated and never deleted, like the other shared game-thread services.
+        static auto* instance = new LocationExport();
+        return *instance;
+    }
+
+    void LocationExport::setProgressHandler(ProgressHandler argHandler) {
+        // Set once at kDataLoaded, on the game thread, before any export can start.
+        onProgress = std::move(argHandler);
+    }
+
+    void LocationExport::start() {
+        // Every loaded location is listed once by FormID; the records are built batch by batch.
+        if (progress.running) {
+            report();
+            return;
+        }
+        auto* dataHandler = RE::TESDataHandler::GetSingleton();
+        std::deque<RE::FormID> locations;
+        if (dataHandler) {
+            for (const auto* location : dataHandler->GetFormArray<RE::BGSLocation>()) {
+                if (location) {
+                    locations.push_back(location->GetFormID());
+                }
+            }
+        }
+        if (locations.empty()) {
+            progress = {};
+            finish("No locations are loaded.");
+            return;
+        }
+
+        ++runId;
+        stopRequested = false;
+        queue = std::move(locations);
+        exportId = Uuid::random();
+        sequence = 0;
+        progress = {};
+        progress.running = true;
+        progress.total = queue.size();
+        spdlog::info("location_export_started locations={} export_id={}", progress.total, exportId);
+        sendNextBatch();
+    }
+
+    void LocationExport::stop() {
+        // The batch on its way still arrives; its answer then ends the export.
+        if (!progress.running) {
+            return;
+        }
+        stopRequested = true;
+        queue.clear();
+        progress.message = "Stopping after the current batch...";
+        report();
+    }
+
+    void LocationExport::sendOnFirstEntry(RE::BGSLocation* argLocation) {
+        // Once per location and process: the catalog keeps it, and a full export refreshes it.
+        if (!argLocation || argLocation->IsDynamicForm() || !sentThisSession.insert(argLocation->GetFormID()).second) {
+            return;
+        }
+        nlohmann::json body{{"type", "locations.upsert"}, {"location", recordOf(argLocation)}};
+        if (!SaveState::playthroughId().empty()) {
+            body["playthrough_id"] = SaveState::playthroughId();
+        }
+        const auto locationId = argLocation->GetFormID();
+        const auto queued = ApiClient::get().post(UPSERT_PATH, std::move(body), [locationId](const ApiResponse& argResponse) {
+            // Worker thread: only logs. A failed upsert is retried by the next export.
+            if (argResponse.status != 200) {
+                spdlog::warn("location_upsert_failed location={:08X} status={} error={}", locationId, argResponse.status, argResponse.error);
+            }
+        });
+        if (!queued) {
+            // Not sent: let the next entry try again.
+            sentThisSession.erase(locationId);
+        }
+    }
+
+    nlohmann::json LocationExport::recordOf(RE::BGSLocation* argLocation) {
+        // Name, editor ID, parent, keywords and cleared flag, then the markers, each reference once.
+        nlohmann::json record{{"rid", ReferenceResolver::toRid(argLocation->GetFormID())},
+            {"name", Text::limit(Text::from(argLocation->GetFullName()), MAX_NAME_BYTES)}, {"cleared", argLocation->IsCleared()}};
+        if (const auto editorId = usableEditorId(argLocation->GetFormEditorID()); !editorId.empty()) {
+            record["editor_id"] = editorId;
+        }
+        if (argLocation->parentLoc && !argLocation->parentLoc->IsDynamicForm()) {
+            record["parent_rid"] = ReferenceResolver::toRid(argLocation->parentLoc->GetFormID());
+        }
+
+        auto keywords = nlohmann::json::array();
+        for (const auto* keyword : argLocation->GetKeywords()) {
+            const auto editorId = keyword ? usableEditorId(keyword->GetFormEditorID()) : std::string();
+            if (!editorId.empty() && keywords.size() < MAX_KEYWORDS) {
+                keywords.push_back(editorId);
+            }
+        }
+        record["keywords"] = std::move(keywords);
+
+        auto                                     markers = nlohmann::json::array();
+        std::set<std::pair<std::string, RE::FormID>> seen;
+        const auto add = [&markers, &seen](const char* argType, RE::FormID argRefId) {
+            if (argType && argRefId != 0 && markers.size() < MAX_MARKERS && seen.emplace(argType, argRefId).second) {
+                markers.push_back(markerOf(argType, argRefId));
+            }
+        };
+        for (const auto& special : argLocation->specialRefs) {
+            if (special.type) {
+                add(markerTypeOf(special.type->GetFormID()), special.refData.refID);
+            }
+        }
+        if (const auto world = argLocation->worldLocMarker.get()) {
+            add("world_marker", world->GetFormID());
+        }
+        if (const auto horse = argLocation->horseLocMarker.get()) {
+            add("horse_marker", horse->GetFormID());
+        }
+        record["markers"] = std::move(markers);
+        return record;
+    }
+
+    nlohmann::json LocationExport::markerOf(const char* argType, RE::FormID argRefId) {
+        // A reference that is not in memory (an unloaded, non-persistent one) is sent by rid only.
+        nlohmann::json marker{{"type", argType}, {"rid", ReferenceResolver::toRid(argRefId)}};
+        auto*          reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(argRefId);
+        if (!reference) {
+            return marker;
+        }
+        const auto* cell = reference->GetParentCell();
+        const bool  interior = cell && cell->IsInteriorCell();
+        if (cell) {
+            marker["cell_rid"] = ReferenceResolver::toRid(cell->GetFormID());
+            marker["interior"] = interior;
+        }
+        if (auto* worldspace = interior ? nullptr : reference->GetWorldspace()) {
+            marker["worldspace"] = worldspaceOf(worldspace);
+        }
+        const auto position = reference->GetPosition();
+        if (std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z)) {
+            marker["position"] = {position.x, position.y, position.z};
+        }
+        marker["disabled"] = reference->IsDisabled();
+        return marker;
+    }
+
+    nlohmann::json LocationExport::worldspaceOf(RE::TESWorldSpace* argWorldspace) {
+        // The server uses the parent and the map flag to compare positions across city worldspaces.
+        nlohmann::json worldspace{{"rid", ReferenceResolver::toRid(argWorldspace->GetFormID())},
+            {"uses_parent_map", argWorldspace->parentWorld != nullptr && argWorldspace->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseMapData)}};
+        if (const auto editorId = usableEditorId(argWorldspace->GetFormEditorID()); !editorId.empty()) {
+            worldspace["editor_id"] = editorId;
+        }
+        if (const auto name = Text::limit(Text::from(argWorldspace->GetFullName()), MAX_NAME_BYTES); !name.empty()) {
+            worldspace["name"] = name;
+        }
+        if (argWorldspace->parentWorld) {
+            worldspace["parent_rid"] = ReferenceResolver::toRid(argWorldspace->parentWorld->GetFormID());
+        }
+        return worldspace;
+    }
+
+    const char* LocationExport::markerTypeOf(RE::FormID argRefTypeId) {
+        // Other ref types (boss, patrol and the like) say nothing about where the location is.
+        switch (argRefTypeId) {
+            case LOCATION_CENTER_REF_TYPE:
+                return "location_center";
+            case INSIDE_ENTRANCE_REF_TYPE:
+                return "inside_entrance";
+            case BOSS_TREASURE_REF_TYPE:
+                return "boss_treasure";
+            case OUTSIDE_ENTRANCE_REF_TYPE:
+                return "outside_entrance";
+            case MAP_MARKER_REF_TYPE:
+                return "map_marker";
+            default:
+                return nullptr;
+        }
+    }
+
+    std::string LocationExport::usableEditorId(const char* argEditorId) {
+        // The server refuses a whole record for a malformed editor ID, so such IDs are left out here.
+        const auto editorId = Text::from(argEditorId);
+        if (editorId.empty() || editorId.size() > MAX_NAME_BYTES) {
+            return {};
+        }
+        for (const unsigned char character : editorId) {
+            if (character < 0x21 || character > 0x7E) {
+                return {};
+            }
+        }
+        return editorId;
+    }
+
+    void LocationExport::sendNextBatch() {
+        // Locations that no longer resolve are skipped; an empty queue ends the export.
+        nlohmann::json records = nlohmann::json::array();
+        while (!queue.empty() && records.size() < BATCH_SIZE) {
+            auto* location = RE::TESForm::LookupByID<RE::BGSLocation>(queue.front());
+            queue.pop_front();
+            if (location) {
+                records.push_back(recordOf(location));
+                sentThisSession.insert(location->GetFormID());
+            }
+        }
+        if (records.empty()) {
+            finish(stopRequested ? "Stopped." : "Done.");
+            return;
+        }
+
+        const auto count = records.size();
+        ++sequence;
+        progress.message = std::format("Sending locations ({} of {})...", progress.sent + count, progress.total);
+        report();
+        nlohmann::json body{{"type", "locations.batch"}, {"export_id", exportId}, {"sequence", sequence}, {"final", queue.empty()},
+            {"locations", std::move(records)}};
+        if (!SaveState::playthroughId().empty()) {
+            body["playthrough_id"] = SaveState::playthroughId();
+        }
+        const auto queued = ApiClient::get().post(BATCH_PATH, std::move(body), [id = runId, count](const ApiResponse& argResponse) {
+            // Worker thread: only plain values go back to the game thread.
+            const auto&       answer = argResponse.body;
+            const std::size_t stored = answer.is_object()
+                ? answer.value("inserted", std::size_t{0}) + answer.value("updated", std::size_t{0}) + answer.value("unchanged", std::size_t{0})
+                : 0;
+            const auto  refusedList = answer.is_object() ? answer.find("refused") : answer.end();
+            std::size_t refused = answer.is_object() && refusedList != answer.end() && refusedList->is_array() ? refusedList->size() : 0;
+            auto        error = answer.is_object() ? answer.value("error", std::string()) : std::string();
+            if (error.empty()) {
+                error = argResponse.error;
+            }
+            onGameThread([id, count, status = argResponse.status, connected = argResponse.connected, stored, refused, error = std::move(error)]() {
+                LocationExport::get().onBatchAnswered(id, count, status, connected, stored, refused, error);
+            });
+        });
+        if (!queued) {
+            finish("The server connection is not available; check ApiUrl in chim.ini.");
+        }
+    }
+
+    void LocationExport::onBatchAnswered(std::uint64_t argRunId, std::size_t argCount, int argStatus, bool argConnected, std::size_t argStored,
+        std::size_t argRefused, const std::string& argError) {
+        // A failed batch counts all its locations as refused; a server that cannot be reached ends the export.
+        if (argRunId != runId || !progress.running) {
+            return;
+        }
+        progress.sent += argCount;
+        if (argStatus == 200) {
+            progress.stored += argStored;
+            progress.refused += argRefused;
+            if (argRefused > 0) {
+                spdlog::warn("location_export_refused count={} sequence={}", argRefused, sequence);
+            }
+        } else {
+            progress.refused += argCount;
+            spdlog::warn("location_export_batch_failed status={} error={}", argStatus, argError);
+        }
+        if (!argConnected) {
+            finish("The server could not be reached.");
+            return;
+        }
+        if (stopRequested) {
+            finish("Stopped.");
+            return;
+        }
+        sendNextBatch();
+    }
+
+    void LocationExport::finish(const std::string& argMessage) {
+        // The summary goes to the window, the log and, since the window may be closed, a notification.
+        progress.running = false;
+        queue.clear();
+        progress.message = std::format("{} {} of {} locations stored, {} refused.", argMessage, progress.stored, progress.total, progress.refused);
+        report();
+        spdlog::info("location_export_finished stored={} refused={} total={} message={}", progress.stored, progress.refused, progress.total, argMessage);
+        RE::DebugNotification(("CHIM locations: " + progress.message).c_str(), nullptr, false);
+    }
+
+    void LocationExport::report() {
+        // Game thread, so the handler may call into the Utilities window directly.
+        if (onProgress) {
+            onProgress(progress);
+        }
+    }
+}

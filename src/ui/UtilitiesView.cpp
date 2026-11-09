@@ -83,6 +83,27 @@ namespace chim {
         api(prisma)->InteropCall(view, SET_VOICE_EXPORT_FUNCTION, json.c_str());
     }
 
+    void UtilitiesView::setLocationActions(ActionHandler argOnExportLocations, ActionHandler argOnStopLocations) {
+        // Kept apart from init() so each tool wires its own buttons.
+        onExportLocations = std::move(argOnExportLocations);
+        onStopLocations = std::move(argOnStopLocations);
+    }
+
+    void UtilitiesView::setLocationExport(const LocationExportState& argState) {
+        // Same rule as the voice export: nothing is sent before the page is ready.
+        if (!prisma || !view || !domReady) {
+            return;
+        }
+        const auto json = nlohmann::json{{"running", argState.running},
+            {"total", argState.total},
+            {"sent", argState.sent},
+            {"stored", argState.stored},
+            {"refused", argState.refused},
+            {"message", Text::limit(argState.message, 1000)}}
+                              .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_LOCATION_EXPORT_FUNCTION, json.c_str());
+    }
+
     void UtilitiesView::toggle() {
         // Ignored while a game menu is open, like the chat key.
         if (isOpen) {
@@ -148,6 +169,14 @@ namespace chim {
         } else if (action == "stop_voices") {
             if (onStopVoices) {
                 onStopVoices();
+            }
+        } else if (action == "export_locations") {
+            if (onExportLocations) {
+                onExportLocations();
+            }
+        } else if (action == "stop_locations") {
+            if (onStopLocations) {
+                onStopLocations();
             }
         } else {
             spdlog::warn("utilities_command_ignored action={}", action);

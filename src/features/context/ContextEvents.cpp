@@ -6,6 +6,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/locations/LocationExport.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
@@ -40,6 +41,8 @@ namespace chim {
             return;
         }
         auto payload = locationJson(WorldObservation::read(current, player->GetParentCell()));
+        // The catalog learns a location the first time the player enters it, before the event names it.
+        LocationExport::get().sendOnFirstEntry(current);
         sendFrom("location", {{player, "actor"}}, std::move(payload), {}, argOriginEpoch, argGametm);
     }
 
@@ -300,7 +303,9 @@ namespace chim {
             for (const auto& reference : *unresolved) {
                 const auto rid = reference.is_object() ? reference.value("rid", nlohmann::json()) : nlohmann::json();
                 const auto reason = reference.is_object() ? reference.value("reason", nlohmann::json()) : nlohmann::json();
-                if (rid.is_string() && reason == "unknown_reference") {
+                const auto field = reference.is_object() ? reference.value("field", nlohmann::json()) : nlohmann::json();
+                // A location the server does not know yet is not an actor; the export or the next upsert fills it in.
+                if (rid.is_string() && reason == "unknown_reference" && field != "location") {
                     try {
                         unknown.push_back(static_cast<RE::FormID>(std::stoul(rid.get<std::string>(), nullptr, 16)));
                     } catch (const std::exception&) {

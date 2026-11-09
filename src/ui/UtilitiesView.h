@@ -1,6 +1,6 @@
 // The Utilities window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/utilities.html) separate from
 // the chat. A key opens it; it holds maintenance tools that are run now and then rather than during
-// play, starting with the voice export. Everything PrismaUI-specific stays in src/ui.
+// play: the voice export and the location export. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
 
@@ -19,8 +19,9 @@ namespace chim {
         // JavaScript functions: web -> native command, native -> web updates.
         static constexpr auto COMMAND_FUNCTION = "chim4UtilitiesCommand";
         static constexpr auto SET_VOICE_EXPORT_FUNCTION = "chim4UtilitiesSetVoiceExport";
+        static constexpr auto SET_LOCATION_EXPORT_FUNCTION = "chim4UtilitiesSetLocationExport";
         // utilities.js sets window.chim4UtilitiesVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "1";
+        static constexpr auto PAGE_VERSION = "2";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4UtilitiesVersion)";
 
         // Called when the player presses a tool's button.
@@ -36,6 +37,16 @@ namespace chim {
             std::string message;
         };
 
+        // What the location export section shows.
+        struct LocationExportState {
+            bool        running = false;
+            std::size_t total = 0;
+            std::size_t sent = 0;
+            std::size_t stored = 0;
+            std::size_t refused = 0;
+            std::string message;
+        };
+
         // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key).
         // Called once at kDataLoaded. argOnOpen runs each time the window opens, to refresh what it shows.
         static void init(std::uint32_t argToggleKey, ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen);
@@ -46,13 +57,20 @@ namespace chim {
         // Shows the voice export progress. Kept by the page while the window is hidden.
         static void setVoiceExport(const VoiceExportState& argState);
 
+        // Sets what the location export buttons do. Call once, right after init().
+        static void setLocationActions(ActionHandler argOnExportLocations, ActionHandler argOnStopLocations);
+
+        // Shows the location export progress. Kept by the page while the window is hidden.
+        static void setLocationExport(const LocationExportState& argState);
+
     private:
         // Shows and focuses the window, or hides it when it is open.
         static void toggle();
         static void open();
         static void close();
 
-        // A command from the page (game thread): {"action":"export_voices" | "stop_voices" | "close"}.
+        // A command from the page (game thread): {"action":"export_voices" | "stop_voices" |
+        // "export_locations" | "stop_locations" | "close"}.
         static void onCommand(const std::string& argJson);
 
         static inline void*             prisma = nullptr;
@@ -64,6 +82,8 @@ namespace chim {
         static inline std::uint32_t     toggleKey = 0;
         static inline ActionHandler     onExportVoices;
         static inline ActionHandler     onStopVoices;
+        static inline ActionHandler     onExportLocations;
+        static inline ActionHandler     onStopLocations;
         static inline ActionHandler     onOpen;
     };
 }
