@@ -27,7 +27,7 @@ namespace chim {
         static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "8";
+        static constexpr auto PAGE_VERSION = "9";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,

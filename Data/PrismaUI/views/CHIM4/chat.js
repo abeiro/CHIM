@@ -32,7 +32,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 8;
+    window.chim4ChatVersion = 9;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
@@ -219,6 +219,11 @@
     };
 
     narratorDefinition.addEventListener('change', populateNarratorDefinition);
+    document.getElementById('narrator-new').addEventListener('click', function () {
+        narratorDefinition.value = '';
+        populateNarratorDefinition();
+        document.getElementById('narrator-name').focus();
+    });
     narratorTarget.addEventListener('click', function () {
         narratorCommand('narratorTarget', {target: narratorState.active ? 'npc' : 'narrator'});
     });

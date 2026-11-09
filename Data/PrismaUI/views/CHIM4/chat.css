@@ -261,6 +261,30 @@ body {
     gap: 3px;
 }
 
+.narrator-definition-controls {
+    display: flex;
+    flex: 1 1 230px;
+    align-items: flex-end;
+    gap: 6px;
+    min-width: 0;
+}
+
+.narrator-definition-controls label {
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.narrator-definition-controls button {
+    flex-shrink: 0;
+}
+
+.narrator-form button:focus,
+#narrator-definition:focus,
+#narrator-name:focus {
+    outline: 2px solid #d9c79c;
+    outline-offset: -2px;
+}
+
 .narrator-panel input,
 .narrator-panel select,
 .narrator-panel textarea,

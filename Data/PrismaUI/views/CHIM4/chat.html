@@ -26,7 +26,10 @@
                 <button type="button" id="narrator-comment">Comment on this scene</button>
             </div>
             <form id="narrator-form" class="narrator-form">
-                <label>Definition <select id="narrator-definition"></select></label>
+                <div class="narrator-definition-controls">
+                    <label>Definition <select id="narrator-definition"></select></label>
+                    <button type="button" id="narrator-new">New narrator</button>
+                </div>
                 <label>Name <input id="narrator-name" required maxlength="120"></label>
                 <label>Personality <textarea id="narrator-personality" maxlength="4000" rows="2"></textarea></label>
                 <label>Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
