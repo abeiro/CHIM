@@ -285,6 +285,7 @@ namespace chim {
         const auto& audio = Config::get().audio;
         const auto volume = audio.volume / 100.0f * (audio.headVoiceVolume / 100.0f);
         auto& player = AudioManager::get();
+        auto witness = narrator.current;
         std::uint64_t line = 0;
         {
             // Feature cancellation clears the witness first, then takes this same speaker lock
@@ -294,7 +295,7 @@ namespace chim {
                 player.setPlacement(AudioPlacement{});
                 player.setPaused(false);
                 line = player.play(narrator.audio, volume, true);
-                activeNarrator = narrator.current;
+                activeNarrator = std::move(witness);
             }
         }
         if (line == 0) {
