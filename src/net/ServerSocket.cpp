@@ -183,7 +183,12 @@ namespace chim {
         currentClientId = argClientId;
     }
 
-    bool ServerSocket::send(nlohmann::json argMessage) {
+    std::uint64_t ServerSocket::connectionEpoch() const {
+        // A copied epoch does not keep the connection alive. The sender checks it at the write.
+        return socketEpoch.load();
+    }
+
+    bool ServerSocket::send(nlohmann::json argMessage, std::uint64_t argExpectedEpoch) {
         // Only the queue is touched here; serializing and writing happen on the sender thread.
         {
             std::lock_guard lock(mutex);
@@ -198,7 +203,7 @@ namespace chim {
                 spdlog::warn("socket_send_refused reason=queue_full queued={}", sendQueue.size());
                 return false;
             }
-            sendQueue.push_back(std::move(argMessage));
+            sendQueue.push_back({std::move(argMessage), argExpectedEpoch});
         }
         sendQueueReady.notify_one();
         return true;
@@ -218,13 +223,14 @@ namespace chim {
         // thread waits for it. Without a connection the message is dropped: the server forgot the
         // calls of a closed connection anyway.
         while (true) {
-            nlohmann::json message;
+            QueuedSend queued;
             {
                 std::unique_lock lock(sendQueueMutex);
                 sendQueueReady.wait(lock, [this]() { return !sendQueue.empty(); });
-                message = std::move(sendQueue.front());
+                queued = std::move(sendQueue.front());
                 sendQueue.pop_front();
             }
+            const auto& message = queued.message;
             const auto type = message.is_object() ? message.value("type", std::string()) : std::string();
             std::string frame;
             try {
@@ -237,6 +243,8 @@ namespace chim {
             std::lock_guard lock(socketMutex);
             if (!openSocket) {
                 spdlog::warn("socket_send_dropped reason=disconnected type={} bytes={}", type, frame.size());
+            } else if (queued.expectedEpoch && queued.expectedEpoch != socketEpoch.load()) {
+                spdlog::info("socket_send_dropped reason=connection_changed type={} bytes={}", type, frame.size());
             } else if (!openSocket->send(frame)) {
                 spdlog::warn("socket_send_failed reason=write type={} bytes={}", type, frame.size());
             } else {
@@ -248,6 +256,7 @@ namespace chim {
     void ServerSocket::setOpenSocket(httplib::ws::WebSocketClient* argSocket) {
         // Taking socketMutex also waits for a write in progress to finish before the reader closes.
         std::lock_guard lock(socketMutex);
+        ++socketEpoch;
         openSocket = argSocket;
     }
 }
