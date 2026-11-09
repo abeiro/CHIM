@@ -13,6 +13,11 @@
 #include "ui/ChatView.h"
 #include "skyrim/ActorCondition.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -238,9 +243,11 @@ namespace chim {
         }
     }
 
+    // An actorless reply can play only after its guarded HUD cue is admitted.
     void SpeakerManager::speakNarrator(const SpeechLine& argLine) {
         const auto& narrator = *argLine.narrator;
         if (!narrator.audio || !narrator.current || narrator.name.empty() || argLine.text.empty()) {
+            spdlog::info("narrator_playback_skipped reason=incomplete_line");
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -256,6 +263,7 @@ namespace chim {
             speaking = admitted;
         }
         if (!admitted) {
+            spdlog::info("narrator_playback_skipped reason=initial_admission");
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -265,19 +273,33 @@ namespace chim {
         const auto presented = std::make_shared<std::atomic<bool>>(false);
         const auto cue = Text::limit(narrator.name, 60) + ": " + Text::limit(argLine.text, 160);
         const auto epoch = argLine.originEpoch;
-        if (!runOnGameThread([presented, cue, deadline, epoch, generation, qualifies = narrator.current]() {
-            if (!ActorCondition::onMainThread() || std::chrono::steady_clock::now() >= deadline ||
+        const bool dispatched = runOnGameThread([presented, cue, deadline, epoch, generation, qualifies = narrator.current]() {
+            if (!ActorCondition::onMainThread()) {
+                const auto* main = RE::Main::GetSingleton();
+                spdlog::warn("narrator_hud_skipped reason=thread_affinity thread={} engine_thread={}",
+                    ::GetCurrentThreadId(), main ? main->threadID : 0);
+                return;
+            }
+            if (std::chrono::steady_clock::now() >= deadline ||
                 !isCurrent(epoch) || get().stopGeneration.load() != generation || !qualifies()) {
+                spdlog::info("narrator_hud_skipped reason=expired_or_stale");
                 return;
             }
             auto* ui = RE::UI::GetSingleton();
             const auto* main = RE::Main::GetSingleton();
             if (!ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::Console::MENU_NAME) || (main && !main->gameActive)) {
+                spdlog::warn("narrator_hud_skipped reason=game_state");
                 return;
             }
             RE::DebugNotification(cue.c_str(), nullptr, false);
             *presented = true;
-        }) || !*presented || !current()) {
+        });
+        if (!dispatched || !*presented || !current()) {
+            if (!dispatched) {
+                spdlog::warn("narrator_hud_skipped reason=dispatch_unavailable_or_timeout");
+            } else if (*presented) {
+                spdlog::info("narrator_playback_skipped reason=stale_after_hud");
+            }
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -299,6 +321,7 @@ namespace chim {
             }
         }
         if (line == 0) {
+            spdlog::info("narrator_playback_skipped reason=output_admission");
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -306,6 +329,7 @@ namespace chim {
         const auto timeout = std::chrono::steady_clock::now() +
             std::chrono::duration<double>(narrator.audio->durationSeconds() + 2.0);
         bool delivered = false;
+        bool outputStopped = false;
         while (current() && std::chrono::steady_clock::now() < timeout) {
             if (player.outputCompletedId() == line) {
                 delivered = true;
@@ -313,17 +337,26 @@ namespace chim {
             }
             // The backend clears playing before publishing qualified output for a drained buffer.
             if (player.appliedId() >= line && player.playingId() != line && player.completedId() != line) {
+                outputStopped = true;
                 break;
             }
             std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
         }
+        bool stillCurrent;
         {
             std::lock_guard lock(mutex);
-            delivered = delivered && current();
+            stillCurrent = current();
+            delivered = delivered && stillCurrent;
             if (!delivered) {
                 player.stop();
             }
             activeNarrator = nullptr;
+        }
+        if (!delivered && stillCurrent) {
+            const char* reason = outputStopped ? "output_stopped" : "output_timeout";
+            spdlog::warn("narrator_playback_incomplete reason={} line={}", reason, line);
+        } else if (!delivered) {
+            spdlog::info("narrator_playback_incomplete reason=stale line={}", line);
         }
         report(argLine, delivered ? SpeechOutcome::OUTPUT_COMPLETED : SpeechOutcome::INTERRUPTED);
     }
