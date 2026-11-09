@@ -109,7 +109,7 @@ namespace chim {
         if (!systemGroup || !std::isfinite(scale) || scale <= 0.0f) {
             return std::nullopt;
         }
-        const auto filter = static_cast<std::uint32_t>(RE::COL_LAYER::kCamera) | systemGroup;
+        const auto filter = static_cast<std::uint32_t>(RE::COL_LAYER::kItemPicker) | systemGroup;
         const auto unknown = std::numeric_limits<float>::quiet_NaN();
         RE::NiPoint3 eye{unknown, unknown, unknown}, direction{unknown, unknown, unknown};
         listener->GetEyeVector(eye, direction, false);
