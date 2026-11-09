@@ -154,7 +154,7 @@ namespace chim {
         ++readingEpoch;
     }
 
-    bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout) {
+    bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout, const std::function<bool()>& argCurrent) {
         // 1. Take the hold: later lines are refused, queued ones skipped, the line being spoken stopped.
         // 2. Wait, on the calling worker only, for that line to end; the speaker's worker may be in a
         //    game-thread task, which keeps running because the game thread never waits here.
@@ -165,6 +165,10 @@ namespace chim {
         bool                   workerRunning = false;
         {
             std::lock_guard lock(mutex);
+            // A retired narrator take cannot clear speech that entered before this lock.
+            if (argCurrent && !argCurrent()) {
+                return false;
+            }
             microphoneHolder = argTakeId;
             ++currentMicrophoneEpoch;
             ++stopGeneration;
@@ -238,9 +242,11 @@ namespace chim {
         }
     }
 
+    // An actorless reply can play only after its guarded HUD cue is admitted.
     void SpeakerManager::speakNarrator(const SpeechLine& argLine) {
         const auto& narrator = *argLine.narrator;
         if (!narrator.audio || !narrator.current || narrator.name.empty() || argLine.text.empty()) {
+            spdlog::info("narrator_playback_skipped reason=incomplete_line");
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -256,31 +262,38 @@ namespace chim {
             speaking = admitted;
         }
         if (!admitted) {
+            spdlog::info("narrator_playback_skipped reason=initial_admission");
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
         SpeakingScope speakingScope(mutex, speaking, quiet);
 
-        const auto deadline = std::chrono::steady_clock::now() + GAME_THREAD_TIMEOUT;
-        const auto presented = std::make_shared<std::atomic<bool>>(false);
-        const auto cue = Text::limit(narrator.name, 60) + ": " + Text::limit(argLine.text, 160);
-        const auto epoch = argLine.originEpoch;
-        if (!runOnGameThread([presented, cue, deadline, epoch, generation, qualifies = narrator.current]() {
-            if (!ActorCondition::onMainThread() || std::chrono::steady_clock::now() >= deadline ||
-                !isCurrent(epoch) || get().stopGeneration.load() != generation || !qualifies()) {
-                return;
+        // A quick server reply can arrive before the accepted chat submission releases focus.
+        const auto cueDeadline = std::chrono::steady_clock::now() + GAME_THREAD_TIMEOUT;
+        std::uint64_t cue = 0;
+        while (cue == 0 && current() && std::chrono::steady_clock::now() < cueDeadline) {
+            cue = ChatView::offerNarratorCue(argLine.originEpoch, narrator.admission, cueDeadline);
+            if (cue == 0) {
+                std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
             }
-            auto* ui = RE::UI::GetSingleton();
-            const auto* main = RE::Main::GetSingleton();
-            if (!ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::Console::MENU_NAME) || (main && !main->gameActive)) {
-                return;
+        }
+        const auto waitForCue = [&](ChatView::CueState argWaiting) {
+            auto state = ChatView::narratorCueState(cue);
+            while (state == argWaiting && current()) {
+                std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+                state = ChatView::narratorCueState(cue);
             }
-            RE::DebugNotification(cue.c_str(), nullptr, false);
-            *presented = true;
-        }) || !*presented || !current()) {
+            return state;
+        };
+        if (waitForCue(ChatView::CueState::Offered) != ChatView::CueState::Ready || !current() ||
+            !ChatView::showNarratorCue(cue, Text::limit(narrator.name, 60) + ": " + Text::limit(argLine.text, 160)) ||
+            waitForCue(ChatView::CueState::Pending) != ChatView::CueState::Rendered || !current()) {
+            ChatView::clearNarratorCue(cue);
+            spdlog::info("narrator_playback_skipped reason=cue_unavailable_or_stale");
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+        spdlog::info("narrator_cue_rendered cue={}", cue);
 
         const auto& audio = Config::get().audio;
         const auto volume = audio.volume / 100.0f * (audio.headVoiceVolume / 100.0f);
@@ -291,14 +304,18 @@ namespace chim {
             // Feature cancellation clears the witness first, then takes this same speaker lock
             // before stopping an obsolete line. A stopped line cannot be admitted afterward.
             std::lock_guard lock(mutex);
-            if (microphoneHolder == 0 && current()) {
-                player.setPlacement(AudioPlacement{});
-                player.setPaused(false);
-                line = player.play(narrator.audio, volume, true);
-                activeNarrator = std::move(witness);
+            if (microphoneHolder == 0 && current() && (!argLine.microphoneEpoch || *argLine.microphoneEpoch == currentMicrophoneEpoch.load())) {
+                ChatView::admitNarratorOutput(cue, [&]() {
+                    player.setPlacement(AudioPlacement{});
+                    player.setPaused(false);
+                    line = player.play(narrator.audio, volume, true);
+                    activeNarrator = std::move(witness);
+                });
             }
         }
         if (line == 0) {
+            ChatView::clearNarratorCue(cue);
+            spdlog::info("narrator_playback_skipped reason=output_admission");
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -306,6 +323,7 @@ namespace chim {
         const auto timeout = std::chrono::steady_clock::now() +
             std::chrono::duration<double>(narrator.audio->durationSeconds() + 2.0);
         bool delivered = false;
+        bool outputStopped = false;
         while (current() && std::chrono::steady_clock::now() < timeout) {
             if (player.outputCompletedId() == line) {
                 delivered = true;
@@ -313,17 +331,29 @@ namespace chim {
             }
             // The backend clears playing before publishing qualified output for a drained buffer.
             if (player.appliedId() >= line && player.playingId() != line && player.completedId() != line) {
+                outputStopped = true;
                 break;
             }
             std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
         }
+        bool stillCurrent;
         {
             std::lock_guard lock(mutex);
-            delivered = delivered && current();
+            stillCurrent = current();
+            delivered = delivered && stillCurrent;
             if (!delivered) {
                 player.stop();
             }
             activeNarrator = nullptr;
+        }
+        ChatView::clearNarratorCue(cue);
+        if (delivered) {
+            spdlog::info("narrator_output_completed cue={} line={}", cue, line);
+        } else if (stillCurrent) {
+            const char* reason = outputStopped ? "output_stopped" : "output_timeout";
+            spdlog::warn("narrator_playback_incomplete reason={} line={}", reason, line);
+        } else {
+            spdlog::info("narrator_playback_incomplete reason=stale line={}", line);
         }
         report(argLine, delivered ? SpeechOutcome::OUTPUT_COMPLETED : SpeechOutcome::INTERRUPTED);
     }

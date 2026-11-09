@@ -4,6 +4,8 @@
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
 
+#include <nlohmann/json.hpp>
+
 #include <array>
 #include <limits>
 #include <memory>
@@ -16,6 +18,9 @@ namespace chim {
             std::string token;
             std::string narratorId;
             std::string definitionId;
+            std::string name;
+            nlohmann::json narrators;
+            nlohmann::json history;
         };
 
         struct Operation {
@@ -29,18 +34,51 @@ namespace chim {
         static constexpr std::uint32_t RECORD_VERSION = 1;
 
         // Freeze the full binding and parent before starting external work.
-        static std::optional<Operation> begin(const LoadSession& argSession) {
+        static std::optional<Operation> begin(const LoadSession& argSession, bool argExclusive = false,
+            std::optional<std::string_view> argExpectedParent = {}, std::string_view argExpectedTarget = {}) {
             std::lock_guard lock(mutex);
-            if (!session || *session != argSession || recordState == State::Invalid || !advance()) {
+            if (!session || *session != argSession || recordState == State::Invalid || exclusive ||
+                (argExpectedParent && *argExpectedParent != token)) {
                 return std::nullopt;
             }
+            if (!argExpectedTarget.empty()) {
+                const auto separator = argExpectedTarget.find('/');
+                if (!manifest || separator == std::string_view::npos ||
+                    argExpectedTarget.substr(0, separator) != manifest->narratorId ||
+                    argExpectedTarget.substr(separator + 1) != manifest->definitionId) {
+                    return std::nullopt;
+                }
+            }
+            if (!advance()) {
+                return std::nullopt;
+            }
+            exclusive = argExclusive;
             return Operation{*session, generation, token, manifest};
+        }
+
+        static std::shared_ptr<const Manifest> view(const LoadSession& argSession) {
+            std::lock_guard lock(mutex);
+            return session && *session == argSession ? manifest : nullptr;
+        }
+
+        static bool current(const Operation& argOperation) {
+            std::lock_guard lock(mutex);
+            return matches(argOperation);
+        }
+
+        static void abandon(const Operation& argOperation) {
+            std::lock_guard lock(mutex);
+            if (matches(argOperation)) {
+                exclusive = false;
+                advance();
+            }
         }
 
         // Call before stopping external work. An old load cannot cancel the current load.
         static void cancel(const LoadSession& argSession) {
             std::lock_guard lock(mutex);
             if (session && *session == argSession) {
+                exclusive = false;
                 advance();
             }
         }
@@ -53,6 +91,7 @@ namespace chim {
                 return false;
             }
             manifest = std::move(resolved);
+            exclusive = false;
             return true;
         }
 
@@ -62,13 +101,15 @@ namespace chim {
                 return false;
             }
             auto child = std::make_shared<const Manifest>(std::move(argChild));
+            std::shared_ptr<const Manifest> previous;
             std::lock_guard lock(mutex);
             if (!matches(argOperation) || (recordState == State::Present && !manifest)) {
                 return false;
             }
             token = child->token;
-            manifest = std::move(child);
+            previous = std::exchange(manifest, std::move(child));
             recordState = State::Present;
+            exclusive = false;
             return true;
         }
 
@@ -101,9 +142,10 @@ namespace chim {
         }
 
         static void reset() {
+            std::shared_ptr<const Manifest> previous;
             std::lock_guard lock(mutex);
             session.reset();
-            manifest.reset();
+            previous = std::move(manifest);
             token.clear();
             recordState = State::Missing;
         }
@@ -120,6 +162,7 @@ namespace chim {
             }
             session = argSession;
             generation = 0;
+            exclusive = false;
         }
 
         // Take exactly one owned copy before writing any co-save record.
@@ -146,6 +189,7 @@ namespace chim {
         static void read(SKSE::SerializationInterface& argInterface, std::uint32_t argVersion, std::uint32_t argLength) {
             std::array<char, 36> bytes{};
             const std::string_view loaded(bytes.data(), bytes.size());
+            std::shared_ptr<const Manifest> previous;
             const bool valid = argVersion == RECORD_VERSION && argLength == bytes.size() &&
                 argInterface.ReadRecordData(bytes.data(), argLength) == argLength && Uuid::isValid(loaded);
             {
@@ -155,7 +199,7 @@ namespace chim {
                     recordState = State::Present;
                     return;
                 }
-                manifest.reset();
+                previous = std::move(manifest);
                 token.clear();
                 recordState = State::Invalid;
             }
@@ -166,6 +210,7 @@ namespace chim {
         static inline bool serializationAvailable = false;
         static inline std::optional<LoadSession> session;
         static inline std::uint64_t generation = 0;
+        static inline bool exclusive = false;
         static inline std::string token;
         static inline std::shared_ptr<const Manifest> manifest;
         static inline State recordState = State::Missing;

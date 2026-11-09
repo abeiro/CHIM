@@ -26,6 +26,7 @@ namespace chim {
     struct NarratorPresentation {
         std::string name;
         std::shared_ptr<const WavData> audio;
+        std::uint64_t admission;
         std::function<bool()> current;
     };
 
@@ -113,7 +114,7 @@ namespace chim {
         // up to argTimeout. Blocks, so call it from a worker thread: the speaker's own worker waits on
         // game-thread tasks. Returns false, with the hold released, when the voice did not stop in
         // time. A hold by a newer take replaces an older one.
-        bool holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout);
+        bool holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout, const std::function<bool()>& argCurrent = {});
 
         // Ends the hold of argTakeId (any thread). Ignored when another take holds it now.
         void releaseMicrophone(std::uint64_t argTakeId);
