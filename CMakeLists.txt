@@ -135,6 +135,7 @@ add_commonlibsse_plugin(
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
+		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/ViewSupport.h

@@ -158,6 +158,23 @@ namespace chim {
         sendAction(argActor, "transform", std::format("{} transforms into a {}.", nameOf(argActor), raceName), {{"race", raceName}});
     }
 
+    void ActionEvents::onItemPickedUp(RE::FormID argItemId, std::int32_t argCount) {
+        // An item without a name is nothing the NPCs could mention. The short repeat window only
+        // stops a mod that picks up many copies at once from flooding the context.
+        auto*       player = RE::PlayerCharacter::GetSingleton();
+        const auto* item = RE::TESForm::LookupByID(argItemId);
+        const auto  itemName = item ? Text::from(item->GetName()) : std::string();
+        if (!player || itemName.empty()) {
+            spdlog::info("item_pickup_ignored reason=no_name base={:08X}", argItemId);
+            return;
+        }
+        if (isRepeat(player, "pick_up_item:" + itemName, PICK_UP_REPEAT)) {
+            return;
+        }
+        const auto description = argCount > 1 ? std::format("The player picks up {} x{}.", itemName, argCount) : std::format("The player picks up {}.", itemName);
+        sendAction(player, "pick_up_item", description, {{"item_name", itemName}, {"item_rid", ReferenceResolver::toRid(argItemId)}, {"count", argCount}});
+    }
+
     bool ActionEvents::isTracked(RE::Actor* argActor) {
         // The player always; NPCs when the plugin manages their kind and they are near the player.
         auto* player = RE::PlayerCharacter::GetSingleton();

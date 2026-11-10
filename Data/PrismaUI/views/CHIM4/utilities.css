@@ -29,13 +29,14 @@ body {
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
-/* The frame image is 779 x 491; the panel keeps that shape. */
+/* The frame image is 779 x 491; it stretches to the taller panel that holds several tools. */
 .tools {
     display: flex;
     flex-direction: column;
     width: 780px;
-    height: 492px;
+    height: 640px;
     max-width: 94vw;
+    max-height: 94vh;
     padding: 34px 56px 40px;
     background: url('images/frame.png') no-repeat center / 100% 100%;
     filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.75));
@@ -98,12 +99,22 @@ body {
     outline: none;
 }
 
+/* The tools scroll under the header when the window is too short for all of them. */
+.tools-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
 .tool {
     display: flex;
-    flex: 1;
     flex-direction: column;
-    min-height: 0;
     padding: 14px 10px 0;
+}
+
+.tool + .tool {
+    margin-top: 12px;
+    border-top: 1px solid rgba(217, 199, 156, 0.25);
 }
 
 .tool-title {
@@ -141,8 +152,8 @@ body {
 }
 
 .tool-status {
-    flex: 1;
-    margin: 4px 0 0;
+    min-height: 1.4em;
+    margin: 4px 0 8px;
     font-size: 14px;
     font-style: italic;
     color: #c8b993;

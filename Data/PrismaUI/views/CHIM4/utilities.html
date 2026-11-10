@@ -17,21 +17,39 @@
             <p class="tools-subtitle">Utilities</p>
             <button type="button" id="tools-close" class="tools-close" aria-label="Close utilities" title="Close (Esc)">&times;</button>
         </header>
-        <section class="tool" aria-labelledby="voices-title">
-            <h2 id="voices-title" class="tool-title">Game voices</h2>
-            <p class="tool-text">
-                Sends one sample of every voice type in your load order to the CHIM server, so voices
-                cloned from a sample (PocketTTS) sound like the game's own. Run it once, and again
-                after adding voice mods. The game keeps running while samples are sent.
-            </p>
-            <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
-            <p id="voices-counts" class="tool-counts"></p>
-            <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
-            <div class="tool-actions">
-                <button type="button" id="voices-stop" class="tool-button tool-button-quiet" disabled>Stop</button>
-                <button type="button" id="voices-export" class="tool-button">Export game voices</button>
-            </div>
-        </section>
+        <div class="tools-body">
+            <section class="tool" aria-labelledby="voices-title">
+                <h2 id="voices-title" class="tool-title">Game voices</h2>
+                <p class="tool-text">
+                    Sends one sample of every voice type in your load order to the CHIM server, so voices
+                    cloned from a sample (PocketTTS) sound like the game's own. Run it once, and again
+                    after adding voice mods. The game keeps running while samples are sent.
+                </p>
+                <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
+                <p id="voices-counts" class="tool-counts"></p>
+                <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                <div class="tool-actions">
+                    <button type="button" id="voices-stop" class="tool-button tool-button-quiet" disabled>Stop</button>
+                    <button type="button" id="voices-export" class="tool-button">Export game voices</button>
+                </div>
+            </section>
+            <section class="tool" aria-labelledby="locations-title">
+                <h2 id="locations-title" class="tool-title">Locations</h2>
+                <p class="tool-text">
+                    Sends every location of your load order (cities, dungeons, houses and the places inside
+                    them) to the CHIM server, with the markers that place them on the map. NPCs then know
+                    where they are. Run it once, and again after adding mods with new places. The game keeps
+                    running while locations are sent.
+                </p>
+                <div class="tool-progress" aria-hidden="true"><div id="locations-bar" class="tool-progress-bar"></div></div>
+                <p id="locations-counts" class="tool-counts"></p>
+                <p id="locations-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                <div class="tool-actions">
+                    <button type="button" id="locations-stop" class="tool-button tool-button-quiet" disabled>Stop</button>
+                    <button type="button" id="locations-export" class="tool-button">Send locations</button>
+                </div>
+            </section>
+        </div>
     </main>
     <script src="utilities.js"></script>
 </body>

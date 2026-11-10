@@ -1,6 +1,6 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
 // context events: weapons, shouts, deaths, combat, bleedout, sleep and wait, spells, furniture,
-// locks, fast travel and transformations (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
+// locks, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier.
 
 #pragma once
@@ -19,6 +19,7 @@ namespace chim {
         static constexpr auto COMBAT_REPEAT = std::chrono::seconds(10);
         static constexpr auto SPELL_REPEAT = std::chrono::seconds(10);
         static constexpr auto FURNITURE_REPEAT = std::chrono::seconds(30);
+        static constexpr auto PICK_UP_REPEAT = std::chrono::seconds(2);
         // A lock that changes this close to the player is taken as opened by the player.
         static constexpr float LOCK_REACH = 300.0f;
 
@@ -57,6 +58,9 @@ namespace chim {
 
         // argActor changed race (werewolf, vampire lord and back).
         static void onRaceSwitched(RE::Actor* argActor);
+
+        // The player picked up argCount of the item argItemId from the world.
+        static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount);
 
     private:
         // True for the player and for NPCs the plugin manages within [Context] ListenDistance of the
