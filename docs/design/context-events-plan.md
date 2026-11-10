@@ -15,8 +15,9 @@ a server change except group 3.
 managed-kind NPCs alive, loaded and within `[Context] ListenDistance` of the player
 (`ContextEvents::witnesses()`), so NPCs that saw an action have it in their context, not only the party.
 The scan is reused for one second within a load, because a fight sends several events a second. The
-dialogue request's `actors.nearby` adds, with player input only, the other loaded actors in that distance
-(creatures, unmanaged kinds, the dead) with `dead`, `hostile` and `in_combat`, so a line can name them.
+dialogue request's `actors.nearby` adds, with player input only, the other loaded actors within
+`[Context] NearbyDistance` (default 8192; creatures, unmanaged kinds, the dead, managed NPCs out of
+listening range) with `dead`, `hostile` and `in_combat`, so a line can name them.
 
 ## Already sent
 
