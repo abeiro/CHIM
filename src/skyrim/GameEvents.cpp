@@ -41,6 +41,8 @@ namespace chim {
                 }
                 PushToTalk::get().onInputPoll();
                 DialogueRequests::pollCompanionComment(*argPlayer);
+                DialogueRequests::pollJournalFollower(*argPlayer);
+                RpcDispatcher::get().pollBoundGameCall();
             }
         }
 

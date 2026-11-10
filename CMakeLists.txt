@@ -107,6 +107,7 @@ add_commonlibsse_plugin(
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
     src/skyrim/ActorSkills.cpp src/skyrim/ActorSkills.h
+    src/skyrim/QuestJournal.cpp src/skyrim/QuestJournal.h
 	src/skyrim/ActorEffects.cpp src/skyrim/ActorEffects.h
 	src/skyrim/ActorFactions.cpp src/skyrim/ActorFactions.h
 	src/skyrim/GuardBounty.cpp src/skyrim/GuardBounty.h

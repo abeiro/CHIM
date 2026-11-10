@@ -404,12 +404,16 @@ namespace chim {
         }
         const auto stoppedByInput = [&]() {
             return stopGeneration.load() != argGeneration || (argLine.requireAudio && readingEpoch.load() != readingOrigin) ||
-                (argLine.commentCurrent && !argLine.commentCurrent());
+                (argLine.commentCurrent && !argLine.commentCurrent()) || (argLine.journalCurrent && !argLine.journalCurrent());
         };
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
         if ((argLine.requireAudio || argLine.rechatChild || argLine.commentCurrent) && !wav) {
             spdlog::info("speech_line_skipped reason=audio_required utterance_id={}", argLine.utteranceId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+        if (argLine.journalActorsCurrent && !argLine.journalActorsCurrent()) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -508,6 +512,9 @@ namespace chim {
         aborted = aborted || stoppedByInput() || (argLine.rechatChild && !argLine.rechatActorsCurrent());
         if (!aborted && argLine.commentActorsCurrent) {
             aborted = !argLine.commentActorsCurrent();
+        }
+        if (!aborted && argLine.journalActorsCurrent) {
+            aborted = !argLine.journalActorsCurrent();
         }
         const bool trackRelationship = argLine.relationshipOutputCompleted && !argLine.requireAudio && !trackPresentation &&
             argLine.speakerId != SpeechLine::PLAYER_ID && argLine.speakerId != SpeechLine::NARRATOR_ID;
@@ -739,7 +746,7 @@ namespace chim {
     bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched, bool argCommentAudible) {
         // Subtitle and expression; the actor must be loaded and alive to speak, and the line must
         // still belong to the game being played when this task runs.
-        if (!isCurrent(argLine.originEpoch)) {
+        if (!isCurrent(argLine.originEpoch) || (argLine.journalCurrent && !argLine.journalCurrent())) {
             return false;
         }
         auto* actor = speakerActor(argLine.speakerId);
