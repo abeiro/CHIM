@@ -64,8 +64,7 @@ and the player, like the weapon events.
 | `died`, `killed` | `death`, `playerdied` | `TESDeathEvent` | victim `target`, killer `actor`; `description` "X has killed Y" | Only `dead == false` (moment of death), as before. |
 | `combat_start`, `combat_end` | `combatend` | `TESCombatEvent` | actor + target (`combatTarget`) | Old code only sent the end; start is useful for "who attacked whom". Throttle per actor. |
 | `bleedout` | `bleedout` | `TESEnterBleedoutEvent` | actor | |
-| `sleep_start`, `wake_up` | `goodnight`, `goodmorning` | `TESSleepStartEvent` / `TESSleepStopEvent` | player; payload `hours` | |
-| `wait_start`, `wait_stop` | `waitstart`, `waitstop` | `TESWaitStartEvent` / `TESWaitStopEvent` | player | |
+| `sleep_start` | `goodnight` | `TESSleepStartEvent` | player | Waking up is the `time.skip` below. |
 | `cast_spell` | `npcspellcast` | `TESSpellCastEvent` | caster `actor`; payload `spell`, `spell_rid` | Throttle: combat mages cast every second. |
 | `shout` | `shout` | SKSE `ActionEvent` `kVoiceFire` (already listened) | actor; payload `shout` | One more case in the existing sink. |
 | `use_furniture`, `leave_furniture` | (furniture) | `TESFurnitureEvent` | actor; payload `furniture` name, `kind` (chair, bed, workbench...) | The contract's own example action. |
@@ -73,6 +72,18 @@ and the player, like the weapon events.
 | `read_book` | `book` | Book menu opening (`MenuOpenCloseEvent`) | player; payload `title`, `book_rid`, `read_from` (`world` or `inventory`) | Sent as `POST /api/v1/books/read` with the text (features/books/BookReads); the server stores the book and records this event itself. |
 | `fast_travel` | (none) | `TESFastTravelEndEvent` | player; payload `hours` | The `location` event that follows says where. |
 | `transform` | `switchrace` | `TESSwitchRaceCompleteEvent` | actor; payload `race` | Werewolf, vampire lord. |
+
+### Time skips (`time.skip`)
+
+Waiting and sleeping make game time jump, so the plugin sends a `time.skip` event (its own event type,
+not a `player.action`) when the wait or the sleep ends: `TESWaitStartEvent` / `TESSleepStartEvent` mark
+the game time (`Calendar::GetCurrentGameTime`) and the load, and `TESWaitStopEvent` /
+`TESSleepStopEvent` send the difference. Payload: `cause` (`wait` or `sleep`), `hours` (game hours, two
+decimals) and `interrupted`; the player is the `actor`. No text is sent: the server writes it from the
+hours ("Player waited for 5 hours.", "Player slept for 2.5 hours until woken up."), and shows it to every
+NPC, not only the party, because time passes for everyone. A stop whose start was not seen in the same
+load, or one under a game minute, is dropped and logged. A wait seen while the player sleeps is left to
+the sleep. Fast travel stays a `player.action` with `hours`.
 
 ## Group 2: easy in the plugin, needs a filter decision
 
