@@ -1,13 +1,15 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
-// context events: weapons, shouts, deaths, combat, bleedout, sleep and wait, spells, furniture,
+// context events: weapons, shouts, deaths, combat, bleedout, going to sleep, spells, furniture,
 // locks, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
-// action carries a plain-words description next to its identifier.
+// action carries a plain-words description next to its identifier. The game time the player skips
+// by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
 
 #pragma once
 
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 
@@ -38,10 +40,15 @@ namespace chim {
         // argActor fell to the ground, nearly unconscious.
         static void onBleedout(RE::Actor* argActor);
 
-        // The player went to sleep (argStarted) or woke up; argInterrupted when woken early.
+        // Shortest skip worth reporting, in game hours: a wait closed before any time passed is none.
+        static constexpr double MIN_SKIP_HOURS = 1.0 / 60.0;
+
+        // The player went to sleep (argStarted) or woke up; argInterrupted when woken early. Going to
+        // sleep is a player.action; waking up sends the hours slept as a time.skip.
         static void onSleep(bool argStarted, bool argInterrupted);
 
-        // The player started (argStarted) or stopped waiting; argInterrupted when stopped early.
+        // The player started (argStarted) or stopped waiting; argInterrupted when stopped early. The
+        // start only marks the game time; the stop sends the hours waited as a time.skip.
         static void onWait(bool argStarted, bool argInterrupted);
 
         // argCaster cast the spell argSpellId.
@@ -63,6 +70,20 @@ namespace chim {
         static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount);
 
     private:
+        // Game time and load when a wait or a sleep began, so its end can tell how long it lasted.
+        struct SkipStart {
+            bool          active = false;
+            double        gameDays = 0.0;
+            std::uint64_t epoch = 0;
+        };
+
+        // Marks argStart with the current game time and load.
+        static void beginSkip(SkipStart& argStart);
+
+        // Sends a time.skip for argCause ("wait" or "sleep") from argStart to now and clears argStart.
+        // Nothing is sent when the start was not seen in this load, or when almost no time passed.
+        static void endSkip(SkipStart& argStart, const char* argCause, bool argInterrupted);
+
         // True for the player and for NPCs the plugin manages within [Context] ListenDistance of the
         // player: actions of NPCs the player cannot see are not worth the server's context.
         static bool isTracked(RE::Actor* argActor);
@@ -77,6 +98,10 @@ namespace chim {
         // actor and argTarget (optional) as target. argDetails gets the action and description added.
         static void sendAction(RE::Actor* argActor, const std::string& argAction, const std::string& argDescription,
             nlohmann::json argDetails = nlohmann::json::object(), RE::Actor* argTarget = nullptr);
+
+        // The wait and the sleep in progress. Only the game thread uses them.
+        static inline SkipStart waitStart;
+        static inline SkipStart sleepStart;
 
         // Last time each actor + action was sent, for isRepeat. Only the game thread uses it.
         static inline std::unordered_map<std::string, std::chrono::steady_clock::time_point> lastSent;

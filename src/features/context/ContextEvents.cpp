@@ -356,6 +356,38 @@ namespace chim {
         return members;
     }
 
+    const std::vector<std::string>& ContextEvents::witnesses() {
+        // A new load or an old scan reads the list again. The distance is checked before the kind,
+        // because the kind compares keyword and race strings.
+        const auto now = std::chrono::steady_clock::now();
+        const auto epoch = LoadEpoch::ready();
+        if (epoch == witnessesEpoch && now - witnessesScannedAt < WITNESS_SCAN_TTL) {
+            return scannedWitnesses;
+        }
+        scannedWitnesses.clear();
+        witnessesEpoch = epoch;
+        witnessesScannedAt = now;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        if (!player || !processLists) {
+            return scannedWitnesses;
+        }
+        const auto origin = player->GetPosition();
+        const auto radius = Config::get().listenDistance;
+        for (auto& handle : processLists->highActorHandles) {
+            if (scannedWitnesses.size() >= WITNESS_LIMIT) {
+                break;
+            }
+            const auto actor = handle.get();
+            if (!actor || actor->IsPlayerRef() || actor->IsDead() || !actor->Is3DLoaded() || origin.GetDistance(actor->GetPosition()) > radius ||
+                !NpcRegistration::isAllowedKind(actor.get())) {
+                continue;
+            }
+            scannedWitnesses.push_back(ReferenceResolver::toRid(actor->GetFormID()));
+        }
+        return scannedWitnesses;
+    }
+
     void ContextEvents::onRecorded(const ApiResponse& argResponse) {
         // The event is stored even when some actors are unknown; registering them afterwards lets
         // the server link them on its own. Actor lookups must run on the game thread.

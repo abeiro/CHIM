@@ -55,6 +55,8 @@ namespace chim {
         static constexpr auto SERVER_MISMATCH_NOTICE = "The server does not match this client version. Update the client and server together.";
         // listener_inventory limits, the same ones the server checks: at most this many items, names of
         // at most this many UTF-8 bytes, and this many bytes of compact JSON for the whole snapshot.
+        // Most entries in actors.nearby; a town keeps the request small.
+        static constexpr std::size_t MAX_NEARBY_ACTORS = 32;
         static constexpr std::size_t INVENTORY_ITEM_LIMIT = 64;
         static constexpr std::size_t INVENTORY_NAME_BYTES = 160;
         static constexpr std::size_t INVENTORY_JSON_BYTES = 16384;
@@ -127,6 +129,9 @@ namespace chim {
         static RE::Actor* nearestListener();
 
         // actors.present and actors.companions: managed-kind actors around the player with their distance.
+        // actors.nearby: the other loaded actors within [Context] NearbyDistance (creatures, unmanaged
+        // kinds, the dead, managed NPCs out of listening range), at most MAX_NEARBY_ACTORS, with name,
+        // distance and dead/hostile/in_combat flags; far is true beyond [Context] ListenDistance, out of earshot.
         static nlohmann::json actorsAround();
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes

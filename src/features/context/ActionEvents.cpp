@@ -3,13 +3,18 @@
 #include "features/context/ActionEvents.h"
 
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -86,23 +91,55 @@ namespace chim {
     }
 
     void ActionEvents::onSleep(bool argStarted, bool argInterrupted) {
-        // Only the player sleeps through this event.
-        auto* player = RE::PlayerCharacter::GetSingleton();
+        // Only the player sleeps through this event. Those around see the player go to bed; the time
+        // slept reaches every NPC when the player wakes up.
         if (argStarted) {
-            sendAction(player, "sleep_start", "The player goes to sleep.");
+            beginSkip(sleepStart);
+            sendAction(RE::PlayerCharacter::GetSingleton(), "sleep_start", "The player goes to sleep.");
         } else {
-            sendAction(player, "wake_up", argInterrupted ? "The player is woken up." : "The player wakes up.", {{"interrupted", argInterrupted}});
+            endSkip(sleepStart, "sleep", argInterrupted);
         }
     }
 
     void ActionEvents::onWait(bool argStarted, bool argInterrupted) {
-        // Waiting makes time pass quickly; NPCs may comment on it.
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (argStarted) {
-            sendAction(player, "wait_start", "The player sits down to wait while time passes.");
-        } else {
-            sendAction(player, "wait_stop", "The player stops waiting; time has passed.", {{"interrupted", argInterrupted}});
+        // Waiting is only worth reporting once it ends, with the time that passed. A wait seen while
+        // the player sleeps belongs to that sleep, which reports the time itself.
+        if (sleepStart.active) {
+            spdlog::info("time_skip_ignored cause=wait reason=sleeping");
+            return;
         }
+        if (argStarted) {
+            beginSkip(waitStart);
+        } else {
+            endSkip(waitStart, "wait", argInterrupted);
+        }
+    }
+
+    void ActionEvents::beginSkip(SkipStart& argStart) {
+        // The calendar counts days as a float; a later start replaces one whose end never came.
+        const auto* calendar = RE::Calendar::GetSingleton();
+        argStart = {calendar != nullptr, calendar ? static_cast<double>(calendar->GetCurrentGameTime()) : 0.0, LoadEpoch::ready()};
+    }
+
+    void ActionEvents::endSkip(SkipStart& argStart, const char* argCause, bool argInterrupted) {
+        // A start from an earlier load, or none at all, cannot measure this skip, so it is dropped
+        // rather than guessed. The event carries the game time of the end, the moment time jumped to.
+        const auto start = argStart;
+        argStart = {};
+        const auto* calendar = RE::Calendar::GetSingleton();
+        auto*       player = RE::PlayerCharacter::GetSingleton();
+        if (!start.active || !calendar || !player || !LoadEpoch::isReady(start.epoch)) {
+            spdlog::info("time_skip_dropped cause={} reason=no_start", argCause);
+            return;
+        }
+        const auto hours = (static_cast<double>(calendar->GetCurrentGameTime()) - start.gameDays) * 24.0;
+        if (hours < MIN_SKIP_HOURS) {
+            spdlog::info("time_skip_dropped cause={} reason=too_short hours={}", argCause, hours);
+            return;
+        }
+        // Two decimals are enough for the text the server writes ("2.5 hours", "40 minutes").
+        const auto rounded = std::round(hours * 100.0) / 100.0;
+        ContextEvents::send("time.skip", {{player, "actor"}}, {{"cause", argCause}, {"hours", rounded}, {"interrupted", argInterrupted}});
     }
 
     void ActionEvents::onSpellCast(RE::Actor* argCaster, RE::FormID argSpellId) {
@@ -227,10 +264,23 @@ namespace chim {
         argDetails["action"] = argAction;
         argDetails["description"] = argDescription;
         const auto eventType = argActor->IsPlayerRef() ? "player.action" : "npc.action";
-        if (argTarget) {
-            ContextEvents::send(eventType, {{argActor, "actor"}, {argTarget, "target"}}, std::move(argDetails));
-        } else {
-            ContextEvents::send(eventType, {{argActor, "actor"}}, std::move(argDetails));
+        // The actor and the target, then every managed NPC near the player as a witness (role
+        // present), so the NPCs that saw the action have it in their context, not only the party.
+        auto                     characters = nlohmann::json::array();
+        std::vector<std::string> listed;
+        const std::pair<RE::Actor*, const char*> roles[] = {{argActor, "actor"}, {argTarget, "target"}};
+        for (const auto& [actor, role] : roles) {
+            if (actor) {
+                listed.push_back(ReferenceResolver::toRid(actor->GetFormID()));
+                characters.push_back({{"rid", listed.back()}, {"role", role}});
+            }
         }
+        for (const auto& rid : ContextEvents::witnesses()) {
+            if (std::ranges::find(listed, rid) == listed.end()) {
+                characters.push_back({{"rid", rid}, {"role", "present"}});
+            }
+        }
+        ContextEvents::sendCaptured(eventType, std::move(characters), ContextEvents::party(), std::move(argDetails), LoadEpoch::ready(),
+            ContextEvents::currentGametm());
     }
 }
