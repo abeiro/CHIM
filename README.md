@@ -18,6 +18,7 @@ Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).
+- [Post-combat companion comments](docs/design/companion-comments.md).
 - Push-to-talk speech input: [docs/design/push-to-talk.md](docs/design/push-to-talk.md).
 - Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
 

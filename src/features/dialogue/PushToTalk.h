@@ -22,7 +22,7 @@
 
 namespace chim {
     // Single shared push-to-talk with one worker that records, uploads and hands back one take at a
-    // time. The worker publishes a transcript for the next engine-main-thread input poll.
+    // time. The worker publishes a transcript for the next guarded gameplay poll.
     class PushToTalk {
     public:
         static constexpr auto TRANSCRIBE_PATH = "/api/v1/speech/transcribe";
@@ -58,10 +58,13 @@ namespace chim {
         // (DialogueRequests::cancelRepliesForMicrophone) and starts a new take, replacing any older one.
         void onKeyDown();
 
+        // Records an ordinary press without reading engine state on the input thread.
+        void queueKeyDown();
+
         // The key came up: the take being recorded is finished and transcribed.
         void onKeyUp();
 
-        // Checks an active take and consumes at most one transcript during the engine input poll.
+        // Consumes a queued press and at most one transcript on the engine main thread.
         void onInputPoll();
 
         // A menu opened: ends the take when the menu pauses the game or is the dialogue, item or console menu.
@@ -80,6 +83,13 @@ namespace chim {
             DialogueTarget            target;
             std::optional<NarratorDialogue::Turn> narrator;
             std::chrono::milliseconds maxLength{0};
+        };
+
+        struct QueuedPress {
+            std::uint64_t edge;
+            std::uint64_t generation;
+            std::uint64_t epoch;
+            std::chrono::steady_clock::time_point expires;
         };
 
         struct Transcript {
@@ -108,7 +118,9 @@ namespace chim {
         void notify(const Take& argTake, const std::string& argText);
 
         // Optionally retire only the narrator take from one admission, or reserve a narrator press.
-        std::uint64_t cancelTake(const char* argReason, std::uint64_t argAdmission, bool argReserveNarrator);
+        std::uint64_t cancelTake(const char* argReason, std::uint64_t argAdmission, bool argReserveNarrator,
+            const QueuedPress* argPress = nullptr);
+        void startOrdinaryTake(const QueuedPress* argPress);
         bool takeCurrent(const Take& argTake) const;
 
         // Game thread: true when a line cannot be started now (pausing, dialogue, item or console menu, or the chat).
@@ -120,6 +132,8 @@ namespace chim {
         std::mutex              mutex;
         std::condition_variable wakeUp;
         // Under mutex: pending work, completion, the held key's take, and the upload stop source.
+        std::optional<QueuedPress> queuedPress;
+        std::uint64_t           keyEdge = 0;
         std::optional<Take>     pending;
         std::optional<Transcript> transcript;
         std::string             notice;

@@ -18,6 +18,9 @@ namespace chim {
 
         // Resolves the exact co-save token after the ordinary save synchronization is queued.
         static void onLoad(const LoadSession& argSession);
+        // Any thread: a narrator reply is still being generated.
+        static bool hasPendingReply();
+
         static void onMessageAvailable(const nlohmann::json& argFrame);
         static void cancel(const LoadSession& argSession);
 

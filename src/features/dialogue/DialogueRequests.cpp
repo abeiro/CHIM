@@ -147,6 +147,7 @@ namespace chim {
     }
 
     bool DialogueRequests::sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
+        invalidateCompanionComment();
         // A typed line goes to whoever would answer right now, in the session it was typed for. The
         // chat keeps the player's text unless this returns true.
         DialogueResults::resetRechat(true);
@@ -221,6 +222,7 @@ namespace chim {
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
         const LoadSession& argSession, std::uint64_t argVoiceTakeId) {
         const auto observationTicket = invalidateObservation();
+        invalidateCompanionComment();
         // The request is queued after the npc.add for the listener, so the server knows them both.
         // argSession is the session the caller checked; it is not read again here. The world fields
         // are sampled now, on the game thread, within that session.
@@ -606,10 +608,10 @@ namespace chim {
     }
 
     void DialogueRequests::cancelReplies() {
+        invalidateCompanionComment();
         invalidateObservation();
-        // Local playback stops at once; the server cancels the requests still being prepared, so their
-        // replies never arrive. Without a request id or chain every pending player request is dropped.
-        DialogueResults::resetRechat();
+        // Hold replies before stopping playback so an in-flight fetch cannot bring back the old turn.
+        const auto ticket = DialogueResults::holdOlderReplies();
         SpeakerManager::get().stopAll();
         ChatView::setStatus({});
         tellPlayer("Reply cancelled.");
@@ -617,10 +619,11 @@ namespace chim {
         if (originEpoch == 0) {
             return;
         }
-        postCancel("player_cancel", DialogueResults::olderRepliesTicket(), originEpoch);
+        postCancel("player_cancel", ticket, originEpoch);
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
+        invalidateCompanionComment();
         invalidateObservation();
         // Until a session is ready no line of this game was sent, so there is no reply to cancel.
         ChatView::setStatus({});

@@ -1,3 +1,4 @@
+#include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorDialogue.h"
 
 #include "audio/WavData.h"
@@ -27,6 +28,7 @@ namespace chim {
             Operation operation;
             std::string id;
             std::uint64_t admission;
+            bool fetching = false;
         };
 
         std::mutex pendingMutex;
@@ -292,6 +294,12 @@ namespace chim {
         }
     }
 
+    // Uses the existing pending reply; no new narrator state.
+    bool NarratorDialogue::hasPendingReply() {
+        std::lock_guard lock(pendingMutex);
+        return pending && NarratorCheckpoint::current(pending->operation);
+    }
+
     void NarratorDialogue::onMessageAvailable(const Json& argFrame) {
         if (field(argFrame, "message_type") != "narrator" || !argFrame.contains("message_id") ||
             !argFrame["message_id"].is_number_integer()) {
@@ -313,23 +321,27 @@ namespace chim {
             std::optional<PendingReply> reply;
             {
                 std::lock_guard lock(pendingMutex);
-                if (!pending || pending->operation.session.localEpoch != epoch ||
+                if (!pending || pending->fetching || pending->operation.session.localEpoch != epoch ||
                     field(notice, "session_id") != pending->operation.session.sessionId ||
                     field(notice, "playthrough_id") != pending->operation.session.playthroughId ||
                     field(notice, "operation_id") != pending->id || !NarratorCheckpoint::current(pending->operation)) {
                     return;
                 }
-                reply = std::move(pending);
-                pending.reset();
+                pending->fetching = true;
+                reply = *pending;
             }
             if (field(notice, "outcome") != "ready") {
+                discardReply(reply->operation, reply->id);
                 setStatus(reply->operation, "The narrator could not prepare a reply.");
                 return;
             }
             const auto body = request(reply->operation, "reply", reply->id);
-            ApiClient::get().post(PATH, body, [reply = *reply](const ApiResponse& argResult) {
-                present(reply, argResult);
-            }, epoch);
+            if (!ApiClient::get().post(PATH, body, [reply = *reply](const ApiResponse& argResult) {
+                    present(reply, argResult);
+                    discardReply(reply.operation, reply.id);
+                }, epoch)) {
+                discardReply(reply->operation, reply->id);
+            }
         }, epoch);
     }
 
@@ -417,6 +429,7 @@ namespace chim {
 
     // Voice deliberately omits scene. Input applies under the original admission before generating.
     bool NarratorDialogue::sendInput(Turn argTurn, std::string argText, VoiceCommit argCommit) {
+        DialogueRequests::invalidateCompanionComment();
         const bool voice = static_cast<bool>(argCommit);
         auto& operation = argTurn.checkpoint;
         if (!operation.applied || argText.empty() || !NarratorCheckpoint::current(operation) ||
@@ -469,6 +482,7 @@ namespace chim {
     }
 
     bool NarratorDialogue::requestCommentary(Turn argTurn) {
+        DialogueRequests::invalidateCompanionComment();
         auto scene = currentScene();
         return !scene.is_null() && generate(std::move(argTurn.checkpoint), std::move(scene), argTurn.admission, true);
     }

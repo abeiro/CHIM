@@ -32,6 +32,41 @@ namespace chim {
         // The player's FormID, for the events that report only plain FormIDs.
         constexpr RE::FormID PLAYER_FORM_ID = 0x14;
 
+        using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
+        std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
+
+        void pollVoiceAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
+            originalPlayerUpdate.load()(argPlayer, argDelta);
+            if (LoadEpoch::ready() && ActorCondition::onMainThread() && argPlayer == RE::PlayerCharacter::GetSingleton()) {
+                static bool logged = false;
+                if (!logged) {
+                    logged = true;
+                    spdlog::info("push_to_talk_update_actor_thread_ready");
+                }
+                PushToTalk::get().onInputPoll();
+                DialogueRequests::pollCompanionComment(*argPlayer);
+            }
+        }
+
+        // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
+        // belong to another plugin, in which case the existing guarded input path remains.
+        void installVoiceUpdate() {
+            if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
+                return;
+            }
+            REL::Relocation<std::uintptr_t> table{RE::VTABLE_PlayerCharacter[0]};
+            constexpr std::size_t updateSlot = 0xAD;  // Actor::Update(float)
+            const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
+            const auto expected = REL::Module::get().base() + 0x732660;
+            if (slots[updateSlot] != expected) {
+                spdlog::warn("push_to_talk_update_refused reason=slot_mismatch");
+                return;
+            }
+            originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(expected);
+            table.write_vfunc(updateSlot, &pollVoiceAfterPlayerUpdate);
+            spdlog::info("push_to_talk_update_installed");
+        }
+
         // An empty batch may still service pending dialogue work. Process keys first so a
         // new press can invalidate an earlier exchange.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
@@ -66,6 +101,14 @@ namespace chim {
                             spdlog::info("push_to_talk_input_receipt key={} outcome=narrator_{}", talkKey, down ? "down" : "up");
                             continue;
                         }
+                        if (originalPlayerUpdate.load()) {
+                            if (down) {
+                                ptt.queueKeyDown();
+                            } else if (up) {
+                                ptt.onKeyUp();
+                            }
+                            continue;
+                        }
                         if ((!down && !up) || !onActorThread()) {
                             if (down) {
                                 spdlog::info("push_to_talk_input_receipt key={} outcome=input_thread_refused", talkKey);
@@ -82,7 +125,9 @@ namespace chim {
                     }
                 }
                 if (!deferDelivery && onActorThread()) {
-                    ptt.onInputPoll();
+                    if (!originalPlayerUpdate.load()) {
+                        ptt.onInputPoll();
+                    }
                     DialogueResults::onInputPoll();
                 }
                 return RE::BSEventNotifyControl::kContinue;
@@ -122,6 +167,7 @@ namespace chim {
     }
 
     void GameEvents::onServerDisconnected(bool argWasOpen) {
+        DialogueRequests::invalidateCompanionComment();
         if (argWasOpen) {
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
@@ -172,7 +218,9 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
-                PushToTalk::get().start();
+                if (PushToTalk::get().start()) {
+                    installVoiceUpdate();
+                }
                 registerScriptEvents();
                 // A typed line, Cancel reply and opening the chat each end a push-to-talk take first, so
                 // its late transcript is never sent after them. Opening the chat then checks the server
@@ -217,6 +265,7 @@ namespace chim {
                 // Before anything else: readiness and the session end and a new local epoch starts, so
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
+                DialogueRequests::invalidateCompanionComment();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -229,6 +278,7 @@ namespace chim {
                 // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
+                DialogueRequests::invalidateCompanionComment();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();

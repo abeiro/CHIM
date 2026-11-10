@@ -38,7 +38,7 @@ cmake --build ..\build --config Release --target deploy
 This builds `chim.dll` if needed and fills `..\build\deploy` with the mod layout. The folder mirrors Skyrim's `Data` folder, as an MO2 mod does, so it has no `Data` folder of its own:
 
 ```
-CHIM.esp                    from the repository root or its Data folder
+CHIM.esp                    from plugin/ unless provided at the root or in Data/
 LICENSE                     from the repository root
 ...                         anything in the repository's Data folder
 SKSE/

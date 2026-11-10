@@ -57,14 +57,14 @@ namespace chim {
         return true;
     }
 
-    bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback, std::uint64_t argOriginEpoch) {
+    bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback, std::uint64_t argOriginEpoch, std::function<bool()> argCanSend) {
         // Only queues; the worker does the network work.
-        return enqueue({argPath, std::move(argBody), std::move(argCallback), false, argOriginEpoch});
+        return enqueue({argPath, std::move(argBody), std::move(argCallback), false, argOriginEpoch, std::move(argCanSend)});
     }
 
     bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch) {
         // Same queue as the POSTs, so a GET never overtakes an earlier request.
-        return enqueue({argPath, nullptr, std::move(argCallback), true, argOriginEpoch});
+        return enqueue({argPath, nullptr, std::move(argCallback), true, argOriginEpoch, {}});
     }
 
     void ApiClient::withdrawStale() {
@@ -128,7 +128,7 @@ namespace chim {
                     withdrawn = true;
                 }
             }
-            if (withdrawn) {
+            if (withdrawn || (request.canSend && !request.canSend())) {
                 ApiResponse response;
                 response.withdrawn = true;
                 response.error = "withdrawn";

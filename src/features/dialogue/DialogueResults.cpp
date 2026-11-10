@@ -306,7 +306,7 @@ namespace chim {
     }
 
     std::uint64_t DialogueResults::holdOlderReplies() {
-        // A microphone take interrupts the previous exchange before its cancellation is queued.
+        // An interruption closes the previous exchange before its cancellation is queued.
         resetRechat();
         return ++repliesHeld;
     }
@@ -506,6 +506,21 @@ namespace chim {
                     reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
                 }
             };
+        }
+        if (kind == "companion_comment") {
+            line->utteranceId = "message-" + std::to_string(argMessageId);
+            const auto report = line->onEnded;
+            if (!DialogueRequests::bindCompanionComment(*line, result)) {
+                if (report) {
+                    report(SpeechOutcome::SKIPPED);
+                }
+                return;
+            }
+            const auto finish = line->onEnded;
+            if (!SpeakerManager::get().say(std::move(*line)) && finish) {
+                finish(SpeechOutcome::SKIPPED);
+            }
+            return;
         }
         const auto rechat = result.find("rechat");
         if (!isPlayerLine && rechat != result.end() && rechat->is_object()) {
