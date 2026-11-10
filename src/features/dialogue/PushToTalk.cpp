@@ -1,6 +1,6 @@
 // Push-to-talk. See PushToTalk.h. A take moves through: key down (listener chosen, pending server
 // replies cancelled) -> speech held quiet -> recording -> key up -> upload. NPC text goes to the
-// guarded input poll. Narrator text uses the worker and its frozen admission.
+// guarded gameplay poll. Narrator text uses the worker and its frozen admission.
 // Any step drops a take that was replaced or cancelled meanwhile, or whose game window lost focus.
 
 #include "features/dialogue/PushToTalk.h"
@@ -99,15 +99,34 @@ namespace chim {
         if (narratorPress == 0) {
             return false;
         }
+        const bool heldNarratorTake = heldTake != 0 && narratorTakeAdmission != 0;
+        const bool ownedRelease = isCurrent(narratorPress) || heldNarratorTake;
         narratorPress = 0;
-        if (heldTake != 0 && narratorTakeAdmission != 0) {
+        if (heldNarratorTake) {
             releasedTake = heldTake;
             heldTake = 0;
         }
-        return true;
+        return ownedRelease;
+    }
+
+    void PushToTalk::queueKeyDown() {
+        const auto generation = currentTake.load();
+        const auto epoch = LoadEpoch::ready();
+        if (!running || epoch == 0 || !gameInForeground()) {
+            return;
+        }
+        std::lock_guard lock(mutex);
+        if (isCurrent(generation) && LoadEpoch::isReady(epoch)) {
+            queuedPress = QueuedPress{++keyEdge, generation, epoch, std::chrono::steady_clock::now() + DELIVERY_TIMEOUT};
+            spdlog::info("push_to_talk_input_receipt outcome=queued");
+        }
     }
 
     void PushToTalk::onKeyDown() {
+        startOrdinaryTake(nullptr);
+    }
+
+    void PushToTalk::startOrdinaryTake(const QueuedPress* argPress) {
         // Presses in menus and the chat are ignored, as the key may mean something else there. The
         // listener is chosen now, when the player starts speaking, and kept for the whole take. Speaking
         // interrupts the NPCs: replies the server has not delivered yet are cancelled now, so none of
@@ -124,7 +143,21 @@ namespace chim {
             spdlog::info("push_to_talk_press_refused reason=ui_blocked");
             return;
         }
-        const auto previousTake = cancel("new_take");
+        if (argPress && (!LoadEpoch::isReady(argPress->epoch) || !gameInForeground() ||
+                         std::chrono::steady_clock::now() >= argPress->expires)) {
+            return;
+        }
+        const auto* main = RE::Main::GetSingleton();
+        if (argPress && main && !main->gameActive) {
+            return;
+        }
+        const auto previousTake = cancelTake("new_take", 0, false, argPress);
+        if (previousTake == 0) {
+            return;
+        }
+        if (argPress) {
+            Soulgaze::get().cancel();
+        }
         std::string problem;
         const auto target = DialogueRequests::prepareTarget(problem, true);
         if (!target) {
@@ -136,7 +169,7 @@ namespace chim {
         const auto       maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
         {
             std::lock_guard lock(mutex);
-            if (!isCurrent(previousTake)) {
+            if (!isCurrent(previousTake) || (argPress && (keyEdge != argPress->edge || !LoadEpoch::isReady(argPress->epoch)))) {
                 return;
             }
             takeId = ++currentTake;
@@ -150,8 +183,11 @@ namespace chim {
     }
 
     void PushToTalk::onKeyUp() {
-        // Only the release of a press that started a take finishes it.
+        // A release before dispatch drops the queued press. A release during dispatch also
+        // changes the edge so the main thread cannot publish a take that will never see key-up.
         std::lock_guard lock(mutex);
+        ++keyEdge;
+        queuedPress.reset();
         if (heldTake != 0) {
             releasedTake = heldTake;
             heldTake = 0;
@@ -182,7 +218,8 @@ namespace chim {
         }
     }
 
-    std::uint64_t PushToTalk::cancelTake(const char* argReason, std::uint64_t argAdmission, bool argReserveNarrator) {
+    std::uint64_t PushToTalk::cancelTake(const char* argReason, std::uint64_t argAdmission, bool argReserveNarrator,
+        const QueuedPress* argPress) {
         // A new take ID makes every later step of the old take drop it, including a transcript already
         // on its way to the game thread. The upload is stopped without waiting for it.
         std::uint64_t    cancelledTake = 0;
@@ -192,10 +229,12 @@ namespace chim {
             std::lock_guard lock(mutex);
             // A new first press can recover when focus loss swallowed the cancelled take's key-up.
             const bool narratorPressActive = narratorPress != 0 && (isCurrent(narratorPress) || (heldTake != 0 && narratorTakeAdmission != 0));
-            if ((argAdmission != 0 && narratorTakeAdmission != argAdmission) || (argReserveNarrator && narratorPressActive)) {
+            if ((argAdmission != 0 && narratorTakeAdmission != argAdmission) || (argReserveNarrator && narratorPressActive) ||
+                (argPress && (keyEdge != argPress->edge || !isCurrent(argPress->generation)))) {
                 return 0;
             }
             cancelledTake = currentTake++;
+            queuedPress.reset();
             if (argReserveNarrator) {
                 narratorPress = cancelledTake + 1;
             }
@@ -436,6 +475,14 @@ namespace chim {
     void PushToTalk::onInputPoll() {
         if (!running || !ActorCondition::onMainThread()) {
             return;
+        }
+        std::optional<QueuedPress> press;
+        {
+            std::lock_guard lock(mutex);
+            press.swap(queuedPress);
+        }
+        if (press) {
+            startOrdinaryTake(&*press);
         }
         std::optional<Transcript> completed;
         std::string              message;

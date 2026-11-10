@@ -306,7 +306,7 @@ namespace chim {
     }
 
     std::uint64_t DialogueResults::holdOlderReplies() {
-        // A microphone take interrupts the previous exchange before its cancellation is queued.
+        // An interruption closes the previous exchange before its cancellation is queued.
         resetRechat();
         return ++repliesHeld;
     }

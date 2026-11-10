@@ -119,7 +119,7 @@ namespace chim {
         // Ends the hold of argTakeId (any thread). Ignored when another take holds it now.
         void releaseMicrophone(std::uint64_t argTakeId);
 
-        // Changes when a hold starts and ends; stamped on lines as SpeechLine::microphoneEpoch.
+        // Changes on explicit stops and when a microphone hold starts or ends.
         std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
 
     private:
@@ -150,8 +150,8 @@ namespace chim {
         void run();
 
         // Speaks one line from start to end (worker thread).
-        void speak(const SpeechLine& argLine);
-        void speakNarrator(const SpeechLine& argLine);
+        void speak(const SpeechLine& argLine, std::uint64_t argGeneration);
+        void speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration);
 
         // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
         static bool isCurrent(std::uint64_t argOriginEpoch);
