@@ -17,7 +17,8 @@ managed-kind NPCs alive, loaded and within `[Context] ListenDistance` of the pla
 The scan is reused for one second within a load, because a fight sends several events a second. The
 dialogue request's `actors.nearby` adds, with player input only, the other loaded actors within
 `[Context] NearbyDistance` (default 8192; creatures, unmanaged kinds, the dead, managed NPCs out of
-listening range) with `dead`, `hostile` and `in_combat`, so a line can name them.
+listening range) with `dead`, `hostile`, `in_combat` and `far` (beyond `ListenDistance`, out of earshot),
+so a line can name them.
 
 ## Already sent
 

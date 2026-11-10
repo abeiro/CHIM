@@ -131,7 +131,7 @@ namespace chim {
         // actors.present and actors.companions: managed-kind actors around the player with their distance.
         // actors.nearby: the other loaded actors within [Context] NearbyDistance (creatures, unmanaged
         // kinds, the dead, managed NPCs out of listening range), at most MAX_NEARBY_ACTORS, with name,
-        // distance and dead/hostile/in_combat flags.
+        // distance and dead/hostile/in_combat flags; far is true beyond [Context] ListenDistance, out of earshot.
         static nlohmann::json actorsAround();
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
