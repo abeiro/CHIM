@@ -507,6 +507,21 @@ namespace chim {
                 }
             };
         }
+        if (kind == "companion_comment") {
+            line->utteranceId = "message-" + std::to_string(argMessageId);
+            const auto report = line->onEnded;
+            if (!DialogueRequests::bindCompanionComment(*line, result)) {
+                if (report) {
+                    report(SpeechOutcome::SKIPPED);
+                }
+                return;
+            }
+            const auto finish = line->onEnded;
+            if (!SpeakerManager::get().say(std::move(*line)) && finish) {
+                finish(SpeechOutcome::SKIPPED);
+            }
+            return;
+        }
         const auto rechat = result.find("rechat");
         if (!isPlayerLine && rechat != result.end() && rechat->is_object()) {
             const auto ordinal = rechat->find("ordinal");

@@ -273,7 +273,10 @@ namespace chim {
             // The stream counter may reset at end-of-stream. Qualify only signal observed
             // advancing under gain during a preceding sample interval.
             if (previousGain && !voicePaused && state.SamplesPlayed > previousSamples) {
-                outputWasNonzero = outputWasNonzero || voiceWav->hasSignal(previousSamples, state.SamplesPlayed);
+                if (!outputWasNonzero && voiceWav->hasSignal(previousSamples, state.SamplesPlayed)) {
+                    outputWasNonzero = true;
+                    outputStarted = voiceId;
+                }
             }
             previousGain = !voicePaused && appliedVolume > 0.0f && outputEligible;
             previousSamples = state.SamplesPlayed;

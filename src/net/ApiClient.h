@@ -70,7 +70,7 @@ namespace chim {
         // false when the client is not running or the queue is full; argCallback is then not called.
         // A non-zero argOriginEpoch ties the request to that LoadEpoch: if a newer epoch starts
         // before the worker takes it, it is withdrawn instead of sent (ApiResponse::withdrawn).
-        bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr, std::uint64_t argOriginEpoch = 0);
+        bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr, std::uint64_t argOriginEpoch = 0, std::function<bool()> argCanSend = {});
 
         // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
         // Same return value and argOriginEpoch as post().
@@ -111,6 +111,8 @@ namespace chim {
             bool           isGet = false;
             // LoadEpoch the request belongs to; 0 for requests that are never withdrawn.
             std::uint64_t  originEpoch = 0;
+            // Optional thread-safe check immediately before sending a request with a shorter lifetime.
+            std::function<bool()> canSend;
         };
 
         // Adds argRequest to the queue unless the client is stopped or the queue is full.

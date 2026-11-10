@@ -116,7 +116,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             heldBack = microphoneHolder != 0 || (argLine.microphoneEpoch && *argLine.microphoneEpoch != currentMicrophoneEpoch.load());
             if (!heldBack) {
-                if (!running || queue.size() >= MAX_QUEUED_LINES) {
+                if (!running || queue.size() >= MAX_QUEUED_LINES || (argLine.commentCurrent && (processingOrdinaryLine || !queue.empty()))) {
                     spdlog::warn("speech_line_refused reason={} utterance_id={}", running ? "queue_full" : "not_running", argLine.utteranceId);
                     return false;
                 }
@@ -146,6 +146,22 @@ namespace chim {
         if (activeNarrator && !activeNarrator()) {
             AudioManager::get().stop();
         }
+    }
+
+    // The worker publishes this witness under the same lock as its audio start.
+    void SpeakerManager::stopObsoleteCompanionComment() {
+        std::lock_guard lock(mutex);
+        if (activeComment && !activeComment()) {
+            AudioManager::get().stop();
+            activeComment = nullptr;
+        }
+    }
+
+    // Generation is checked by its owner; this covers everything already in speech.
+    bool SpeakerManager::busyForCompanionComment() {
+        std::lock_guard lock(mutex);
+        return microphoneHolder || processingOrdinaryLine ||
+            std::any_of(queue.begin(), queue.end(), [](const SpeechLine& line) { return !line.commentCurrent; });
     }
 
     // Withdraws queued or active book speech without stopping unrelated dialogue.
@@ -228,6 +244,7 @@ namespace chim {
                 wakeUp.wait(lock, [this]() { return !queue.empty(); });
                 line = std::move(queue.front());
                 queue.pop_front();
+                processingOrdinaryLine = !line.commentCurrent;
                 generation = stopGeneration.load();
             }
             try {
@@ -241,6 +258,11 @@ namespace chim {
                 std::lock_guard lock(mutex);
                 activeNarrator = nullptr;
                 AudioManager::get().stop();
+            }
+            {
+                std::lock_guard lock(mutex);
+                activeComment = nullptr;
+                processingOrdinaryLine = false;
             }
         }
     }
@@ -381,12 +403,18 @@ namespace chim {
             }
         }
         const auto stoppedByInput = [&]() {
-            return stopGeneration.load() != argGeneration || (argLine.requireAudio && readingEpoch.load() != readingOrigin);
+            return stopGeneration.load() != argGeneration || (argLine.requireAudio && readingEpoch.load() != readingOrigin) ||
+                (argLine.commentCurrent && !argLine.commentCurrent());
         };
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
-        if ((argLine.requireAudio || argLine.rechatChild) && !wav) {
+        if ((argLine.requireAudio || argLine.rechatChild || argLine.commentCurrent) && !wav) {
             spdlog::info("speech_line_skipped reason=audio_required utterance_id={}", argLine.utteranceId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+        if (argLine.commentActorsCurrent && !argLine.commentActorsCurrent()) {
+            spdlog::info("companion_comment_playback_refused reason=actor_recheck chain_id={}", argLine.chainId);
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -422,8 +450,8 @@ namespace chim {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 const auto speakerId = argLine.speakerId;
                 const auto originEpoch = argLine.originEpoch;
-                tasks->AddTask([began, speakerId, originEpoch]() {
-                    if (*began && ownsActor(originEpoch)) {
+                tasks->AddTask([began, speakerId, originEpoch, isComment = static_cast<bool>(argLine.commentCurrent)]() {
+                    if (!isComment && *began && ownsActor(originEpoch)) {
                         clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
                     }
                 });
@@ -467,8 +495,8 @@ namespace chim {
         const auto originEpoch = argLine.originEpoch;
         if (!aborted && wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
             const auto prepareSpeaker = argLine.speakerId;
-            runOnGameThread([facial, prepareSpeaker, wav, originEpoch]() {
-                if (!isCurrent(originEpoch)) {
+            runOnGameThread([facial, prepareSpeaker, wav, originEpoch, handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
+                if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(prepareSpeaker)))) {
                     return;
                 }
                 if (auto* actor = speakerActor(prepareSpeaker)) {
@@ -478,14 +506,22 @@ namespace chim {
         }
 
         aborted = aborted || stoppedByInput() || (argLine.rechatChild && !argLine.rechatActorsCurrent());
+        if (!aborted && argLine.commentActorsCurrent) {
+            aborted = !argLine.commentActorsCurrent();
+        }
         const bool trackRelationship = argLine.relationshipOutputCompleted && !argLine.requireAudio && !trackPresentation &&
             argLine.speakerId != SpeechLine::PLAYER_ID && argLine.speakerId != SpeechLine::NARRATOR_ID;
         std::uint64_t lineId = 0;
         {
             std::lock_guard lock(mutex);
-            aborted = aborted || stoppedByInput();
+            aborted = aborted || stoppedByInput() || (argLine.commentCurrent &&
+                std::any_of(queue.begin(), queue.end(), [](const SpeechLine& line) { return !line.commentCurrent; }));
             if (wav && !aborted) {
-                lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship);
+                lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship || argLine.commentCurrent);
+                if (lineId && argLine.commentCurrent) {
+                    activeComment = argLine.commentCurrent;
+                    argLine.commentStarted();
+                }
             }
         }
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
@@ -498,9 +534,10 @@ namespace chim {
         double     lineSeconds = 0;
         bool       paused = false;
         // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
-        const bool fullPlayback = argLine.requireAudio || trackRechat || trackPresentation ||
+        const bool fullPlayback = argLine.requireAudio || argLine.commentCurrent || trackRechat || trackPresentation ||
             (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         const double playbackSeconds = fullPlayback ? duration : speakingSeconds;
+        bool commentAudible = false;
         while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);
             const auto now = std::chrono::steady_clock::now();
@@ -518,6 +555,12 @@ namespace chim {
                 (argLine.rechatChild && !argLine.rechatActorsCurrent())) {
                 aborted = true;
                 break;
+            }
+            if (argLine.commentCurrent && !commentAudible && lineId && player.outputStartedId() == lineId) {
+                commentAudible = true;
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([line = argLine]() { beginOnGameThread(line, nullptr, true); });
+                }
             }
             const bool shouldPause = audio.pauseWithMenus && hasSnapshot && snapshot.gamePaused;
             if (shouldPause != paused) {
@@ -548,13 +591,14 @@ namespace chim {
                     continue;
                 }
                 const auto speakerId = argLine.speakerId;
-                const bool writeMouth = moveMouth && !paused;
+                const bool writeMouth = moveMouth && !paused && (!argLine.commentCurrent || commentAudible);
                 const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
-                tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds, originEpoch]() {
+                tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds, originEpoch,
+                                   handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
                     // A line of a replaced game reads as a gone speaker, so the same FormID in the new
                     // game is never touched. BFA follows the audio clock; while it animates, our own
                     // mouth frames are not written.
-                    if (!isCurrent(originEpoch)) {
+                    if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(speakerId)))) {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = Snapshot{};
                         state->snapshot.speakerGone = true;
@@ -562,7 +606,7 @@ namespace chim {
                         state->taskPending = false;
                         return;
                     }
-                    if (facial->utterance != 0) {
+                    if (facial->utterance != 0 && (!current || writeMouth)) {
                         FacialAnimation::observe(*facial);
                         FacialAnimation::sync(*facial, audioSeconds);
                     }
@@ -584,14 +628,14 @@ namespace chim {
         }
         // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
         const auto speakerId = argLine.speakerId;
-        runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch]() {
+        runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch, handle = argLine.commentSpeaker, commentAudible]() {
             // BFA hands the face back to the engine when its utterance ends; that only ends this
             // line's own utterance, so it runs even after a load. The actor is cleaned up in the
             // same game, including while it is not ready, and left alone once another game was loaded,
             // because its FormID may now be a different actor. Tasks run in queue order, so a newer
             // line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
-            if (ownsActor(originEpoch)) {
+            if (ownsActor(originEpoch) && (!handle || (commentAudible && handle.get().get() == speakerActor(speakerId)))) {
                 clearSpeaker(speakerId, moveMouth);
             }
         });
@@ -605,11 +649,12 @@ namespace chim {
             lineId && player.outputCompletedId() == lineId) {
             argLine.relationshipOutputCompleted->store(true);
         }
-        const bool audioFailed = (argLine.requireAudio && (!lineId || player.completedId() != lineId)) ||
+        const bool audioFailed = ((argLine.requireAudio || argLine.commentCurrent) &&
+            (!lineId || (argLine.commentCurrent ? player.outputCompletedId() : player.completedId()) != lineId)) ||
             (argLine.rechatChild && !outputCompleted);
         auto outcome = SpeechOutcome::SPOKEN;
         if (aborted || stoppedByInput()) {
-            outcome = SpeechOutcome::INTERRUPTED;
+            outcome = argLine.commentCurrent && (!lineId || player.outputStartedId() != lineId) ? SpeechOutcome::SKIPPED : SpeechOutcome::INTERRUPTED;
         } else if (audioFailed) {
             outcome = SpeechOutcome::SKIPPED;
         } else if (outputCompleted) {
@@ -691,7 +736,7 @@ namespace chim {
         return wav;
     }
 
-    bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched) {
+    bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched, bool argCommentAudible) {
         // Subtitle and expression; the actor must be loaded and alive to speak, and the line must
         // still belong to the game being played when this task runs.
         if (!isCurrent(argLine.originEpoch)) {
@@ -700,6 +745,12 @@ namespace chim {
         auto* actor = speakerActor(argLine.speakerId);
         if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
             return false;
+        }
+        if (argLine.commentCurrent && (!argLine.commentCurrent() || argLine.commentSpeaker.get().get() != actor)) {
+            return false;
+        }
+        if (argLine.commentCurrent && !argCommentAudible) {
+            return true;  // Show the comment only after observing its own audio play.
         }
         const bool dispatched = Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
         if (argSubtitleDispatched) {

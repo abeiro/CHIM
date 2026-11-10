@@ -30,9 +30,19 @@ namespace chim {
         const char* reason = "nearest";
     };
 
-    // Builds and sends dialogue requests. Every method runs on the game's main thread.
+    struct SpeechLine;
+
     class DialogueRequests {
     public:
+        // Game thread: observe the current encounter on the qualified player update.
+        static void pollCompanionComment(RE::PlayerCharacter& player);
+
+        // Any thread: retire the owned automatic comment on new input or lifecycle changes.
+        static void invalidateCompanionComment();
+
+        // API worker: bind a fetched result to its single qualified encounter.
+        static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result);
+
         static constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
         static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";
         // Farthest an NPC can be and still answer, in game units (about 15 metres).

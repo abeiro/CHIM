@@ -69,6 +69,9 @@ namespace chim {
         // Last line whose entire audio buffer was consumed, never a failed or cancelled line.
         std::uint64_t completedId() const { return completed.load(); }
 
+        // Last tracked line that advanced over nonzero samples under positive gain.
+        std::uint64_t outputStartedId() const { return outputStarted.load(); }
+
         // Last decoded line fully processed without a known error or a muted output.
         std::uint64_t outputCompletedId() const { return outputCompleted.load(); }
 
@@ -105,6 +108,7 @@ namespace chim {
         float                   distanceScaler = 2.0f;
         std::atomic<std::uint64_t> playing{0};
         std::atomic<std::uint64_t> completed{0};
+        std::atomic<std::uint64_t> outputStarted{0};
         std::atomic<std::uint64_t> outputCompleted{0};
         std::atomic<std::uint64_t> applied{0};
         std::atomic<double>        elapsed{0.0};

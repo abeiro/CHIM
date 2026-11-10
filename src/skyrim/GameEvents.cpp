@@ -40,6 +40,7 @@ namespace chim {
                     spdlog::info("push_to_talk_update_actor_thread_ready");
                 }
                 PushToTalk::get().onInputPoll();
+                DialogueRequests::pollCompanionComment(*argPlayer);
             }
         }
 
@@ -162,6 +163,7 @@ namespace chim {
     }
 
     void GameEvents::onServerDisconnected(bool argWasOpen) {
+        DialogueRequests::invalidateCompanionComment();
         if (argWasOpen) {
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
@@ -259,6 +261,7 @@ namespace chim {
                 // Before anything else: readiness and the session end and a new local epoch starts, so
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
+                DialogueRequests::invalidateCompanionComment();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -271,6 +274,7 @@ namespace chim {
                 // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
+                DialogueRequests::invalidateCompanionComment();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
