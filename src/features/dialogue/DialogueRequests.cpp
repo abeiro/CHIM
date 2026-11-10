@@ -735,7 +735,8 @@ namespace chim {
                 if (nearby.size() < MAX_NEARBY_ACTORS && name && *name) {
                     nearby.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::from(name)},
                         {"distance", std::round(distance * 100.0f) / 100.0f}, {"is_creature", !actor->HasKeywordString("ActorTypeNPC")},
-                        {"dead", actor->IsDead()}, {"hostile", actor->IsHostileToActor(player)}, {"in_combat", actor->IsInCombat()}});
+                        {"dead", actor->IsDead()}, {"hostile", actor->IsHostileToActor(player)}, {"in_combat", actor->IsInCombat()},
+                        {"far", distance > radius}});
                 }
                 continue;
             }
