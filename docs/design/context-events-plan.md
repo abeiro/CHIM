@@ -11,6 +11,13 @@ for the PromptManager, so `description` and other fields are still worth sending
 `^[a-z][a-z_]{0,31}$`. The game may not send `dialogue` or `location_id`. Nothing in the plan below needs
 a server change except group 3.
 
+**Witnesses (2026-11-10):** every `npc.action` / `player.action` also lists, with role `present`, the
+managed-kind NPCs alive, loaded and within `[Context] ListenDistance` of the player
+(`ContextEvents::witnesses()`), so NPCs that saw an action have it in their context, not only the party.
+The scan is reused for one second within a load, because a fight sends several events a second. The
+dialogue request's `actors.nearby` adds, with player input only, the other loaded actors in that distance
+(creatures, unmanaged kinds, the dead) with `dead`, `hostile` and `in_combat`, so a line can name them.
+
 ## Already sent
 
 | Event | Game source |

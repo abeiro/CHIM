@@ -3,13 +3,18 @@
 #include "features/context/ActionEvents.h"
 
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -227,10 +232,23 @@ namespace chim {
         argDetails["action"] = argAction;
         argDetails["description"] = argDescription;
         const auto eventType = argActor->IsPlayerRef() ? "player.action" : "npc.action";
-        if (argTarget) {
-            ContextEvents::send(eventType, {{argActor, "actor"}, {argTarget, "target"}}, std::move(argDetails));
-        } else {
-            ContextEvents::send(eventType, {{argActor, "actor"}}, std::move(argDetails));
+        // The actor and the target, then every managed NPC near the player as a witness (role
+        // present), so the NPCs that saw the action have it in their context, not only the party.
+        auto                     characters = nlohmann::json::array();
+        std::vector<std::string> listed;
+        const std::pair<RE::Actor*, const char*> roles[] = {{argActor, "actor"}, {argTarget, "target"}};
+        for (const auto& [actor, role] : roles) {
+            if (actor) {
+                listed.push_back(ReferenceResolver::toRid(actor->GetFormID()));
+                characters.push_back({{"rid", listed.back()}, {"role", role}});
+            }
         }
+        for (const auto& rid : ContextEvents::witnesses()) {
+            if (std::ranges::find(listed, rid) == listed.end()) {
+                characters.push_back({{"rid", rid}, {"role", "present"}});
+            }
+        }
+        ContextEvents::sendCaptured(eventType, std::move(characters), ContextEvents::party(), std::move(argDetails), LoadEpoch::ready(),
+            ContextEvents::currentGametm());
     }
 }

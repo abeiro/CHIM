@@ -705,20 +705,34 @@ namespace chim {
 
     nlohmann::json DialogueRequests::actorsAround() {
         // Every managed-kind actor within the listen distance; companions are the player's teammates.
+        // nearby holds the other loaded actors in that distance (creatures, other kinds, the dead),
+        // so a player line can name one, such as a wolf to attack. Sent only with player input, where
+        // the extra scan is paid once per line, never with context events.
         nlohmann::json present = nlohmann::json::array();
         nlohmann::json companions = nlohmann::json::array();
+        nlohmann::json nearby = nlohmann::json::array();
         auto*          processLists = RE::ProcessLists::GetSingleton();
+        auto*          player = RE::PlayerCharacter::GetSingleton();
         const auto     radius = Config::get().listenDistance;
-        if (!processLists) {
-            return {{"present", std::move(present)}, {"companions", std::move(companions)}};
+        if (!processLists || !player) {
+            return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
         }
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
-            if (!canListen(actor.get())) {
+            if (!actor || actor->IsPlayerRef() || !actor->Is3DLoaded()) {
                 continue;
             }
             const auto distance = distanceToPlayer(actor.get());
             if (distance > radius) {
+                continue;
+            }
+            if (!canListen(actor.get())) {
+                const char* name = actor->GetDisplayFullName();
+                if (nearby.size() < MAX_NEARBY_ACTORS && name && *name) {
+                    nearby.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::from(name)},
+                        {"distance", std::round(distance * 100.0f) / 100.0f}, {"is_creature", !actor->HasKeywordString("ActorTypeNPC")},
+                        {"dead", actor->IsDead()}, {"hostile", actor->IsHostileToActor(player)}, {"in_combat", actor->IsInCombat()}});
+                }
                 continue;
             }
             const auto rid = ReferenceResolver::toRid(actor->GetFormID());
@@ -729,7 +743,7 @@ namespace chim {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});
             }
         }
-        return {{"present", std::move(present)}, {"companions", std::move(companions)}};
+        return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
     }
 
     nlohmann::json DialogueRequests::location() {
