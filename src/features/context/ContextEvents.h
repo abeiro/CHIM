@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace chim {
     struct WorldSnapshot;
@@ -69,6 +70,12 @@ namespace chim {
         // which the server turns into context events.
         static nlohmann::json party();
 
+        // rids of the managed-kind NPCs that can see an event: alive, loaded and within [Context]
+        // ListenDistance of the player, the same reach as dialogue's actors.present (game thread).
+        // Action events come in bursts (a fight sends several a second), so one scan is reused for
+        // WITNESS_SCAN_TTL within the same load instead of walking the actor list for every event.
+        static const std::vector<std::string>& witnesses();
+
         // Queues an event whose audience the caller captured earlier: argCharacters as [{rid, role}] and
         // argParty as party() returned it then, with the ready epoch and gametm of that moment. Used
         // when an observation spans a while, such as an item exchange, so its audience stays the one
@@ -113,6 +120,14 @@ namespace chim {
         static inline std::string lastMenuReply;
         // chain_id of the current dialogue-menu conversation.
         static inline std::string menuChainId;
+
+        // How long one witnesses() scan is reused, at most WITNESS_LIMIT rids.
+        static constexpr auto        WITNESS_SCAN_TTL = std::chrono::milliseconds(1000);
+        static constexpr std::size_t WITNESS_LIMIT = 24;
+        // Last witnesses() scan, the time it was read and the load it belongs to. Only the game thread uses them.
+        static inline std::vector<std::string>                 scannedWitnesses;
+        static inline std::chrono::steady_clock::time_point    witnessesScannedAt;
+        static inline std::uint64_t                            witnessesEpoch = 0;
 
         // The newest location change, waiting to settle. Game thread only.
         struct PendingLocation {

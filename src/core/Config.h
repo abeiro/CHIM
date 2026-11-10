@@ -15,6 +15,7 @@ namespace chim {
         static constexpr auto DEFAULT_INI_PATH = "Data/SKSE/Plugins/chim.ini";
         static constexpr auto DEFAULT_API_URL = "http://127.0.0.1";
         static constexpr float DEFAULT_LISTEN_DISTANCE = 2048.0f;
+        static constexpr float DEFAULT_NEARBY_DISTANCE = 8192.0f;
         static constexpr float DEFAULT_NPC_ADD_DISTANCE = 4096.0f;
         static constexpr float DEFAULT_NPC_NAME_SETTLE_SECONDS = 10.0f;
         static constexpr float DEFAULT_LOCATION_SETTLE_SECONDS = 5.0f;
@@ -40,6 +41,9 @@ namespace chim {
         // [Context] ListenDistance: ambient dialogue farther than this from the player (game units,
         // about 70 per metre) is not reported.
         float listenDistance = DEFAULT_LISTEN_DISTANCE;
+        // [Context] NearbyDistance: loaded actors within this distance of the player (game units) are
+        // listed in a player line's actors.nearby, so the line can name them, such as a giant to attack.
+        float nearbyDistance = DEFAULT_NEARBY_DISTANCE;
         // [Context] LocationSettleSeconds: a new player location is reported only after the player has
         // stayed in it this long, so walking along a border does not report it over and over. 0 = at once.
         float locationSettleSeconds = DEFAULT_LOCATION_SETTLE_SECONDS;
