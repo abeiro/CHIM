@@ -507,6 +507,13 @@ namespace chim {
                 }
             };
         }
+        if (result.value("journal_grounded", nlohmann::json()) == true &&
+            (isPlayerLine || !DialogueRequests::bindJournalReply(*line, result))) {
+            if (line->onEnded) {
+                line->onEnded(SpeechOutcome::SKIPPED);
+            }
+            return;
+        }
         if (kind == "companion_comment") {
             line->utteranceId = "message-" + std::to_string(argMessageId);
             const auto report = line->onEnded;

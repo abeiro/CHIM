@@ -97,6 +97,9 @@ namespace chim {
         static void cancelRepliesForMicrophone();
 
         // Take the one-use request-time faction snapshot for this exact admitted direct turn.
+        static RpcOutcome takeJournalSnapshot(const nlohmann::json& params);
+        static bool bindJournalReply(SpeechLine& line, const nlohmann::json& result);
+        static void pollJournalFollower(RE::PlayerCharacter& player);
         static RpcOutcome takeFactionSnapshot(const nlohmann::json& params);
         // Take the independent nearby item snapshot for the same admitted turn.
         static RpcOutcome takeNearbyItemSnapshot(const nlohmann::json& params);

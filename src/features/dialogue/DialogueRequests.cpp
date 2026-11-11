@@ -28,6 +28,7 @@
 #include "skyrim/ActorInventory.h"
 #include "skyrim/ActorSpells.h"
 #include "skyrim/ActorSkills.h"
+#include "skyrim/QuestJournal.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
 
@@ -36,6 +37,7 @@
 #include <chrono>
 #include <cmath>
 #include <mutex>
+#include <thread>
 
 namespace chim {
     namespace {
@@ -57,11 +59,31 @@ namespace chim {
         std::atomic<RE::FormID> nearbyObserver{0};
         std::mutex observationMutex;
         std::optional<ObservationTurn> observationTurn;
+        using Clock = std::chrono::steady_clock;
+
+        struct JournalTurn {
+            LoadSession session;
+            RE::ActorHandle follower;
+            RE::FormID playerCell;
+            std::string registrationId;
+            std::string socketId;
+            std::uint64_t connection;
+            std::uint64_t generation;
+            nlohmann::json origin;
+            Clock::time_point captureExpires;
+            std::string requestId;
+            std::atomic<Clock::time_point> validatedAt{};
+            std::atomic_uint64_t validationRequested{0};
+            std::atomic_uint64_t validationPassed{0};
+        };
+        std::shared_ptr<JournalTurn> journalTurn;
+        std::atomic_bool journalUpdateReady{false};
 
         // A replacement or cancellation drops the one stored snapshot and fences queued replies.
         std::uint64_t invalidateObservation() {
             std::lock_guard lock(observationMutex);
             observationTurn.reset();
+            journalTurn.reset();
             return ++observationGeneration;
         }
 
@@ -74,6 +96,29 @@ namespace chim {
         // True for a living, loaded NPC the plugin manages (not the player).
         bool canListen(RE::Actor* argActor) {
             return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::isAllowedKind(argActor);
+        }
+
+        // Recheck the exact registered actor on the game thread and retain the original cell.
+        bool journalFollowerCurrent(const JournalTurn& turn, RE::PlayerCharacter& player, float maxDistance) {
+            const auto actor = turn.follower.get();
+            const auto* cell = player.GetParentCell();
+            if (!cell || cell->GetFormID() != turn.playerCell || !canListen(actor.get()) ||
+                actor->IsDisabled() || actor->IsDeleted() || !actor->IsPlayerTeammate() ||
+                actor->GetParentCell() != cell || RE::TESForm::LookupByID<RE::Actor>(actor->GetFormID()) != actor.get() ||
+                !(distanceToPlayer(actor.get()) <= maxDistance)) {
+                return false;
+            }
+            const auto rid = ReferenceResolver::toRid(actor->GetFormID());
+            const auto agent = AgentRegistry::get().findRequest(rid, turn.session.sessionId, turn.registrationId);
+            return rid == turn.origin["owner_rid"].get_ref<const std::string&>() && agent && agent->state == Agent::State::MANAGED &&
+                agent->characterId == turn.origin["character_id"];
+        }
+
+        // Safe for the socket and speech threads. A recent player update supplies the live actor witness.
+        bool journalTurnCurrent(const JournalTurn& turn) {
+            return observationGeneration.load() == turn.generation && LoadEpoch::matches(turn.session) &&
+                ServerSocket::get().connectionEpoch() == turn.connection &&
+                Clock::now() - turn.validatedAt.load() < std::chrono::milliseconds(250);
         }
 
         // Shows argText in the chat as a system line, such as why a line was not sent.
@@ -290,9 +335,29 @@ namespace chim {
                         }
                     }
                     std::lock_guard lock(observationMutex);
-                    if ((!factions.is_null() || !nearbyItems.is_null()) &&
+                    const bool journal = journalUpdateReady.load() && QuestJournal::supported() && connection && cell &&
+                        argListener->IsPlayerTeammate() && argListener->GetParentCell() == cell;
+                    if ((journal || !factions.is_null() || !nearbyItems.is_null()) &&
                         observationGeneration.load() == observationTicket && LoadEpoch::matches(argSession) &&
                         ServerSocket::get().connectionEpoch() == connection && ServerSocket::get().clientId() == socketId) {
+                        if (journal) {
+                            auto turn = std::make_shared<JournalTurn>();
+                            turn->session = argSession;
+                            turn->follower = RE::ActorHandle(argListener);
+                            turn->playerCell = cell->GetFormID();
+                            turn->registrationId = agent->requestId;
+                            turn->socketId = socketId;
+                            turn->connection = connection;
+                            turn->generation = observationTicket;
+                            turn->origin = {{"owner_rid", rid}, {"character_id", agent->characterId},
+                                {"session_id", argSession.sessionId}, {"playthrough_id", argSession.playthroughId},
+                                {"input_mode", inputMode}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
+                                {"cell_rid", ReferenceResolver::toRid(turn->playerCell)}};
+                            turn->captureExpires = Clock::now() + std::chrono::seconds(10);
+                            turn->validatedAt = Clock::now();
+                            journalTurn = std::move(turn);
+                            body["listener_journal_rpc"] = 1;
+                        }
                         if (!factions.is_null()) {
                             body["listener_faction_rpc"] = 1;
                         }
@@ -559,6 +624,107 @@ namespace chim {
         auto outcome = RpcOutcome::success(std::move(result));
         outcome.canSend = current;
         return outcome;
+    }
+
+    void DialogueRequests::pollJournalFollower(RE::PlayerCharacter& player) {
+        // Use the qualified player update to keep a worker-safe witness for this exact turn.
+        journalUpdateReady = true;
+        std::lock_guard lock(observationMutex);
+        const auto ticket = journalTurn ? journalTurn->validationRequested.load() : 0;
+        if (journalTurn && ((journalTurn->requestId.empty() && Clock::now() >= journalTurn->captureExpires) ||
+            Clock::now() >= journalTurn->captureExpires + std::chrono::minutes(2) ||
+            !LoadEpoch::matches(journalTurn->session) ||
+            !journalFollowerCurrent(*journalTurn, player, MAX_LISTENER_DISTANCE))) {
+            journalTurn->validatedAt = Clock::time_point{};
+            journalTurn.reset();
+        }
+        if (journalTurn) {
+            journalTurn->validatedAt = Clock::now();
+            journalTurn->validationPassed = ticket;
+        }
+    }
+
+    RpcOutcome DialogueRequests::takeJournalSnapshot(const nlohmann::json& params) {
+        // Only the exact admitted request can consume this turn. Copy the witness before reading Skyrim.
+        // An invalidated turn cannot queue a result after capture.
+        const auto unavailable = RpcOutcome::failure("journal_unavailable", "The follower journal is unavailable.");
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !ActorCondition::onMainThread()) {
+            return unavailable;
+        }
+        std::shared_ptr<JournalTurn> turn;
+        {
+            std::lock_guard lock(observationMutex);
+            turn = journalTurn;
+            const auto request = params.find("request_id");
+            if (!turn || !journalTurnCurrent(*turn) || Clock::now() >= turn->captureExpires ||
+                !turn->requestId.empty() || ServerSocket::get().clientId() != turn->socketId ||
+                request == params.end() || !request->is_string() || request->get_ref<const std::string&>().empty() ||
+                request->get_ref<const std::string&>().size() > 128) {
+                return unavailable;
+            }
+            for (auto field = turn->origin.begin(); field != turn->origin.end(); ++field) {
+                const auto supplied = params.find(field.key());
+                if (supplied == params.end() || *supplied != field.value()) {
+                    return unavailable;
+                }
+            }
+            turn->requestId = request->get<std::string>();
+        }
+        if (!journalFollowerCurrent(*turn, *player, MAX_LISTENER_DISTANCE)) {
+            return unavailable;
+        }
+        auto snapshot = QuestJournal::read(*player);
+        if (!snapshot || !journalTurnCurrent(*turn) || !journalFollowerCurrent(*turn, *player, MAX_LISTENER_DISTANCE)) {
+            return unavailable;
+        }
+        auto result = turn->origin;
+        result["request_id"] = turn->requestId;
+        result["complete"] = snapshot->complete;
+        result["objectives"] = std::move(snapshot->objectives);
+        auto outcome = RpcOutcome::success(std::move(result));
+        outcome.canSend = [turn] { return journalTurnCurrent(*turn); };
+        return outcome;
+    }
+
+    bool DialogueRequests::bindJournalReply(SpeechLine& line, const nlohmann::json& result) {
+        // Keep grounded speech tied to the exact admitted actor and request through output.
+        std::lock_guard lock(observationMutex);
+        const auto turn = journalTurn;
+        if (!turn || turn->requestId.empty() || line.requestId != turn->requestId ||
+            line.chainId != turn->origin["chain_id"].get_ref<const std::string&>() || line.listenerId != SpeechLine::PLAYER_ID ||
+            ReferenceResolver::toRid(line.speakerId) != turn->origin["owner_rid"].get_ref<const std::string&>() ||
+            result.value("speaker_character_id", nlohmann::json()) != turn->origin["character_id"] ||
+            !journalTurnCurrent(*turn)) {
+            return false;
+        }
+        line.journalCurrent = [turn] { return journalTurnCurrent(*turn); };
+        line.journalActorsCurrent = [turn] {
+            // Only the speech worker waits. Skyrim's qualified update supplies a fresh actor witness.
+            const auto ticket = ++turn->validationRequested;
+            const auto deadline = Clock::now() + std::chrono::milliseconds(250);
+            while (journalTurnCurrent(*turn) && Clock::now() < deadline) {
+                if (turn->validationPassed.load() == ticket) {
+                    return true;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            return false;
+        };
+        const auto report = std::move(line.onEnded);
+        line.onEnded = [turn, report](SpeechOutcome outcome) {
+            {
+                std::lock_guard lock(observationMutex);
+                if (journalTurn == turn) {
+                    turn->validatedAt = Clock::time_point{};
+                    journalTurn.reset();
+                }
+            }
+            if (report) {
+                report(outcome);
+            }
+        };
+        return true;
     }
 
     RpcOutcome DialogueRequests::takeFactionSnapshot(const nlohmann::json& params) {

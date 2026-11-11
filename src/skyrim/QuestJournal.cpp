@@ -1,0 +1,69 @@
+// Reads the displayed objectives from the qualified Skyrim player journal.
+#include "skyrim/QuestJournal.h"
+
+#include "core/Text.h"
+#include "skyrim/ActorCondition.h"
+
+#include <algorithm>
+#include <chrono>
+
+namespace chim {
+    bool QuestJournal::supported() {
+        // The objective array and alias expansion were verified on this exact runtime.
+        return REL::Module::get().version() == REL::Version{1, 6, 1170, 0};
+    }
+
+    std::optional<QuestJournalReading> QuestJournal::read(RE::PlayerCharacter& player) {
+        // Only the current player journal supplies visibility. The quest stage may include hidden objectives.
+        // Apply the same instance-aware substitution that the journal uses before exporting any text.
+        if (!supported() || !ActorCondition::onMainThread() || &player != RE::PlayerCharacter::GetSingleton()) {
+            return std::nullopt;
+        }
+        constexpr std::ptrdiff_t OBJECTIVES_OFFSET = 0x588;
+        const auto& entries = REL::RelocateMember<RE::BSTArray<RE::BGSInstancedQuestObjective>>(&player, OBJECTIVES_OFFSET);
+        if (entries.size() > 4096 || entries.size() > entries.capacity() || (entries.size() && !entries.data())) {
+            return std::nullopt;
+        }
+        using Expand = void (*)(RE::BSString*, const RE::TESQuest*, std::uint32_t);
+        const REL::Relocation<Expand> expand{RELOCATION_ID(23429, 23897)};
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
+        std::vector<std::string> rows;
+        std::size_t bytes = 0;
+        bool complete = true;
+        for (std::size_t index = 0; index < entries.size(); ++index) {
+            if (index == 256 || std::chrono::steady_clock::now() >= deadline) {
+                complete = false;
+                break;
+            }
+            const auto& entry = entries[index];
+            if (entry.InstanceState != RE::QUEST_OBJECTIVE_STATE::kDisplayed) {
+                continue;
+            }
+            const auto* objective = entry.Objective;
+            const auto* quest = objective ? objective->ownerQuest : nullptr;
+            const auto* raw = objective ? objective->displayText.c_str() : nullptr;
+            if (!quest || !raw || !*raw) {
+                complete = false;
+                continue;
+            }
+            if (quest->IsCompleted()) {
+                continue;
+            }
+            RE::BSString resolved(raw);
+            expand(&resolved, quest, entry.instanceID);
+            auto text = Text::from(resolved.c_str());
+            if (text.empty() || text.find_first_of("<>") != std::string::npos || text.size() > 512 ||
+                std::ranges::any_of(text, [](unsigned char ch) { return ch < 32 || ch == 127; })) {
+                complete = false;
+                continue;
+            }
+            if (rows.size() == 10 || bytes + text.size() > 2500) {
+                complete = false;
+                break;
+            }
+            bytes += text.size();
+            rows.push_back(std::move(text));
+        }
+        return QuestJournalReading{complete, std::move(rows)};
+    }
+}

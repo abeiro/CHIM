@@ -68,6 +68,23 @@ namespace chim {
             return;
         }
 
+        if (found->second.thread == Thread::BoundGame) {
+            const auto connection = ServerSocket::get().connectionEpoch();
+            const auto originEpoch = LoadEpoch::ready();
+            if (!connection || !originEpoch) {
+                return;
+            }
+            std::lock_guard lock(boundCallsMutex);
+            if (boundCalls.size() >= MAX_IN_FLIGHT) {
+                respond(id, method, RpcOutcome::failure("busy", "Too many game calls are waiting."), connection, deadline);
+                return;
+            }
+            boundCalls.emplace_back([this, id, method, handler = found->second.handler, params, deadline, originEpoch, connection] {
+                runGameCall(id, method, handler, params, deadline, originEpoch, connection);
+            });
+            return;
+        }
+
         // Game calls take an in-flight slot until the game thread has handled them.
         if (inFlight.fetch_add(1) >= MAX_IN_FLIGHT) {
             inFlight.fetch_sub(1);
@@ -84,7 +101,9 @@ namespace chim {
         const Handler handler = found->second.handler;
         const auto    originEpoch = LoadEpoch::ready();
         try {
-            tasks->AddTask([this, id, method, handler, params, deadline, originEpoch]() { runGameCall(id, method, handler, params, deadline, originEpoch); });
+            tasks->AddTask([this, id, method, handler, params, deadline, originEpoch]() {
+                runGameCall(id, method, handler, params, deadline, originEpoch, 0);
+            });
         } catch (const std::exception& argError) {
             inFlight.fetch_sub(1);
             spdlog::error("rpc_task_failed id={} method={} error={}", id, method, argError.what());
@@ -92,28 +111,49 @@ namespace chim {
         }
     }
 
+    void RpcDispatcher::pollBoundGameCall() {
+        // Serve at most one actor-thread read per qualified player update.
+        std::function<void()> work;
+        {
+            std::lock_guard lock(boundCallsMutex);
+            if (boundCalls.empty()) {
+                return;
+            }
+            work = std::move(boundCalls.front());
+            boundCalls.pop_front();
+        }
+        work();
+    }
+
     void RpcDispatcher::runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
-        std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch) {
+        std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch, std::uint64_t connection) {
         // A call whose time ran out is skipped: the server has already answered its caller with a
         // timeout, so reading the game would only cost a frame.
         struct InFlightRelease {
-            std::atomic<std::size_t>& counter;
-            ~InFlightRelease() { counter.fetch_sub(1); }
-        } release{inFlight};
+            std::atomic<std::size_t>* counter;
+            ~InFlightRelease() {
+                if (counter) {
+                    counter->fetch_sub(1);
+                }
+            }
+        } release{connection ? nullptr : &inFlight};
 
         if (std::chrono::steady_clock::now() > argDeadline) {
             spdlog::warn("rpc_call_skipped id={} method={} reason=deadline_passed", argId, argMethod);
             return;
         }
+        if (connection && connection != ServerSocket::get().connectionEpoch()) {
+            return;
+        }
         if (!LoadEpoch::isReady(argOriginEpoch)) {
-            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "The game changed before the call ran."));
+            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "The game changed before the call ran."), connection, argDeadline);
             return;
         }
         if (!isGameReady()) {
-            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "No game is loaded."));
+            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "No game is loaded."), connection, argDeadline);
             return;
         }
-        respond(argId, argMethod, invoke(argHandler, argParams));
+        respond(argId, argMethod, invoke(argHandler, argParams), connection, argDeadline);
     }
 
     bool RpcDispatcher::isGameReady() {

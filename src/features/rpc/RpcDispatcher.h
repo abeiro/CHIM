@@ -8,6 +8,8 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <deque>
+#include <mutex>
 #include <chrono>
 #include <cstddef>
 #include <functional>
@@ -54,7 +56,7 @@ namespace chim {
         static constexpr int MAX_TIMEOUT_MS = 10000;
 
         // Where a handler runs. Socket handlers must not touch game objects.
-        enum class Thread { Socket, Game, BoundSocket };
+        enum class Thread { Socket, Game, BoundSocket, BoundGame };
 
         // Runs one call with its params object and returns the outcome.
         using Handler = std::function<RpcOutcome(const nlohmann::json& argParams)>;
@@ -70,6 +72,7 @@ namespace chim {
         // Handles one rpc.request (socket thread): checks it, answers errors at once, and hands game
         // calls to the game thread. Never throws.
         void onRequest(const nlohmann::json& argMessage);
+        void pollBoundGameCall();
 
     private:
         struct Method {
@@ -83,7 +86,7 @@ namespace chim {
         // load began since it arrived (argOriginEpoch), and sends its answer. The in-flight slot
         // taken by onRequest is given back here.
         void runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
-            std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch);
+            std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch, std::uint64_t connection);
 
         // True while a game is loaded and running: the player exists and no main or loading menu is
         // open. Call on the game's main thread.
@@ -98,5 +101,7 @@ namespace chim {
 
         std::unordered_map<std::string, Method> methods;
         std::atomic<std::size_t>                inFlight = 0;
+        std::mutex boundCallsMutex;
+        std::deque<std::function<void()>> boundCalls;
     };
 }

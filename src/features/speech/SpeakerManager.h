@@ -44,6 +44,8 @@ namespace chim {
         std::string audioPath;
         // A reading passage must have played audio to advance its server cursor.
         bool requireAudio = false;
+        std::function<bool()> journalCurrent;
+        std::function<bool()> journalActorsCurrent;
         // A companion comment has an independent encounter witness and needs actual audio.
         RE::ActorHandle commentSpeaker;
         std::function<bool()> commentCurrent;
