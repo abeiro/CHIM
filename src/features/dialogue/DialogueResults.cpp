@@ -16,6 +16,7 @@
 
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -167,6 +168,20 @@ namespace chim {
         std::mutex rechatMutex;
         std::condition_variable rechatReady;
         std::optional<RechatExchange> exchange;
+        std::atomic_bool rechatSamplePending{false};
+
+        // Asks the game thread for one Rechat sample. Only active Rechat work asks, so nothing runs
+        // per frame otherwise; at most one request is queued at a time.
+        void requestRechatSample() {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks || rechatSamplePending.exchange(true)) {
+                return;
+            }
+            tasks->AddTask([]() {
+                rechatSamplePending = false;
+                DialogueResults::onInputPoll();
+            });
+        }
 
         // Checks exact registration and engine reference on the input-poll thread only.
         RE::NiPointer<RE::Actor> currentRechatActor(const RechatExchange& argExchange, const std::string& argRid) {
@@ -228,6 +243,7 @@ namespace chim {
             }
             exchange->line = argLine;
             argLine->phase = RechatLine::Phase::Starting;
+            requestRechatSample();
             if (!rechatReady.wait_for(lock, RECHAT_WAIT, [&]() { return argLine->phase != RechatLine::Phase::Starting; })) {
                 argLine->phase = RechatLine::Phase::Failed;
                 spdlog::info("rechat_line_untracked reason=no_poll ordinal={}", argLine->ordinal);
@@ -386,7 +402,7 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!ui || ui->GameIsPaused() || !player || !speaker || player->GetParentCell() != speaker->GetParentCell() || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
-            parent->ordinal >= 2 || now - parent->sampled > RECHAT_WAIT) {
+            parent->ordinal >= 2) {
             closeServerRechat();
             clearRechat();
             return;
@@ -556,6 +572,8 @@ namespace chim {
                 line->rechatChild = playback->ordinal > 0;
                 line->checkRechatOutput = [playback]() { return checkRechatOutput(playback); };
                 line->rechatActorsCurrent = [playback]() {
+                    // Called on every speaker tick of a follow-up line; keeps its actor samples fresh.
+                    requestRechatSample();
                     std::lock_guard lock(rechatMutex);
                     return exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing &&
                         RechatClock::now() - playback->sampled < RECHAT_PLAYBACK_FRESH && LoadEpoch::matches(exchange->session);
@@ -598,6 +616,7 @@ namespace chim {
                             spdlog::info("rechat_next_received rid={} ordinal={}", rid, playback->ordinal + 1);
                             exchange->pendingResponder = rid;
                             exchange->pendingParent = playback;
+                            requestRechatSample();
                         }, session.localEpoch)) {
                         clearRechat();
                     }
