@@ -223,15 +223,21 @@ namespace chim {
             std::unique_lock lock(rechatMutex);
             if (!exchange || exchange->chain != argLine->chain || exchange->ordinal != argLine->ordinal ||
                 !LoadEpoch::matches(exchange->session) || exchange->line) {
+                spdlog::info("rechat_line_untracked reason=no_exchange ordinal={}", argLine->ordinal);
                 return false;
             }
             exchange->line = argLine;
             argLine->phase = RechatLine::Phase::Starting;
             if (!rechatReady.wait_for(lock, RECHAT_WAIT, [&]() { return argLine->phase != RechatLine::Phase::Starting; })) {
                 argLine->phase = RechatLine::Phase::Failed;
+                spdlog::info("rechat_line_untracked reason=no_poll ordinal={}", argLine->ordinal);
                 return false;
             }
-            return argLine->phase == RechatLine::Phase::Playing;
+            if (argLine->phase != RechatLine::Phase::Playing) {
+                spdlog::info("rechat_line_untracked reason=actors_failed ordinal={}", argLine->ordinal);
+                return false;
+            }
+            return true;
         }
 
         // Records hearers at the start of the line and keeps checking the actors while it plays.

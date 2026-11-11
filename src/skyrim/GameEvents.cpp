@@ -44,6 +44,8 @@ namespace chim {
                     spdlog::info("push_to_talk_update_actor_thread_ready");
                 }
                 PushToTalk::get().onInputPoll();
+                // Rechat samples its actors every frame, even when the player presses nothing.
+                DialogueResults::onInputPoll();
                 DialogueRequests::pollCompanionComment(*argPlayer);
                 DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall();
@@ -126,10 +128,9 @@ namespace chim {
                         }
                     }
                 }
-                if (!deferDelivery && onActorThread()) {
-                    if (!originalPlayerUpdate.load()) {
-                        ptt.onInputPoll();
-                    }
+                // Without the player update hook, input events are the only poll left.
+                if (!deferDelivery && onActorThread() && !originalPlayerUpdate.load()) {
+                    ptt.onInputPoll();
                     DialogueResults::onInputPoll();
                 }
                 return RE::BSEventNotifyControl::kContinue;
@@ -220,9 +221,9 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
-                if (PushToTalk::get().start()) {
-                    installVoiceUpdate();
-                }
+                PushToTalk::get().start();
+                // Installed with or without push-to-talk: Rechat needs a poll on every frame.
+                installVoiceUpdate();
                 registerScriptEvents();
                 // A typed line, Cancel reply and opening the chat each end a push-to-talk take first, so
                 // its late transcript is never sent after them. Opening the chat then checks the server
