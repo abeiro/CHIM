@@ -134,6 +134,7 @@ namespace chim {
             config.lipSync.intensity);
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured");
+        spdlog::info("config_dialogue rechat_mode={}", config.rechatMode);
     }
 
     void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {

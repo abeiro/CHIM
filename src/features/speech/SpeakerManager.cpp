@@ -408,7 +408,7 @@ namespace chim {
         };
         const auto& audio = Config::get().audio;
         const auto  wav = download(argLine);
-        if ((argLine.requireAudio || argLine.rechatChild || argLine.commentCurrent) && !wav) {
+        if ((argLine.requireAudio || argLine.commentCurrent) && !wav) {
             spdlog::info("speech_line_skipped reason=audio_required utterance_id={}", argLine.utteranceId);
             report(argLine, SpeechOutcome::SKIPPED);
             return;
@@ -422,7 +422,8 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
-        const bool trackRechat = wav && argLine.checkRechatOutput && argLine.checkRechatOutput(false);
+        // Rechat follows the line whether it plays audio or timed subtitles.
+        const bool trackRechat = argLine.checkRechatOutput && argLine.checkRechatOutput();
         const bool trackPresentation = static_cast<bool>(argLine.onPresentation);
         if (argLine.rechatChild && !trackRechat) {
             report(argLine, SpeechOutcome::SKIPPED);
@@ -533,6 +534,10 @@ namespace chim {
         }
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration);
+        // The Rechat receipt goes out as the line starts, so the next turn is prepared while it plays.
+        if (trackRechat && !aborted && argLine.onRechatStarted) {
+            argLine.onRechatStarted();
+        }
 
         // Line time excludes paused stretches; it drives the mouth and the end of the line.
         const auto tick = std::chrono::microseconds(static_cast<long long>(Config::get().lipSync.resolutionMicroseconds));
@@ -650,15 +655,13 @@ namespace chim {
             player.stop();
         }
         spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
-        const bool outputCompleted = trackRechat && !aborted && !stoppedByInput() && lineId &&
-            player.outputCompletedId() == lineId && argLine.checkRechatOutput(true) && !stoppedByInput();
+        const bool outputCompleted = trackRechat && !aborted && !stoppedByInput() && lineId && player.outputCompletedId() == lineId;
         if (trackRelationship && !trackRechat && !argLine.checkRechatOutput && !aborted && !stoppedByInput() &&
             lineId && player.outputCompletedId() == lineId) {
             argLine.relationshipOutputCompleted->store(true);
         }
         const bool audioFailed = ((argLine.requireAudio || argLine.commentCurrent) &&
-            (!lineId || (argLine.commentCurrent ? player.outputCompletedId() : player.completedId()) != lineId)) ||
-            (argLine.rechatChild && !outputCompleted);
+            (!lineId || (argLine.commentCurrent ? player.outputCompletedId() : player.completedId()) != lineId));
         auto outcome = SpeechOutcome::SPOKEN;
         if (aborted || stoppedByInput()) {
             outcome = argLine.commentCurrent && (!lineId || player.outputStartedId() != lineId) ? SpeechOutcome::SKIPPED : SpeechOutcome::INTERRUPTED;
