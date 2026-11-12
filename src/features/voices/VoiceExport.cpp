@@ -6,6 +6,7 @@
 #include "features/voices/VoiceExport.h"
 
 #include "core/Text.h"
+#include "features/speech/VanillaVoiceMute.h"
 #include "features/voices/VoiceSampleList.h"
 #include "net/ApiClient.h"
 
@@ -146,7 +147,8 @@ namespace chim {
         }
         std::set<std::string> seen;
         for (auto* voiceType : dataHandler->GetFormArray<RE::BGSVoiceType>()) {
-            if (!voiceType) {
+            // CHIM's own silent voice type has no audio to export.
+            if (!voiceType || VanillaVoiceMute::isSilentVoice(voiceType)) {
                 continue;
             }
             const std::string editorId = Text::from(voiceType->GetFormEditorID());

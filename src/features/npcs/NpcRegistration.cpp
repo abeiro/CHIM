@@ -8,6 +8,7 @@
 #include "core/Uuid.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
 
 #include <algorithm>
@@ -382,8 +383,8 @@ namespace chim {
         if (base->npcClass) {
             agent.className = Text::limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
         }
-        if (const auto* voice = base->voiceType) {
-            // Lowercase editor ID, as the previous CHIM plugin sent it; the server uses it as the TTS voice.
+        if (const auto* voice = VanillaVoiceMute::originalVoice(base)) {
+            // The base's own voice, also while an AI line keeps it silent. Lowercase editor ID, as the previous CHIM plugin sent it; the server uses it as the TTS voice.
             auto voiceName = Text::from(voice->GetFormEditorID());
             voiceName.erase(0, voiceName.find_first_not_of(" 	"));
             voiceName.erase(voiceName.find_last_not_of(" 	") + 1);
