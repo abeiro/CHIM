@@ -42,6 +42,9 @@ namespace chim {
         // Samples active Rechat hearing and queues a confirmed child from the guarded input poll.
         static void onInputPoll();
 
+        // Rechat sample itself. The caller is on the game thread: the input poll above, or an SKSE task.
+        static void pollRechat();
+
         // Invalidates the exchange across new input, disconnect and load.
         static void resetRechat(bool argCloseServer = false);
 

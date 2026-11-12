@@ -53,8 +53,11 @@ namespace chim {
         std::function<void()> commentStarted;
         // Follow-up lines are suppressed if their exact actors cannot be checked before playback.
         bool rechatChild = false;
-        std::function<bool(bool)> checkRechatOutput;
+        // Checks the Rechat exchange just before the line starts; true tracks the line.
+        std::function<bool()> checkRechatOutput;
         std::function<bool()> rechatActorsCurrent;
+        // Called on the speaker's worker thread once a tracked Rechat line starts, with or without audio.
+        std::function<void()> onRechatStarted;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
         std::string utteranceId;

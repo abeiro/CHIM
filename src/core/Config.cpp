@@ -66,6 +66,8 @@ namespace chim {
                 if (mode == "off" || mode == "tight" || mode == "conversational") {
                     config.rechatMode = mode;
                 }
+            } else if (section == "dialogue" && key == "rechatmaxturns") {
+                number(key, value, 0.0f, 1000.0f, config.rechatMaxTurns);
             } else if (section == "audio" && key == "volume") {
                 number(key, value, 0.0f, 500.0f, config.audio.volume);
             } else if (section == "audio" && key == "headvoicevolume") {
@@ -134,6 +136,7 @@ namespace chim {
             config.lipSync.intensity);
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured");
+        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={}", config.rechatMode, static_cast<unsigned>(config.rechatMaxTurns));
     }
 
     void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {
