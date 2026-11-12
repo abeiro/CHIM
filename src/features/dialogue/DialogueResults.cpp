@@ -179,7 +179,16 @@ namespace chim {
             }
             tasks->AddTask([]() {
                 rechatSamplePending = false;
-                DialogueResults::onInputPoll();
+                // SKSE tasks run on the game thread, though not always on the thread Main reports, so
+                // the input poll's thread check is not repeated here.
+                static bool logged = false;
+                if (!logged) {
+                    logged = true;
+                    spdlog::info("rechat_sample_task main_thread={}", ActorCondition::onMainThread());
+                }
+                if (Config::get().rechatMode != "off") {
+                    DialogueResults::pollRechat();
+                }
             });
         }
 
@@ -273,6 +282,9 @@ namespace chim {
             if (!speaker || !player || player->GetParentCell() != speaker->GetParentCell() ||
                 !ui || ui->GameIsPaused() || (!starting && argNow - line.sampled > RECHAT_WAIT) ||
                 (line.ordinal > 0 && !canHear(speaker.get(), prior.get()))) {
+                if (starting) {
+                    spdlog::info("rechat_sample result=failed speaker_present={} ordinal={}", static_cast<bool>(speaker), line.ordinal);
+                }
                 line.phase = RechatLine::Phase::Failed;
                 rechatReady.notify_all();
                 return;
@@ -294,6 +306,7 @@ namespace chim {
                 for (const auto& rid : line.hearers) {
                     hearers.push_back({{"rid", rid}, {"character_id", argExchange.audience.at(rid).characterId}});
                 }
+                spdlog::info("rechat_sample result=playing hearers={} ordinal={}", hearers.size(), line.ordinal);
                 line.receipt = {{"rechat_hearers", std::move(hearers)}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
                 line.phase = RechatLine::Phase::Playing;
                 rechatReady.notify_all();
@@ -382,6 +395,10 @@ namespace chim {
         if (Config::get().rechatMode == "off" || !ActorCondition::onMainThread()) {
             return;
         }
+        pollRechat();
+    }
+
+    void DialogueResults::pollRechat() {
         std::lock_guard lock(rechatMutex);
         const auto now = RechatClock::now();
         if (!exchange) {
