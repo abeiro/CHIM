@@ -124,7 +124,6 @@ namespace chim {
         constexpr auto RECHAT_WAIT = std::chrono::milliseconds(550);
         constexpr auto RECHAT_SAMPLE = std::chrono::milliseconds(150);
         constexpr auto RECHAT_PLAYBACK_FRESH = std::chrono::milliseconds(300);
-        constexpr auto RECHAT_LIFETIME = std::chrono::minutes(2);
         constexpr std::size_t MAX_RECHAT_AUDIENCE = 8;
 
         struct RechatActor {
@@ -156,7 +155,6 @@ namespace chim {
             std::string responder;
             std::string priorSpeaker;
             unsigned ordinal = 0;
-            RechatClock::time_point expiry;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
             std::shared_ptr<RechatLine> line;
@@ -365,7 +363,6 @@ namespace chim {
         fresh.session = argSession;
         fresh.chain = text(argRequest, "chain_id");
         fresh.responder = ReferenceResolver::toRid(argResponder->GetFormID());
-        fresh.expiry = RechatClock::now() + RECHAT_LIFETIME;
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
         fresh.gametm = argRequest.value("gametm", std::int64_t{0});
         const auto capture = [&](RE::Actor* actor) {
@@ -423,7 +420,7 @@ namespace chim {
         if (!exchange) {
             return;
         }
-        if (!LoadEpoch::matches(exchange->session) || now >= exchange->expiry) {
+        if (!LoadEpoch::matches(exchange->session)) {
             closeServerRechat();
             clearRechat();
             return;
