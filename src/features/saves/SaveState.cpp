@@ -6,6 +6,7 @@
 #include "core/Uuid.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/relationships/RelationshipCheckpoint.h"
+#include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
 
 #include <array>
@@ -155,6 +156,7 @@ namespace chim {
         }
         NarratorCheckpoint::write(*argInterface, narrator);
         RelationshipCheckpoint::write(*argInterface, relationships);
+        VanillaVoiceMute::write(*argInterface);
         if (epochExhausted) {
             spdlog::warn("save_state_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
             return;
@@ -176,6 +178,10 @@ namespace chim {
             }
             if (type == RelationshipCheckpoint::RECORD_TYPE) {
                 RelationshipCheckpoint::read(*argInterface, version, length);
+                continue;
+            }
+            if (type == VanillaVoiceMute::RECORD_TYPE) {
+                VanillaVoiceMute::read(*argInterface, version, length);
                 continue;
             }
             if (type != RECORD_TYPE || version != RECORD_VERSION) {

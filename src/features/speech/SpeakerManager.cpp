@@ -4,6 +4,7 @@
 #include "features/speech/SpeakerManager.h"
 
 #include "features/speech/FacialAnimation.h"
+#include "features/speech/VanillaVoiceMute.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -456,6 +457,7 @@ namespace chim {
                 const auto speakerId = argLine.speakerId;
                 const auto originEpoch = argLine.originEpoch;
                 tasks->AddTask([began, speakerId, originEpoch, isComment = static_cast<bool>(argLine.commentCurrent)]() {
+                    VanillaVoiceMute::unmute(speakerId);
                     if (!isComment && *began && ownsActor(originEpoch)) {
                         clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
                     }
@@ -647,6 +649,7 @@ namespace chim {
             // because its FormID may now be a different actor. Tasks run in queue order, so a newer
             // line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
+            VanillaVoiceMute::unmute(speakerId);
             if (ownsActor(originEpoch) && (!handle || (commentAudible && handle.get().get() == speakerActor(speakerId)))) {
                 clearSpeaker(speakerId, moveMouth);
             }
@@ -771,9 +774,10 @@ namespace chim {
                 argLine.subtitle.empty() ? argLine.text : argLine.subtitle, "npc");
         }
 
-        // Muting the vanilla voice needs the NullVoiceType form from the CHIM plugin file, which does
-        // not exist yet. The old plugin did, for NPCs only:
-        //   actor->GetActorBase()->voiceType = nullVoiceType;
+        // The vanilla voice stays silent until the line's cleanup task gives it back.
+        if (argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID) {
+            VanillaVoiceMute::mute(actor);
+        }
         // Head tracking and the talking animation (old Papyrus AIAgentAIMind.FakeDialogue and
         // FakeDialogueWith, towards argLine.listenerId) are left for later, with the new scripts.
 

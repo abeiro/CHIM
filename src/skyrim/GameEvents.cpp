@@ -20,6 +20,7 @@
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/speech/VanillaVoiceMute.h"
 #include "features/vision/Soulgaze.h"
 #include "features/voices/VoiceExport.h"
 #include "skyrim/ActorCondition.h"
@@ -275,6 +276,7 @@ namespace chim {
                 PushToTalk::get().cancel("load");
                 DialogueResults::resetRechat();
                 SpeakerManager::get().stopAll();
+                VanillaVoiceMute::restoreAll("pre_load");
                 break;
             case SKSE::MessagingInterface::kNewGame:
                 // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
@@ -287,6 +289,7 @@ namespace chim {
                 PushToTalk::get().cancel("new_game");
                 DialogueResults::resetRechat();
                 SpeakerManager::get().stopAll();
+                VanillaVoiceMute::restoreAll("new_game");
                 SaveState::onNewGame();
                 ConnectionNotice::get().onGameStarted();
                 break;
@@ -379,6 +382,9 @@ namespace chim {
         // An actor began or finished a dialogue line: the moment to read dialogue menu lines and
         // ambient subtitles.
         listen<RE::TESTopicInfoEvent>([](const RE::TESTopicInfoEvent& argEvent) {
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicBegin) {
+                VanillaVoiceMute::onTopicInfoBegin(argEvent.speakerRef.get());
+            }
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
         });
 
