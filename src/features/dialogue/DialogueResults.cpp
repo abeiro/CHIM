@@ -146,6 +146,8 @@ namespace chim {
             nlohmann::json receipt;
             // Set once the start receipt was sent to the server.
             bool reported = false;
+            // False for the earlier lines of a reply split into several; the exchange ends only after the last.
+            bool lastSegment = true;
         };
 
         struct RechatExchange {
@@ -589,7 +591,10 @@ namespace chim {
             const auto ordinal = rechat->find("ordinal");
             const auto speaker = text(result, "speaker_rid");
             const auto speakerCharacter = result.find("speaker_character_id");
-            const auto priorSpeaker = text(result.value("speech", nlohmann::json::object()), "listener_rid");
+            // The NPC whose line this one answers. A line may now be spoken to someone else, so the
+            // server names it apart; an older server only sends the line's listener.
+            const auto answered = text(*rechat, "answers");
+            const auto priorSpeaker = answered.empty() ? text(result.value("speech", nlohmann::json::object()), "listener_rid") : answered;
             std::shared_ptr<RechatLine> playback;
             if (ordinal != rechat->end() && ordinal->is_number_integer() && *ordinal >= 0) {
                 const auto index = ordinal->get<unsigned>();
@@ -605,6 +610,12 @@ namespace chim {
                     playback->speaker = speaker;
                     playback->priorSpeaker = priorSpeaker;
                     playback->ordinal = index;
+                    const auto segment = result.value("segment", nlohmann::json::object());
+                    const auto position = segment.find("index");
+                    const auto count = segment.find("count");
+                    if (position != segment.end() && count != segment.end() && position->is_number_integer() && count->is_number_integer()) {
+                        playback->lastSegment = position->get<std::int64_t>() + 1 >= count->get<std::int64_t>();
+                    }
                 } else if (index > 0) {
                     line->onEnded(SpeechOutcome::SKIPPED);
                     return;
@@ -682,7 +693,7 @@ namespace chim {
                     // Already reported as spoken at the start; the next Rechat line may now start.
                     if (exchange && exchange->line == playback) {
                         exchange->line.reset();
-                        if (exchange->isLastTurn(playback->ordinal)) {
+                        if (exchange->isLastTurn(playback->ordinal) && playback->lastSegment) {
                             clearRechat();
                         }
                     }
