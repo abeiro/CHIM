@@ -354,7 +354,11 @@ namespace chim {
         // Capture stable handles only on the main thread. Ordinary dialogue still proceeds on failure.
         resetRechat();
         const auto& mode = Config::get().rechatMode;
-        if (mode == "off" || !argResponder || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+        if (mode == "off") {
+            return;
+        }
+        if (!argResponder || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+            spdlog::info("rechat_not_started reason={}", !argResponder ? "no_responder" : !LoadEpoch::matches(argSession) ? "load" : "thread");
             return;
         }
         RechatExchange fresh;
@@ -389,6 +393,8 @@ namespace chim {
             }
         }
         if (!fresh.audience.contains(fresh.responder) || fresh.audience.size() < 2) {
+            spdlog::info("rechat_not_started reason={} audience={}", fresh.audience.contains(fresh.responder) ? "audience_too_small" : "responder_not_managed",
+                fresh.audience.size());
             return;
         }
         auto audience = nlohmann::json::array();
@@ -628,8 +634,12 @@ namespace chim {
                             if (!exchange || exchange->chain != playback->chain || exchange->ordinal != playback->ordinal) {
                                 return;
                             }
-                            if (response.withdrawn || response.status != 200 || playback->ordinal == 2) {
+                            if (response.withdrawn || response.status != 200) {
                                 clearRechat();
+                                return;
+                            }
+                            // The last follow-up is still playing; its onEnded closes the exchange.
+                            if (playback->ordinal == 2) {
                                 return;
                             }
                             const auto next = response.body.find("rechat_next");
@@ -666,6 +676,9 @@ namespace chim {
                     // Already reported as spoken at the start; the next Rechat line may now start.
                     if (exchange && exchange->line == playback) {
                         exchange->line.reset();
+                        if (playback->ordinal == 2) {
+                            clearRechat();
+                        }
                     }
                     if (relationship && outcome == SpeechOutcome::OUTPUT_COMPLETED) {
                         postRelationshipOutput(*relationship, argMessageId, playback->request, playback->chain);
