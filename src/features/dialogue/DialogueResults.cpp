@@ -126,7 +126,6 @@ namespace chim {
         constexpr auto RECHAT_PLAYBACK_FRESH = std::chrono::milliseconds(300);
         constexpr auto RECHAT_LIFETIME = std::chrono::minutes(2);
         constexpr std::size_t MAX_RECHAT_AUDIENCE = 8;
-        constexpr float RECHAT_HEARING_DISTANCE = 384.0f;
 
         struct RechatActor {
             RE::FormID formId;
@@ -211,14 +210,24 @@ namespace chim {
             return actor;
         }
 
-        // Matches the engine distance and visibility checks for one live NPC pair.
-        bool canHear(RE::Actor* argSpeaker, RE::Actor* argHearer) {
-            if (!argSpeaker || !argHearer || argSpeaker == argHearer || argSpeaker->GetParentCell() != argHearer->GetParentCell()) {
-                return false;
+        // Why an NPC cannot hear the speaker, or nullptr when it can. Same rule as ambient dialogue:
+        // same cell and within [Context] ListenDistance; no line-of-sight test.
+        const char* hearingFailure(RE::Actor* argSpeaker, RE::Actor* argHearer) {
+            if (!argSpeaker || !argHearer) {
+                return "unregistered";
+            }
+            if (argSpeaker == argHearer) {
+                return "speaker";
+            }
+            if (argSpeaker->GetParentCell() != argHearer->GetParentCell()) {
+                return "other_cell";
             }
             const float distance = argSpeaker->GetPosition().GetDistance(argHearer->GetPosition());
-            bool detail = false;
-            return std::isfinite(distance) && distance <= RECHAT_HEARING_DISTANCE && argHearer->HasLineOfSight(argSpeaker, detail);
+            return std::isfinite(distance) && distance <= Config::get().listenDistance ? nullptr : "distance";
+        }
+
+        bool canHear(RE::Actor* argSpeaker, RE::Actor* argHearer) {
+            return hearingFailure(argSpeaker, argHearer) == nullptr;
         }
 
         // Called only while holding rechatMutex. Invalidates waiters without touching engine state.
@@ -298,7 +307,11 @@ namespace chim {
             }
             std::erase_if(line.hearers, [&](const std::string& rid) {
                 const auto hearer = currentRechatActor(argExchange, rid);
-                return !canHear(speaker.get(), hearer.get());
+                const char* failure = hearingFailure(speaker.get(), hearer.get());
+                if (failure && starting) {
+                    spdlog::info("rechat_hearer_dropped rid={} reason={}", rid, failure);
+                }
+                return failure != nullptr;
             });
             line.sampled = argNow;
             if (starting) {
