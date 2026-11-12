@@ -146,6 +146,8 @@ namespace chim {
             nlohmann::json receipt;
             // Set once the start receipt was sent to the server.
             bool reported = false;
+            // False for the earlier lines of a reply split into several; the exchange ends only after the last.
+            bool lastSegment = true;
         };
 
         struct RechatExchange {
@@ -605,6 +607,12 @@ namespace chim {
                     playback->speaker = speaker;
                     playback->priorSpeaker = priorSpeaker;
                     playback->ordinal = index;
+                    const auto segment = result.value("segment", nlohmann::json::object());
+                    const auto position = segment.find("index");
+                    const auto count = segment.find("count");
+                    if (position != segment.end() && count != segment.end() && position->is_number_integer() && count->is_number_integer()) {
+                        playback->lastSegment = position->get<std::int64_t>() + 1 >= count->get<std::int64_t>();
+                    }
                 } else if (index > 0) {
                     line->onEnded(SpeechOutcome::SKIPPED);
                     return;
@@ -682,7 +690,7 @@ namespace chim {
                     // Already reported as spoken at the start; the next Rechat line may now start.
                     if (exchange && exchange->line == playback) {
                         exchange->line.reset();
-                        if (exchange->isLastTurn(playback->ordinal)) {
+                        if (exchange->isLastTurn(playback->ordinal) && playback->lastSegment) {
                             clearRechat();
                         }
                     }
