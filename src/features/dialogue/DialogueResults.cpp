@@ -155,11 +155,18 @@ namespace chim {
             std::string responder;
             std::string priorSpeaker;
             unsigned ordinal = 0;
+            // Follow-ups allowed after the first reply; 0 means no limit.
+            unsigned maxTurns = 2;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
             std::shared_ptr<RechatLine> line;
             std::shared_ptr<RechatLine> pendingParent;
             std::string pendingResponder;
+
+            // True for the follow-up after which no further turn is asked for.
+            bool isLastTurn(unsigned argOrdinal) const {
+                return maxTurns != 0 && argOrdinal >= maxTurns;
+            }
         };
 
         std::mutex rechatMutex;
@@ -363,6 +370,7 @@ namespace chim {
         fresh.session = argSession;
         fresh.chain = text(argRequest, "chain_id");
         fresh.responder = ReferenceResolver::toRid(argResponder->GetFormID());
+        fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
         fresh.gametm = argRequest.value("gametm", std::int64_t{0});
         const auto capture = [&](RE::Actor* actor) {
@@ -402,6 +410,7 @@ namespace chim {
         if (LoadEpoch::matches(argSession)) {
             argRequest["rechat_mode"] = mode;
             argRequest["rechat_audience"] = std::move(audience);
+            argRequest["rechat_max_turns"] = fresh.maxTurns;
             exchange = std::move(fresh);
         }
     }
@@ -435,7 +444,7 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!ui || ui->GameIsPaused() || !player || !speaker || player->GetParentCell() != speaker->GetParentCell() || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
-            parent->ordinal >= 2) {
+            exchange->isLastTurn(parent->ordinal)) {
             closeServerRechat();
             clearRechat();
             return;
@@ -582,7 +591,7 @@ namespace chim {
             const auto speakerCharacter = result.find("speaker_character_id");
             const auto priorSpeaker = text(result.value("speech", nlohmann::json::object()), "listener_rid");
             std::shared_ptr<RechatLine> playback;
-            if (ordinal != rechat->end() && ordinal->is_number_integer() && *ordinal >= 0 && *ordinal <= 2) {
+            if (ordinal != rechat->end() && ordinal->is_number_integer() && *ordinal >= 0) {
                 const auto index = ordinal->get<unsigned>();
                 std::lock_guard lock(rechatMutex);
                 const bool matches = exchange && exchange->chain == line->chainId && exchange->session.sessionId == sessionId &&
@@ -636,7 +645,7 @@ namespace chim {
                                 return;
                             }
                             // The last follow-up is still playing; its onEnded closes the exchange.
-                            if (playback->ordinal == 2) {
+                            if (exchange->isLastTurn(playback->ordinal)) {
                                 return;
                             }
                             const auto next = response.body.find("rechat_next");
@@ -673,7 +682,7 @@ namespace chim {
                     // Already reported as spoken at the start; the next Rechat line may now start.
                     if (exchange && exchange->line == playback) {
                         exchange->line.reset();
-                        if (playback->ordinal == 2) {
+                        if (exchange->isLastTurn(playback->ordinal)) {
                             clearRechat();
                         }
                     }

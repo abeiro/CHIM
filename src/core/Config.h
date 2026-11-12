@@ -57,6 +57,8 @@ namespace chim {
 
         // [Dialogue] RechatMode: off, tight or conversational.
         std::string rechatMode = "off";
+        // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
+        float rechatMaxTurns = 2.0f;
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
