@@ -109,8 +109,14 @@ attenuation) and `_bfa_dialogue`.
 ## Answers (2026-10-28)
 
 1. Audio is downloaded from `ApiUrl` + `/cache/audio/<path>`; the path comes in `dialogue.response`.
-2. Vanilla voice muting (`NullVoiceType`) waits for the new plugin file; left as a comment in
-   `SpeakerManager::beginOnGameThread`.
+2. Vanilla voice muting is done by `VanillaVoiceMute` (2026-11-12): while an NPC speaks an AI line its
+   base gets `CHIM_SilentVoiceType` (CHIM.esp, local FormID 0x801, no audio, no "allow default
+   dialogue"), so the engine finds no vanilla line for it, and a vanilla line already playing or
+   beginning is stopped with `PauseCurrentDialogue`. The base's own voice comes back when the line's
+   cleanup task runs; bases shared by several muted actors are counted. Everything is restored on
+   `kPreLoadGame` and `kNewGame`, and the co-save record `VMUT` lists bases muted at save time so a
+   save made mid-line restores them on load. NPC registration and the voice export read the original
+   voice, never the silent one. Not muted: the player and the narrator.
 3. Head tracking and talking animation (Papyrus `FakeDialogue`) are left for later, with a comment there.
 
 ## Former open questions
