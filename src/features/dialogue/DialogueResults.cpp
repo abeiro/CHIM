@@ -591,7 +591,10 @@ namespace chim {
             const auto ordinal = rechat->find("ordinal");
             const auto speaker = text(result, "speaker_rid");
             const auto speakerCharacter = result.find("speaker_character_id");
-            const auto priorSpeaker = text(result.value("speech", nlohmann::json::object()), "listener_rid");
+            // The NPC whose line this one answers. A line may now be spoken to someone else, so the
+            // server names it apart; an older server only sends the line's listener.
+            const auto answered = text(*rechat, "answers");
+            const auto priorSpeaker = answered.empty() ? text(result.value("speech", nlohmann::json::object()), "listener_rid") : answered;
             std::shared_ptr<RechatLine> playback;
             if (ordinal != rechat->end() && ordinal->is_number_integer() && *ordinal >= 0) {
                 const auto index = ordinal->get<unsigned>();
