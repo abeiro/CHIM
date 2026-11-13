@@ -54,6 +54,8 @@ namespace chim {
 
         // Shows argText as the status line under the conversation; an empty text hides it.
         static void setStatus(const std::string& argText);
+        // Any thread: refresh only the current opening's addressed history, never its draft or target.
+        static void refreshObjectHistory(std::uint64_t argEpoch, std::string argCheckpoint, std::string argObject);
 
         // Menu events supply names only. A turn keeps its original admission generation through playback.
         static void onNarratorMenu(std::string_view argName, bool argOpening);

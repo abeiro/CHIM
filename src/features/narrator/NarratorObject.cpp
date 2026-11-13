@@ -152,8 +152,9 @@ namespace chim {
         }
         auto* pick = RE::CrosshairPickData::GetSingleton();
         const auto aimed = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        const auto* cell = reference->GetParentCell();
         const bool inView = aimed.get() == reference && !reference->IsDisabled() && !reference->IsDeleted() &&
-                            reference->extraList.GetCount() == 1;
+                            reference->Is3DLoaded() && cell && cell->IsAttached() && reference->extraList.GetCount() == 1;
         if (!inView && !held(reference, base)) {
             return std::nullopt;
         }

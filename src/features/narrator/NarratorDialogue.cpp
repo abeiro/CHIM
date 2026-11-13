@@ -485,6 +485,44 @@ namespace chim {
         return isTarget(argSession) ? targetObjectId : std::string();
     }
 
+    // A same-token resolve fills only this object's view; a later turn, target or load discards the answer.
+    bool NarratorDialogue::refreshObjectHistory(const LoadSession& argSession, const std::string& argObject,
+        std::string_view argExpectedParent) {
+        const auto view = NarratorCheckpoint::view(argSession);
+        const auto addressee = view ? addresseeOf(*view, argObject) : std::nullopt;
+        if (argObject.empty() || !addressee || targetObject(argSession) != argObject) {
+            return false;
+        }
+        const auto operation = NarratorCheckpoint::begin(argSession, false, argExpectedParent,
+            argObject + "/" + addressee->definitionId, true);
+        if (!operation) {
+            return false;
+        }
+        auto body = request(*operation, "resolve");
+        body["addressed_id"] = argObject;
+        const auto queued = ApiClient::get().post(PATH, std::move(body),
+            [operation = *operation, object = argObject, addressee = *addressee](const ApiResponse& argResponse) {
+                if (argResponse.status == 200 && matches(argResponse.body, operation, {}) &&
+                    targetObject(operation.session) == object) {
+                    auto refreshed = manifestOf(argResponse.body);
+                    if (refreshed && refreshed->addressedId == object &&
+                        speaksAs(*refreshed, *operation.applied, addressee) &&
+                        NarratorCheckpoint::refresh(operation, std::move(*refreshed))) {
+                        setStatus(operation, {});
+                        ChatView::refreshObjectHistory(operation.session.localEpoch, operation.parent, object);
+                        return;
+                    }
+                }
+                setStatus(operation, "The object's saved history is unavailable. Reopen chat to retry.");
+                NarratorCheckpoint::abandon(operation);
+            }, argSession.localEpoch);
+        if (!queued) {
+            setStatus(*operation, "The object's saved history could not be queued. Reopen chat to retry.");
+            NarratorCheckpoint::abandon(*operation);
+        }
+        return queued;
+    }
+
     // Plain comparisons only: event sources may call this from worker threads during cell and container work.
     void NarratorDialogue::onObjectChanged(std::uint32_t argReference, std::uint32_t argBase) {
         bool cancelled = false;
@@ -524,6 +562,7 @@ namespace chim {
     // object is in reach. The turn then freezes the entry, definition and binding from the applied manifest.
     std::optional<NarratorDialogue::Turn> NarratorDialogue::beginTurn(const LoadSession& argSession, std::string_view argExpectedTarget,
         std::uint64_t argAdmission, bool argVoice) {
+        noteStatus(argSession, {});
         // A voice take follows the target. A typed line or commentary names its entry, and becomes an object
         // turn only when it names the addressed object; any other name must be the selected narrator.
         const auto targeted = targetObject(argSession);
@@ -562,11 +601,21 @@ namespace chim {
             return std::nullopt;
         }
         if (located) {
-            std::lock_guard lock(pendingMutex);
-            if (targetObjectId != object) {
+            {
+                std::lock_guard lock(pendingMutex);
+                if (targetObjectId != object) {
+                    return std::nullopt;
+                }
+                objectWitness = ObjectWitness{argSession, operation->generation, located->reference, located->base};
+            }
+            // The event watcher is now installed. Re-read outside the lock so an event between the
+            // first read and registration cannot admit a vanished object; later events hit the watcher.
+            const auto confirmed = NarratorObject::locate(addressee->object);
+            if (!confirmed || confirmed->reference != located->reference || confirmed->base != located->base) {
+                onObjectChanged(located->reference, located->base);
+                noteStatus(argSession, "The object is no longer available. Look at it or hold it, then try again.");
                 return std::nullopt;
             }
-            objectWitness = ObjectWitness{argSession, operation->generation, located->reference, located->base};
         }
         return Turn{std::move(*operation), argAdmission, std::move(*addressee)};
     }

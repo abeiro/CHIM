@@ -572,6 +572,26 @@ namespace chim {
         callPage(SET_STATUS_FUNCTION, nlohmann::json{{"text", Text::limit(argText, MAX_LINE_LENGTH)}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
+    // The HTTP callback only queues plain values. The current game and opening decide whether to show them.
+    void ChatView::refreshObjectHistory(std::uint64_t argEpoch, std::string argCheckpoint, std::string argObject) {
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            return;
+        }
+        tasks->AddTask([epoch = argEpoch, checkpoint = std::move(argCheckpoint), object = std::move(argObject)]() {
+            const auto session = LoadEpoch::sessionOf(epoch);
+            const auto current = session ? NarratorCheckpoint::view(*session) : nullptr;
+            if (!isOpen || !isCurrentPage(domGeneration) || !current || current->token != checkpoint ||
+                current->addressedId != object || NarratorDialogue::targetObject(*session) != object) {
+                return;
+            }
+            const nlohmann::json data{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                {"token", std::to_string(epoch)}, {"checkpoint", checkpoint}, {"object", object},
+                {"history", current->addressedHistory}};
+            callPage("chim4ChatSetObjectHistory", data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        });
+    }
+
     void ChatView::toggle() {
         // Ignored while a game menu is open, so the key does not fight the inventory or the console.
         if (isOpen) {
@@ -625,6 +645,9 @@ namespace chim {
                 // "selected" is null when only bound objects exist; "object" names the addressed object, if any.
                 const bool active = NarratorDialogue::isTarget(*session);
                 const auto object = NarratorDialogue::targetObject(*session);
+                if (!object.empty() && narrator->addressedId != object && !NarratorDialogue::hasPendingReply()) {
+                    NarratorDialogue::refreshObjectHistory(*session, object, narrator->token);
+                }
                 target["narrator"] = {{"selected", narrator->narratorId.empty() ? nlohmann::json(nullptr) : nlohmann::json(narrator->narratorId)},
                     {"checkpoint", narrator->token}, {"active", active}, {"object", object},
                     {"definitions", narrator->narrators}, {"history", narrator->history}};
@@ -726,6 +749,10 @@ namespace chim {
                 }
                 std::string object;
                 if (choice == "object") {
+                    if (view->token != readText("checkpoint")) {
+                        setStatus("The object definitions changed. Reopen chat and choose again.");
+                        return;
+                    }
                     object = readText("narrator");
                     const auto* entry = boundEntry(*view, object);
                     if (!entry) {
@@ -745,6 +772,9 @@ namespace chim {
                     NarratorDialogue::cancel(*session);
                 }
                 NarratorDialogue::setTarget(*session, narrator, object);
+                if (!object.empty()) {
+                    NarratorDialogue::refreshObjectHistory(*session, object, view->token);
+                }
                 close();
                 return;
             }

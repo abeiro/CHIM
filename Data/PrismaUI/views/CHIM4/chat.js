@@ -424,6 +424,19 @@
         input.focus();
     };
 
+    // Fill the addressed object's saved history without changing focus, the target or a typed draft.
+    window.chim4ChatSetObjectHistory = function (json) {
+        var data = parse(json);
+        if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken
+            || !narratorState || data.checkpoint !== narratorState.checkpoint || data.object !== narratorState.object
+            || !Array.isArray(data.history) || data.history.length > 32) {
+            return;
+        }
+        narratorState.addressed = {id: data.object, history: data.history};
+        var id = narratorDefinition.value;
+        showNarratorHistory(id, narratorState.definitions[id]);
+    };
+
     // Shows or hides the status line under the conversation.
     window.chim4ChatSetStatus = function (json) {
         var data = parse(json);

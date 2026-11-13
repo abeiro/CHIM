@@ -122,6 +122,22 @@ namespace chim {
             return true;
         }
 
+        // Refresh one addressed history at the same immutable token without changing the saved branch.
+        static bool refresh(const Operation& argOperation, Manifest argView) {
+            auto refreshed = std::make_shared<const Manifest>(std::move(argView));
+            std::shared_ptr<const Manifest> previous;
+            std::lock_guard lock(mutex);
+            if (!matches(argOperation) || !manifest || refreshed->token != token ||
+                refreshed->narratorId != manifest->narratorId || refreshed->definitionId != manifest->definitionId ||
+                refreshed->name != manifest->name || refreshed->narrators != manifest->narrators ||
+                refreshed->history != manifest->history) {
+                return false;
+            }
+            previous = std::exchange(manifest, std::move(refreshed));
+            exclusive = false;
+            return true;
+        }
+
         // Apply a server-prepared immutable child only while its exact parent is still current.
         static bool apply(const Operation& argOperation, Manifest argChild) {
             if (!Uuid::isValid(argChild.token) || argChild.token == argOperation.parent) {

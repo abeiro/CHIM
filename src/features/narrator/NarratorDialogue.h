@@ -39,6 +39,8 @@ namespace chim {
         static bool isTarget(const LoadSession& argSession);
         // The addressed object entry, or empty while the selected narrator or an NPC is the target.
         static std::string targetObject(const LoadSession& argSession);
+        // Read the addressed object's saved transcript without advancing the persistent checkpoint.
+        static bool refreshObjectHistory(const LoadSession& argSession, const std::string& argObject, std::string_view argExpectedParent);
         // Any thread, plain IDs only: the addressed object was moved, stored, taken or unloaded. Cancels its
         // turn, queued reply and playback while that turn is still the newest narrator work.
         static void onObjectChanged(std::uint32_t argReference, std::uint32_t argBase);
