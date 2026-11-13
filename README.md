@@ -77,6 +77,20 @@ Client and server must be updated together: this client needs a chevo server tha
 
 Not verified in game or against a live server.
 
+## Conversation continuity
+
+Every typed or push-to-talk line still starts its own cancellable `chain_id`. It also carries a
+`conversation_id` (a lowercase UUID) that groups the lines of one ordinary player conversation, so
+the server can rank the earlier exchanges of that conversation higher in the NPC's history.
+`DialogueRequests::sendTo` keeps the ID on the game thread, in memory only, for the current load
+session (local epoch and `session_id`), WebSocket connection epoch and player cell. A load, new game,
+reconnect or cell change starts a new conversation; there is no idle timeout and nothing is saved.
+With no connection or cell, or off the game thread, the line is sent without one. Soulgaze scenes,
+narrator turns and companion comments never carry it. A Rechat follow-up inherits the root line's ID
+on the server; the plugin does not send it with `dialogue.rechat`. An older server ignores the field.
+
+Not verified in game or against a live server.
+
 ## Soulgaze
 
 Set a free DirectInput keyboard code in the local `chim.ini`. The default is disabled.

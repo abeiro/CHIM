@@ -115,6 +115,8 @@ namespace chim {
         // Builds the dialogue.request for argText from the player to argListener, queues it and, once
         // queued, shows it in the chat. argSession is the session the caller checked: its session_id and
         // playthrough_id go in the body, and its epoch withdraws the queued request after a new load.
+        // A typed or spoken line also carries the conversation_id of the current player conversation,
+        // kept on the game thread for the same session, server connection and player cell.
         // Returns whether the request was queued.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
             const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0);

@@ -80,6 +80,37 @@ namespace chim {
         std::shared_ptr<JournalTurn> journalTurn;
         std::atomic_bool journalUpdateReady{false};
 
+        // The ordinary player conversation that typed and spoken lines join. It lasts while the load session,
+        // the server connection and the player's cell stay the same, and is never saved. Only sendTo reads or
+        // writes it, on the game thread, so it needs no lock.
+        struct PlayerConversation {
+            std::uint64_t localEpoch = 0;
+            std::string   sessionId;
+            std::uint64_t connection = 0;
+            RE::FormID    cell = 0;
+            std::string   id;
+        };
+        PlayerConversation playerConversation;
+
+        // Returns the conversation_id of a direct player line in argSession. A changed session, connection or
+        // player cell starts a new conversation; with no connection or cell the line joins none and the stored
+        // one is dropped. Game thread only.
+        std::string conversationFor(const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
+            const auto* cell = argPlayer.GetParentCell();
+            const auto  connection = ServerSocket::get().connectionEpoch();
+            if (!cell || connection == 0 || argSession.sessionId.empty()) {
+                playerConversation = {};
+                return {};
+            }
+            auto& current = playerConversation;
+            if (current.id.empty() || current.localEpoch != argSession.localEpoch || current.sessionId != argSession.sessionId ||
+                current.connection != connection || current.cell != cell->GetFormID()) {
+                current = {argSession.localEpoch, argSession.sessionId, connection, cell->GetFormID(), Uuid::random()};
+                spdlog::info("dialogue_conversation_started conversation_id={} session_id={}", current.id, current.sessionId);
+            }
+            return current.id;
+        }
+
         // A replacement or cancellation drops the one stored snapshot and fences queued replies.
         std::uint64_t invalidateObservation() {
             std::lock_guard lock(observationMutex);
@@ -302,6 +333,14 @@ namespace chim {
         }
         const std::string_view inputMode(argInputMode);
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        // Only ordinary typed and spoken lines join the player conversation; a Soulgaze scene never does.
+        std::string conversationId;
+        if (directPlayerLine && ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
+            conversationId = conversationFor(argSession, *player);
+            if (!conversationId.empty()) {
+                body["conversation_id"] = conversationId;
+            }
+        }
         if (directPlayerLine) {
             body["player_presentation_receipt"] = 1;
             if (ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
@@ -561,7 +600,8 @@ namespace chim {
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (*queued) {
-            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} session_id={}", argListener->GetFormID(), chainId, argSession.sessionId);
+            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={}", argListener->GetFormID(), chainId,
+                conversationId, argSession.sessionId);
             if (!scene) {
                 ChatView::addLine(playerName, argText, "player");
             }
