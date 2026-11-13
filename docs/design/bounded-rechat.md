@@ -8,4 +8,6 @@ The plugin checks registered actor handles on the guarded engine input poll. It 
 
 Each segment's spoken receipt is sent as the segment starts, so the server chooses and generates the next turn while the last segment still plays. This works with or without TTS: a line without audio plays as timed subtitles with mouth movement, like any other line. The follow-up line waits in the speech queue until the current line ends. New input, cancellation, load, disconnect, an interrupted segment and departure invalidate the exchange.
 
+A follow-up belongs to the same conversation as its root line: the server copies the root request's stored `conversation_id` to every follow-up and its context events, and ignores any value the client sends with `dialogue.rechat` (see "Conversation continuity" in the README). The Rechat choice, `RechatMaxTurns` and the turn rules above are unchanged.
+
 Requires the paired chevo Rechat server change. The Skyrim input-poll cadence, live NPC hearing, lip sync and configured provider behavior require native acceptance.
