@@ -119,6 +119,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
+		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
@@ -204,6 +205,30 @@ else()
 	add_custom_target(papyrus)
 endif()
 
+# CHIM_CompanionOrders.esp, the companion order records, is generated from the stock package
+# templates in the user's Skyrim.esm by plugin/build_companion_orders.py (see
+# docs/design/companion-orders.md), so no generated plugin is kept in the repository. Without
+# Python 3 or Skyrim.esm the plugin is not built (a message says so) and orders stay unavailable.
+set(CHIM_SKYRIM_ESM "${CHIM_SKYRIM_DIR}/Data/Skyrim.esm" CACHE FILEPATH "Skyrim.esm, read for the companion order package templates.")
+# companionOrdersPlugin names the file for the deploy step only when this configure can generate it,
+# so a plugin left in the build folder by an earlier configure is never packaged.
+set(companionOrdersPlugin "")
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}")
+	set(companionOrdersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM_CompanionOrders.esp")
+	add_custom_command(
+		OUTPUT "${companionOrdersPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${companionOrdersPlugin}"
+		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}"
+		COMMENT "Generating CHIM_CompanionOrders.esp from the Skyrim.esm package templates"
+		VERBATIM
+	)
+	add_custom_target(companion_orders_plugin DEPENDS "${companionOrdersPlugin}")
+else()
+	message(STATUS "Python 3 or ${CHIM_SKYRIM_ESM} not found: CHIM_CompanionOrders.esp is not generated, so companion orders stay unavailable.")
+	add_custom_target(companion_orders_plugin)
+endif()
+
 # The deploy target builds chim.dll and assembles a ready-to-install mod
 # folder from it, the compiled Papyrus scripts, the repository's Data folder and the top-level files listed
 # in cmake/Deploy.cmake. Run it with: cmake --build <dir> --config Release --target deploy
@@ -222,8 +247,9 @@ add_custom_target(
 		"-DCHIM_DEPLOY_DIR=${CHIM_DEPLOY_DIR}"
 		"-DCHIM_PLUGIN_FILE=$<TARGET_FILE:chim>"
 		"-DCHIM_PAPYRUS_OUTPUT_DIR=${CHIM_PAPYRUS_OUTPUT_DIR}"
+		"-DCHIM_COMPANION_ORDERS_PLUGIN=${companionOrdersPlugin}"
 		-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
 	COMMENT "Assembling the CHIM mod folder in ${CHIM_DEPLOY_DIR}"
 	VERBATIM
 )
-add_dependencies(deploy chim papyrus)
+add_dependencies(deploy chim papyrus companion_orders_plugin)
