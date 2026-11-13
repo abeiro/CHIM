@@ -8,6 +8,7 @@
 #include "core/LoadEpoch.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/saves/SaveState.h"
@@ -716,6 +717,8 @@ namespace chim {
             return;
         }
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={}", argMessageId, line->speakerId, line->audioPath);
+        // An order is taken here, at most once, and applied only if its line is accepted for playback.
+        auto order = !isPlayerLine && kind == "npc_reply" ? CompanionOrders::get().takeReplyOrder(result, *line, sessionId) : std::nullopt;
         // The NPC's answer ends the wait shown in the chat.
         if (!isPlayerLine) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
@@ -726,7 +729,12 @@ namespace chim {
                 });
             }
         }
-        SpeakerManager::get().say(std::move(*line));
+        const bool accepted = SpeakerManager::get().say(std::move(*line));
+        if (order && accepted) {
+            CompanionOrders::get().queue(std::move(*order));
+        } else if (order) {
+            spdlog::info("companion_order_rejected reason=reply_not_played chain_id={}", order->chainId);
+        }
     }
 
     void DialogueResults::releaseOlderReplies(std::uint64_t argTicket) {

@@ -1,0 +1,168 @@
+// Follow, Wait and Release orders the player gives, in a typed or spoken line, to the NPC answering
+// that line. A request offers orders only while that NPC may take one (companion_orders: 1), and the
+// server may then return one allowlisted verb with the reply. The order is bound to that exact line
+// (chain_id), session, NPC and character, taken at most once, and applied on the player update
+// through OrderQuest. One order exists at a time; nothing of it is saved or restored by CHIM.
+
+#pragma once
+
+#include "core/LoadEpoch.h"
+#include "features/orders/OrderQuest.h"
+
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string>
+
+namespace chim {
+    struct SpeechLine;
+
+    // The order a reply carried, already matched to its offer; see CompanionOrders::takeReplyOrder().
+    struct CompanionOrderCommand {
+        enum class Verb : std::uint8_t { FOLLOW, WAIT, RELEASE };
+
+        Verb verb = Verb::RELEASE;
+        LoadSession session;
+        RE::ObjectRefHandle actor;
+        RE::FormID formId = 0;
+        std::string chainId;
+        std::string requestId;
+        // The cancellation count when it was taken; any later cancellation drops it.
+        std::uint64_t fence = 0;
+    };
+
+    // Offers, takes and applies companion orders, and ends the one active order.
+    class CompanionOrders {
+    public:
+        // The dialogue.request flag and the dialogue.result field.
+        static constexpr auto CAPABILITY = "companion_orders";
+        static constexpr auto RESULT_FIELD = "companion_order";
+        // How long an offer waits for its reply.
+        static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
+
+        // The one CompanionOrders of the plugin.
+        static CompanionOrders& get();
+
+        // kDataLoaded (game thread): qualifies the runtime and records once. Returns true when orders
+        // can work; they are offered only after enable(), once the player update hook is installed.
+        bool install();
+
+        // kDataLoaded, after the player update hook was installed: orders may be offered from now on.
+        void enable() { available = orderQuest.isQualified(); }
+
+        // Game thread, for each typed or spoken line to argListener. Replaces any earlier offer and drops
+        // an order not yet applied. Returns true when the request may carry CAPABILITY.
+        bool offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId);
+
+        // The request of argChainId was not queued, so no reply can bring its order.
+        void withdrawOffer(const std::string& argChainId);
+
+        // API worker: takes the order of an NPC reply when it matches the open offer exactly, and closes
+        // that offer. Nothing when the reply has no order, or it does not match. Never throws on a
+        // malformed field; a field of the wrong JSON type refuses the order.
+        std::optional<CompanionOrderCommand> takeReplyOrder(const nlohmann::json& argResult, const SpeechLine& argLine, const std::string& argSessionId);
+
+        // API worker: hands a taken order to the game thread, once its reply line was accepted for playback.
+        void queue(CompanionOrderCommand argCommand);
+
+        // Any thread: Cancel reply, push-to-talk or a new line drops an offer and an order not yet
+        // applied, also one waiting on the release of the previous order. An applied order stays.
+        void cancelPending(const char* argReason);
+
+        // Socket thread: the server link dropped. Pending work is dropped and the order applied before
+        // the drop is ended on the game thread; an order applied later is kept.
+        void onDisconnected();
+
+        // Any thread (kPreLoadGame may arrive off the game thread): drops pending work and holds every
+        // game change until onGameStarted() says which world the game is in.
+        void onGameEnding();
+
+        // Any thread, kNewGame and kPostLoadGame: argReplaced is true when a new world was set up (new
+        // game, successful load) and false when a failed load kept the old one. The player update then
+        // scrubs the new world, or quarantines the order of the kept one, before any order is offered.
+        void onGameStarted(bool argReplaced);
+
+        // Game thread, after each player update: settles a world change, applies a queued order and, at
+        // most every SUPERVISE_INTERVAL, cleans up or ends the active order when its NPC can no longer
+        // hold it.
+        void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
+
+    private:
+        using Clock = std::chrono::steady_clock;
+        static constexpr auto SUPERVISE_INTERVAL = std::chrono::milliseconds(250);
+        // How long a change of order may wait for the old one to be released.
+        static constexpr auto TRANSITION_LIMIT = std::chrono::seconds(5);
+
+        // A request that may bring an order back.
+        struct Offer {
+            std::string chainId;
+            LoadSession session;
+            RE::ObjectRefHandle actor;
+            RE::FormID formId = 0;
+            std::string rid;
+            std::int64_t characterId = 0;
+            Clock::time_point expires;
+        };
+
+        // The one applied order; game thread only.
+        struct ActiveOrder {
+            RE::ObjectRefHandle actor;
+            RE::FormID formId = 0;
+            OrderQuest::Mode mode = OrderQuest::Mode::NONE;
+            std::uint64_t generation = 0;
+        };
+
+        // A change of order whose old order is still being released; game thread only.
+        struct Transition {
+            CompanionOrderCommand command;
+            std::uint64_t generation = 0;
+            Clock::time_point deadline;
+        };
+
+        // Applies one taken order after checking it is still current and the NPC may take it now.
+        void apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer);
+
+        // Binds argActor and sets the order's mode as order argGeneration, unless a cancellation, load or
+        // newer order made argCommand stale; quarantines on any failure after the bind started.
+        void start(const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration);
+
+        // Ends the active order through OrderQuest::release(); a release that cannot finish now is
+        // left to the cleanup.
+        void endOrder(const char* argReason);
+
+        // Turns the mode off and leaves the ledger to the cleanup, without touching the actor now.
+        void quarantine(const char* argReason);
+
+        // Cleanup of a load, an unloaded NPC or an unfinished release, then checks of the active order.
+        void supervise(RE::PlayerCharacter& argPlayer);
+
+        OrderQuest orderQuest;
+        std::atomic_bool available{false};
+
+        // Offer and taken order, shared by the game thread, the API worker and the socket thread.
+        std::mutex mutex;
+        std::optional<Offer> openOffer;
+        std::optional<CompanionOrderCommand> queued;
+        std::atomic_bool commandQueued{false};
+        std::atomic<std::uint64_t> fence{0};
+        // The generation of the applied (or changing) order, and the one a disconnect asked to end.
+        std::atomic<std::uint64_t> appliedGeneration{0};
+        std::atomic<std::uint64_t> disconnectRelease{0};
+        // World changes, set from any thread and settled by the player update.
+        std::atomic_bool loading{false};
+        std::atomic_bool replaced{false};
+        std::atomic_bool retained{false};
+
+        // Game thread only.
+        std::optional<ActiveOrder> active;
+        std::optional<Transition> transition;
+        std::uint64_t lastGeneration = 0;
+        bool cleanup = false;
+        bool blocked = false;
+        Clock::time_point nextCheck;
+    };
+}

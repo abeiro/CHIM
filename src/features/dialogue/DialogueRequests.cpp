@@ -14,6 +14,7 @@
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
@@ -374,6 +375,10 @@ namespace chim {
                 }
             }
         }
+        // Follow, Wait and Release are offered only while this NPC may take one now.
+        if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId)) {
+            body[CompanionOrders::CAPABILITY] = 1;
+        }
         if (directPlayerLine) {
             DialogueResults::beginRechat(body, argSession, argListener);
         } else {
@@ -543,6 +548,7 @@ namespace chim {
         if (argVoiceTakeId != 0) {
             queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
             if (!queued) {
+                CompanionOrders::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -561,6 +567,7 @@ namespace chim {
             }
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
+            CompanionOrders::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -776,6 +783,8 @@ namespace chim {
     void DialogueRequests::cancelReplies() {
         invalidateCompanionComment();
         invalidateObservation();
+        // An order not yet applied is dropped; one already applied stays.
+        CompanionOrders::get().cancelPending("player_cancel");
         // Hold replies before stopping playback so an in-flight fetch cannot bring back the old turn.
         const auto ticket = DialogueResults::holdOlderReplies();
         SpeakerManager::get().stopAll();
@@ -791,6 +800,7 @@ namespace chim {
     void DialogueRequests::cancelRepliesForMicrophone() {
         invalidateCompanionComment();
         invalidateObservation();
+        CompanionOrders::get().cancelPending("push_to_talk");
         // Until a session is ready no line of this game was sent, so there is no reply to cancel.
         ChatView::setStatus({});
         const auto originEpoch = LoadEpoch::ready();

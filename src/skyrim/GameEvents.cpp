@@ -15,6 +15,7 @@
 #include "features/dialogue/PushToTalk.h"
 #include "features/locations/LocationExport.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -35,10 +36,15 @@ namespace chim {
 
         using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
+        // True when the hook also serves push-to-talk; it may be installed for companion orders alone.
+        std::atomic_bool voicePolling{false};
 
         void pollVoiceAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
             originalPlayerUpdate.load()(argPlayer, argDelta);
-            if (LoadEpoch::ready() && ActorCondition::onMainThread() && argPlayer == RE::PlayerCharacter::GetSingleton()) {
+            if (!ActorCondition::onMainThread() || argPlayer != RE::PlayerCharacter::GetSingleton()) {
+                return;
+            }
+            if (voicePolling.load() && LoadEpoch::ready()) {
                 static bool logged = false;
                 if (!logged) {
                     logged = true;
@@ -49,13 +55,15 @@ namespace chim {
                 DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall();
             }
+            CompanionOrders::get().onPlayerUpdate(*argPlayer);
         }
 
         // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
         // belong to another plugin, in which case the existing guarded input path remains.
-        void installVoiceUpdate() {
+        // argVoice says whether push-to-talk started; without it the hook serves companion orders only.
+        bool installVoiceUpdate(bool argVoice) {
             if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
-                return;
+                return false;
             }
             REL::Relocation<std::uintptr_t> table{RE::VTABLE_PlayerCharacter[0]};
             constexpr std::size_t updateSlot = 0xAD;  // Actor::Update(float)
@@ -63,11 +71,13 @@ namespace chim {
             const auto expected = REL::Module::get().base() + 0x732660;
             if (slots[updateSlot] != expected) {
                 spdlog::warn("push_to_talk_update_refused reason=slot_mismatch");
-                return;
+                return false;
             }
+            voicePolling = argVoice;
             originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(expected);
             table.write_vfunc(updateSlot, &pollVoiceAfterPlayerUpdate);
-            spdlog::info("push_to_talk_update_installed");
+            spdlog::info("push_to_talk_update_installed voice={}", argVoice);
+            return true;
         }
 
         // An empty batch may still service pending dialogue work. Process keys first so a
@@ -104,7 +114,7 @@ namespace chim {
                             spdlog::info("push_to_talk_input_receipt key={} outcome=narrator_{}", talkKey, down ? "down" : "up");
                             continue;
                         }
-                        if (originalPlayerUpdate.load()) {
+                        if (voicePolling.load()) {
                             if (down) {
                                 ptt.queueKeyDown();
                             } else if (up) {
@@ -128,7 +138,7 @@ namespace chim {
                     }
                 }
                 if (!deferDelivery && onActorThread()) {
-                    if (!originalPlayerUpdate.load()) {
+                    if (!voicePolling.load()) {
                         ptt.onInputPoll();
                     }
                     DialogueResults::onInputPoll();
@@ -172,6 +182,7 @@ namespace chim {
     void GameEvents::onServerDisconnected(bool argWasOpen) {
         DialogueRequests::invalidateCompanionComment();
         if (argWasOpen) {
+            CompanionOrders::get().onDisconnected();
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
@@ -221,8 +232,13 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
-                if (PushToTalk::get().start()) {
-                    installVoiceUpdate();
+                // Companion orders need the player update hook too, so it is installed for either one.
+                {
+                    const bool voice = PushToTalk::get().start();
+                    const bool orders = CompanionOrders::get().install();
+                    if ((voice || orders) && installVoiceUpdate(voice) && orders) {
+                        CompanionOrders::get().enable();
+                    }
                 }
                 registerScriptEvents();
                 // A typed line, Cancel reply and opening the chat each end a push-to-talk take first, so
@@ -269,6 +285,7 @@ namespace chim {
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
                 DialogueRequests::invalidateCompanionComment();
+                CompanionOrders::get().onGameEnding();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -283,6 +300,8 @@ namespace chim {
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
                 DialogueRequests::invalidateCompanionComment();
+                CompanionOrders::get().onGameEnding();
+                CompanionOrders::get().onGameStarted(true);
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
@@ -294,7 +313,9 @@ namespace chim {
                 ConnectionNotice::get().onGameStarted();
                 break;
             case SKSE::MessagingInterface::kPostLoadGame:
-                // data is true when the save loaded; after a failed load the game state is unchanged.
+                // data is true when the save loaded; after a failed load the game state is unchanged. Either
+                // way the order quest's aliases are cleaned up before another order is offered.
+                CompanionOrders::get().onGameStarted(argMessage->data != nullptr);
                 if (!argMessage->data) {
                     spdlog::warn("game_load_failed");
                     break;
