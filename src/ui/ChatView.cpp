@@ -7,6 +7,7 @@
 #include "core/Text.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/narrator/NarratorObject.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ViewSupport.h"
@@ -146,6 +147,25 @@ namespace chim {
         };
         // SKSE keeps the plugin loaded. Avoid tearing down this state during DLL detach.
         CuePage& cuePage = *new CuePage;
+
+        // The bound object entry argId of a manifest, or nullptr when argId is not an object entry.
+        const nlohmann::json* boundEntry(const NarratorCheckpoint::Manifest& argManifest, const std::string& argId) {
+            const auto entry = argManifest.narrators.find(argId);
+            return entry != argManifest.narrators.end() && entry->is_object() && entry->contains("object") ? &*entry : nullptr;
+        }
+
+        // The display name an entry was saved with; empty when it is missing.
+        std::string entryName(const nlohmann::json* argEntry) {
+            if (!argEntry) {
+                return {};
+            }
+            const auto settings = argEntry->find("settings");
+            if (settings == argEntry->end() || !settings->is_object()) {
+                return {};
+            }
+            const auto name = settings->find("name");
+            return name != settings->end() && name->is_string() ? name->get<std::string>() : std::string();
+        }
         thread_local HANDLE foregroundStopEvent = nullptr;
 
         // Disable before stopping the pump. Invalidation, speaker cancellation and Prisma stay separately ordered.
@@ -602,11 +622,17 @@ namespace chim {
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
+                // "selected" is null when only bound objects exist; "object" names the addressed object, if any.
                 const bool active = NarratorDialogue::isTarget(*session);
-                target["narrator"] = {{"selected", narrator->narratorId}, {"checkpoint", narrator->token}, {"active", active},
+                const auto object = NarratorDialogue::targetObject(*session);
+                target["narrator"] = {{"selected", narrator->narratorId.empty() ? nlohmann::json(nullptr) : nlohmann::json(narrator->narratorId)},
+                    {"checkpoint", narrator->token}, {"active", active}, {"object", object},
                     {"definitions", narrator->narrators}, {"history", narrator->history}};
+                if (!narrator->addressedId.empty()) {
+                    target["narrator"]["addressed"] = {{"id", narrator->addressedId}, {"history", narrator->addressedHistory}};
+                }
                 if (active) {
-                    target["name"] = narrator->name;
+                    target["name"] = object.empty() ? narrator->name : entryName(boundEntry(*narrator, object));
                 }
             } else {
                 NarratorDialogue::onLoad(*session);
@@ -689,17 +715,36 @@ namespace chim {
                 return;
             }
             if (action == "narratorTarget") {
-                const bool narrator = readText("target") == "narrator";
-                if (narrator && !NarratorCheckpoint::view(*session)) {
+                // "object" addresses one bound entry and leaves the selected narrator unchanged.
+                const auto choice = readText("target");
+                const bool narrator = choice == "narrator" || choice == "object";
+                const auto view = NarratorCheckpoint::view(*session);
+                if (narrator && !view) {
                     setStatus("Create or select a ready narrator first.");
                     NarratorDialogue::onLoad(*session);
+                    return;
+                }
+                std::string object;
+                if (choice == "object") {
+                    object = readText("narrator");
+                    const auto* entry = boundEntry(*view, object);
+                    if (!entry) {
+                        setStatus("Choose an object definition first.");
+                        return;
+                    }
+                    if (!NarratorObject::locate(entry->at("object"))) {
+                        setStatus("Look at the object or hold it, then choose Talk to this object.");
+                        return;
+                    }
+                } else if (narrator && view->narratorId.empty()) {
+                    setStatus("Create or select a ready narrator first.");
                     return;
                 }
                 PushToTalk::get().cancel("chat_target_changed");
                 if (!narrator) {
                     NarratorDialogue::cancel(*session);
                 }
-                NarratorDialogue::setTarget(*session, narrator);
+                NarratorDialogue::setTarget(*session, narrator, object);
                 close();
                 return;
             }
@@ -710,7 +755,28 @@ namespace chim {
                 const auto settings = command.find("settings");
                 if (settings != command.end() && settings->is_object() && settings->dump().size() <= 20000) {
                     const auto narrator = readText("narrator");
-                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings, readText("checkpoint"));
+                    const auto bind = command.find("bindObject");
+                    nlohmann::json object = nullptr;
+                    if (bind != command.end() && bind->is_boolean() && bind->get<bool>()) {
+                        // Only a new definition is bound, once, to the object under the crosshair now.
+                        std::string reason = "Only a new definition can be bound to an object.";
+                        object = narrator.empty() ? NarratorObject::capture(reason) : nlohmann::json(nullptr);
+                        if (object.is_null()) {
+                            setStatus(reason);
+                            return;
+                        }
+                        // The server refuses a duplicate too; asking here explains it before anything is sent.
+                        if (const auto view = NarratorCheckpoint::view(*session)) {
+                            for (const auto& entry : view->narrators) {
+                                if (entry.is_object() && entry.contains("object") && entry["object"] == object) {
+                                    setStatus("This object already has its own definition.");
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings, readText("checkpoint"),
+                        std::move(object));
                 }
             } else {
                 const auto expected = readText("target");
@@ -759,6 +825,7 @@ namespace chim {
         // the window; another load closes it, and the next opening clears the old text.
         const auto text = Text::limit(argText, MAX_LINE_LENGTH);
         std::string outcome;
+        std::string refusal;
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
             outcome = "not_sent";
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
@@ -772,6 +839,9 @@ namespace chim {
                         if (NarratorDialogue::sendLine(*operation, text)) {
                             outcome = "accepted";
                         }
+                    } else if (!NarratorDialogue::targetObject(*session).empty()) {
+                        // An object out of reach says why; the line itself stays in the box.
+                        refusal = NarratorDialogue::status(*session);
                     }
                 }
             }
@@ -783,6 +853,9 @@ namespace chim {
         receiptOutcome = outcome;
         spdlog::info("chat_send_decided request={} outcome={}", argRequest, outcome);
         reportOutcome(argPage, argRequest, outcome);
+        if (!refusal.empty()) {
+            setStatus(refusal);
+        }
         // The window closes once the line is queued, so the player can watch the reply in the game.
         if (outcome == "accepted" || outcome == "other_game") {
             close();

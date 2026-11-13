@@ -302,6 +302,27 @@ body {
     opacity: 0.55;
 }
 
+/* The bind option is a single row and is removed while an existing definition is shown. */
+.narrator-form .narrator-bind {
+    flex: 1 1 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+}
+
+.narrator-form .narrator-bind[hidden] {
+    display: none;
+}
+
+.narrator-panel .narrator-bind input {
+    padding: 0;
+}
+
+.narrator-panel .narrator-bind input:focus {
+    outline: 2px solid #d9c79c;
+    outline-offset: 1px;
+}
+
 .narrator-history {
     overflow-wrap: anywhere;
     font-size: 14px;

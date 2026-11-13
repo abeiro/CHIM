@@ -36,9 +36,11 @@
                 <label>Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
                 <label>Voice <input id="narrator-voice" maxlength="256"></label>
                 <label>Profile ID <input id="narrator-profile" type="number" min="1" max="2147483647" placeholder="Default"></label>
+                <label id="narrator-bind" class="narrator-bind"><input id="narrator-object" type="checkbox"> Bind to object under crosshair</label>
                 <div class="narrator-actions">
                     <button type="submit">Save definition</button>
                     <button type="button" id="narrator-select">Select narrator</button>
+                    <button type="button" id="narrator-talk-object">Talk to this object</button>
                 </div>
             </form>
             <div id="narrator-history" class="narrator-history" aria-label="Private narrator transcript"></div>
