@@ -119,6 +119,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
+		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
