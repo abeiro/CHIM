@@ -165,10 +165,12 @@ namespace chim {
             std::shared_ptr<RechatLine> line;
             std::shared_ptr<RechatLine> pendingParent;
             std::string pendingResponder;
+            // Set when no further turn may be asked for (the player sneaks); the playing line still finishes.
+            bool stopped = false;
 
             // True for the follow-up after which no further turn is asked for.
             bool isLastTurn(unsigned argOrdinal) const {
-                return maxTurns != 0 && argOrdinal >= maxTurns;
+                return stopped || (maxTurns != 0 && argOrdinal >= maxTurns);
             }
         };
 
@@ -235,6 +237,11 @@ namespace chim {
 
         bool canHear(RE::Actor* argSpeaker, RE::Actor* argHearer) {
             return hearingFailure(argSpeaker, argHearer) == nullptr;
+        }
+
+        // Game thread only. True when [Dialogue] RechatOffWhileSneaking holds Rechat back because the player sneaks.
+        bool rechatHeldBySneaking(RE::PlayerCharacter* argPlayer) {
+            return Config::get().rechatOffWhileSneaking && argPlayer && argPlayer->IsSneaking();
         }
 
         // Called only while holding rechatMutex. Invalidates waiters without touching engine state.
@@ -369,6 +376,11 @@ namespace chim {
             spdlog::info("rechat_not_started reason={}", !argResponder ? "no_responder" : !LoadEpoch::matches(argSession) ? "load" : "thread");
             return;
         }
+        // The root request then carries no Rechat fields, so the server never asks for a follow-up.
+        if (rechatHeldBySneaking(RE::PlayerCharacter::GetSingleton())) {
+            spdlog::info("rechat_not_started reason=player_sneaking");
+            return;
+        }
         RechatExchange fresh;
         fresh.session = argSession;
         fresh.chain = text(argRequest, "chain_id");
@@ -453,6 +465,17 @@ namespace chim {
             exchange->isLastTurn(parent->ordinal)) {
             closeServerRechat();
             clearRechat();
+            return;
+        }
+        // A player who starts sneaking mid-exchange ends it here: no further dialogue.rechat is sent.
+        // The exchange is not cleared, so the line that is playing is not cut; its last segment closes it.
+        if (rechatHeldBySneaking(player)) {
+            spdlog::info("rechat_ended reason=player_sneaking ordinal={}", parent->ordinal);
+            closeServerRechat();
+            exchange->stopped = true;
+            if (!exchange->line) {
+                clearRechat();
+            }
             return;
         }
         const auto chain = exchange->chain;
