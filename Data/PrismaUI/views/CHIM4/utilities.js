@@ -1,9 +1,13 @@
 /*
- * CHIM 4 Utilities window behaviour.
+ * CHIM 4 Utilities window behaviour. The window is laid out like the original CHIM master menu:
+ * a Tools foldout holds the two exports, and the footer shows help for the control in use.
+ * The footer keeps one height: a longer help text scrolls inside it one line at a time, with
+ * Page Up / Page Down from any control, with the mouse wheel over the footer, or with the arrow
+ * keys once Tab reaches the footer.
  *
  * Web -> native: window.chim4UtilitiesCommand(json), registered by the plugin, with
  *   {"action": "export_voices"}  the Export game voices button
- *   {"action": "stop_voices"}    the Stop button
+ *   {"action": "stop_voices"}    the game voices Stop button
  *   {"action": "export_locations"}  the Send locations button
  *   {"action": "stop_locations"}    the locations Stop button
  *   {"action": "close"}          Esc or the close button
@@ -12,14 +16,26 @@
  *     {"running", "total", "stored", "failed", "missing", "message"}  progress of the voice export
  *   window.chim4UtilitiesSetLocationExport(json)
  *     {"running", "total", "sent", "stored", "refused", "message"}  progress of the location export
+ * Everything the plugin sends is shown as plain text, never as markup.
  */
 (function () {
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 2;
+    window.chim4UtilitiesVersion = 3;
 
+    var DEFAULT_HELP = 'Select a tool to run';
+    var DEFAULT_HELP_COLOR = '#999';
+    var ACTIVE_HELP_COLOR = '#e8e8e8';
+
+    var modal = document.getElementById('utilities-modal');
     var closeButton = document.getElementById('tools-close');
+    var toolsToggle = document.getElementById('tools-toggle');
+    var toolsIndicator = document.getElementById('tools-indicator');
+    var toolsActivity = document.getElementById('tools-activity');
+    var toolsDropdown = document.getElementById('tools-dropdown');
+    var helpFooter = document.getElementById('help-footer');
+    var footerHelp = document.getElementById('hover-description');
     var exportButton = document.getElementById('voices-export');
     var stopButton = document.getElementById('voices-stop');
     var bar = document.getElementById('voices-bar');
@@ -30,6 +46,14 @@
     var locationsBar = document.getElementById('locations-bar');
     var locationsCounts = document.getElementById('locations-counts');
     var locationsStatus = document.getElementById('locations-status');
+
+    // The foldout is open when the window first shows: this window is where the tools are.
+    var toolsExpanded = true;
+    var voicesRunning = false;
+    var locationsRunning = false;
+    // The control with keyboard focus. It stays recorded while focus is on the footer itself, so
+    // the help being read there is not lost.
+    var focusedControl = null;
 
     // Sends a command to the plugin; outside the game (a browser preview) it only logs it.
     function sendCommand(command) {
@@ -43,6 +67,78 @@
     // Reads a count from the plugin's progress, treating anything else as zero.
     function count(value) {
         return typeof value === 'number' && value >= 0 ? Math.floor(value) : 0;
+    }
+
+    // Opens or closes the Tools foldout and keeps its "+" / "-" sign and spoken state in step.
+    function setToolsExpanded(expanded) {
+        toolsExpanded = expanded === true;
+        toolsToggle.setAttribute('aria-expanded', toolsExpanded ? 'true' : 'false');
+        toolsDropdown.hidden = !toolsExpanded;
+        toolsIndicator.textContent = toolsExpanded ? '-' : '+';
+    }
+
+    // Records whether each export runs, after the plugin reported it.
+    // The Tools bar says so while one runs, and a closed foldout reopens when a run ends, so the
+    // result of an export is never left hidden.
+    function noteRunning(voices, locations) {
+        var ended = (voicesRunning && !voices) || (locationsRunning && !locations);
+        voicesRunning = voices;
+        locationsRunning = locations;
+        toolsActivity.textContent = voicesRunning || locationsRunning ? 'Export running' : '';
+        if (ended && !toolsExpanded) {
+            setToolsExpanded(true);
+        }
+    }
+
+    // Finds the help text of an element: its own, or that of the nearest element around it.
+    function helpFor(element) {
+        while (element && element !== document) {
+            var helpId = element.getAttribute ? element.getAttribute('data-help-id') : null;
+            var help = helpId ? document.getElementById(helpId) : null;
+            if (help) {
+                return help.textContent;
+            }
+            element = element.parentNode;
+        }
+        return '';
+    }
+
+    // Shows help for the given element in the footer, as the original menu does. An element without
+    // help falls back to the control with keyboard focus, and only then to the resting line, so
+    // moving the mouse away never hides the help of the focused control.
+    function showHelpFor(element) {
+        var text = helpFor(element);
+        if (text === '') {
+            text = helpFor(focusedControl);
+        }
+        var shown = text !== '' ? text : DEFAULT_HELP;
+        if (footerHelp.textContent !== shown) {
+            // A new text starts at its first line, wherever the previous one was scrolled to.
+            footerHelp.textContent = shown;
+            helpFooter.scrollTop = 0;
+        }
+        footerHelp.style.color = text !== '' ? ACTIVE_HELP_COLOR : DEFAULT_HELP_COLOR;
+    }
+
+    // Scrolls the footer help by whole lines and says whether there was anything to scroll.
+    // The line height is measured from the text itself, so every step shows a full line even in
+    // the short footer, which has room for one line only.
+    function scrollHelpByLines(lines) {
+        if (helpFooter.scrollHeight <= helpFooter.clientHeight) {
+            return false;
+        }
+        var range = document.createRange();
+        range.selectNodeContents(footerHelp);
+        var rects = range.getClientRects();
+        var lineHeight = 0;
+        for (var i = 1; i < rects.length && lineHeight < 1; i++) {
+            lineHeight = rects[i].top - rects[0].top;
+        }
+        if (lineHeight < 1) {
+            return false;
+        }
+        helpFooter.scrollTop = (Math.round(helpFooter.scrollTop / lineHeight) + lines) * lineHeight;
+        return true;
     }
 
     // Shows the export progress: the bar, the counts, the message and which buttons can be used.
@@ -66,6 +162,7 @@
         status.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
         exportButton.disabled = state.running === true;
         stopButton.disabled = state.running !== true;
+        noteRunning(state.running === true, locationsRunning);
     };
 
     // Shows the location export progress, like the voice export.
@@ -88,6 +185,7 @@
         locationsStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
         locationsExportButton.disabled = state.running === true;
         locationsStopButton.disabled = state.running !== true;
+        noteRunning(voicesRunning, state.running === true);
     };
 
     locationsExportButton.addEventListener('click', function () {
@@ -110,11 +208,74 @@
         sendCommand({action: 'close'});
     });
 
-    // Esc closes the window anywhere on the page.
-    document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            sendCommand({action: 'close'});
+    // The Tools bar opens and closes the foldout. Nothing is sent to the plugin and nothing is saved.
+    toolsToggle.addEventListener('click', function () {
+        setToolsExpanded(!toolsExpanded);
+    });
+
+    // Footer help follows the mouse over the whole panel. The footer itself is skipped: the text
+    // shown there stays while the mouse is on it, so it can be scrolled and read.
+    modal.addEventListener('mouseover', function (event) {
+        if (!helpFooter.contains(event.target)) {
+            showHelpFor(event.target);
         }
     });
+
+    // When the mouse leaves the panel the footer shows the help of the focused control, if any.
+    modal.addEventListener('mouseleave', function () {
+        showHelpFor(null);
+    });
+
+    // Keyboard focus on a control shows its help. Focus on the footer changes nothing: it keeps
+    // the text it shows so the arrow keys can scroll it.
+    modal.addEventListener('focusin', function (event) {
+        if (!helpFooter.contains(event.target)) {
+            focusedControl = event.target;
+            showHelpFor(event.target);
+        }
+    });
+
+    // Focus leaving a control ends its help, unless focus only moved to the footer to read it.
+    // Focus moving to another control is shown by the focusin that follows.
+    modal.addEventListener('focusout', function (event) {
+        if (event.relatedTarget && helpFooter.contains(event.relatedTarget)) {
+            return;
+        }
+        focusedControl = null;
+        showHelpFor(null);
+    });
+
+    // Esc closes the window anywhere on the page. The key code is checked as well because the
+    // in-game browser does not always report the key name for Esc, as in the chat.
+    // Page Up and Page Down scroll a help text that is longer than the footer, as the up and down
+    // arrows do while the footer has focus; with a short help text the keys keep their usual meaning.
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' || event.keyCode === 27) {
+            event.preventDefault();
+            sendCommand({action: 'close'});
+            return;
+        }
+        var onFooter = event.target === helpFooter;
+        var lines = 0;
+        if (event.key === 'PageDown' || event.keyCode === 34
+            || (onFooter && (event.key === 'ArrowDown' || event.keyCode === 40))) {
+            lines = 1;
+        } else if (event.key === 'PageUp' || event.keyCode === 33
+            || (onFooter && (event.key === 'ArrowUp' || event.keyCode === 38))) {
+            lines = -1;
+        }
+        if (lines !== 0 && scrollHelpByLines(lines)) {
+            event.preventDefault();
+        }
+    });
+
+    // The wheel over the footer moves its help one line per notch: the usual wheel step is taller
+    // than the footer and would skip lines.
+    helpFooter.addEventListener('wheel', function (event) {
+        if (event.deltaY !== 0 && scrollHelpByLines(event.deltaY > 0 ? 1 : -1)) {
+            event.preventDefault();
+        }
+    });
+
+    setToolsExpanded(true);
 }());

@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
-    CHIM 4 Utilities window: maintenance tools kept apart from the chat. Same look as the chat
-    (chat.css pieces of the UI kit). Behaviour is in utilities.js; the element IDs are part of its wiring.
+    CHIM 4 Utilities window: maintenance tools kept apart from the chat. The window follows the
+    original CHIM master menu: the same centred panel, header (icon and title in the middle, close on
+    the right), Tools foldout and footer help line. CHIM 4 has two tools, the location export and the
+    game voice export. The progress, counts, status line and Stop button under each tool are CHIM 4
+    additions: the original menu closed and showed no progress. Behaviour is in utilities.js; the
+    element IDs are part of its wiring.
 -->
 <html lang="en">
 <head>
@@ -11,44 +15,88 @@
     <link rel="stylesheet" href="utilities.css">
 </head>
 <body>
-    <main class="tools" aria-labelledby="tools-title">
-        <header class="tools-head">
-            <h1 id="tools-title" class="tools-brand">CHIM</h1>
-            <p class="tools-subtitle">Utilities</p>
-            <button type="button" id="tools-close" class="tools-close" aria-label="Close utilities" title="Close (Esc)">&times;</button>
+    <main id="utilities-modal" class="modal-container" aria-labelledby="utilities-title utilities-group-title">
+        <!-- Header: the left column stays empty, the original's On/Off switch has no CHIM 4 action. -->
+        <header class="modal-header">
+            <h1 class="breadcrumb">
+                <img class="master-menu-icon" src="images/chim-icon.png" alt="">
+                <span id="utilities-title">CHIM</span>
+            </h1>
+            <button type="button" id="tools-close" class="close-btn" aria-label="Close utilities"
+                    title="Close (Esc)" data-help-id="close-help">&times;</button>
         </header>
-        <div class="tools-body">
-            <section class="tool" aria-labelledby="voices-title">
-                <h2 id="voices-title" class="tool-title">Game voices</h2>
-                <p class="tool-text">
-                    Sends one sample of every voice type in your load order to the CHIM server, so voices
-                    cloned from a sample (PocketTTS) sound like the game's own. Run it once, and again
-                    after adding voice mods. The game keeps running while samples are sent.
-                </p>
-                <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
-                <p id="voices-counts" class="tool-counts"></p>
-                <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
-                <div class="tool-actions">
-                    <button type="button" id="voices-stop" class="tool-button tool-button-quiet" disabled>Stop</button>
-                    <button type="button" id="voices-export" class="tool-button">Export game voices</button>
+
+        <!-- Content area: scrolls between the header and the footer when the window is short. -->
+        <div class="modal-content">
+            <div class="settings-group">
+                <div class="group-title-row">
+                    <h2 id="utilities-group-title" class="group-title">Utilities</h2>
                 </div>
-            </section>
-            <section class="tool" aria-labelledby="locations-title">
-                <h2 id="locations-title" class="tool-title">Locations</h2>
-                <p class="tool-text">
-                    Sends every location of your load order (cities, dungeons, houses and the places inside
-                    them) to the CHIM server, with the markers that place them on the map. NPCs then know
-                    where they are. Run it once, and again after adding mods with new places. The game keeps
-                    running while locations are sent.
-                </p>
-                <div class="tool-progress" aria-hidden="true"><div id="locations-bar" class="tool-progress-bar"></div></div>
-                <p id="locations-counts" class="tool-counts"></p>
-                <p id="locations-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
-                <div class="tool-actions">
-                    <button type="button" id="locations-stop" class="tool-button tool-button-quiet" disabled>Stop</button>
-                    <button type="button" id="locations-export" class="tool-button">Send locations</button>
+
+                <div class="layout-collapsible">
+                    <button type="button" class="layout-toggle-btn" id="tools-toggle"
+                            aria-expanded="true" aria-controls="tools-dropdown"
+                            aria-describedby="tools-help" data-help-id="tools-help">
+                        <span>Tools</span>
+                        <span class="tools-activity" id="tools-activity"></span>
+                        <span class="layout-toggle-indicator" id="tools-indicator" aria-hidden="true">-</span>
+                    </button>
+
+                    <div class="layout-dropdown" id="tools-dropdown">
+                        <div class="tools-grid">
+                            <section class="layout-card" aria-labelledby="locations-export" data-help-id="locations-help">
+                                <button type="button" class="setting-btn" id="locations-export"
+                                        aria-describedby="locations-help">Send locations</button>
+                                <div class="tool-readback" role="group" aria-labelledby="locations-readback-label">
+                                    <div class="tool-readback-head">
+                                        <span class="layout-label" id="locations-readback-label">CHIM 4 progress: locations</span>
+                                        <button type="button" id="locations-stop" class="layout-reset-btn"
+                                                aria-label="Stop sending locations" aria-describedby="locations-stop-help"
+                                                data-help-id="locations-stop-help" disabled>Stop</button>
+                                    </div>
+                                    <div class="tool-progress" aria-hidden="true"><div id="locations-bar" class="tool-progress-bar"></div></div>
+                                    <p id="locations-counts" class="tool-counts"></p>
+                                    <p id="locations-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                                </div>
+                            </section>
+
+                            <section class="layout-card" aria-labelledby="voices-export" data-help-id="voices-help">
+                                <button type="button" class="setting-btn" id="voices-export"
+                                        aria-describedby="voices-help">Export game voices</button>
+                                <div class="tool-readback" role="group" aria-labelledby="voices-readback-label">
+                                    <div class="tool-readback-head">
+                                        <span class="layout-label" id="voices-readback-label">CHIM 4 progress: game voices</span>
+                                        <button type="button" id="voices-stop" class="layout-reset-btn"
+                                                aria-label="Stop exporting game voices" aria-describedby="voices-stop-help"
+                                                data-help-id="voices-stop-help" disabled>Stop</button>
+                                    </div>
+                                    <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
+                                    <p id="voices-counts" class="tool-counts"></p>
+                                    <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
                 </div>
-            </section>
+            </div>
+        </div>
+
+        <!--
+            Footer: help for the control under the mouse or with keyboard focus, as in the original.
+            Its height is fixed; a longer help text scrolls inside it and can be reached with Tab.
+        -->
+        <footer class="menu-footer" id="help-footer" tabindex="0" aria-label="Help for the selected control">
+            <div class="hint-text" id="hover-description">Select a tool to run</div>
+        </footer>
+
+        <!-- Help texts: shown in the footer by utilities.js and read out with their control. -->
+        <div class="visually-hidden">
+            <p id="tools-help">Show or hide the tools that send game data to the CHIM server.</p>
+            <p id="locations-help">Sends every location of your load order (cities, dungeons, houses and the places inside them) to the CHIM server, with the markers that place them on the map. NPCs then know where they are. Run it once, and again after adding mods with new places. The game keeps running while locations are sent.</p>
+            <p id="locations-stop-help">Stops the location export that is running.</p>
+            <p id="voices-help">Sends one sample of every voice type in your load order to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
+            <p id="voices-stop-help">Stops the game voice export that is running.</p>
+            <p id="close-help">Close the Utilities window (Esc). A running export goes on.</p>
         </div>
     </main>
     <script src="utilities.js"></script>
