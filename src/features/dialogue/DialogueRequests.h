@@ -86,6 +86,12 @@ namespace chim {
         // Queues a non-spoken scene observation for the frozen NPC and session.
         static bool sendScene(const DialogueTarget& argTarget, const std::string& argDescription);
 
+        // Game thread. Queues what argNpc saw while carrying out the dialogue.action argActionMessageId
+        // (dialogue/observe, input_mode "action_result"), so it comments on it. Refused like a Soulgaze
+        // scene when the NPC can no longer listen or argSession is no longer the one played.
+        static bool sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
+            const LoadSession& argSession);
+
         // The player pressed Cancel reply: stops any line being spoken and asks the server to drop every
         // pending reply to the player (POST /api/v1/dialogue/cancel). Game thread.
         static void cancelReplies();
@@ -119,7 +125,7 @@ namespace chim {
         // kept on the game thread for the same session, server connection and player cell.
         // Returns whether the request was queued.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-            const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0);
+            const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0, std::int64_t argActionMessageId = 0);
 
         // The server's answer to a request of argSession that was not accepted (API worker): logs it and
         // tells the player in the chat from the game thread, only while argSession is still the ready

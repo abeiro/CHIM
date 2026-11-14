@@ -1,0 +1,81 @@
+// Two-step action resolution: the server resolves the NPC's intent after the reply's lines and sends
+// it as a dialogue.action message. A typed or spoken player line says the plugin reads them
+// ("dialogue_actions": 1). Companion orders are taken as from a reply line (CompanionOrders); an
+// inspect action walks the NPC to the target through Papyrus (CHIM_Helpers.InspectTarget), which then
+// calls the two CHIM_Functions natives below: sendActionObservation reads what the NPC sees, and
+// requestActionDialogue asks the server for the NPC's comment (dialogue/observe, input_mode
+// "action_result"). See docs/design/dialogue-actions.md.
+
+#pragma once
+
+#include "core/LoadEpoch.h"
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <unordered_map>
+
+namespace chim {
+    // Receives dialogue.action messages and runs the actions that finish in the game.
+    class DialogueActions {
+    public:
+        // The dialogue.request flag and the queue payload type.
+        static constexpr auto CAPABILITY = "dialogue_actions";
+        static constexpr auto MESSAGE_TYPE = "dialogue.action";
+        // The input_mode of the follow-up observation, and the field naming the action it answers.
+        static constexpr auto RESULT_INPUT_MODE = "action_result";
+        static constexpr auto MESSAGE_FIELD = "action_message_id";
+        // How long a started action may take before its follow-up is refused; the server allows 120 s.
+        static constexpr auto ACTION_LIFETIME = std::chrono::seconds(90);
+        // The server's limit for the observation text, in bytes.
+        static constexpr std::size_t OBSERVATION_BYTES = 4000;
+
+        // The one DialogueActions of the plugin.
+        static DialogueActions& get();
+
+        // API worker: a fetched dialogue.action payload of the session argOriginEpoch was ready for.
+        // Checks it and hands each action to its owner; malformed or stale messages are logged and dropped.
+        void onMessage(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload);
+
+        // Game thread (CHIM_Functions.sendActionObservation): reads what argNpc sees of argTarget for the
+        // started action argActionId: the worn gear of a living target, everything a dead one carries.
+        // Returns false when no such action is running for these actors.
+        bool sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId);
+
+        // Game thread (CHIM_Functions.requestActionDialogue): sends the observation of argActionId to the
+        // server so argNpc comments on it, and ends the action. Returns false when there is nothing to send.
+        bool requestDialogue(RE::Actor* argNpc, const std::string& argActionId);
+
+        // Any thread: a load or a new game drops every started action.
+        void clear();
+
+    private:
+        using Clock = std::chrono::steady_clock;
+
+        // An inspection handed to Papyrus, keyed by the dialogue.action message ID (as text).
+        struct Pending {
+            std::int64_t messageId = 0;
+            LoadSession session;
+            RE::FormID npcId = 0;
+            RE::FormID targetId = 0;
+            std::string targetName;
+            std::string chainId;
+            std::string observation;
+            Clock::time_point expires;
+        };
+
+        // Game thread: checks the inspect target and starts CHIM_Helpers.InspectTarget.
+        void startInspect(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+            std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId);
+
+        // Describes argTarget as argNpc sees it now; bounded by OBSERVATION_BYTES.
+        static std::string describe(RE::Actor* argTarget, const std::string& argTargetName);
+
+        std::mutex mutex;
+        std::unordered_map<std::string, Pending> pending;
+    };
+}

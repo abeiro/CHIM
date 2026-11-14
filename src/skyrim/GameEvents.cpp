@@ -10,6 +10,7 @@
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
@@ -286,6 +287,7 @@ namespace chim {
                 SaveState::invalidate("pre_load");
                 DialogueRequests::invalidateCompanionComment();
                 CompanionOrders::get().onGameEnding();
+                DialogueActions::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -301,6 +303,7 @@ namespace chim {
                 SaveState::invalidate("new_game");
                 DialogueRequests::invalidateCompanionComment();
                 CompanionOrders::get().onGameEnding();
+                DialogueActions::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();

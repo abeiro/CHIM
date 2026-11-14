@@ -37,6 +37,10 @@ namespace chim {
         // FakeDialogueWith set, for example on a listener once its vanilla voice comes back.
         static void clearLookAt(RE::Actor* argNpc);
 
+        // Game thread only. Queues CHIM_Helpers.InspectTarget(npc, target, actionId): the NPC walks to the
+        // target, kneels by a dead one, and calls sendActionObservation and requestActionDialogue.
+        static void inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId);
+
     private:
         // SKSE callback: binds every native function to SCRIPT_NAME. Runs once on the main thread
         // while the game starts. Returns false when the virtual machine is missing.
@@ -45,5 +49,13 @@ namespace chim {
         // CHIM_Functions.getChimServerVersion(). Stub for now: the server does not report its version
         // to the plugin yet, so it always returns UNKNOWN_SERVER_VERSION.
         static std::string getChimServerVersion(RE::StaticFunctionTag*);
+
+        // CHIM_Functions.sendActionObservation(npc, target, actionId): reads what npc sees of target for the
+        // started dialogue action actionId (DialogueActions::sendObservation). False when no such action runs.
+        static bool sendActionObservation(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::Actor* argTarget, std::string argActionId);
+
+        // CHIM_Functions.requestActionDialogue(npc, actionId): asks the server for npc's comment on what it
+        // saw (DialogueActions::requestDialogue) and ends the action. False when nothing was sent.
+        static bool requestActionDialogue(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId);
     };
 }

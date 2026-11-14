@@ -7,6 +7,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
@@ -519,8 +520,10 @@ namespace chim {
     }
 
     void DialogueResults::onMessageAvailable(const nlohmann::json& argFrame) {
-        // The message is fetched in order with the other API requests; the server delivers it once.
-        if (text(argFrame, "message_type") != "dialogue") {
+        // The message is fetched in order with the other API requests; the server delivers it once. A
+        // two-step reply's resolved action is announced as its own type, dialogue.action.
+        const auto messageType = text(argFrame, "message_type");
+        if (messageType != "dialogue" && messageType != DialogueActions::MESSAGE_TYPE) {
             return;
         }
         const auto id = argFrame.find("message_id");
@@ -555,6 +558,11 @@ namespace chim {
             return;
         }
         const auto payload = argResponse.body.find("payload");
+        // A two-step reply's resolved action arrives after its lines, as its own message.
+        if (payload != argResponse.body.end() && text(*payload, "type") == DialogueActions::MESSAGE_TYPE) {
+            DialogueActions::get().onMessage(argMessageId, argOriginEpoch, *payload);
+            return;
+        }
         if (payload == argResponse.body.end() || text(*payload, "type") != "dialogue.result") {
             spdlog::warn("dialogue_message_ignored message_id={} reason=not_a_dialogue_result", argMessageId);
             return;
