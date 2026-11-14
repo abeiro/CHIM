@@ -508,6 +508,9 @@ namespace chim {
                 argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
         });
         listen<RE::TESLockChangedEvent>([](const RE::TESLockChangedEvent& argEvent) { ActionEvents::onLockChanged(argEvent.lockedObject.get()); });
+        listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
+            ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
+        });
         listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) { ActionEvents::onFastTravel(argEvent.fastTravelEndHours); });
         listen<RE::TESSwitchRaceCompleteEvent>([](const RE::TESSwitchRaceCompleteEvent& argEvent) {
             ActionEvents::onRaceSwitched(argEvent.subject ? argEvent.subject->As<RE::Actor>() : nullptr);
