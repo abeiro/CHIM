@@ -46,10 +46,10 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
    and that the NPC is alive and not fighting. It records the action under its message ID (one per
    NPC; a newer one replaces it; 90 s at most; cleared on load or new game) and queues
    `CHIM_Helpers.InspectTarget(npc, target, actionId)`.
-2. `InspectTarget` (Papyrus) looks at the target and, when it is more than 160 units away, walks
-   there with `KeepOffsetFromActor`, checking the distance every 0.5 s for at most 15 s
-   (`PathToReference` could block forever on an NPC held by a follow package or a conversation).
-   It gives up when it is still beyond 256. By a dead target it plays `IdleSearchingChest` for
+2. `InspectTarget` (Papyrus) looks at the target. Within 384 units (about 5 m) it does not walk;
+   farther, it walks there with `KeepOffsetFromActor`, checking the distance every 0.5 s for at
+   most 15 s (`PathToReference` could block forever on an NPC held by a follow package or a
+   conversation), and gives up when it is still beyond 512. By a dead target it plays `IdleSearchingChest` for
    2.5 s; by a living one it waits 1 s. Every step is traced to Papyrus.0.log
    (`[CHIM] InspectTarget <id>: ...`), and the natives log `dialogue_action_observed` and
    `dialogue_action_follow_up` to chim.log.

@@ -68,9 +68,10 @@ function InspectTarget(Actor npc, Actor target, String actionId) global
 	Debug.Trace("[CHIM] InspectTarget " + actionId + ": start, distance " + npc.GetDistance(target))
 
 	npc.SetLookAt(target)
-	; KeepOffsetFromActor moves npc without blocking this script (PathToReference can wait forever
-	; on an NPC held by a follow package or a conversation), so the walk is bounded to 15 s.
-	if (npc.GetDistance(target) > 160.0)
+	; Close enough (about 5 m) to look without walking. Farther, KeepOffsetFromActor moves npc without
+	; blocking this script (PathToReference can wait forever on an NPC held by a follow package or a
+	; conversation), and the walk is bounded to 15 s.
+	if (npc.GetDistance(target) > 384.0)
 		npc.KeepOffsetFromActor(target, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
 		float waited = 0.0
 		while (waited < 15.0 && npc.GetDistance(target) > 160.0 && !npc.IsDead() && !npc.IsInCombat())
@@ -79,7 +80,7 @@ function InspectTarget(Actor npc, Actor target, String actionId) global
 		endWhile
 		npc.ClearKeepOffsetFromActor()
 		npc.EvaluatePackage()
-		if (npc.GetDistance(target) > 256.0)
+		if (npc.GetDistance(target) > 512.0)
 			Debug.Trace("[CHIM] InspectTarget " + actionId + ": could not reach the target, distance " + npc.GetDistance(target))
 			npc.ClearLookAt()
 			return
