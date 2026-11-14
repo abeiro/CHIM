@@ -1,8 +1,9 @@
 /*
- * CHIM 4 chat window, "Skyrim" look. The frame, buttons, text box and ornaments are cut from the
- * UI kit image provided for the project (assets/ui/skyrim-ui-kit.png) into images/. The frame keeps
- * its proportions; text box and buttons are nine-slice border images, so they stretch without
- * distorting their corners. The page background stays transparent so the game shows around it.
+ * CHIM 4 chat window. The look follows the original CHIM chatbox: a flat dark charcoal panel with a
+ * thin orange border, an orange title and orange-tinted buttons. The panel's height is bounded by the
+ * window, so on a short screen the conversation and the open narrator panel shrink and scroll while
+ * the header and the text box stay whole. The page background stays transparent so the game shows
+ * around it.
  */
 
 *,
@@ -24,11 +25,10 @@ body {
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    padding-bottom: 6vh;
-    font-family: 'Futura PT Cond', 'Futura Condensed', 'Futura', 'Trebuchet MS', sans-serif;
+    padding: 16px 16px 6vh;
+    font-family: 'Segoe UI', 'Roboto', 'Arial', sans-serif;
     font-size: 16px;
-    color: #e6e0d2;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    color: #e8e8e8;
 }
 
 .sr-only {
@@ -40,16 +40,19 @@ body {
     white-space: nowrap;
 }
 
-/* The frame image is 779 x 491; the panel keeps that shape. */
+/* The panel never grows past the window; its middle parts give up height first. */
 .chat {
     display: flex;
     flex-direction: column;
     width: 780px;
-    height: 492px;
-    max-width: 94vw;
-    padding: 34px 50px 36px;
-    background: url('images/frame.png') no-repeat center / 100% 100%;
-    filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.75));
+    max-width: 100%;
+    height: 520px;
+    max-height: 100%;
+    background: rgba(12, 12, 18, 0.95);
+    border: 1px solid rgba(242, 124, 17, 0.45);
+    border-radius: 8px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.75);
+    overflow: hidden;
 }
 
 .chat[hidden],
@@ -61,197 +64,280 @@ body {
     margin: 0;
     max-width: min(720px, 86vw);
     padding: 8px 18px;
-    border-radius: 4px;
-    background: rgba(18, 16, 13, 0.86);
-    color: #f2ecdc;
+    border: 1px solid rgba(242, 124, 17, 0.38);
+    border-radius: 8px;
+    background: rgba(8, 8, 13, 0.94);
+    color: #e8e8e8;
     text-align: center;
     overflow-wrap: break-word;
     pointer-events: none;
 }
 
 .chat-head {
-    position: relative;
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
-    gap: 16px;
-    padding: 8px 4px 22px;
-}
-
-/* Ornamented divider under the header. */
-.chat-head::after {
-    content: '';
-    position: absolute;
-    left: 15%;
-    right: 15%;
-    bottom: 0;
-    height: 22px;
-    background: url('images/divider.png') no-repeat center / 100% 100%;
-    opacity: 0.9;
+    gap: 14px;
+    padding: 8px 10px 8px 14px;
+    border-bottom: 1px solid rgba(242, 124, 17, 0.25);
 }
 
 .chat-brand {
     margin: 0;
-    font-size: 22px;
+    font-size: 16px;
     font-weight: 600;
-    letter-spacing: 0.25em;
-    text-transform: uppercase;
-    color: #f2ecdc;
+    letter-spacing: 0.5px;
+    color: rgb(242, 124, 17);
 }
 
 .chat-target {
     flex: 1;
+    min-width: 0;
     margin: 0;
-    font-size: 17px;
-    letter-spacing: 0.06em;
-    color: #d9c79c;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 15px;
+    font-weight: 600;
+    color: rgb(242, 124, 17);
 }
 
 .chat-target-label {
     margin-right: 6px;
-    font-size: 13px;
-    letter-spacing: 0.12em;
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.45px;
     text-transform: uppercase;
-    color: #9d968a;
+    color: #888888;
 }
 
 .chat-close {
-    width: 34px;
-    height: 34px;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
     padding: 0;
-    border: 0;
-    background: url('images/close.png') no-repeat center / 100% 100%;
-    color: #d8d2c2;
-    font-size: 20px;
-    line-height: 34px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: #e8e8e8;
+    font: inherit;
+    font-size: 22px;
+    line-height: 1;
     cursor: pointer;
 }
 
-.chat-close:hover,
-.chat-close:focus-visible {
-    background-image: url('images/close-hover.png');
-    color: #ffffff;
-    outline: none;
+.chat-close:hover {
+    color: rgb(242, 124, 17);
 }
 
 .chat-log {
-    flex: 1;
-    min-height: 0;
-    margin-top: 10px;
-    padding: 4px 10px;
+    flex: 1 1 120px;
+    min-height: 48px;
+    padding: 10px 14px;
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .chat-line {
-    margin: 0 0 8px;
-    line-height: 1.45;
+    margin: 0 0 6px;
+    padding: 5px 8px;
+    border-radius: 4px;
+    background: rgba(20, 20, 30, 0.4);
+    color: #dddddd;
+    line-height: 1.42;
     overflow-wrap: anywhere;
 }
 
 .chat-speaker {
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-weight: 700;
 }
 
 .chat-line-player .chat-speaker {
-    color: #a9c6dc;
+    color: #f27c11;
 }
 
 .chat-line-npc .chat-speaker {
-    color: #e0c88e;
+    color: #b8b8c0;
 }
 
 .chat-line-system {
-    color: #9d968a;
+    background: transparent;
+    color: #a9a9b2;
     font-style: italic;
 }
 
 .chat-status {
+    flex: 0 0 auto;
     margin: 0;
-    padding: 0 10px;
-    min-height: 1.4em;
-    color: #c8b993;
+    padding: 2px 14px;
+    min-height: 1.5em;
+    color: #a9a9b2;
     font-size: 14px;
     font-style: italic;
+    overflow-wrap: anywhere;
 }
 
+/* The text box row never shrinks, so typing, Send and Cancel stay reachable on any height. */
 .chat-compose {
     display: flex;
-    gap: 10px;
-    padding-top: 8px;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px 12px;
+    border-top: 1px solid rgba(242, 124, 17, 0.22);
 }
 
-/* Nine-slice text box: the corner knots stay square however wide the box is. */
 .chat-input {
-    flex: 1;
+    flex: 1 1 220px;
     min-width: 0;
-    padding: 6px 14px;
+    padding: 9px 12px;
+    border: 1px solid rgba(242, 124, 17, 0.22);
+    border-radius: 4px;
+    background: rgba(18, 18, 26, 0.95);
+    color: #e8e8e8;
     font: inherit;
-    color: #f6f2e8;
-    background: transparent;
-    border-style: solid;
-    border-width: 12px 14px;
-    border-image: url('images/input.png') 30 34 fill / 12px 14px stretch;
+    font-size: 17px;
     outline: none;
 }
 
 .chat-input::placeholder {
-    color: #bdb6a8;
+    color: #8a8a94;
 }
 
-.chat-input:focus {
-    filter: brightness(1.15);
-}
-
-/* Nine-slice buttons with the pointed ends of the kit. */
+/* Buttons share the original chatbox's orange-tinted style; Send is green, Cancel reply red. */
 .chat-send,
-.chat-cancel {
-    padding: 0 18px;
+.chat-cancel,
+.narrator-panel button {
+    padding: 8px 14px;
+    border: 1px solid rgba(242, 124, 17, 0.35);
+    border-radius: 4px;
+    background: rgba(242, 124, 17, 0.16);
+    color: #f2f2f2;
     font: inherit;
-    font-size: 14px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: #ece5d4;
-    background: transparent;
-    border-style: solid;
-    border-width: 10px 20px;
-    border-image: url('images/button-small.png') 18 30 fill / 10px 20px stretch;
-    cursor: pointer;
+    font-size: 15px;
     white-space: nowrap;
+    cursor: pointer;
 }
 
 .chat-send:hover,
-.chat-send:focus-visible,
 .chat-cancel:hover,
-.chat-cancel:focus-visible {
+.narrator-panel button:hover:enabled {
+    background: rgba(242, 124, 17, 0.3);
+}
+
+.chat-send {
+    border-color: rgba(46, 204, 113, 0.5);
+    background: rgba(46, 204, 113, 0.3);
     color: #ffffff;
-    filter: brightness(1.3);
-    outline: none;
+}
+
+.chat-send:hover {
+    border-color: rgba(46, 204, 113, 0.72);
+    background: rgba(46, 204, 113, 0.46);
 }
 
 .chat-cancel {
-    color: #c9bfae;
+    border-color: rgba(214, 58, 58, 0.62);
+    background: rgba(150, 26, 26, 0.42);
+    color: #fff3f3;
 }
 
+.chat-cancel:hover {
+    border-color: rgba(235, 106, 106, 0.76);
+    background: rgba(184, 34, 34, 0.6);
+}
+
+/*
+ * Keyboard focus is shown on every control. Plain :focus is used on purpose: an engine without
+ * :focus-visible would drop the whole rule and leave focus invisible.
+ */
+.chat-close:focus,
+.chat-input:focus,
+.chat-send:focus,
+.chat-cancel:focus,
+.narrator-panel summary:focus,
+.narrator-panel button:focus,
+.narrator-panel input:focus,
+.narrator-panel select:focus,
+.narrator-panel textarea:focus {
+    outline: 2px solid rgb(242, 124, 17);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 4px rgba(242, 124, 17, 0.24);
+}
+
+.chat-close:focus {
+    color: rgb(242, 124, 17);
+}
+
+/* The title sits at the top edge of a scrolling panel, so its outline is drawn inside. */
+.narrator-panel summary:focus {
+    outline-offset: -2px;
+    box-shadow: none;
+}
+
+/*
+ * The narrator panel is closed by default. Opened, it takes at most about half the panel and scrolls
+ * on its own, its title kept in view, so the conversation and the text box stay usable below it.
+ * The scroll padding keeps a focused control and its focus ring clear of the sticky title (about
+ * 31px tall) and of the bottom edge when keyboard focus scrolls the panel.
+ */
 .narrator-panel {
-    margin: 4px 10px 0;
-    max-height: 66%;
-    overflow: auto;
-    scrollbar-color: #74674d #29251e;
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 55%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-top: 40px;
+    scroll-padding-bottom: 8px;
+    border-bottom: 1px solid rgba(242, 124, 17, 0.2);
+    background: rgba(16, 16, 24, 0.75);
+    color: #dddddd;
+    scrollbar-color: rgba(242, 124, 17, 0.4) rgba(20, 20, 25, 0.5);
     scrollbar-width: thin;
-    color: #e6e0d2;
 }
 
 .narrator-panel summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 7px 14px;
+    background: rgba(18, 18, 24, 0.98);
+    color: #d5d5dc;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.45px;
+    text-transform: uppercase;
     cursor: pointer;
-    color: #d9c79c;
+}
+
+.narrator-panel summary:hover {
+    color: rgb(242, 124, 17);
+}
+
+.narrator-panel[open] summary {
+    border-bottom: 1px solid rgba(242, 124, 17, 0.2);
+    color: rgb(242, 124, 17);
+}
+
+.narrator-panel > .narrator-actions,
+.narrator-form,
+.narrator-history {
+    margin-left: 14px;
+    margin-right: 14px;
 }
 
 .narrator-form,
 .narrator-actions {
     display: flex;
-    gap: 8px;
     flex-wrap: wrap;
-    margin: 8px 0;
+    gap: 8px;
+    margin-top: 8px;
+    margin-bottom: 8px;
+}
+
+.narrator-form .narrator-actions {
+    flex: 1 1 100%;
+    margin: 2px 0 0;
 }
 
 .narrator-form label {
@@ -259,6 +345,10 @@ body {
     flex: 1 1 145px;
     flex-direction: column;
     gap: 3px;
+    color: #888888;
+    font-size: 11px;
+    letter-spacing: 0.45px;
+    text-transform: uppercase;
 }
 
 .narrator-definition-controls {
@@ -278,28 +368,38 @@ body {
     flex-shrink: 0;
 }
 
-.narrator-form button:focus,
-#narrator-definition:focus,
-#narrator-name:focus {
-    outline: 2px solid #d9c79c;
-    outline-offset: -2px;
-}
-
 .narrator-panel input,
 .narrator-panel select,
-.narrator-panel textarea,
-.narrator-panel button {
+.narrator-panel textarea {
     min-width: 0;
-    padding: 4px 7px;
-    border: 1px solid #74674d;
-    border-radius: 2px;
-    color: #f2ecdc;
-    background: #29251e;
+    padding: 6px 8px;
+    border: 1px solid rgba(242, 124, 17, 0.38);
+    border-radius: 4px;
+    background: #18151c;
+    color: #fff3e6;
     font: inherit;
+    font-size: 14px;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.narrator-panel textarea {
+    resize: vertical;
+}
+
+.narrator-panel select option {
+    background: #18151c;
+    color: #fff3e6;
+}
+
+.narrator-panel button {
+    padding: 6px 12px;
+    font-size: 14px;
 }
 
 .narrator-panel button:disabled {
     opacity: 0.55;
+    cursor: default;
 }
 
 /* The bind option is a single row and is removed while an existing definition is shown. */
@@ -308,6 +408,10 @@ body {
     flex-direction: row;
     align-items: center;
     gap: 6px;
+    color: #dddddd;
+    font-size: 14px;
+    letter-spacing: normal;
+    text-transform: none;
 }
 
 .narrator-form .narrator-bind[hidden] {
@@ -315,19 +419,61 @@ body {
 }
 
 .narrator-panel .narrator-bind input {
+    width: 16px;
+    height: 16px;
     padding: 0;
-}
-
-.narrator-panel .narrator-bind input:focus {
-    outline: 2px solid #d9c79c;
-    outline-offset: 1px;
+    accent-color: rgb(242, 124, 17);
 }
 
 .narrator-history {
+    margin-bottom: 8px;
     overflow-wrap: anywhere;
     font-size: 14px;
+    line-height: 1.42;
 }
 
 .narrator-history p {
-    margin: 0 0 6px;
+    margin: 0 0 4px;
+}
+
+.chat-log::-webkit-scrollbar,
+.narrator-panel::-webkit-scrollbar {
+    width: 8px;
+}
+
+.chat-log::-webkit-scrollbar-track,
+.narrator-panel::-webkit-scrollbar-track {
+    background: rgba(20, 20, 25, 0.5);
+}
+
+.chat-log::-webkit-scrollbar-thumb,
+.narrator-panel::-webkit-scrollbar-thumb {
+    background: rgba(242, 124, 17, 0.4);
+    border-radius: 4px;
+}
+
+/* Short windows: tighter spacing, so the conversation keeps a few lines next to the text box. */
+@media (max-height: 560px) {
+    body {
+        padding: 8px;
+    }
+
+    .chat-head {
+        padding-top: 4px;
+        padding-bottom: 4px;
+    }
+
+    .chat-log {
+        padding-top: 6px;
+        padding-bottom: 6px;
+    }
+
+    .chat-compose {
+        padding-top: 6px;
+        padding-bottom: 8px;
+    }
+
+    .narrator-panel {
+        max-height: 50%;
+    }
 }
