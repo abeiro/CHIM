@@ -88,6 +88,8 @@ namespace chim {
                 number(key, value, 0.0f, 2.0f, config.audio.preClip);
             } else if (section == "audio" && key == "postclip") {
                 number(key, value, 0.0f, 2.0f, config.audio.postClip);
+            } else if (section == "audio" && key == "vanillavoicerestoreseconds") {
+                number(key, value, 0.0f, 120.0f, config.audio.vanillaVoiceRestoreSeconds);
             } else if (section == "npcs" && key == "activatekey") {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "chat" && key == "togglekey") {
@@ -132,10 +134,10 @@ namespace chim {
             argPath.string(), config.apiUrl, config.socketUrl, fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.npcAddDistance,
             config.npcNameSettleSeconds, config.listenDistance, config.nearbyDistance, config.locationSettleSeconds);
         spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
-                     "pre_clip={} post_clip={} lip_resolution_us={} lip_intensity={}",
+                     "pre_clip={} post_clip={} vanilla_voice_restore_seconds={} lip_resolution_us={} lip_intensity={}",
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
-            config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip, config.lipSync.resolutionMicroseconds,
-            config.lipSync.intensity);
+            config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip,
+            config.audio.vanillaVoiceRestoreSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured");
         spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={}", config.rechatMode,

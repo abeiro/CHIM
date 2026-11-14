@@ -2,6 +2,9 @@
 
 #include "features/speech/VanillaVoiceMute.h"
 
+#include "skyrim/Papyrus.h"
+
+#include <algorithm>
 #include <vector>
 
 namespace chim {
@@ -19,6 +22,7 @@ namespace chim {
         }
         {
             std::lock_guard lock(mutex);
+            pending.erase(argActor->GetFormID());
             if (!actors.emplace(argActor->GetFormID(), base->GetFormID()).second) {
                 return;
             }
@@ -38,6 +42,7 @@ namespace chim {
         RE::FormID voiceId = 0;
         {
             std::lock_guard lock(mutex);
+            pending.erase(argActorId);
             const auto actor = actors.find(argActorId);
             if (actor == actors.end()) {
                 return;
@@ -62,12 +67,103 @@ namespace chim {
             std::lock_guard lock(mutex);
             restored.swap(bases);
             actors.clear();
+            pending.clear();
         }
         for (const auto& [baseId, muted] : restored) {
             restoreBase(baseId, muted.originalVoiceId);
         }
         if (!restored.empty()) {
             spdlog::info("vanilla_voice_restored_all count={} reason={}", restored.size(), argReason);
+        }
+    }
+
+    void VanillaVoiceMute::releaseLater(RE::FormID argActorId, float argSeconds) {
+        // 1. Without a delay the voice comes back now. 2. Otherwise the actor waits in pending; the
+        //    timer thread is started on first use and woken for the new time.
+        if (argSeconds <= 0.0f) {
+            unmute(argActorId);
+            return;
+        }
+        bool timerStarted = true;
+        {
+            std::lock_guard lock(mutex);
+            if (!actors.contains(argActorId)) {
+                return;
+            }
+            if (!timer) {
+                try {
+                    timer = new std::thread(&VanillaVoiceMute::runTimer);
+                } catch (const std::system_error& argError) {
+                    spdlog::error("vanilla_voice_timer_failed code={}", argError.code().value());
+                    timerStarted = false;
+                }
+            }
+            if (timerStarted) {
+                pending[argActorId] = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<float>(argSeconds));
+            }
+        }
+        if (!timerStarted) {
+            // Without the timer the voice must not stay silent: it comes back now.
+            unmute(argActorId);
+            return;
+        }
+        timerWake.notify_all();
+    }
+
+    void VanillaVoiceMute::runTimer() {
+        // Sleeps until the earliest release time, then hands the work to the game thread once; a
+        // queued task that has not run yet is checked again after RELEASE_TASK_RETRY.
+        std::unique_lock lock(mutex);
+        while (true) {
+            if (pending.empty()) {
+                timerWake.wait(lock, []() { return !pending.empty(); });
+                continue;
+            }
+            auto earliest = Clock::time_point::max();
+            for (const auto& [actorId, due] : pending) {
+                earliest = std::min(earliest, due);
+            }
+            if (Clock::now() < earliest) {
+                timerWake.wait_until(lock, earliest);
+                continue;
+            }
+            if (releaseQueued) {
+                timerWake.wait_for(lock, RELEASE_TASK_RETRY);
+                continue;
+            }
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                timerWake.wait_for(lock, RELEASE_TASK_RETRY);
+                continue;
+            }
+            releaseQueued = true;
+            tasks->AddTask([]() { releaseDue(); });
+        }
+    }
+
+    void VanillaVoiceMute::releaseDue() {
+        // Due actors are taken out under the lock; their voice and head tracking are restored after it.
+        std::vector<RE::FormID> due;
+        {
+            std::lock_guard lock(mutex);
+            releaseQueued = false;
+            const auto now = Clock::now();
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second <= now) {
+                    due.push_back(entry->first);
+                    entry = pending.erase(entry);
+                } else {
+                    ++entry;
+                }
+            }
+        }
+        timerWake.notify_all();
+        for (const auto actorId : due) {
+            unmute(actorId);
+            if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId)) {
+                Papyrus::clearLookAt(actor);
+            }
+            spdlog::debug("vanilla_voice_restored_after_idle actor={:08X}", actorId);
         }
     }
 

@@ -73,6 +73,9 @@ namespace chim {
             bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
             float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
+            // VanillaVoiceRestoreSeconds: how long an NPC that spoke or was spoken to keeps its vanilla
+            // voice silent after the line; another line in that time keeps it silent. 0 restores at once.
+            float vanillaVoiceRestoreSeconds = 4.0f;
         } audio;
 
         // [Soulgaze] Key: DirectInput key code. Zero disables window capture.

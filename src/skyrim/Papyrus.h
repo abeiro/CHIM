@@ -33,6 +33,10 @@ namespace chim {
         // speaker's look-at and sends the CHIM_SpeechStopped mod event.
         static void endDialogue(RE::Actor* argNpc);
 
+        // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that
+        // FakeDialogueWith set, for example on a listener once its vanilla voice comes back.
+        static void clearLookAt(RE::Actor* argNpc);
+
     private:
         // SKSE callback: binds every native function to SCRIPT_NAME. Runs once on the main thread
         // while the game starts. Returns false when the virtual machine is missing.

@@ -41,6 +41,17 @@ namespace chim {
             return RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
         }
 
+        // Game thread. Speaker and listener keep their vanilla voice silent for [Audio]
+        // VanillaVoiceRestoreSeconds after a line, so they do not bark between Rechat turns; a new
+        // line for either in that time keeps it silent. Unmuted ids (player, narrator, 0) are ignored.
+        void releaseVanillaVoices(RE::FormID argSpeakerId, RE::FormID argListenerId) {
+            const float seconds = Config::get().audio.vanillaVoiceRestoreSeconds;
+            VanillaVoiceMute::releaseLater(argSpeakerId, seconds);
+            if (argListenerId != argSpeakerId) {
+                VanillaVoiceMute::releaseLater(argListenerId, seconds);
+            }
+        }
+
         // Head node position, or the reference position when the head is not loaded.
         RE::NiPoint3 headPosition(RE::Actor* argActor) {
             if (auto* root = argActor->Get3D()) {
@@ -456,9 +467,10 @@ namespace chim {
             // showed for this abandoned line is taken off again, and nothing of a newer line is touched.
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 const auto speakerId = argLine.speakerId;
+                const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
-                tasks->AddTask([began, speakerId, originEpoch, isComment = static_cast<bool>(argLine.commentCurrent)]() {
-                    VanillaVoiceMute::unmute(speakerId);
+                tasks->AddTask([began, speakerId, listenerId, originEpoch, isComment = static_cast<bool>(argLine.commentCurrent)]() {
+                    releaseVanillaVoices(speakerId, listenerId);
                     if (!isComment && *began && ownsActor(originEpoch)) {
                         clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
                     }
@@ -643,14 +655,15 @@ namespace chim {
         }
         // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
         const auto speakerId = argLine.speakerId;
-        runOnGameThread([speakerId, moveMouth, facial, aborted, originEpoch, handle = argLine.commentSpeaker, commentAudible]() {
+        const auto listenerId = argLine.listenerId;
+        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, handle = argLine.commentSpeaker, commentAudible]() {
             // BFA hands the face back to the engine when its utterance ends; that only ends this
             // line's own utterance, so it runs even after a load. The actor is cleaned up in the
             // same game, including while it is not ready, and left alone once another game was loaded,
             // because its FormID may now be a different actor. Tasks run in queue order, so a newer
             // line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
-            VanillaVoiceMute::unmute(speakerId);
+            releaseVanillaVoices(speakerId, listenerId);
             if (ownsActor(originEpoch) && (!handle || (commentAudible && handle.get().get() == speakerActor(speakerId)))) {
                 clearSpeaker(speakerId, moveMouth);
             }
@@ -782,6 +795,11 @@ namespace chim {
         // The vanilla voice stays silent until the line's cleanup task gives it back.
         if (argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID) {
             VanillaVoiceMute::mute(actor);
+            // The NPC spoken to is silenced too, so it does not bark a vanilla line while it is addressed.
+            if (argLine.listenerId != argLine.speakerId && argLine.listenerId != SpeechLine::NARRATOR_ID &&
+                argLine.listenerId != SpeechLine::PLAYER_ID) {
+                VanillaVoiceMute::mute(RE::TESForm::LookupByID<RE::Actor>(argLine.listenerId));
+            }
             // Every NPC line tells other mods it started and turns speaker and listener to each other,
             // as the old version did. Without a listener (0) the NPC faces the player.
             Papyrus::fakeDialogueWith(actor, speakerActor(argLine.listenerId));

@@ -201,6 +201,19 @@ namespace chim {
             });
         }
 
+        // Game thread only. True for an NPC that is going to bed, asleep, waking up or unconscious:
+        // it takes no part in Rechat.
+        bool restingForRechat(RE::Actor* argActor) {
+            const auto* state = argActor ? argActor->AsActorState() : nullptr;
+            if (!state) {
+                return false;
+            }
+            using SitSleep = RE::SIT_SLEEP_STATE;
+            const auto sleep = state->GetSitSleepState();
+            return state->IsUnconscious() || sleep == SitSleep::kWantToSleep || sleep == SitSleep::kWaitingForSleepAnim ||
+                sleep == SitSleep::kIsSleeping || sleep == SitSleep::kWantToWake;
+        }
+
         // Checks exact registration and engine reference on the input-poll thread only.
         RE::NiPointer<RE::Actor> currentRechatActor(const RechatExchange& argExchange, const std::string& argRid) {
             const auto found = argExchange.audience.find(argRid);
@@ -214,7 +227,8 @@ namespace chim {
             }
             auto actor = identity.handle.get();
             if (!actor || actor->GetFormID() != identity.formId || actor->IsDeleted() || actor->IsDisabled() ||
-                actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess) {
+                actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess ||
+                restingForRechat(actor.get())) {
                 return {};
             }
             return actor;
@@ -392,7 +406,7 @@ namespace chim {
         // actors can be in adjacent exterior cells. Hearing distance is checked when lines play.
         const auto capture = [&](RE::Actor* actor) {
             if (!actor || actor->GetFormID() == SpeechLine::PLAYER_ID || actor->IsDead() || actor->IsDeleted() || actor->IsDisabled() ||
-                !actor->Is3DLoaded() || !actor->GetParentCell()) {
+                !actor->Is3DLoaded() || !actor->GetParentCell() || restingForRechat(actor)) {
                 return;
             }
             const auto id = actor->GetFormID();
