@@ -66,6 +66,13 @@ namespace chim {
         // malformed field; a field of the wrong JSON type refuses the order.
         std::optional<CompanionOrderCommand> takeReplyOrder(const nlohmann::json& argResult, const SpeechLine& argLine, const std::string& argSessionId);
 
+        // API worker: takes the order of a dialogue.action message (two-step action resolution, where the
+        // order leaves after the reply's lines instead of with the first one). Every field must name the
+        // open offer's line, NPC, character and session, as takeReplyOrder() checks; the offer is closed
+        // either way. argResult is the message's result object.
+        std::optional<CompanionOrderCommand> takeActionOrder(const nlohmann::json& argResult, const std::string& argChainId,
+            const std::string& argRequestId, const std::string& argSessionId);
+
         // API worker: hands a taken order to the game thread, once its reply line was accepted for playback.
         void queue(CompanionOrderCommand argCommand);
 

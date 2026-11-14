@@ -57,3 +57,55 @@ function ClearLookAt(Actor npc) global
 	; ([Audio] VanillaVoiceRestoreSeconds), to end head tracking set by FakeDialogueWith.
 	npc.ClearLookAt()
 endFunction
+
+function InspectTarget(Actor npc, Actor target, String actionId) global
+	; Called by chim.dll for a dialogue.action "inspect": npc walks to target, kneels by a dead one,
+	; looks, then reports what it saw so the server makes npc comment on it.
+	if (!npc || !target || npc.IsDead() || npc.IsInCombat())
+		Debug.Trace("[CHIM] InspectTarget " + actionId + ": actor unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] InspectTarget " + actionId + ": start, distance " + npc.GetDistance(target))
+
+	npc.SetLookAt(target)
+	; Close enough (about 5 m) to look without walking. Farther, KeepOffsetFromActor moves npc without
+	; blocking this script (PathToReference can wait forever on an NPC held by a follow package or a
+	; conversation), and the walk is bounded to 15 s.
+	if (npc.GetDistance(target) > 384.0)
+		npc.KeepOffsetFromActor(target, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
+		float waited = 0.0
+		while (waited < 15.0 && npc.GetDistance(target) > 160.0 && !npc.IsDead() && !npc.IsInCombat())
+			Utility.Wait(0.5)
+			waited += 0.5
+		endWhile
+		npc.ClearKeepOffsetFromActor()
+		npc.EvaluatePackage()
+		if (npc.GetDistance(target) > 512.0)
+			Debug.Trace("[CHIM] InspectTarget " + actionId + ": could not reach the target, distance " + npc.GetDistance(target))
+			npc.ClearLookAt()
+			return
+		endIf
+	endIf
+	if (npc.IsDead() || npc.IsInCombat())
+		Debug.Trace("[CHIM] InspectTarget " + actionId + ": interrupted")
+		npc.ClearLookAt()
+		return
+	endIf
+	Debug.Trace("[CHIM] InspectTarget " + actionId + ": arrived, target dead " + target.IsDead())
+
+	if (target.IsDead())
+		; Kneels by the body while searching it.
+		Debug.SendAnimationEvent(npc, "IdleSearchingChest")
+		Utility.Wait(2.5)
+	else
+		Utility.Wait(1.0)
+	endIf
+
+	bool observed = CHIM_Functions.sendActionObservation(npc, target, actionId)
+	Debug.SendAnimationEvent(npc, "IdleForceDefaultState")
+	npc.ClearLookAt()
+	Debug.Trace("[CHIM] InspectTarget " + actionId + ": observed " + observed)
+	if (observed)
+		CHIM_Functions.requestActionDialogue(npc, actionId)
+	endIf
+endFunction

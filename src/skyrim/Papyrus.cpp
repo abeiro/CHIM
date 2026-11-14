@@ -2,6 +2,8 @@
 
 #include "skyrim/Papyrus.h"
 
+#include "features/dialogue/DialogueActions.h"
+
 namespace chim {
     // Hands registerFunctions to SKSE, which calls it once the Papyrus virtual machine exists.
     bool Papyrus::install() {
@@ -26,6 +28,8 @@ namespace chim {
             return false;
         }
         argVm->RegisterFunction("getChimServerVersion", SCRIPT_NAME, getChimServerVersion, false);
+        argVm->RegisterFunction("sendActionObservation", SCRIPT_NAME, sendActionObservation, false);
+        argVm->RegisterFunction("requestActionDialogue", SCRIPT_NAME, requestActionDialogue, false);
         spdlog::info("papyrus_functions_registered script={}", SCRIPT_NAME);
         return true;
     }
@@ -71,6 +75,27 @@ namespace chim {
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ClearLookAt", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=ClearLookAt", HELPERS_SCRIPT);
         }
+    }
+
+    void Papyrus::inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId) {
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argTarget) {
+            return;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argActionId));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "InspectTarget", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=InspectTarget", HELPERS_SCRIPT);
+        }
+    }
+
+    // Registered with the game-thread flag, so the target is read where the NPC stands now.
+    bool Papyrus::sendActionObservation(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::Actor* argTarget, std::string argActionId) {
+        return DialogueActions::get().sendObservation(argNpc, argTarget, argActionId);
+    }
+
+    bool Papyrus::requestActionDialogue(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId) {
+        return DialogueActions::get().requestDialogue(argNpc, argActionId);
     }
 
     // Placeholder until the server reports its version, for example in a future handshake;

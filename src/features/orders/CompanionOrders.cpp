@@ -149,6 +149,31 @@ namespace chim {
         return CompanionOrderCommand{*verb, offered.session, offered.actor, offered.formId, offered.chainId, argLine.requestId, fence.load()};
     }
 
+    std::optional<CompanionOrderCommand> CompanionOrders::takeActionOrder(const nlohmann::json& argResult, const std::string& argChainId,
+        const std::string& argRequestId, const std::string& argSessionId) {
+        // The same binding as takeReplyOrder(), with the message's owner_rid and character_id in place of
+        // the reply line's speaker; there are no segments, the message carries one action.
+        const auto order = argResult.find(RESULT_FIELD);
+        if (order == argResult.end()) {
+            return std::nullopt;
+        }
+        std::lock_guard lock(mutex);
+        if (!openOffer || !order->is_object() || argChainId != openOffer->chainId || !hasText(*order, "chain_id", openOffer->chainId)) {
+            spdlog::info("companion_order_rejected reason=no_matching_offer chain_id={}", argChainId);
+            return std::nullopt;
+        }
+        const auto offered = std::move(*openOffer);
+        openOffer.reset();
+        const auto verb = verbOf(*order);
+        if (!verb || !hasText(*order, "owner_rid", offered.rid) || !hasText(argResult, "owner_rid", offered.rid) ||
+            !hasInteger(*order, "character_id", offered.characterId) || !hasInteger(argResult, "character_id", offered.characterId) ||
+            argSessionId != offered.session.sessionId || !LoadEpoch::matches(offered.session) || Clock::now() >= offered.expires) {
+            spdlog::info("companion_order_rejected reason=binding_mismatch chain_id={}", argChainId);
+            return std::nullopt;
+        }
+        return CompanionOrderCommand{*verb, offered.session, offered.actor, offered.formId, offered.chainId, argRequestId, fence.load()};
+    }
+
     void CompanionOrders::queue(CompanionOrderCommand argCommand) {
         // A cancellation since the order was taken already dropped it.
         std::lock_guard lock(mutex);

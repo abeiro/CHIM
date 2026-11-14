@@ -10,6 +10,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/PushToTalk.h"
@@ -297,8 +298,20 @@ namespace chim {
                sendTo(listener, argTarget.reason, argDescription, "soulgaze", argTarget.session);
     }
 
+    bool DialogueRequests::sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
+        const LoadSession& argSession) {
+        if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        if (!canListen(argNpc) || distanceToPlayer(argNpc) > MAX_LISTENER_DISTANCE) {
+            spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
+            return false;
+        }
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId);
+    }
+
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession, std::uint64_t argVoiceTakeId) {
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId) {
         const auto observationTicket = invalidateObservation();
         invalidateCompanionComment();
         // The request is queued after the npc.add for the listener, so the server knows them both.
@@ -324,10 +337,14 @@ namespace chim {
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
                     {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
             {"listener_inventory", listenerInventory(argListener)}};
-        const bool scene = std::string_view(argInputMode) == "soulgaze";
+        // A Soulgaze scene and an action's result are both observations the NPC comments on, never player speech.
+        const bool scene = std::string_view(argInputMode) == "soulgaze" || std::string_view(argInputMode) == DialogueActions::RESULT_INPUT_MODE;
         if (scene) {
             body["dialogue"].erase("text");
             body["dialogue"]["observation"] = argText;
+        }
+        if (argActionMessageId > 0) {
+            body[DialogueActions::MESSAGE_FIELD] = argActionMessageId;
         }
         if (auto condition = conditionSnapshot(player, argListener, argSession, gamets, gametm); !condition.is_null()) {
             body["condition_snapshot"] = std::move(condition);
@@ -414,6 +431,10 @@ namespace chim {
                     }
                 }
             }
+        }
+        // The plugin reads dialogue.action messages, so the server may resolve this line's action in two steps.
+        if (directPlayerLine) {
+            body[DialogueActions::CAPABILITY] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now.
         if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId)) {
