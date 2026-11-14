@@ -218,8 +218,8 @@ namespace chim {
             return actor;
         }
 
-        // Why an NPC cannot hear the speaker, or nullptr when it can. Same rule as ambient dialogue:
-        // same cell and within [Context] ListenDistance; no line-of-sight test.
+        // Why an NPC cannot hear the speaker, or nullptr when it can: within [Context] ListenDistance;
+        // no line-of-sight test.
         const char* hearingFailure(RE::Actor* argSpeaker, RE::Actor* argHearer) {
             if (!argSpeaker || !argHearer) {
                 return "unregistered";
@@ -227,9 +227,8 @@ namespace chim {
             if (argSpeaker == argHearer) {
                 return "speaker";
             }
-            if (argSpeaker->GetParentCell() != argHearer->GetParentCell()) {
-                return "other_cell";
-            }
+            // No same-cell test: it is not reliable "in the wild". In exterior worldspaces two actors
+            // standing close together can be in adjacent cells, which cut Rechat lines mid-sentence.
             const float distance = argSpeaker->GetPosition().GetDistance(argHearer->GetPosition());
             return std::isfinite(distance) && distance <= Config::get().listenDistance ? nullptr : "distance";
         }
@@ -296,7 +295,8 @@ namespace chim {
             const auto prior = currentRechatActor(argExchange, line.priorSpeaker);
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            if (!speaker || !player || player->GetParentCell() != speaker->GetParentCell() ||
+            // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
+            if (!speaker || !player ||
                 !ui || ui->GameIsPaused() || (!starting && argNow - line.sampled > RECHAT_WAIT) ||
                 (line.ordinal > 0 && !canHear(speaker.get(), prior.get()))) {
                 if (starting) {
@@ -376,9 +376,11 @@ namespace chim {
         fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
         fresh.gametm = argRequest.value("gametm", std::int64_t{0});
+        // No same-cell test against the responder: it is not reliable "in the wild", where nearby
+        // actors can be in adjacent exterior cells. Hearing distance is checked when lines play.
         const auto capture = [&](RE::Actor* actor) {
             if (!actor || actor->GetFormID() == SpeechLine::PLAYER_ID || actor->IsDead() || actor->IsDeleted() || actor->IsDisabled() ||
-                !actor->Is3DLoaded() || !actor->GetParentCell() || actor->GetParentCell() != argResponder->GetParentCell()) {
+                !actor->Is3DLoaded() || !actor->GetParentCell()) {
                 return;
             }
             const auto id = actor->GetFormID();
@@ -446,7 +448,8 @@ namespace chim {
         const auto speaker = currentRechatActor(*exchange, parent->speaker);
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!ui || ui->GameIsPaused() || !player || !speaker || player->GetParentCell() != speaker->GetParentCell() || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
+        // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
+        if (!ui || ui->GameIsPaused() || !player || !speaker || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
             exchange->isLastTurn(parent->ordinal)) {
             closeServerRechat();
             clearRechat();
