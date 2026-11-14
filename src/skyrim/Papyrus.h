@@ -21,6 +21,18 @@ namespace chim {
         // the plugin still works, but scripts calling CHIM_Functions then fail.
         static bool install();
 
+        // Papyrus script with CHIM's global helper functions, papyrus/Source/CHIM_Helpers.psc.
+        static constexpr auto HELPERS_SCRIPT = "CHIM_Helpers";
+
+        // Game thread only. Queues CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 1) as an NPC line
+        // starts: it sends the CHIM_SpeechStarted mod event and makes speaker and listener look at
+        // each other. The talking animation is not used yet (0). Does nothing without the VM or actors.
+        static void fakeDialogueWith(RE::Actor* argNpc, RE::Actor* argListener);
+
+        // Game thread only. Queues CHIM_Helpers.EndDialogue(npc) as an NPC line ends: it clears the
+        // speaker's look-at and sends the CHIM_SpeechStopped mod event.
+        static void endDialogue(RE::Actor* argNpc);
+
     private:
         // SKSE callback: binds every native function to SCRIPT_NAME. Runs once on the main thread
         // while the game starts. Returns false when the virtual machine is missing.

@@ -30,6 +30,37 @@ namespace chim {
         return true;
     }
 
+    // The call is queued on the VM, which takes ownership of the arguments; no result is awaited.
+    void Papyrus::fakeDialogueWith(RE::Actor* argNpc, RE::Actor* argListener) {
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (argListener == argNpc) {
+            argListener = RE::PlayerCharacter::GetSingleton();
+        }
+        if (!vm || !argNpc || !argListener) {
+            return;
+        }
+        constexpr std::int32_t NO_ANIMATION = 0;
+        constexpr std::int32_t MOVE_HEAD = 1;
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        // MakeFunctionArguments takes values, not const references, so the constants are copied.
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argListener), std::int32_t{NO_ANIMATION}, std::int32_t{MOVE_HEAD});
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "FakeDialogueWith", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=FakeDialogueWith", HELPERS_SCRIPT);
+        }
+    }
+
+    void Papyrus::endDialogue(RE::Actor* argNpc) {
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc) {
+            return;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "EndDialogue", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=EndDialogue", HELPERS_SCRIPT);
+        }
+    }
+
     // Placeholder until the server reports its version, for example in a future handshake;
     // scripts can already call it and check for "unknown".
     std::string Papyrus::getChimServerVersion(RE::StaticFunctionTag*) {

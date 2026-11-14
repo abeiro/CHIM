@@ -10,6 +10,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "net/ApiClient.h"
+#include "skyrim/Papyrus.h"
 #include "skyrim/Subtitles.h"
 #include "ui/ChatView.h"
 #include "skyrim/ActorCondition.h"
@@ -705,6 +706,10 @@ namespace chim {
             return;
         }
         Subtitles::clear(actor);
+        // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call.
+        if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID) {
+            Papyrus::endDialogue(actor);
+        }
         if (argMoveMouth) {
             actor->GetActorRuntimeData().voiceTimer = 0.0f;
             if (auto* face = actor->GetFaceGenAnimationData()) {
@@ -777,9 +782,10 @@ namespace chim {
         // The vanilla voice stays silent until the line's cleanup task gives it back.
         if (argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID) {
             VanillaVoiceMute::mute(actor);
+            // Every NPC line tells other mods it started and turns speaker and listener to each other,
+            // as the old version did. Without a listener (0) the NPC faces the player.
+            Papyrus::fakeDialogueWith(actor, speakerActor(argLine.listenerId));
         }
-        // Head tracking and the talking animation (old Papyrus AIAgentAIMind.FakeDialogue and
-        // FakeDialogueWith, towards argLine.listenerId) are left for later, with the new scripts.
 
         const auto expression = EXPRESSIONS.find(argLine.expression);
         if (argLine.speakerId != SpeechLine::NARRATOR_ID && expression != EXPRESSIONS.end()) {
