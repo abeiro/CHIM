@@ -12,6 +12,7 @@
 #include <string_view>
 
 namespace chim {
+    struct NarratorObjectSelection;
     // Chat methods run on the game's main thread. Cue methods and receipts use separate synchronized state.
     class ChatView {
     public:
@@ -27,7 +28,7 @@ namespace chim {
         static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "10";
+        static constexpr auto PAGE_VERSION = "11";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -49,11 +50,16 @@ namespace chim {
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
 
+        // Game-thread borrow for immediate validation only; null outside this opening's paused focus.
+        static const NarratorObjectSelection* objectSelection();
+
         // Appends a line to the window's log. argKind is "player", "npc" or "system".
         static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind);
 
         // Shows argText as the status line under the conversation; an empty text hides it.
         static void setStatus(const std::string& argText);
+        // Any thread: refresh only the current opening's addressed history, never its draft or target.
+        static void refreshObjectHistory(std::uint64_t argEpoch, std::string argCheckpoint, std::string argObject);
 
         // Menu events supply names only. A turn keeps its original admission generation through playback.
         static void onNarratorMenu(std::string_view argName, bool argOpening);

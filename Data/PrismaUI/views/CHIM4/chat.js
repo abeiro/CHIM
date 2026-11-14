@@ -20,6 +20,10 @@
  *   window.chim4ChatSendResult(json) {"page", "request", "opening", "outcome"}  outcome of a send:
  *     "accepted" (queued for the server, not yet answered), "not_ready", "not_sent", "other_game" or
  *     "not_received" (it never reached the game and never will)
+ * Bound objects (page version 11): a definition with "object" belongs to one object in the world. The target's
+ * narrator data carries "selected" (null when only objects exist), "object" (the addressed object id or "") and
+ * optionally "addressed" {"id", "history"}. {"action": "narratorEdit", "bindObject": true} binds a new definition
+ * to the object under the crosshair; {"action": "narratorTarget", "target": "object", "narrator"} addresses it.
  */
 (function () {
     'use strict';
@@ -32,7 +36,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 10;
+    window.chim4ChatVersion = 11;
 
     var log = document.getElementById('chat-log');
     var form = document.getElementById('chat-form');
@@ -72,6 +76,9 @@
     var narratorComment = document.getElementById('narrator-comment');
     var narratorHistory = document.getElementById('narrator-history');
     var narratorProfile = document.getElementById('narrator-profile');
+    var narratorBind = document.getElementById('narrator-bind');
+    var narratorObject = document.getElementById('narrator-object');
+    var narratorTalkObject = document.getElementById('narrator-talk-object');
     var narratorFields = ['name', 'personality', 'background', 'style', 'voice'];
     var narratorState = null;
 
@@ -87,45 +94,74 @@
         }
     }
 
+    // A definition bound to one object in the world; it can be addressed but never selected.
+    function isObjectEntry(entry) {
+        return !!(entry && entry.object && typeof entry.object === 'object');
+    }
+
+    // Shows the selected narrator's transcript, or an object's own transcript once the game has sent it.
+    function showNarratorHistory(id, entry) {
+        narratorHistory.textContent = '';
+        var speaker = narratorState && narratorState.definitions[narratorState.selected];
+        var lines = narratorState && Array.isArray(narratorState.history) ? narratorState.history : [];
+        if (isObjectEntry(entry)) {
+            var addressed = narratorState.addressed;
+            speaker = entry;
+            lines = addressed && addressed.id === id && Array.isArray(addressed.history) ? addressed.history : [];
+        }
+        if (!speaker || !speaker.settings) {
+            return;
+        }
+        lines.forEach(function (line) {
+            if (line && typeof line.body === 'string') {
+                var row = document.createElement('p');
+                row.textContent = (line.role === 'player' ? 'You' : speaker.settings.name) + ': ' + line.body;
+                narratorHistory.appendChild(row);
+            }
+        });
+    }
+
     function populateNarratorDefinition() {
         var id = narratorDefinition.value;
         var entry = narratorState && narratorState.definitions[id];
         var settings = entry ? entry.settings : {};
+        var object = isObjectEntry(entry);
         narratorFields.forEach(function (field) {
             var value = settings[field];
             document.getElementById('narrator-' + field).value = typeof value === 'string' ? value : '';
         });
         narratorProfile.value = Number.isInteger(settings.profile_id) ? settings.profile_id : '';
-        narratorSelect.disabled = !id || id === (narratorState && narratorState.selected);
+        // Only a new definition can be bound; an existing binding never changes.
+        narratorBind.hidden = !!id;
+        if (id) {
+            narratorObject.checked = false;
+        }
+        narratorSelect.disabled = !id || object || id === (narratorState && narratorState.selected);
+        narratorTalkObject.disabled = !object || !!(narratorState && narratorState.active && narratorState.object === id);
+        showNarratorHistory(id, entry);
     }
 
     function showNarrator(data) {
         narratorState = data && typeof data.definitions === 'object' && data.definitions ? data : null;
         narratorDefinition.textContent = '';
         narratorDefinition.add(new Option('New narrator', ''));
-        narratorHistory.textContent = '';
+        narratorObject.checked = false;
+        var shown = '';
         if (narratorState) {
             Object.keys(narratorState.definitions).forEach(function (id) {
                 var entry = narratorState.definitions[id];
                 if (entry && entry.settings && typeof entry.settings.name === 'string') {
-                    narratorDefinition.add(new Option(entry.settings.name, id));
+                    narratorDefinition.add(new Option(entry.settings.name + (isObjectEntry(entry) ? ' (object)' : ''), id));
                 }
             });
-            narratorDefinition.value = narratorState.selected;
-            var selected = narratorState.definitions[narratorState.selected];
-            if (selected && Array.isArray(narratorState.history)) {
-                narratorState.history.forEach(function (line) {
-                    if (line && typeof line.body === 'string') {
-                        var row = document.createElement('p');
-                        row.textContent = (line.role === 'player' ? 'You' : selected.settings.name) + ': ' + line.body;
-                        narratorHistory.appendChild(row);
-                    }
-                });
-            }
+            var addressedObject = narratorState.active && typeof narratorState.object === 'string' ? narratorState.object : '';
+            shown = addressedObject || (typeof narratorState.selected === 'string' ? narratorState.selected : '');
         }
-        narratorTarget.disabled = !narratorState;
+        narratorDefinition.value = shown;
+        var hasSelected = !!(narratorState && typeof narratorState.selected === 'string');
+        narratorTarget.disabled = !narratorState || (!narratorState.active && !hasSelected);
         narratorTarget.textContent = narratorState && narratorState.active ? 'Talk to NPCs' : 'Talk to narrator';
-        narratorComment.disabled = !narratorState;
+        narratorComment.disabled = !hasSelected;
         populateNarratorDefinition();
     }
 
@@ -237,13 +273,17 @@
     narratorSelect.addEventListener('click', function () {
         narratorCommand('narratorSelect', {narrator: narratorDefinition.value});
     });
+    narratorTalkObject.addEventListener('click', function () {
+        narratorCommand('narratorTarget', {target: 'object', narrator: narratorDefinition.value});
+    });
     narratorForm.addEventListener('submit', function (event) {
         event.preventDefault();
         var settings = {profile_id: narratorProfile.value === '' ? null : narratorProfile.valueAsNumber};
         narratorFields.forEach(function (field) {
             settings[field] = document.getElementById('narrator-' + field).value;
         });
-        narratorCommand('narratorEdit', {narrator: narratorDefinition.value, settings: settings});
+        var bindObject = narratorDefinition.value === '' && narratorObject.checked;
+        narratorCommand('narratorEdit', {narrator: narratorDefinition.value, settings: settings, bindObject: bindObject});
     });
 
     // A random id for this page load; crypto when the browser has it.
@@ -358,8 +398,10 @@
         var token = data.token;
         var currentTarget = 'npc';
         if (data.narrator && data.narrator.active) {
-            var narrator = data.narrator.definitions[data.narrator.selected];
-            currentTarget = narrator ? data.narrator.selected + '/' + narrator.definition_id : '';
+            // An addressed object answers instead of the selected narrator, which stays selected.
+            var activeId = typeof data.narrator.object === 'string' && data.narrator.object !== '' ? data.narrator.object : data.narrator.selected;
+            var narrator = typeof activeId === 'string' ? data.narrator.definitions[activeId] : null;
+            currentTarget = narrator ? activeId + '/' + narrator.definition_id : '';
         }
         if (token !== draftToken || currentTarget !== draftTarget) {
             input.value = '';
@@ -380,6 +422,19 @@
             queryPending();
         }
         input.focus();
+    };
+
+    // Fill the addressed object's saved history without changing focus, the target or a typed draft.
+    window.chim4ChatSetObjectHistory = function (json) {
+        var data = parse(json);
+        if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken
+            || !narratorState || data.checkpoint !== narratorState.checkpoint || data.object !== narratorState.object
+            || !Array.isArray(data.history) || data.history.length > 32) {
+            return;
+        }
+        narratorState.addressed = {id: data.object, history: data.history};
+        var id = narratorDefinition.value;
+        showNarratorHistory(id, narratorState.definitions[id]);
     };
 
     // Shows or hides the status line under the conversation.

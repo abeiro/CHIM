@@ -14,6 +14,8 @@
 namespace chim {
     class NarratorCheckpoint {
     public:
+        // narratorId, definitionId and name describe the selected narrator and are empty when only objects
+        // exist. addressedId names the bound object whose private history the server returned, if any.
         struct Manifest {
             std::string token;
             std::string narratorId;
@@ -21,6 +23,8 @@ namespace chim {
             std::string name;
             nlohmann::json narrators;
             nlohmann::json history;
+            std::string addressedId;
+            nlohmann::json addressedHistory;
         };
 
         struct Operation {
@@ -33,19 +37,32 @@ namespace chim {
         static constexpr std::uint32_t RECORD_TYPE = 'NRTR';
         static constexpr std::uint32_t RECORD_VERSION = 1;
 
-        // Freeze the full binding and parent before starting external work.
+        // Freeze the full binding and parent before starting external work. An expected target is
+        // "entry/definition": the selected narrator, or with argObject a bound object entry, never the other.
         static std::optional<Operation> begin(const LoadSession& argSession, bool argExclusive = false,
-            std::optional<std::string_view> argExpectedParent = {}, std::string_view argExpectedTarget = {}) {
+            std::optional<std::string_view> argExpectedParent = {}, std::string_view argExpectedTarget = {}, bool argObject = false) {
             std::lock_guard lock(mutex);
             if (!session || *session != argSession || recordState == State::Invalid || exclusive ||
                 (argExpectedParent && *argExpectedParent != token)) {
                 return std::nullopt;
             }
-            if (!argExpectedTarget.empty()) {
+            if (!argExpectedTarget.empty() || argObject) {
                 const auto separator = argExpectedTarget.find('/');
-                if (!manifest || separator == std::string_view::npos ||
-                    argExpectedTarget.substr(0, separator) != manifest->narratorId ||
-                    argExpectedTarget.substr(separator + 1) != manifest->definitionId) {
+                if (!manifest || separator == std::string_view::npos) {
+                    return std::nullopt;
+                }
+                const auto id = argExpectedTarget.substr(0, separator);
+                const auto definition = argExpectedTarget.substr(separator + 1);
+                if (argObject) {
+                    const auto entry = manifest->narrators.find(std::string(id));
+                    if (entry == manifest->narrators.end() || !entry->is_object() || !entry->contains("object")) {
+                        return std::nullopt;
+                    }
+                    const auto bound = entry->find("definition_id");
+                    if (bound == entry->end() || !bound->is_string() || bound->get_ref<const std::string&>() != definition) {
+                        return std::nullopt;
+                    }
+                } else if (id.empty() || id != manifest->narratorId || definition != manifest->definitionId) {
                     return std::nullopt;
                 }
             }
@@ -83,6 +100,16 @@ namespace chim {
             }
         }
 
+        // Cancels only while argGeneration is still the newest turn of this load, so a witness kept by a
+        // finished object turn can never cancel a later edit, selection or turn.
+        static bool cancelGeneration(const LoadSession& argSession, std::uint64_t argGeneration) {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || generation != argGeneration || exclusive) {
+                return false;
+            }
+            return advance();
+        }
+
         // The caller has resolved this exact saved token in the operation's playthrough.
         static bool restore(const Operation& argOperation, Manifest argManifest) {
             auto resolved = std::make_shared<const Manifest>(std::move(argManifest));
@@ -91,6 +118,22 @@ namespace chim {
                 return false;
             }
             manifest = std::move(resolved);
+            exclusive = false;
+            return true;
+        }
+
+        // Refresh one addressed history at the same immutable token without changing the saved branch.
+        static bool refresh(const Operation& argOperation, Manifest argView) {
+            auto refreshed = std::make_shared<const Manifest>(std::move(argView));
+            std::shared_ptr<const Manifest> previous;
+            std::lock_guard lock(mutex);
+            if (!matches(argOperation) || !manifest || refreshed->token != token ||
+                refreshed->narratorId != manifest->narratorId || refreshed->definitionId != manifest->definitionId ||
+                refreshed->name != manifest->name || refreshed->narrators != manifest->narrators ||
+                refreshed->history != manifest->history) {
+                return false;
+            }
+            previous = std::exchange(manifest, std::move(refreshed));
             exclusive = false;
             return true;
         }

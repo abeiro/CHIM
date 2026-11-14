@@ -361,6 +361,10 @@ namespace chim {
         // for [Npcs] NameSettleSeconds and AddDistance). The game sends this event from worker threads too,
         // and NpcRegistration keeps its waiting list on the game thread, so the actor is handed over by ID.
         listen<RE::TESObjectLoadedEvent>([](const RE::TESObjectLoadedEvent& argEvent) {
+            // An addressed narrator object that unloads ends its turn; only the plain ID is compared.
+            if (!argEvent.loaded) {
+                NarratorDialogue::onObjectChanged(argEvent.formID, 0);
+            }
             const auto* tasks = SKSE::GetTaskInterface();
             if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
                 return;
@@ -379,6 +383,9 @@ namespace chim {
         listen<RE::TESMoveAttachDetachEvent>([](const RE::TESMoveAttachDetachEvent& event) {
             if (event.movedRef) {
                 DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
+                if (!event.isCellAttached) {
+                    NarratorDialogue::onObjectChanged(event.movedRef->GetFormID(), 0);
+                }
             }
         });
 
@@ -549,6 +556,8 @@ namespace chim {
         // without a reference was created or added by a script, and is only logged.
         listen<RE::TESContainerChangedEvent>([](const RE::TESContainerChangedEvent& argEvent) {
             ItemEvents::get().onContainerChanged(argEvent);
+            // Any move of the addressed object's base ends its turn; the binding itself stays.
+            NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
             if (argEvent.oldContainer != 0 || argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;
             }
