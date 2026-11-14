@@ -13,7 +13,8 @@ the reply's first line.
 
 ## dialogue.action
 
-The plugin fetches it like a `dialogue.result` (`GET /api/v1/messages/<id>`); `DialogueResults`
+Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
+`dialogue.result` (`GET /api/v1/messages/<id>`); `DialogueResults`
 hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 
 ```json

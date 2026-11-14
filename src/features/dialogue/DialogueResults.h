@@ -23,7 +23,7 @@ namespace chim {
         static constexpr auto MESSAGES_PATH = "/api/v1/messages/";
         static constexpr auto SPOKEN_PATH = "/api/v1/dialogue/spoken";
 
-        // A message_available frame (socket thread). Dialogue messages are fetched; others are ignored.
+        // A message_available frame (socket thread). dialogue and dialogue.action messages are fetched; others are ignored.
         static void onMessageAvailable(const nlohmann::json& argFrame);
 
         // Builds the line to speak from a dialogue.result payload, or nothing when it has no speaker or

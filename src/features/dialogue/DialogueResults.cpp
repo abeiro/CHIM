@@ -520,8 +520,10 @@ namespace chim {
     }
 
     void DialogueResults::onMessageAvailable(const nlohmann::json& argFrame) {
-        // The message is fetched in order with the other API requests; the server delivers it once.
-        if (text(argFrame, "message_type") != "dialogue") {
+        // The message is fetched in order with the other API requests; the server delivers it once. A
+        // two-step reply's resolved action is announced as its own type, dialogue.action.
+        const auto messageType = text(argFrame, "message_type");
+        if (messageType != "dialogue" && messageType != DialogueActions::MESSAGE_TYPE) {
             return;
         }
         const auto id = argFrame.find("message_id");
