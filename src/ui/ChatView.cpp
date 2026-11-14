@@ -34,6 +34,26 @@ namespace chim {
     namespace {
         constexpr std::string_view PRISMA_FOCUS_MENU = "PrismaUI_FocusMenu";
 
+        // Event threads retire a world selection without touching its game-thread-owned snapshot.
+        struct ObjectOpeningLifetime {
+            std::atomic<std::uint64_t> generation{1};
+
+            // Regaining foreground cannot revive a selection captured before the loss.
+            void foregroundChanged(bool argOwned) {
+                if (!argOwned) {
+                    ++generation;
+                }
+            }
+
+            // The initial focus-menu open belongs to this opening; closing it ends that continuity.
+            void menuChanged(std::string_view argName, bool argOpening) {
+                if ((argOpening && argName != PRISMA_FOCUS_MENU) || (!argOpening && argName == PRISMA_FOCUS_MENU)) {
+                    ++generation;
+                }
+            }
+        };
+        ObjectOpeningLifetime objectLifetime;
+
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
@@ -112,6 +132,7 @@ namespace chim {
                 if (argName == RE::HUDMenu::MENU_NAME || argName == RE::CursorMenu::MENU_NAME) {
                     return false;
                 }
+                objectLifetime.menuChanged(argName, argOpening);
                 const auto existing = blockingMenus.find(argName);
                 if (!argOpening) {
                     if (existing != blockingMenus.end()) {
@@ -137,6 +158,7 @@ namespace chim {
                     return false;
                 }
                 foregroundOwned = argOwned;
+                objectLifetime.foregroundChanged(argOwned);
                 if (argOwned) {
                     return false;
                 }
@@ -147,6 +169,14 @@ namespace chim {
         };
         // SKSE keeps the plugin loaded. Avoid tearing down this state during DLL detach.
         CuePage& cuePage = *new CuePage;
+
+        // Game-thread only. The opening's object is plain data and expires with its page or load.
+        std::optional<NarratorObjectSelection> openingObject;
+        std::string openingObjectReason;
+        std::uint64_t objectEpoch = 0;
+        std::uint64_t objectPage = 0;
+        std::uint64_t objectOpening = 0;
+        std::uint64_t objectLifetimeAtOpen = 0;
 
         // The bound object entry argId of a manifest, or nullptr when argId is not an object entry.
         const nlohmann::json* boundEntry(const NarratorCheckpoint::Manifest& argManifest, const std::string& argId) {
@@ -431,6 +461,7 @@ namespace chim {
         pageChecked = false;
         domGeneration = argGeneration;
         domPageId.clear();
+        openingObject.reset();
         api(prisma)->Hide(view);
         ++openingSequence;
         if (isOpen) {
@@ -572,6 +603,28 @@ namespace chim {
         callPage(SET_STATUS_FUNCTION, nlohmann::json{{"text", Text::limit(argText, MAX_LINE_LENGTH)}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
+    const NarratorObjectSelection* ChatView::objectSelection() {
+        // A snapshot cannot survive a load or page replacement, or authorize work outside this paused UI.
+        if (!ActorCondition::onMainThread()) {
+            return nullptr;
+        }
+        if (objectEpoch != LoadEpoch::current()) {
+            openingObject.reset();
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (!isOpen || !prisma || !view || !openingObject || objectOpening != openingSequence ||
+            objectPage != domGeneration || !isCurrentPage(objectPage) || !LoadEpoch::isReady(objectEpoch) ||
+            !api(prisma)->HasFocus(view) || !ui || !ui->GameIsPaused() || narratorAdmission() == 0) {
+            return nullptr;
+        }
+        // Sample retirement last: a loss/menu event during the checks above cannot revive this borrow.
+        if (objectLifetimeAtOpen != objectLifetime.generation.load()) {
+            openingObject.reset();
+            return nullptr;
+        }
+        return &*openingObject;
+    }
+
     // The HTTP callback only queues plain values. The current game and opening decide whether to show them.
     void ChatView::refreshObjectHistory(std::uint64_t argEpoch, std::string argCheckpoint, std::string argObject) {
         const auto* tasks = SKSE::GetTaskInterface();
@@ -663,6 +716,16 @@ namespace chim {
         }
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
+        openingObject.reset();
+        openingObjectReason.clear();
+        objectLifetimeAtOpen = objectLifetime.generation.load();
+        NarratorObjectSelection selection;
+        if (narratorAdmission() != 0 && !NarratorObject::capture(openingObjectReason, &selection).is_null()) {
+            openingObject = std::move(selection);
+        }
+        objectEpoch = currentEpoch;
+        objectPage = domGeneration;
+        objectOpening = openingSequence;
         if (!api(prisma)->Focus(view, true, false)) {
             close();
             spdlog::warn("chat_open_failed reason=focus_refused");
@@ -679,6 +742,8 @@ namespace chim {
     }
 
     void ChatView::close() {
+        openingObject.reset();
+        openingObjectReason.clear();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page remains transparent.
         if (prisma && view) {
@@ -759,7 +824,7 @@ namespace chim {
                         setStatus("Choose an object definition first.");
                         return;
                     }
-                    if (!NarratorObject::locate(entry->at("object"))) {
+                    if (!NarratorObject::locate(entry->at("object"), objectSelection())) {
                         setStatus("Look at the object or hold it, then choose Talk to this object.");
                         return;
                     }
@@ -790,7 +855,14 @@ namespace chim {
                     if (bind != command.end() && bind->is_boolean() && bind->get<bool>()) {
                         // Only a new definition is bound, once, to the object under the crosshair now.
                         std::string reason = "Only a new definition can be bound to an object.";
-                        object = narrator.empty() ? NarratorObject::capture(reason) : nlohmann::json(nullptr);
+                        if (narrator.empty()) {
+                            const auto* selection = objectSelection();
+                            if (selection && NarratorObject::revalidate(*selection)) {
+                                object = selection->binding;
+                            } else {
+                                reason = openingObjectReason.empty() ? "The original object is no longer available. Reopen chat while aiming at it." : openingObjectReason;
+                            }
+                        }
                         if (object.is_null()) {
                             setStatus(reason);
                             return;

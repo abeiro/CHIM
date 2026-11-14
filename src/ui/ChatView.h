@@ -12,6 +12,7 @@
 #include <string_view>
 
 namespace chim {
+    struct NarratorObjectSelection;
     // Chat methods run on the game's main thread. Cue methods and receipts use separate synchronized state.
     class ChatView {
     public:
@@ -48,6 +49,9 @@ namespace chim {
 
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
+
+        // Game-thread borrow for immediate validation only; null outside this opening's paused focus.
+        static const NarratorObjectSelection* objectSelection();
 
         // Appends a line to the window's log. argKind is "player", "npc" or "system".
         static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind);

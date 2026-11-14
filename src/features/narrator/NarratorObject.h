@@ -5,13 +5,26 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 
 namespace chim {
+    // Plain snapshot of the single world reference aimed at before the paused chat takes focus.
+    struct NarratorObjectSelection {
+        nlohmann::json binding;
+        std::uint32_t reference = 0;
+        std::uint32_t base = 0;
+        std::uint32_t cell = 0;
+        std::array<float, 3> position{};
+        std::uint32_t playerCell = 0;
+        std::array<float, 3> playerPosition{};
+        std::array<float, 3> playerAngle{};
+    };
+
     // Every method reads engine objects, so each one runs on the game's main thread and refuses work
-    // elsewhere. Only plain IDs leave this class; no engine pointer is kept or handed to another thread.
+    // elsewhere. Only plain values leave this class; no engine pointer is kept or handed to another thread.
     class NarratorObject {
     public:
         // Runtime FormIDs of the located object, plain data that event callbacks on any thread may compare.
@@ -21,11 +34,16 @@ namespace chim {
         };
 
         // Reads the reference under the crosshair as {ref_plugin, ref_id, base_plugin, base_id}. Returns null
-        // and sets argReason when there is no usable single object there.
-        static nlohmann::json capture(std::string& argReason);
+        // and sets argReason when there is no usable single object there. An optional opening snapshot
+        // additionally requires a loaded, attached world reference and freezes its exact cell and position.
+        static nlohmann::json capture(std::string& argReason, NarratorObjectSelection* argSelection = nullptr);
+
+        // Revalidates the same world instance during the paused opening; never adopts another target.
+        static bool revalidate(const NarratorObjectSelection& argSelection);
 
         // Finds the exact bound reference and confirms the player can address it now: it is under the
-        // crosshair, or the player holds it as the one count-1 inventory entry that names it.
-        static std::optional<Located> locate(const nlohmann::json& argBinding);
+        // crosshair, held as the one count-1 inventory entry that names it, or revalidated from the current
+        // paused chat opening. The caller must not supply a snapshot outside that opening's focus.
+        static std::optional<Located> locate(const nlohmann::json& argBinding, const NarratorObjectSelection* argSelection = nullptr);
     };
 }

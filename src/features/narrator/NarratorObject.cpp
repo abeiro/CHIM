@@ -100,7 +100,7 @@ namespace chim {
         }
     }
 
-    Json NarratorObject::capture(std::string& argReason) {
+    Json NarratorObject::capture(std::string& argReason, NarratorObjectSelection* argSelection) {
         // Only a single, enabled, non-actor reference with a lasting identity can be bound.
         if (!ActorCondition::onMainThread()) {
             argReason = "The object cannot be read right now.";
@@ -137,10 +137,63 @@ namespace chim {
             argReason = "This object has no lasting identity to bind.";
             return nullptr;
         }
+        if (argSelection) {
+            const auto* cell = reference->GetParentCell();
+            const auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto* playerCell = player ? player->GetParentCell() : nullptr;
+            if (!reference->Is3DLoaded() || !cell || !cell->IsAttached() || !playerCell || !playerCell->IsAttached()) {
+                argReason = "The object is no longer available.";
+                return nullptr;
+            }
+            const auto position = reference->GetPosition();
+            const auto playerPosition = player->GetPosition();
+            const auto playerAngle = player->GetAngle();
+            *argSelection = {binding, refId, baseId, cell->GetFormID(), {position.x, position.y, position.z},
+                playerCell->GetFormID(), {playerPosition.x, playerPosition.y, playerPosition.z},
+                {playerAngle.x, playerAngle.y, playerAngle.z}};
+        }
         return binding;
     }
 
-    std::optional<NarratorObject::Located> NarratorObject::locate(const Json& argBinding) {
+    bool NarratorObject::revalidate(const NarratorObjectSelection& argSelection) {
+        // Focus may remove the live crosshair pick. Its absence never authorizes a new object:
+        // the original reference, base, cell and position must still match while the game is paused.
+        if (!ActorCondition::onMainThread()) {
+            return false;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (!ui || !ui->GameIsPaused()) {
+            return false;
+        }
+        RE::TESBoundObject* base = nullptr;
+        auto* reference = resolve(argSelection.binding, base);
+        const auto* cell = reference ? reference->GetParentCell() : nullptr;
+        if (!reference || reference->GetFormID() != argSelection.reference || base->GetFormID() != argSelection.base ||
+            reference->IsDisabled() || reference->IsDeleted() || !reference->Is3DLoaded() ||
+            reference->extraList.GetCount() != 1 || !cell || !cell->IsAttached() || cell->GetFormID() != argSelection.cell) {
+            return false;
+        }
+        const auto position = reference->GetPosition();
+        if (std::array<float, 3>{position.x, position.y, position.z} != argSelection.position) {
+            return false;
+        }
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* playerCell = player ? player->GetParentCell() : nullptr;
+        if (!playerCell || !playerCell->IsAttached() || playerCell->GetFormID() != argSelection.playerCell) {
+            return false;
+        }
+        const auto playerPosition = player->GetPosition();
+        const auto playerAngle = player->GetAngle();
+        if (std::array<float, 3>{playerPosition.x, playerPosition.y, playerPosition.z} != argSelection.playerPosition ||
+            std::array<float, 3>{playerAngle.x, playerAngle.y, playerAngle.z} != argSelection.playerAngle) {
+            return false;
+        }
+        auto* pick = RE::CrosshairPickData::GetSingleton();
+        const auto aimed = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        return !aimed || aimed.get() == reference;
+    }
+
+    std::optional<NarratorObject::Located> NarratorObject::locate(const Json& argBinding, const NarratorObjectSelection* argSelection) {
         // Only the exact reference counts. An unresolved, changed or out-of-reach object refuses the turn.
         if (!ActorCondition::onMainThread()) {
             return std::nullopt;
@@ -155,7 +208,8 @@ namespace chim {
         const auto* cell = reference->GetParentCell();
         const bool inView = aimed.get() == reference && !reference->IsDisabled() && !reference->IsDeleted() &&
                             reference->Is3DLoaded() && cell && cell->IsAttached() && reference->extraList.GetCount() == 1;
-        if (!inView && !held(reference, base)) {
+        if (!inView && !held(reference, base) &&
+            !(argSelection && argSelection->binding == argBinding && revalidate(*argSelection))) {
             return std::nullopt;
         }
         return Located{reference->GetFormID(), base->GetFormID()};

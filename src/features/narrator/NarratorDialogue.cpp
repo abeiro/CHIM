@@ -577,7 +577,7 @@ namespace chim {
                 return std::nullopt;
             }
             expected = object + "/" + addressee->definitionId;
-            located = NarratorObject::locate(addressee->object);
+            located = NarratorObject::locate(addressee->object, argVoice ? nullptr : ChatView::objectSelection());
             if (!located) {
                 noteStatus(argSession, "The object is out of reach. Look at it or hold it, then try again.");
                 spdlog::info("narrator_object_turn_refused reason=not_in_reach voice={}", argVoice);
@@ -610,7 +610,7 @@ namespace chim {
             }
             // The event watcher is now installed. Re-read outside the lock so an event between the
             // first read and registration cannot admit a vanished object; later events hit the watcher.
-            const auto confirmed = NarratorObject::locate(addressee->object);
+            const auto confirmed = NarratorObject::locate(addressee->object, argVoice ? nullptr : ChatView::objectSelection());
             if (!confirmed || confirmed->reference != located->reference || confirmed->base != located->base) {
                 onObjectChanged(located->reference, located->base);
                 noteStatus(argSession, "The object is no longer available. Look at it or hold it, then try again.");
