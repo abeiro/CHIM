@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
-    CHIM 4 chat window. The look follows the previous CHIM chat (dark panel, orange header),
-    reduced to what the plugin supports today: who answers, the conversation and a text box.
-    Behaviour is in chat.js; the element IDs are part of its wiring.
+    CHIM 4 chat window, laid out like the original CHIM chatbox (CHIM fc56996, chatbox.html).
+    While the game has the keyboard only the Recent Context viewer shows, at the bottom left. Opening
+    the chat shows the focused window, one modal dialog holding the Targets rail, the chat panel and,
+    under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer keep their
+    place but are disabled and never send anything. The private narrator editor is a CHIM 4 addition,
+    opened from the Current Target tile. Behaviour is in chat.js; the element IDs are part of its wiring.
 -->
 <html lang="en">
 <head>
@@ -13,47 +16,181 @@
 </head>
 <body>
     <p id="narrator-cue" class="narrator-cue" role="status" hidden></p>
-    <main class="chat" aria-labelledby="chat-title" hidden>
-        <header class="chat-head">
-            <h1 id="chat-title" class="chat-brand">CHIM</h1>
-            <p class="chat-target"><span class="chat-target-label">Talking to</span> <span id="chat-target">nobody</span></p>
-            <button type="button" id="chat-close" class="chat-close" aria-label="Close chat" title="Close (Esc)">&times;</button>
-        </header>
-        <details id="narrator-panel" class="narrator-panel">
-            <summary>Private narrator</summary>
-            <div class="narrator-actions">
-                <button type="button" id="narrator-target">Talk to narrator</button>
-                <button type="button" id="narrator-comment">Comment on this scene</button>
+    <p id="chat-unavailable-note" class="sr-only">Not available in CHIM 4.</p>
+
+    <div id="chim-chatbox-viewer">
+        <section id="chim-chatbox" class="focus-chatbox-context" aria-label="Recent context">
+            <div class="focus-chatbox-context-header">
+                <span>Recent Context</span>
+                <button id="focus-chatbox-context-toggle" class="focus-chatbox-context-toggle" type="button" aria-expanded="true" aria-controls="focus-chatbox-context-body" title="Minimize recent context">&minus;</button>
             </div>
-            <form id="narrator-form" class="narrator-form">
-                <div class="narrator-definition-controls">
-                    <label>Definition <select id="narrator-definition"></select></label>
-                    <button type="button" id="narrator-new">New narrator</button>
+            <div id="focus-chatbox-context-body" class="focus-chatbox-context-body">
+                <div id="chat-log" class="focus-chatbox-story-log" role="log" aria-live="polite" aria-label="Conversation"></div>
+                <div id="focus-chatbox-story-empty" class="focus-chatbox-story-empty">No recent context.</div>
+                <button id="focus-chatbox-story-new" class="focus-chatbox-story-new" type="button" hidden>New context</button>
+            </div>
+        </section>
+    </div>
+
+    <div id="focus-chatbox-modal" class="focus-chatbox-modal focus-position-center" hidden>
+        <div class="focus-chatbox-backdrop"></div>
+        <div id="focus-chatbox-shell" class="focus-chatbox-shell" role="dialog" aria-modal="true" aria-labelledby="chat-title">
+            <div class="focus-chatbox-primary">
+                <div class="chatbox-targets-window" role="region" aria-label="Conversation Targets">
+                    <div class="chatbox-targets-panel">
+                        <div class="chatbox-side-header">Targets</div>
+                        <div class="chatbox-targets-list">
+                            <div class="chatbox-target-item active" aria-label="Current target">
+                                <span class="chatbox-target-meta">
+                                    <span id="chat-target-rail" class="chatbox-target-name">No target</span>
+                                </span>
+                                <span class="chatbox-target-distance">Current</span>
+                            </div>
+                            <div class="chatbox-target-empty">Choosing between nearby targets is not available in CHIM 4. The game picks who answers.</div>
+                        </div>
+                    </div>
                 </div>
-                <label>Name <input id="narrator-name" required maxlength="120"></label>
-                <label>Personality <textarea id="narrator-personality" maxlength="4000" rows="2"></textarea></label>
-                <label>Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
-                <label>Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
-                <label>Voice <input id="narrator-voice" maxlength="256"></label>
-                <label>Profile ID <input id="narrator-profile" type="number" min="1" max="2147483647" placeholder="Default"></label>
-                <label id="narrator-bind" class="narrator-bind"><input id="narrator-object" type="checkbox"> Bind to object under crosshair</label>
-                <div class="narrator-actions">
-                    <button type="submit">Save definition</button>
-                    <button type="button" id="narrator-select">Select narrator</button>
-                    <button type="button" id="narrator-talk-object">Talk to this object</button>
+                <div class="focus-chatbox-panel">
+                    <div class="focus-chatbox-header">
+                        <span id="chat-title">CHIM Chat</span>
+                        <button id="chat-close" class="focus-btn focus-btn-close" type="button" aria-label="Close chat" title="Close (Esc)">&times;</button>
+                    </div>
+                    <div class="focus-chatbox-main">
+                        <div class="chatbox-controls">
+                            <div class="chatbox-control-grid">
+                                <div class="chatbox-control-block">
+                                    <div class="chatbox-control-label">Current Target</div>
+                                    <div class="chatbox-current-target-row">
+                                        <div class="chatbox-control-value">
+                                            <span id="chat-target" class="target-name no-target">No target</span>
+                                        </div>
+                                    </div>
+                                    <div class="chatbox-profile-inline">
+                                        <div id="narrator-toggle-label" class="chatbox-control-label">Private narrator</div>
+                                        <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode" title="Open the CHIM 4 private narrator">
+                                            <span id="narrator-toggle-name" class="chatbox-profile-name">None selected</span>
+                                            <span id="narrator-toggle-mode" class="profile-mode-dot">NPCs</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="chatbox-control-block selector-stack">
+                                    <div class="chatbox-control-label">Mode</div>
+                                    <div class="chatbox-control-value">
+                                        <button class="chatbox-tile-trigger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">
+                                            <span class="mode-badge paused">Unavailable</span>
+                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="chatbox-control-block selector-stack">
+                                    <div class="chatbox-control-label">LLM Model</div>
+                                    <div class="chatbox-control-value">
+                                        <button class="chatbox-tile-trigger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">
+                                            <span class="mode-badge paused">Unavailable</span>
+                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="chatbox-control-block selector-stack">
+                                    <div class="chatbox-control-label">Rechat Mode</div>
+                                    <div class="chatbox-control-value">
+                                        <button class="chatbox-tile-trigger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">
+                                            <span class="mode-badge paused">Unavailable</span>
+                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- CHIM 4 addition: the private narrator editor, in the original profile menu's place. -->
+                            <div id="narrator-panel" class="chatbox-profile-menu" role="group" aria-labelledby="narrator-panel-title narrator-panel-eyebrow" hidden>
+                                <div class="profile-menu-header">
+                                    <div>
+                                        <div id="narrator-panel-eyebrow" class="profile-menu-eyebrow">CHIM 4 extension</div>
+                                        <div id="narrator-panel-title" class="profile-menu-target">Private narrator</div>
+                                        <div id="narrator-panel-slot" class="profile-menu-slot">No narrator selected</div>
+                                    </div>
+                                    <button id="narrator-close" class="profile-menu-close" type="button" aria-label="Close private narrator" title="Close (Esc)">&times;</button>
+                                </div>
+
+                                <div class="profile-menu-section">
+                                    <div class="narrator-actions">
+                                        <button type="button" id="narrator-target" class="focus-btn focus-btn-compact">Talk to narrator</button>
+                                        <button type="button" id="narrator-comment" class="focus-btn focus-btn-compact">Comment on this scene</button>
+                                    </div>
+                                </div>
+
+                                <form id="narrator-form" class="profile-menu-section narrator-form">
+                                    <div class="narrator-definition-controls">
+                                        <label class="profile-menu-label">Definition <select id="narrator-definition" class="profile-menu-select"></select></label>
+                                        <button type="button" id="narrator-new" class="focus-btn focus-btn-compact">New narrator</button>
+                                    </div>
+                                    <label class="profile-menu-label">Name <input id="narrator-name" required maxlength="120"></label>
+                                    <label class="profile-menu-label">Personality <textarea id="narrator-personality" maxlength="4000" rows="2"></textarea></label>
+                                    <label class="profile-menu-label">Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
+                                    <label class="profile-menu-label">Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
+                                    <label class="profile-menu-label">Voice <input id="narrator-voice" maxlength="256"></label>
+                                    <label class="profile-menu-label">Profile ID <input id="narrator-profile" type="number" min="1" max="2147483647" placeholder="Default"></label>
+                                    <label id="narrator-bind" class="narrator-bind"><input id="narrator-object" type="checkbox"> Bind to object under crosshair</label>
+                                    <div class="narrator-actions">
+                                        <button type="submit" class="focus-btn focus-btn-compact">Save definition</button>
+                                        <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Select narrator</button>
+                                        <button type="button" id="narrator-talk-object" class="focus-btn focus-btn-compact">Talk to this object</button>
+                                    </div>
+                                </form>
+
+                                <div class="profile-menu-section">
+                                    <div class="profile-menu-label">Private transcript</div>
+                                    <div id="narrator-history" class="profile-connector-list narrator-history" aria-label="Private narrator transcript"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <textarea
+                            id="chat-input"
+                            class="focus-chatbox-input"
+                            rows="2"
+                            maxlength="1000"
+                            aria-label="Message"
+                            spellcheck="true"></textarea>
+                        <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
+                            <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
+                        </div>
+                        <div class="focus-chatbox-actions">
+                            <div class="focus-chatbox-actions-row focus-chatbox-actions-row-primary">
+                                <div class="focus-chatbox-position-picker">
+                                    <span class="focus-chatbox-position-label">Position</span>
+                                    <div class="focus-chatbox-position-buttons" role="group" aria-label="Chatbox position, not available in CHIM 4">
+                                        <button class="focus-chatbox-position-btn" type="button" disabled aria-label="Move chatbox to top" aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">&#8593;</button>
+                                        <button class="focus-chatbox-position-btn active" type="button" disabled aria-label="Center chatbox" aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">&#8722;</button>
+                                        <button class="focus-chatbox-position-btn" type="button" disabled aria-label="Move chatbox to bottom" aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">&#8595;</button>
+                                    </div>
+                                </div>
+                                <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
+                                <button class="focus-btn" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Continue Speaking</button>
+                                <button class="focus-btn focus-btn-danger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Clear Text</button>
+                                <button id="chat-cancel" class="focus-btn focus-btn-stop" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
+                                <button class="focus-btn focus-btn-stop" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Halt AI Actions</button>
+                                <button class="focus-btn" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Wait Here</button>
+                            </div>
+                            <div class="focus-chatbox-actions-row focus-chatbox-actions-row-secondary">
+                                <div class="focus-chatbox-capture-controls">
+                                    <button class="focus-btn focus-btn-capture" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Vanilla Dialogue</button>
+                                </div>
+                                <button class="focus-btn focus-btn-soulgaze" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4"><span>Soulgaze</span><span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span></button>
+                                <div class="focus-chatbox-event-controls">
+                                    <span class="focus-chatbox-delete-label">Delete Events</span>
+                                    <button class="focus-btn focus-btn-danger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Delete</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-            </form>
-            <div id="narrator-history" class="narrator-history" aria-label="Private narrator transcript"></div>
-        </details>
-        <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-label="Conversation"></div>
-        <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
-        <form id="chat-form" class="chat-compose" autocomplete="off">
-            <label for="chat-input" class="sr-only">Message</label>
-            <input id="chat-input" class="chat-input" type="text" maxlength="1000" spellcheck="true" placeholder="Say something...">
-            <button type="button" id="chat-cancel" class="chat-cancel" title="Stop the reply being prepared or spoken">Cancel reply</button>
-            <button type="submit" class="chat-send">Send</button>
-        </form>
-    </main>
+            </div>
+        </div>
+    </div>
     <script src="chat.js"></script>
 </body>
 </html>

@@ -495,7 +495,7 @@ namespace chim {
                     return;
                 }
                 domPageId = page;
-                // The compatible page starts transparent and unfocused. Only JavaScript toggles its panels.
+                // The compatible page starts unfocused, showing only its passive Recent Context viewer. Only JavaScript toggles its panels.
                 api(prisma)->Show(view);
                 std::lock_guard lock(cuePage.mutex);
                 if (!isCurrentPage(domGeneration)) {
@@ -745,7 +745,7 @@ namespace chim {
         openingObject.reset();
         openingObjectReason.clear();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
-        // Gives keyboard focus back to the game; the closed page remains transparent.
+        // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
         if (prisma && view) {
             api(prisma)->Unfocus(view);
         }

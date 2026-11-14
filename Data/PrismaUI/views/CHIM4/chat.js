@@ -24,6 +24,11 @@
  * narrator data carries "selected" (null when only objects exist), "object" (the addressed object id or "") and
  * optionally "addressed" {"id", "history"}. {"action": "narratorEdit", "bindObject": true} binds a new definition
  * to the object under the crosshair; {"action": "narratorTarget", "target": "object", "narrator"} addresses it.
+ * Layout (page version 12): the page follows the original CHIM chatbox. While closed only the Recent Context
+ * viewer shows, bottom left, with the public lines of chim4ChatAddLine. chim4ChatSetTarget opens the focused
+ * window and moves that same panel under it; chim4ChatClearNarrator, sent when the game closes the chat, moves
+ * it back. The private narrator, its status and its transcripts appear only in the focused window, never in
+ * the viewer. Original controls CHIM 4 lacks are disabled in the page and have no handlers.
  */
 (function () {
     'use strict';
@@ -36,12 +41,15 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 11;
+    window.chim4ChatVersion = 12;
 
     var log = document.getElementById('chat-log');
-    var form = document.getElementById('chat-form');
+    var logEmpty = document.getElementById('focus-chatbox-story-empty');
+    var logNewButton = document.getElementById('focus-chatbox-story-new');
+    var sendButton = document.getElementById('chat-send');
     var input = document.getElementById('chat-input');
     var target = document.getElementById('chat-target');
+    var targetRail = document.getElementById('chat-target-rail');
     var closeButton = document.getElementById('chat-close');
     var status = document.getElementById('chat-status');
     var statusFromNarrator = false;
@@ -54,7 +62,15 @@
     // Random id of this page load, so outcomes meant for an earlier page never match.
     var pageId = makePageId();
     window.chim4ChatPageId = pageId;
-    var chat = document.querySelector('.chat');
+    // The focused window; hidden while the game has the keyboard.
+    var chat = document.getElementById('focus-chatbox-modal');
+    var chatShell = document.getElementById('focus-chatbox-shell');
+    // The Recent Context panel and the idle viewer it lives in while the chat is closed.
+    var context = document.getElementById('chim-chatbox');
+    var contextViewer = document.getElementById('chim-chatbox-viewer');
+    var contextToggle = document.getElementById('focus-chatbox-context-toggle');
+    // Minimised only for this page load and only while focused, as in the original; never stored.
+    var contextCollapsed = false;
     var narratorCue = document.getElementById('narrator-cue');
     // Clear also advances the receipt so a delayed show cannot resurrect a retired cue.
     var latestCue = '';
@@ -69,6 +85,10 @@
     var pending = null;
 
     var narratorPanel = document.getElementById('narrator-panel');
+    var narratorToggle = document.getElementById('narrator-toggle');
+    var narratorToggleName = document.getElementById('narrator-toggle-name');
+    var narratorToggleMode = document.getElementById('narrator-toggle-mode');
+    var narratorSlot = document.getElementById('narrator-panel-slot');
     var narratorForm = document.getElementById('narrator-form');
     var narratorSelect = document.getElementById('narrator-select');
     var narratorDefinition = document.getElementById('narrator-definition');
@@ -162,7 +182,53 @@
         narratorTarget.disabled = !narratorState || (!narratorState.active && !hasSelected);
         narratorTarget.textContent = narratorState && narratorState.active ? 'Talk to NPCs' : 'Talk to narrator';
         narratorComment.disabled = !hasSelected;
+        // The Current Target sub-button and the popover header name the selected narrator and who answers.
+        var selectedEntry = hasSelected ? narratorState.definitions[narratorState.selected] : null;
+        var selectedName = selectedEntry && selectedEntry.settings && typeof selectedEntry.settings.name === 'string' ?
+            selectedEntry.settings.name : '';
+        var active = !!(narratorState && narratorState.active);
+        narratorToggleName.textContent = selectedName || 'None selected';
+        narratorToggleMode.textContent = active ? 'Narrator' : 'NPCs';
+        narratorToggleMode.classList.toggle('random', active);
+        narratorSlot.textContent = !narratorState ? 'Load a game to use the private narrator' :
+            (selectedName ? 'Selected: ' + selectedName : 'No narrator selected') + (active ? ', answering' : '');
         populateNarratorDefinition();
+    }
+
+    // Opens or closes the CHIM 4 private narrator popover. Closing by keyboard or its close button gives
+    // focus back to the Current Target sub-button; an outside click leaves focus where the player clicked.
+    function setNarratorPanelOpen(open, returnFocus) {
+        narratorPanel.hidden = !open;
+        narratorToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (!open && returnFocus) {
+            narratorToggle.focus();
+        }
+    }
+
+    // Puts the Recent Context in the focused window or back in the idle viewer. The viewer always shows
+    // it whole; the minimised state applies only while focused, as in the original chatbox.
+    function setContextPlacement(focused) {
+        var destination = focused ? chatShell : contextViewer;
+        if (context.parentElement !== destination) {
+            destination.appendChild(context);
+        }
+        contextViewer.classList.toggle('context-attached', focused);
+        applyContextCollapsed(focused && contextCollapsed);
+        scrollLogToBottom();
+    }
+
+    // Shows the Recent Context minimised to its header, or whole, and labels its toggle to match.
+    function applyContextCollapsed(collapsed) {
+        context.classList.toggle('collapsed', collapsed);
+        contextToggle.textContent = collapsed ? '+' : '\u2212';
+        contextToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        contextToggle.title = collapsed ? 'Expand recent context' : 'Minimize recent context';
+    }
+
+    // Shows the newest line and drops the New context button, which only points there.
+    function scrollLogToBottom() {
+        log.scrollTop = log.scrollHeight;
+        logNewButton.hidden = true;
     }
 
     window.chim4ChatClearNarrator = function (json) {
@@ -172,9 +238,11 @@
             return;
         }
         opening = data.opening;
+        // The game closed the chat: only the public Recent Context stays, back in the idle viewer.
+        setNarratorPanelOpen(false, false);
         chat.hidden = true;
+        setContextPlacement(false);
         showNarrator(null);
-        narratorPanel.open = false;
         acknowledgeCueOffer();
     };
 
@@ -360,27 +428,62 @@
         }
     }
 
-    // Appends one line to the log and keeps the newest line in view. Text is set as text, never as HTML.
+    // Appends one public line to the Recent Context as an original story entry: the time it arrived, the
+    // speaker and the text. Text is set as text, never as HTML. The idle viewer always follows the newest
+    // line; when focused, a player who scrolled up keeps their place and gets the New context button.
     window.chim4ChatAddLine = function (json) {
         var line = parse(json);
         if (!line || typeof line.text !== 'string') {
             return;
         }
-        var row = document.createElement('p');
-        row.className = 'chat-line chat-line-' + (line.kind === 'player' || line.kind === 'npc' ? line.kind : 'system');
+        var following = chat.hidden || log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+        var row = document.createElement('div');
+        row.className = 'story-entry ' + (line.kind === 'player' || line.kind === 'npc' ? line.kind : 'system');
+        var time = document.createElement('span');
+        time.className = 'story-entry-time';
+        time.textContent = new Date().toLocaleTimeString('en-US', {hour12: false});
+        var body = document.createElement('div');
+        body.className = 'story-entry-line';
         if (typeof line.speaker === 'string' && line.speaker !== '') {
             var speaker = document.createElement('span');
-            speaker.className = 'chat-speaker';
-            speaker.textContent = line.speaker + ': ';
-            row.appendChild(speaker);
+            speaker.className = 'story-entry-speaker';
+            speaker.textContent = line.speaker;
+            body.appendChild(speaker);
         }
-        row.appendChild(document.createTextNode(line.text));
+        var text = document.createElement('span');
+        text.className = 'story-entry-text';
+        text.textContent = line.text;
+        body.appendChild(text);
+        row.appendChild(time);
+        row.appendChild(body);
         log.appendChild(row);
         while (log.children.length > MAX_LINES) {
             log.removeChild(log.firstChild);
         }
-        log.scrollTop = log.scrollHeight;
+        logEmpty.hidden = true;
+        if (following) {
+            scrollLogToBottom();
+        } else {
+            logNewButton.hidden = false;
+        }
     };
+
+    // The New context button jumps back to the newest line.
+    logNewButton.addEventListener('click', scrollLogToBottom);
+    // Scrolling back down to the newest line by hand also drops the New context button.
+    log.addEventListener('scroll', function () {
+        if (log.scrollHeight - log.scrollTop - log.clientHeight < 24) {
+            logNewButton.hidden = true;
+        }
+    });
+    // Minimises the docked Recent Context to its header or restores it, showing the newest line again.
+    contextToggle.addEventListener('click', function () {
+        contextCollapsed = !context.classList.contains('collapsed');
+        applyContextCollapsed(contextCollapsed);
+        if (!contextCollapsed) {
+            scrollLogToBottom();
+        }
+    });
 
     // Shows who will answer and puts the cursor in the text box. A draft typed for another load is
     // cleared, with any line still waited on; a draft of the same load is kept when the window is
@@ -395,6 +498,7 @@
         }
         hideCue();
         chat.hidden = false;
+        setContextPlacement(true);
         var token = data.token;
         var currentTarget = 'npc';
         if (data.narrator && data.narrator.active) {
@@ -417,7 +521,13 @@
         } else if (statusFromNarrator) {
             showStatus('');
         }
-        target.textContent = typeof data.name === 'string' && data.name !== '' ? data.name : 'nobody';
+        // The game's own target, shown in the Current Target tile and the read-only Targets rail.
+        var name = typeof data.name === 'string' && data.name !== '' ? data.name : '';
+        target.textContent = name || 'No target';
+        target.classList.toggle('no-target', !name);
+        target.title = name;
+        targetRail.textContent = name || 'No target';
+        targetRail.title = name;
         if (pending) {
             queryPending();
         }
@@ -497,27 +607,43 @@
         editRevision++;
     });
 
-    // The Send button submits the form.
-    form.addEventListener('submit', function (event) {
-        event.preventDefault();
-        submitLine();
-    });
+    // The Send button sends the typed line.
+    sendButton.addEventListener('click', submitLine);
 
-    // Enter sends too. Handled here as well because the in-game browser does not always submit
-    // the form on Enter.
+    // Enter sends and Shift+Enter starts a new line, as in the original chatbox. The key code is
+    // checked as well because the in-game browser does not always report the key name.
     input.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter' || event.keyCode === 13) {
+        if ((event.key === 'Enter' || event.keyCode === 13) && !event.shiftKey && !event.isComposing) {
             event.preventDefault();
             submitLine();
         }
     });
 
-    // Esc closes the window anywhere on the page. The key code is checked as well because the
-    // in-game browser does not always report the key name for Esc.
+    // Esc anywhere on the page closes the private narrator popover first, then the chat. The key code
+    // is checked as well because the in-game browser does not always report the key name for Esc.
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            if (!narratorPanel.hidden) {
+                setNarratorPanelOpen(false, true);
+                return;
+            }
             sendCommand({action: 'close', opening: opening});
+        }
+    });
+
+    // The Current Target sub-button opens the private narrator popover, or closes it when open.
+    narratorToggle.addEventListener('click', function () {
+        setNarratorPanelOpen(narratorPanel.hidden, false);
+    });
+    // The popover's close button closes it and returns focus to the sub-button that opened it.
+    document.getElementById('narrator-close').addEventListener('click', function () {
+        setNarratorPanelOpen(false, true);
+    });
+    // A click outside the popover and its button closes it, as the original's menus do.
+    document.addEventListener('click', function (event) {
+        if (!narratorPanel.hidden && !narratorPanel.contains(event.target) && !narratorToggle.contains(event.target)) {
+            setNarratorPanelOpen(false, false);
         }
     });
 
