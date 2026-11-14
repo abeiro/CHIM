@@ -59,6 +59,8 @@ namespace chim {
         std::string rechatMode = "off";
         // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
         float rechatMaxTurns = 2.0f;
+        // [Dialogue] RechatOffWhileSneaking: no Rechat turn is requested while the player is sneaking.
+        bool rechatOffWhileSneaking = true;
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
