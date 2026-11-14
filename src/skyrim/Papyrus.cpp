@@ -61,6 +61,18 @@ namespace chim {
         }
     }
 
+    void Papyrus::clearLookAt(RE::Actor* argNpc) {
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || argNpc->IsPlayerRef()) {
+            return;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ClearLookAt", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=ClearLookAt", HELPERS_SCRIPT);
+        }
+    }
+
     // Placeholder until the server reports its version, for example in a future handshake;
     // scripts can already call it and check for "unknown".
     std::string Papyrus::getChimServerVersion(RE::StaticFunctionTag*) {

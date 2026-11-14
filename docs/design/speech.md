@@ -92,6 +92,7 @@ Papyrus `FakeDialogue` (needs our own scripts), BFA (can be added behind LipSync
 | `[Audio] DistanceScaler` | `_sound_ds` | 2.0 |
 | `[Audio] PauseWithMenus` | `_pause_dialogue_when_menu_open` | 0 |
 | `[Audio] PreClip` / `PostClip` | `_sound_preclip` / `_sound_postclip` (seconds) | 0.1 / 0.1 |
+| `[Audio] VanillaVoiceRestoreSeconds` | (new) | 4 |
 | `[LipSync] Resolution` | `_lip_res` (µs between frames) | 16000 (old 500; the game applies one update per frame) |
 | `[LipSync] Intensity` | `_lip_int` | 1.0 |
 
@@ -112,12 +113,17 @@ attenuation) and `_bfa_dialogue`.
 2. Vanilla voice muting is done by `VanillaVoiceMute` (2026-11-12): while an NPC speaks an AI line its
    base gets `CHIM_SilentVoiceType` (CHIM.esp, local FormID 0x801, no audio, no "allow default
    dialogue"), so the engine finds no vanilla line for it, and a vanilla line already playing or
-   beginning is stopped with `PauseCurrentDialogue`. The base's own voice comes back when the line's
-   cleanup task runs; bases shared by several muted actors are counted. Everything is restored on
+   beginning is stopped with `PauseCurrentDialogue`. The NPC spoken to (the line's listener) is muted
+   too. When the line ends, speaker and listener keep the silent voice for `[Audio]
+   VanillaVoiceRestoreSeconds` (default 4; 0 = at once), so they do not bark between Rechat turns; a
+   new line for either in that time keeps it silent. When the time passes the voice comes back and
+   `CHIM_Helpers.ClearLookAt` ends head tracking. Bases shared by several muted actors are counted. Everything is restored on
    `kPreLoadGame` and `kNewGame`, and the co-save record `VMUT` lists bases muted at save time so a
    save made mid-line restores them on load. NPC registration and the voice export read the original
    voice, never the silent one. Not muted: the player and the narrator.
-3. Head tracking and talking animation (Papyrus `FakeDialogue`) are left for later, with a comment there.
+3. Every NPC line calls `CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 1)` as it starts (mod event
+   `CHIM_SpeechStarted`; speaker and listener look at each other) and `CHIM_Helpers.EndDialogue(npc)` as
+   it is cleaned up (`CHIM_SpeechStopped`; the speaker's look-at is cleared). No talking animation yet.
 
 ## Former open questions
 

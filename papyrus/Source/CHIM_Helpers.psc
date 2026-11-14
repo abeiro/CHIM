@@ -51,3 +51,9 @@ function EndDialogue(Actor npc) global
 	endIf
 	
 endFunction
+
+function ClearLookAt(Actor npc) global
+	; Called by chim.dll when an NPC gets its vanilla voice back after a conversation
+	; ([Audio] VanillaVoiceRestoreSeconds), to end head tracking set by FakeDialogueWith.
+	npc.ClearLookAt()
+endFunction
