@@ -165,10 +165,12 @@ namespace chim {
             std::shared_ptr<RechatLine> line;
             std::shared_ptr<RechatLine> pendingParent;
             std::string pendingResponder;
+            // Set when no further turn may be asked for (the player sneaks); the playing line still finishes.
+            bool stopped = false;
 
             // True for the follow-up after which no further turn is asked for.
             bool isLastTurn(unsigned argOrdinal) const {
-                return maxTurns != 0 && argOrdinal >= maxTurns;
+                return stopped || (maxTurns != 0 && argOrdinal >= maxTurns);
             }
         };
 
@@ -199,6 +201,19 @@ namespace chim {
             });
         }
 
+        // Game thread only. True for an NPC that is going to bed, asleep, waking up or unconscious:
+        // it takes no part in Rechat.
+        bool restingForRechat(RE::Actor* argActor) {
+            const auto* state = argActor ? argActor->AsActorState() : nullptr;
+            if (!state) {
+                return false;
+            }
+            using SitSleep = RE::SIT_SLEEP_STATE;
+            const auto sleep = state->GetSitSleepState();
+            return state->IsUnconscious() || sleep == SitSleep::kWantToSleep || sleep == SitSleep::kWaitingForSleepAnim ||
+                sleep == SitSleep::kIsSleeping || sleep == SitSleep::kWantToWake;
+        }
+
         // Checks exact registration and engine reference on the input-poll thread only.
         RE::NiPointer<RE::Actor> currentRechatActor(const RechatExchange& argExchange, const std::string& argRid) {
             const auto found = argExchange.audience.find(argRid);
@@ -212,14 +227,15 @@ namespace chim {
             }
             auto actor = identity.handle.get();
             if (!actor || actor->GetFormID() != identity.formId || actor->IsDeleted() || actor->IsDisabled() ||
-                actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess) {
+                actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess ||
+                restingForRechat(actor.get())) {
                 return {};
             }
             return actor;
         }
 
-        // Why an NPC cannot hear the speaker, or nullptr when it can. Same rule as ambient dialogue:
-        // same cell and within [Context] ListenDistance; no line-of-sight test.
+        // Why an NPC cannot hear the speaker, or nullptr when it can: within [Context] ListenDistance;
+        // no line-of-sight test.
         const char* hearingFailure(RE::Actor* argSpeaker, RE::Actor* argHearer) {
             if (!argSpeaker || !argHearer) {
                 return "unregistered";
@@ -227,15 +243,19 @@ namespace chim {
             if (argSpeaker == argHearer) {
                 return "speaker";
             }
-            if (argSpeaker->GetParentCell() != argHearer->GetParentCell()) {
-                return "other_cell";
-            }
+            // No same-cell test: it is not reliable "in the wild". In exterior worldspaces two actors
+            // standing close together can be in adjacent cells, which cut Rechat lines mid-sentence.
             const float distance = argSpeaker->GetPosition().GetDistance(argHearer->GetPosition());
             return std::isfinite(distance) && distance <= Config::get().listenDistance ? nullptr : "distance";
         }
 
         bool canHear(RE::Actor* argSpeaker, RE::Actor* argHearer) {
             return hearingFailure(argSpeaker, argHearer) == nullptr;
+        }
+
+        // Game thread only. True when [Dialogue] RechatOffWhileSneaking holds Rechat back because the player sneaks.
+        bool rechatHeldBySneaking(RE::PlayerCharacter* argPlayer) {
+            return Config::get().rechatOffWhileSneaking && argPlayer && argPlayer->IsSneaking();
         }
 
         // Called only while holding rechatMutex. Invalidates waiters without touching engine state.
@@ -296,7 +316,8 @@ namespace chim {
             const auto prior = currentRechatActor(argExchange, line.priorSpeaker);
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            if (!speaker || !player || player->GetParentCell() != speaker->GetParentCell() ||
+            // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
+            if (!speaker || !player ||
                 !ui || ui->GameIsPaused() || (!starting && argNow - line.sampled > RECHAT_WAIT) ||
                 (line.ordinal > 0 && !canHear(speaker.get(), prior.get()))) {
                 if (starting) {
@@ -369,6 +390,11 @@ namespace chim {
             spdlog::info("rechat_not_started reason={}", !argResponder ? "no_responder" : !LoadEpoch::matches(argSession) ? "load" : "thread");
             return;
         }
+        // The root request then carries no Rechat fields, so the server never asks for a follow-up.
+        if (rechatHeldBySneaking(RE::PlayerCharacter::GetSingleton())) {
+            spdlog::info("rechat_not_started reason=player_sneaking");
+            return;
+        }
         RechatExchange fresh;
         fresh.session = argSession;
         fresh.chain = text(argRequest, "chain_id");
@@ -376,9 +402,11 @@ namespace chim {
         fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
         fresh.gametm = argRequest.value("gametm", std::int64_t{0});
+        // No same-cell test against the responder: it is not reliable "in the wild", where nearby
+        // actors can be in adjacent exterior cells. Hearing distance is checked when lines play.
         const auto capture = [&](RE::Actor* actor) {
             if (!actor || actor->GetFormID() == SpeechLine::PLAYER_ID || actor->IsDead() || actor->IsDeleted() || actor->IsDisabled() ||
-                !actor->Is3DLoaded() || !actor->GetParentCell() || actor->GetParentCell() != argResponder->GetParentCell()) {
+                !actor->Is3DLoaded() || !actor->GetParentCell() || restingForRechat(actor)) {
                 return;
             }
             const auto id = actor->GetFormID();
@@ -446,10 +474,22 @@ namespace chim {
         const auto speaker = currentRechatActor(*exchange, parent->speaker);
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!ui || ui->GameIsPaused() || !player || !speaker || player->GetParentCell() != speaker->GetParentCell() || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
+        // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
+        if (!ui || ui->GameIsPaused() || !player || !speaker || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
             exchange->isLastTurn(parent->ordinal)) {
             closeServerRechat();
             clearRechat();
+            return;
+        }
+        // A player who starts sneaking mid-exchange ends it here: no further dialogue.rechat is sent.
+        // The exchange is not cleared, so the line that is playing is not cut; its last segment closes it.
+        if (rechatHeldBySneaking(player)) {
+            spdlog::info("rechat_ended reason=player_sneaking ordinal={}", parent->ordinal);
+            closeServerRechat();
+            exchange->stopped = true;
+            if (!exchange->line) {
+                clearRechat();
+            }
             return;
         }
         const auto chain = exchange->chain;

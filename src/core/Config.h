@@ -59,6 +59,8 @@ namespace chim {
         std::string rechatMode = "off";
         // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
         float rechatMaxTurns = 2.0f;
+        // [Dialogue] RechatOffWhileSneaking: no Rechat turn is requested while the player is sneaking.
+        bool rechatOffWhileSneaking = true;
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
@@ -71,6 +73,9 @@ namespace chim {
             bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
             float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
+            // VanillaVoiceRestoreSeconds: how long an NPC that spoke or was spoken to keeps its vanilla
+            // voice silent after the line; another line in that time keeps it silent. 0 restores at once.
+            float vanillaVoiceRestoreSeconds = 4.0f;
         } audio;
 
         // [Soulgaze] Key: DirectInput key code. Zero disables window capture.
