@@ -57,3 +57,40 @@ function ClearLookAt(Actor npc) global
 	; ([Audio] VanillaVoiceRestoreSeconds), to end head tracking set by FakeDialogueWith.
 	npc.ClearLookAt()
 endFunction
+
+function InspectTarget(Actor npc, Actor target, String actionId) global
+	; Called by chim.dll for a dialogue.action "inspect": npc walks to target, kneels by a dead one,
+	; looks, then reports what it saw so the server makes npc comment on it.
+	if (!npc || !target || npc.IsDead() || npc.IsInCombat())
+		return
+	endIf
+
+	npc.SetLookAt(target)
+	; PathToReference waits until npc arrives or gives up; a far or unreachable target ends the action.
+	if (npc.GetDistance(target) > 128.0)
+		if (!npc.PathToReference(target, 1.0) || npc.GetDistance(target) > 256.0)
+			Debug.Trace("[CHIM] InspectTarget: could not reach the target")
+			npc.ClearLookAt()
+			return
+		endIf
+	endIf
+	if (npc.IsDead() || npc.IsInCombat())
+		npc.ClearLookAt()
+		return
+	endIf
+
+	if (target.IsDead())
+		; Kneels by the body while searching it.
+		Debug.SendAnimationEvent(npc, "IdleSearchingChest")
+		Utility.Wait(2.5)
+	else
+		Utility.Wait(1.0)
+	endIf
+
+	bool observed = CHIM_Functions.sendActionObservation(npc, target, actionId)
+	Debug.SendAnimationEvent(npc, "IdleForceDefaultState")
+	npc.ClearLookAt()
+	if (observed)
+		CHIM_Functions.requestActionDialogue(npc, actionId)
+	endIf
+endFunction

@@ -7,6 +7,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
@@ -555,6 +556,11 @@ namespace chim {
             return;
         }
         const auto payload = argResponse.body.find("payload");
+        // A two-step reply's resolved action arrives after its lines, as its own message.
+        if (payload != argResponse.body.end() && text(*payload, "type") == DialogueActions::MESSAGE_TYPE) {
+            DialogueActions::get().onMessage(argMessageId, argOriginEpoch, *payload);
+            return;
+        }
         if (payload == argResponse.body.end() || text(*payload, "type") != "dialogue.result") {
             spdlog::warn("dialogue_message_ignored message_id={} reason=not_a_dialogue_result", argMessageId);
             return;
