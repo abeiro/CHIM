@@ -12,6 +12,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/trading/ConfirmedTrading.h"
 #include "features/vision/Soulgaze.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -70,6 +71,8 @@ namespace chim {
         if (press == 0) {
             return true;
         }
+        // An accepted press withdraws a purchase offer or question, even when the narrator then refuses the take.
+        ConfirmedTrading::get().cancelPending("push_to_talk");
         Soulgaze::get().cancel();
         const auto maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
         std::uint64_t takeId;
@@ -155,6 +158,8 @@ namespace chim {
         if (previousTake == 0) {
             return;
         }
+        // An accepted press withdraws a purchase offer or question, even when no listener is found below.
+        ConfirmedTrading::get().cancelPending("push_to_talk");
         if (argPress) {
             Soulgaze::get().cancel();
         }

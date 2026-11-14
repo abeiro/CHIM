@@ -7,6 +7,7 @@
 #include "audio/WavData.h"
 #include "core/Text.h"
 #include "features/context/ContextEvents.h"
+#include "features/trading/ConfirmedTrading.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/WorldObservation.h"
 #include "features/speech/SpeakerManager.h"
@@ -653,6 +654,7 @@ namespace chim {
     // Voice deliberately omits scene. Input applies under the original admission before generating.
     bool NarratorDialogue::sendInput(Turn argTurn, std::string argText, VoiceCommit argCommit) {
         DialogueRequests::invalidateCompanionComment();
+        ConfirmedTrading::get().cancelPending("narrator_line");
         const bool voice = static_cast<bool>(argCommit);
         auto& operation = argTurn.checkpoint;
         if (!operation.applied || argText.empty() || !NarratorCheckpoint::current(operation) ||
@@ -710,6 +712,7 @@ namespace chim {
     // Scene commentary belongs to the selected narrator; a bound object only answers the player.
     bool NarratorDialogue::requestCommentary(Turn argTurn) {
         DialogueRequests::invalidateCompanionComment();
+        ConfirmedTrading::get().cancelPending("narrator_line");
         if (!argTurn.addressee.object.is_null()) {
             return false;
         }

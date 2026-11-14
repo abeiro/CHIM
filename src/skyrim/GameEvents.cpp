@@ -22,6 +22,7 @@
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/VanillaVoiceMute.h"
+#include "features/trading/ConfirmedTrading.h"
 #include "features/vision/Soulgaze.h"
 #include "features/voices/VoiceExport.h"
 #include "skyrim/ActorCondition.h"
@@ -36,7 +37,7 @@ namespace chim {
 
         using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
-        // True when the hook also serves push-to-talk; it may be installed for companion orders alone.
+        // True when the hook also serves push-to-talk; it may be installed for companion orders or trading alone.
         std::atomic_bool voicePolling{false};
 
         void pollVoiceAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
@@ -56,11 +57,12 @@ namespace chim {
                 RpcDispatcher::get().pollBoundGameCall();
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
+            ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
         }
 
         // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
         // belong to another plugin, in which case the existing guarded input path remains.
-        // argVoice says whether push-to-talk started; without it the hook serves companion orders only.
+        // argVoice says whether push-to-talk started; without it the hook serves companion orders and trading only.
         bool installVoiceUpdate(bool argVoice) {
             if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
                 return false;
@@ -183,6 +185,7 @@ namespace chim {
         DialogueRequests::invalidateCompanionComment();
         if (argWasOpen) {
             CompanionOrders::get().onDisconnected();
+            ConfirmedTrading::get().onDisconnected();
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
@@ -232,12 +235,18 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
-                // Companion orders need the player update hook too, so it is installed for either one.
+                // Companion orders and trading need the player update hook too, so it is installed for any one.
                 {
                     const bool voice = PushToTalk::get().start();
                     const bool orders = CompanionOrders::get().install();
-                    if ((voice || orders) && installVoiceUpdate(voice) && orders) {
-                        CompanionOrders::get().enable();
+                    const bool trading = ConfirmedTrading::get().install();
+                    if ((voice || orders || trading) && installVoiceUpdate(voice)) {
+                        if (orders) {
+                            CompanionOrders::get().enable();
+                        }
+                        if (trading) {
+                            ConfirmedTrading::get().enable();
+                        }
                     }
                 }
                 registerScriptEvents();
@@ -256,6 +265,9 @@ namespace chim {
                     []() {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("player_cancel");
+                        // Withdraws a waiting purchase even while the narrator is the target, where the
+                        // NPC replies below are left alone.
+                        ConfirmedTrading::get().cancelPending("player_cancel");
                         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                         if (!session || !NarratorDialogue::isTarget(*session)) {
                             DialogueRequests::cancelReplies();
@@ -286,6 +298,7 @@ namespace chim {
                 SaveState::invalidate("pre_load");
                 DialogueRequests::invalidateCompanionComment();
                 CompanionOrders::get().onGameEnding();
+                ConfirmedTrading::get().onGameEnding();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -301,6 +314,7 @@ namespace chim {
                 SaveState::invalidate("new_game");
                 DialogueRequests::invalidateCompanionComment();
                 CompanionOrders::get().onGameEnding();
+                ConfirmedTrading::get().onGameEnding();
                 CompanionOrders::get().onGameStarted(true);
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
