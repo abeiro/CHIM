@@ -13,6 +13,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/saves/SaveState.h"
+#include "features/trading/ConfirmedTrading.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
 
@@ -767,6 +768,9 @@ namespace chim {
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={}", argMessageId, line->speakerId, line->audioPath);
         // An order is taken here, at most once, and applied only if its line is accepted for playback.
         auto order = !isPlayerLine && kind == "npc_reply" ? CompanionOrders::get().takeReplyOrder(result, *line, sessionId) : std::nullopt;
+        // A sale offer the same way, never from a Rechat follow-up line.
+        auto trade = !isPlayerLine && kind == "npc_reply" && !line->rechatChild
+            ? ConfirmedTrading::get().takeReplyOffer(result, *line, sessionId) : std::nullopt;
         // The NPC's answer ends the wait shown in the chat.
         if (!isPlayerLine) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
@@ -782,6 +786,11 @@ namespace chim {
             CompanionOrders::get().queue(std::move(*order));
         } else if (order) {
             spdlog::info("companion_order_rejected reason=reply_not_played chain_id={}", order->chainId);
+        }
+        if (trade && accepted) {
+            ConfirmedTrading::get().queue(std::move(*trade));
+        } else if (trade) {
+            spdlog::info("trade_offer_rejected reason=reply_not_played chain_id={}", trade->chainId);
         }
     }
 

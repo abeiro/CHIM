@@ -7,6 +7,7 @@
 #include "core/Text.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/narrator/NarratorObject.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ViewSupport.h"
@@ -32,6 +33,26 @@
 namespace chim {
     namespace {
         constexpr std::string_view PRISMA_FOCUS_MENU = "PrismaUI_FocusMenu";
+
+        // Event threads retire a world selection without touching its game-thread-owned snapshot.
+        struct ObjectOpeningLifetime {
+            std::atomic<std::uint64_t> generation{1};
+
+            // Regaining foreground cannot revive a selection captured before the loss.
+            void foregroundChanged(bool argOwned) {
+                if (!argOwned) {
+                    ++generation;
+                }
+            }
+
+            // The initial focus-menu open belongs to this opening; closing it ends that continuity.
+            void menuChanged(std::string_view argName, bool argOpening) {
+                if ((argOpening && argName != PRISMA_FOCUS_MENU) || (!argOpening && argName == PRISMA_FOCUS_MENU)) {
+                    ++generation;
+                }
+            }
+        };
+        ObjectOpeningLifetime objectLifetime;
 
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
@@ -111,6 +132,7 @@ namespace chim {
                 if (argName == RE::HUDMenu::MENU_NAME || argName == RE::CursorMenu::MENU_NAME) {
                     return false;
                 }
+                objectLifetime.menuChanged(argName, argOpening);
                 const auto existing = blockingMenus.find(argName);
                 if (!argOpening) {
                     if (existing != blockingMenus.end()) {
@@ -136,6 +158,7 @@ namespace chim {
                     return false;
                 }
                 foregroundOwned = argOwned;
+                objectLifetime.foregroundChanged(argOwned);
                 if (argOwned) {
                     return false;
                 }
@@ -146,6 +169,33 @@ namespace chim {
         };
         // SKSE keeps the plugin loaded. Avoid tearing down this state during DLL detach.
         CuePage& cuePage = *new CuePage;
+
+        // Game-thread only. The opening's object is plain data and expires with its page or load.
+        std::optional<NarratorObjectSelection> openingObject;
+        std::string openingObjectReason;
+        std::uint64_t objectEpoch = 0;
+        std::uint64_t objectPage = 0;
+        std::uint64_t objectOpening = 0;
+        std::uint64_t objectLifetimeAtOpen = 0;
+
+        // The bound object entry argId of a manifest, or nullptr when argId is not an object entry.
+        const nlohmann::json* boundEntry(const NarratorCheckpoint::Manifest& argManifest, const std::string& argId) {
+            const auto entry = argManifest.narrators.find(argId);
+            return entry != argManifest.narrators.end() && entry->is_object() && entry->contains("object") ? &*entry : nullptr;
+        }
+
+        // The display name an entry was saved with; empty when it is missing.
+        std::string entryName(const nlohmann::json* argEntry) {
+            if (!argEntry) {
+                return {};
+            }
+            const auto settings = argEntry->find("settings");
+            if (settings == argEntry->end() || !settings->is_object()) {
+                return {};
+            }
+            const auto name = settings->find("name");
+            return name != settings->end() && name->is_string() ? name->get<std::string>() : std::string();
+        }
         thread_local HANDLE foregroundStopEvent = nullptr;
 
         // Disable before stopping the pump. Invalidation, speaker cancellation and Prisma stay separately ordered.
@@ -411,6 +461,7 @@ namespace chim {
         pageChecked = false;
         domGeneration = argGeneration;
         domPageId.clear();
+        openingObject.reset();
         api(prisma)->Hide(view);
         ++openingSequence;
         if (isOpen) {
@@ -552,6 +603,48 @@ namespace chim {
         callPage(SET_STATUS_FUNCTION, nlohmann::json{{"text", Text::limit(argText, MAX_LINE_LENGTH)}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
+    const NarratorObjectSelection* ChatView::objectSelection() {
+        // A snapshot cannot survive a load or page replacement, or authorize work outside this paused UI.
+        if (!ActorCondition::onMainThread()) {
+            return nullptr;
+        }
+        if (objectEpoch != LoadEpoch::current()) {
+            openingObject.reset();
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (!isOpen || !prisma || !view || !openingObject || objectOpening != openingSequence ||
+            objectPage != domGeneration || !isCurrentPage(objectPage) || !LoadEpoch::isReady(objectEpoch) ||
+            !api(prisma)->HasFocus(view) || !ui || !ui->GameIsPaused() || narratorAdmission() == 0) {
+            return nullptr;
+        }
+        // Sample retirement last: a loss/menu event during the checks above cannot revive this borrow.
+        if (objectLifetimeAtOpen != objectLifetime.generation.load()) {
+            openingObject.reset();
+            return nullptr;
+        }
+        return &*openingObject;
+    }
+
+    // The HTTP callback only queues plain values. The current game and opening decide whether to show them.
+    void ChatView::refreshObjectHistory(std::uint64_t argEpoch, std::string argCheckpoint, std::string argObject) {
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            return;
+        }
+        tasks->AddTask([epoch = argEpoch, checkpoint = std::move(argCheckpoint), object = std::move(argObject)]() {
+            const auto session = LoadEpoch::sessionOf(epoch);
+            const auto current = session ? NarratorCheckpoint::view(*session) : nullptr;
+            if (!isOpen || !isCurrentPage(domGeneration) || !current || current->token != checkpoint ||
+                current->addressedId != object || NarratorDialogue::targetObject(*session) != object) {
+                return;
+            }
+            const nlohmann::json data{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                {"token", std::to_string(epoch)}, {"checkpoint", checkpoint}, {"object", object},
+                {"history", current->addressedHistory}};
+            callPage("chim4ChatSetObjectHistory", data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        });
+    }
+
     void ChatView::toggle() {
         // Ignored while a game menu is open, so the key does not fight the inventory or the console.
         if (isOpen) {
@@ -602,11 +695,20 @@ namespace chim {
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
+                // "selected" is null when only bound objects exist; "object" names the addressed object, if any.
                 const bool active = NarratorDialogue::isTarget(*session);
-                target["narrator"] = {{"selected", narrator->narratorId}, {"checkpoint", narrator->token}, {"active", active},
+                const auto object = NarratorDialogue::targetObject(*session);
+                if (!object.empty() && narrator->addressedId != object && !NarratorDialogue::hasPendingReply()) {
+                    NarratorDialogue::refreshObjectHistory(*session, object, narrator->token);
+                }
+                target["narrator"] = {{"selected", narrator->narratorId.empty() ? nlohmann::json(nullptr) : nlohmann::json(narrator->narratorId)},
+                    {"checkpoint", narrator->token}, {"active", active}, {"object", object},
                     {"definitions", narrator->narrators}, {"history", narrator->history}};
+                if (!narrator->addressedId.empty()) {
+                    target["narrator"]["addressed"] = {{"id", narrator->addressedId}, {"history", narrator->addressedHistory}};
+                }
                 if (active) {
-                    target["name"] = narrator->name;
+                    target["name"] = object.empty() ? narrator->name : entryName(boundEntry(*narrator, object));
                 }
             } else {
                 NarratorDialogue::onLoad(*session);
@@ -614,6 +716,16 @@ namespace chim {
         }
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
+        openingObject.reset();
+        openingObjectReason.clear();
+        objectLifetimeAtOpen = objectLifetime.generation.load();
+        NarratorObjectSelection selection;
+        if (narratorAdmission() != 0 && !NarratorObject::capture(openingObjectReason, &selection).is_null()) {
+            openingObject = std::move(selection);
+        }
+        objectEpoch = currentEpoch;
+        objectPage = domGeneration;
+        objectOpening = openingSequence;
         if (!api(prisma)->Focus(view, true, false)) {
             close();
             spdlog::warn("chat_open_failed reason=focus_refused");
@@ -630,6 +742,8 @@ namespace chim {
     }
 
     void ChatView::close() {
+        openingObject.reset();
+        openingObjectReason.clear();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page remains transparent.
         if (prisma && view) {
@@ -689,17 +803,43 @@ namespace chim {
                 return;
             }
             if (action == "narratorTarget") {
-                const bool narrator = readText("target") == "narrator";
-                if (narrator && !NarratorCheckpoint::view(*session)) {
+                // "object" addresses one bound entry and leaves the selected narrator unchanged.
+                const auto choice = readText("target");
+                const bool narrator = choice == "narrator" || choice == "object";
+                const auto view = NarratorCheckpoint::view(*session);
+                if (narrator && !view) {
                     setStatus("Create or select a ready narrator first.");
                     NarratorDialogue::onLoad(*session);
+                    return;
+                }
+                std::string object;
+                if (choice == "object") {
+                    if (view->token != readText("checkpoint")) {
+                        setStatus("The object definitions changed. Reopen chat and choose again.");
+                        return;
+                    }
+                    object = readText("narrator");
+                    const auto* entry = boundEntry(*view, object);
+                    if (!entry) {
+                        setStatus("Choose an object definition first.");
+                        return;
+                    }
+                    if (!NarratorObject::locate(entry->at("object"), objectSelection())) {
+                        setStatus("Look at the object or hold it, then choose Talk to this object.");
+                        return;
+                    }
+                } else if (narrator && view->narratorId.empty()) {
+                    setStatus("Create or select a ready narrator first.");
                     return;
                 }
                 PushToTalk::get().cancel("chat_target_changed");
                 if (!narrator) {
                     NarratorDialogue::cancel(*session);
                 }
-                NarratorDialogue::setTarget(*session, narrator);
+                NarratorDialogue::setTarget(*session, narrator, object);
+                if (!object.empty()) {
+                    NarratorDialogue::refreshObjectHistory(*session, object, view->token);
+                }
                 close();
                 return;
             }
@@ -710,7 +850,35 @@ namespace chim {
                 const auto settings = command.find("settings");
                 if (settings != command.end() && settings->is_object() && settings->dump().size() <= 20000) {
                     const auto narrator = readText("narrator");
-                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings, readText("checkpoint"));
+                    const auto bind = command.find("bindObject");
+                    nlohmann::json object = nullptr;
+                    if (bind != command.end() && bind->is_boolean() && bind->get<bool>()) {
+                        // Only a new definition is bound, once, to the object under the crosshair now.
+                        std::string reason = "Only a new definition can be bound to an object.";
+                        if (narrator.empty()) {
+                            const auto* selection = objectSelection();
+                            if (selection && NarratorObject::revalidate(*selection)) {
+                                object = selection->binding;
+                            } else {
+                                reason = openingObjectReason.empty() ? "The original object is no longer available. Reopen chat while aiming at it." : openingObjectReason;
+                            }
+                        }
+                        if (object.is_null()) {
+                            setStatus(reason);
+                            return;
+                        }
+                        // The server refuses a duplicate too; asking here explains it before anything is sent.
+                        if (const auto view = NarratorCheckpoint::view(*session)) {
+                            for (const auto& entry : view->narrators) {
+                                if (entry.is_object() && entry.contains("object") && entry["object"] == object) {
+                                    setStatus("This object already has its own definition.");
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings, readText("checkpoint"),
+                        std::move(object));
                 }
             } else {
                 const auto expected = readText("target");
@@ -759,6 +927,7 @@ namespace chim {
         // the window; another load closes it, and the next opening clears the old text.
         const auto text = Text::limit(argText, MAX_LINE_LENGTH);
         std::string outcome;
+        std::string refusal;
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
             outcome = "not_sent";
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
@@ -772,6 +941,9 @@ namespace chim {
                         if (NarratorDialogue::sendLine(*operation, text)) {
                             outcome = "accepted";
                         }
+                    } else if (!NarratorDialogue::targetObject(*session).empty()) {
+                        // An object out of reach says why; the line itself stays in the box.
+                        refusal = NarratorDialogue::status(*session);
                     }
                 }
             }
@@ -783,6 +955,9 @@ namespace chim {
         receiptOutcome = outcome;
         spdlog::info("chat_send_decided request={} outcome={}", argRequest, outcome);
         reportOutcome(argPage, argRequest, outcome);
+        if (!refusal.empty()) {
+            setStatus(refusal);
+        }
         // The window closes once the line is queued, so the player can watch the reply in the game.
         if (outcome == "accepted" || outcome == "other_game") {
             close();

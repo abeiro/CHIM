@@ -20,6 +20,7 @@
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/trading/ConfirmedTrading.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
@@ -439,6 +440,12 @@ namespace chim {
         if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId)) {
             body[CompanionOrders::CAPABILITY] = 1;
         }
+        // A sale is offered only while this NPC may trade now; any other line withdraws a pending one.
+        if (directPlayerLine && ConfirmedTrading::get().offer(*argListener, argSession, chainId)) {
+            body[ConfirmedTrading::CAPABILITY] = 1;
+        } else if (!directPlayerLine) {
+            ConfirmedTrading::get().cancelPending("new_line");
+        }
         if (directPlayerLine) {
             DialogueResults::beginRechat(body, argSession, argListener);
         } else {
@@ -609,6 +616,7 @@ namespace chim {
             queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
             if (!queued) {
                 CompanionOrders::get().withdrawOffer(chainId);
+                ConfirmedTrading::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -629,6 +637,7 @@ namespace chim {
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
             CompanionOrders::get().withdrawOffer(chainId);
+            ConfirmedTrading::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -846,6 +855,7 @@ namespace chim {
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
         CompanionOrders::get().cancelPending("player_cancel");
+        ConfirmedTrading::get().cancelPending("player_cancel");
         // Hold replies before stopping playback so an in-flight fetch cannot bring back the old turn.
         const auto ticket = DialogueResults::holdOlderReplies();
         SpeakerManager::get().stopAll();
@@ -862,6 +872,7 @@ namespace chim {
         invalidateCompanionComment();
         invalidateObservation();
         CompanionOrders::get().cancelPending("push_to_talk");
+        ConfirmedTrading::get().cancelPending("push_to_talk");
         // Until a session is ready no line of this game was sent, so there is no reply to cancel.
         ChatView::setStatus({});
         const auto originEpoch = LoadEpoch::ready();
