@@ -128,6 +128,8 @@ namespace chim {
             return false;
         }
         found->second.observation = describe(argTarget, found->second.targetName);
+        spdlog::info("dialogue_action_observed action_id={} target={:08X} dead={} bytes={}", argActionId, argTarget->GetFormID(), argTarget->IsDead(),
+            found->second.observation.size());
         return true;
     }
 
@@ -141,6 +143,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             const auto found = pending.find(argActionId);
             if (found == pending.end()) {
+                spdlog::info("dialogue_action_follow_up_dropped action_id={} reason=not_running", argActionId);
                 return false;
             }
             action = std::move(found->second);
@@ -151,7 +154,9 @@ namespace chim {
             spdlog::info("dialogue_action_follow_up_dropped action_id={}", argActionId);
             return false;
         }
-        return DialogueRequests::sendActionResult(argNpc, action.observation, action.messageId, action.session);
+        const bool sent = DialogueRequests::sendActionResult(argNpc, action.observation, action.messageId, action.session);
+        spdlog::info("dialogue_action_follow_up action_id={} sent={}", argActionId, sent);
+        return sent;
     }
 
     void DialogueActions::clear() {

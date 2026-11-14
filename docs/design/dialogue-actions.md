@@ -46,9 +46,13 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
    and that the NPC is alive and not fighting. It records the action under its message ID (one per
    NPC; a newer one replaces it; 90 s at most; cleared on load or new game) and queues
    `CHIM_Helpers.InspectTarget(npc, target, actionId)`.
-2. `InspectTarget` (Papyrus) looks at the target, walks there with `PathToReference` when it is
-   more than 128 units away, and gives up when it cannot get within 256. By a dead target it plays
-   `IdleSearchingChest` for 2.5 s; by a living one it waits 1 s.
+2. `InspectTarget` (Papyrus) looks at the target and, when it is more than 160 units away, walks
+   there with `KeepOffsetFromActor`, checking the distance every 0.5 s for at most 15 s
+   (`PathToReference` could block forever on an NPC held by a follow package or a conversation).
+   It gives up when it is still beyond 256. By a dead target it plays `IdleSearchingChest` for
+   2.5 s; by a living one it waits 1 s. Every step is traced to Papyrus.0.log
+   (`[CHIM] InspectTarget <id>: ...`), and the natives log `dialogue_action_observed` and
+   `dialogue_action_follow_up` to chim.log.
 3. It calls `CHIM_Functions.sendActionObservation(npc, target, actionId)`. The plugin reads the
    target in C++ (`ActorInventory::read`): a living target shows what it has equipped, a dead one
    every item and its gold. The text is at most 4000 bytes.
@@ -61,5 +65,5 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 The two natives are generic: another action that finishes in the game can call the same pair
 from its own Papyrus helper with its own observation, once `DialogueActions` records it.
 
-Not built or verified in game yet: the idle name, `PathToReference` timing and the native
-argument types need an in-game check.
+Verified in game so far: the action reaches the DLL and Papyrus starts. The walk, the idle name
+and the follow-up still need an in-game check.

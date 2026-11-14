@@ -299,9 +299,14 @@ namespace chim {
 
     bool DialogueRequests::sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
         const LoadSession& argSession) {
-        return argActionMessageId > 0 && !argObservation.empty() && LoadEpoch::matches(argSession) && canListen(argNpc) &&
-               distanceToPlayer(argNpc) <= MAX_LISTENER_DISTANCE &&
-               sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId);
+        if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        if (!canListen(argNpc) || distanceToPlayer(argNpc) > MAX_LISTENER_DISTANCE) {
+            spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
+            return false;
+        }
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId);
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
