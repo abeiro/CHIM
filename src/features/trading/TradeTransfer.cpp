@@ -113,9 +113,9 @@ namespace chim {
         }
 
         // True when the NPC's gold may receive the price. A plain stack follows canReceive(). The one
-        // other shape accepted is the one qualified on a real merchant: every unit in exactly one
+        // other shape accepted is the one qualified on a real merchant: tagged units in exactly one
         // unowned list holding only a count and a present leveled-item entry. That list only receives;
-        // the payment must leave it identical.
+        // the payment must leave it identical while adding plain gold, including on later purchases.
         bool canReceiveGold(const TradeStack& argStack) {
             if (argStack.lists.empty()) {
                 return canReceive(argStack);
@@ -125,7 +125,7 @@ namespace chim {
             const auto& list = argStack.lists.front();
             return isSound(argStack) && argStack.entryOwnerId == RE::FormID{0} && !argStack.questObject && !argStack.worn && !argStack.enchanted &&
                    argStack.lists.size() == 1 && list.types == ALLOWED_TYPES && list.ownerId == 0 && list.leveled() == TradeExtraList::Leveled::PRESENT &&
-                   list.count > 0 && argStack.listedCount == list.count && argStack.plainCount() == 0;
+                   list.count > 0 && argStack.listedCount == list.count && argStack.plainCount() >= 0;
         }
 
         // Short text of one stack for the log; every part is bounded by the read limits.
