@@ -167,6 +167,22 @@ namespace chim {
             {{"furniture", furnitureName}, {"furniture_rid", ReferenceResolver::toRid(argFurniture->GetFormID())}});
     }
 
+    void ActionEvents::onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated) {
+        // The event comes before the mount changes, so IsOnMount still tells the old state. The
+        // wording is the old plugin's; companions read "the party rides" as a cue to follow on horseback.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* mount = argActivated ? argActivated->As<RE::Actor>() : nullptr;
+        if (!player || argActivator != player || !mount || !mount->IsAMount()) {
+            return;
+        }
+        const bool mounting = !player->IsOnMount();
+        const auto mountName = nameOf(mount);
+        const auto description = mounting ? std::format("The player mounts the horse '{}'. The party rides now.", mountName)
+                                          : std::format("The player dismounts the horse '{}'. The party does not ride anymore.", mountName);
+        sendAction(player, mounting ? "mount" : "dismount", description,
+            {{"mount_name", mountName}, {"mount_rid", ReferenceResolver::toRid(mount->GetFormID())}});
+    }
+
     void ActionEvents::onLockChanged(RE::TESObjectREFR* argObject) {
         // The event does not say who changed the lock; an object that is now open within reach of the
         // player was opened by the player (lockpick or key).

@@ -1,6 +1,6 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
 // context events: weapons, shouts, deaths, combat, bleedout, going to sleep, spells, furniture,
-// locks, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
+// locks, mounting and dismounting, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
 // by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
 
@@ -68,6 +68,10 @@ namespace chim {
 
         // The player picked up argCount of the item argItemId from the world.
         static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount);
+
+        // argActivator activated argActivated (TESActivateEvent). Only the player activating a mount
+        // is reported, as in the old plugin: mounting when not on a mount yet, dismounting otherwise.
+        static void onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated);
 
     private:
         // Game time and load when a wait or a sleep began, so its end can tell how long it lasted.
