@@ -1,6 +1,7 @@
 // The Utilities window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/utilities.html) separate from
 // the chat. A key opens it; it holds maintenance tools that are run now and then rather than during
-// play: the voice export and the location export. Everything PrismaUI-specific stays in src/ui.
+// play: the voice export and the location export. The page is laid out like the Tools foldout of the
+// original CHIM master menu. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
 
@@ -21,7 +22,7 @@ namespace chim {
         static constexpr auto SET_VOICE_EXPORT_FUNCTION = "chim4UtilitiesSetVoiceExport";
         static constexpr auto SET_LOCATION_EXPORT_FUNCTION = "chim4UtilitiesSetLocationExport";
         // utilities.js sets window.chim4UtilitiesVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "2";
+        static constexpr auto PAGE_VERSION = "3";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4UtilitiesVersion)";
 
         // Called when the player presses a tool's button.

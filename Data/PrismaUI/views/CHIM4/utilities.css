@@ -1,141 +1,403 @@
 /*
- * CHIM 4 Utilities window, in the look of the original CHIM settings menu: a flat dark charcoal
- * panel with an orange border, an orange title and orange section titles. The panel's height is
- * bounded by the window; the tools scroll under the header when they do not fit. The page
- * background stays transparent so the game shows around it.
+ * CHIM 4 Utilities window, styled from the original CHIM master menu (master_menu.css): the centred
+ * panel, the three-column header, the group title, the Tools foldout, the tool buttons and the
+ * footer help line use the original's rules and values. Rules for parts of the original menu that
+ * CHIM 4 does not have are left out. The last sections are CHIM 4 additions: the progress readback
+ * under each tool, disabled buttons, keyboard focus rings and tighter spacing in short windows.
+ * The page background stays transparent so the game shows around the panel.
  */
 
-*,
-*::before,
-*::after {
+/* Base styling */
+* {
+    margin: 0;
+    padding: 0;
     box-sizing: border-box;
 }
 
-html,
 body {
-    margin: 0;
-    padding: 0;
-    height: 100%;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: #e8e8e8;
     background: transparent;
     overflow: hidden;
+    cursor: default;
 }
 
-body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    font-size: 16px;
-    color: #e8e8e8;
-}
-
-.tools {
-    display: flex;
-    flex-direction: column;
-    width: 780px;
-    max-width: 100%;
-    max-height: 100%;
+/* Modal container: centred, bounded by the window so the content scrolls inside it. */
+.modal-container {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 90vw;
+    max-width: 1200px;
+    max-height: 90vh;
     background: rgba(28, 28, 32, 0.98);
     border: 2px solid rgba(242, 124, 17, 0.4);
     border-radius: 8px;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    animation: slideIn 0.3s ease;
+    pointer-events: auto;
 }
 
-.tools-head {
-    display: flex;
-    flex: 0 0 auto;
+@keyframes slideIn {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -45%);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, -50%);
+    }
+}
+
+/* Header: three columns, the title in the middle and the close button on the right. */
+.modal-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    gap: 14px;
-    padding: 12px 16px 12px 22px;
+    padding: 16px 24px;
     border-bottom: 2px solid rgba(242, 124, 17, 0.3);
     background: rgba(20, 20, 24, 0.8);
+    position: relative;
+    z-index: 5;
 }
 
-.tools-brand {
-    margin: 0;
-    font-size: 22px;
+.breadcrumb {
+    grid-column: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 1.5em;
     font-weight: 600;
-    letter-spacing: 0.5px;
     color: rgb(242, 124, 17);
-}
-
-.tools-subtitle {
-    flex: 1;
-    margin: 0;
-    font-size: 15px;
     letter-spacing: 0.5px;
-    color: #b8b8c0;
 }
 
-.tools-close {
-    flex: 0 0 auto;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 4px;
+.master-menu-icon {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+}
+
+.close-btn {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
     background: transparent;
+    border: none;
     color: #e8e8e8;
-    font: inherit;
-    font-size: 26px;
+    font-size: 2em;
     line-height: 1;
     cursor: pointer;
+    padding: 0;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.2s, transform 0.2s;
+    pointer-events: auto;
 }
 
-.tools-close:hover {
+.close-btn:hover {
     color: rgb(242, 124, 17);
+    transform: scale(1.1);
 }
 
-/* The tools scroll under the header when the window is too short for all of them. */
-.tools-body {
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 18px 22px 20px;
+/* Content area */
+.modal-content {
+    flex: 1;
     overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-color: rgba(242, 124, 17, 0.5) rgba(20, 20, 24, 0.5);
-    scrollbar-width: thin;
+    overflow-x: visible;
+    padding: 24px;
+    position: relative;
+    z-index: 1;
 }
 
-.tools-body::-webkit-scrollbar {
+/* Custom scrollbar */
+.modal-content::-webkit-scrollbar {
     width: 10px;
 }
 
-.tools-body::-webkit-scrollbar-track {
+.modal-content::-webkit-scrollbar-track {
     background: rgba(20, 20, 24, 0.5);
 }
 
-.tools-body::-webkit-scrollbar-thumb {
+.modal-content::-webkit-scrollbar-thumb {
     background: rgba(242, 124, 17, 0.5);
     border-radius: 5px;
 }
 
-.tool {
-    display: flex;
-    flex-direction: column;
+.modal-content::-webkit-scrollbar-thumb:hover {
+    background: rgba(242, 124, 17, 0.7);
 }
 
-.tool + .tool {
-    margin-top: 22px;
+/* Settings group */
+.settings-group {
+    margin-bottom: 24px;
+    position: relative;
+    z-index: auto;
 }
 
-.tool-title {
-    margin: 0 0 10px;
-    padding-bottom: 6px;
-    border-bottom: 2px solid rgba(242, 124, 17, 0.3);
-    font-size: 17px;
+.settings-group:last-child {
+    margin-bottom: 0;
+}
+
+.group-title {
+    font-size: 1.2em;
     font-weight: 600;
-    letter-spacing: 1px;
+    color: rgb(242, 124, 17);
+    margin: 0;
     text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.group-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid rgba(242, 124, 17, 0.3);
+}
+
+/* Tool buttons */
+.setting-btn {
+    padding: 14px 18px;
+    background: rgba(40, 40, 44, 0.8);
+    border: 1px solid rgba(242, 124, 17, 0.2);
+    border-radius: 6px;
+    color: #e8e8e8;
+    font-size: 1em;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+    pointer-events: auto;
+    position: relative;
+}
+
+.setting-btn:hover {
+    background: rgba(242, 124, 17, 0.25);
+    border-color: rgba(242, 124, 17, 0.6);
+    transform: scale(1.05);
+    color: rgb(242, 124, 17);
+    box-shadow: 0 4px 12px rgba(242, 124, 17, 0.3);
+}
+
+.setting-btn:active {
+    transform: scale(0.98);
+}
+
+/* Tools foldout */
+.layout-collapsible {
+    margin-top: 14px;
+}
+
+.layout-toggle-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    background: rgba(40, 40, 44, 0.8);
+    border: 1px solid rgba(242, 124, 17, 0.35);
+    border-radius: 6px;
+    color: #e8e8e8;
+    font-size: 0.95em;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.layout-toggle-btn:hover {
+    background: rgba(242, 124, 17, 0.18);
+    border-color: rgba(242, 124, 17, 0.6);
     color: rgb(242, 124, 17);
 }
 
-.tool-text {
-    margin: 0 0 12px;
-    line-height: 1.45;
-    color: #d0d0d6;
+.layout-toggle-indicator {
+    min-width: 16px;
+    text-align: center;
+    font-size: 1.15em;
+    line-height: 1;
+}
+
+.layout-dropdown {
+    margin-top: 10px;
+    padding: 14px;
+    border: 1px solid rgba(242, 124, 17, 0.25);
+    border-radius: 8px;
+    background: rgba(20, 20, 24, 0.65);
+}
+
+.tools-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+#tools-dropdown .setting-btn {
+    width: 100%;
+}
+
+.layout-card {
+    background: rgba(40, 40, 44, 0.65);
+    border: 1px solid rgba(242, 124, 17, 0.16);
+    border-radius: 7px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.layout-label {
+    color: #ddd;
+    font-size: 0.85em;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+/* The original's red button, used here for Stop. */
+.layout-reset-btn {
+    padding: 8px 14px;
+    background: rgba(231, 76, 60, 0.2);
+    border: 1px solid rgba(231, 76, 60, 0.4);
+    border-radius: 6px;
+    color: #f6d0cc;
+    font-size: 0.85em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.layout-reset-btn:hover {
+    background: rgba(231, 76, 60, 0.32);
+    border-color: rgba(231, 76, 60, 0.75);
+    color: #fff;
+}
+
+@media (max-width: 640px) {
+    .group-title-row {
+        gap: 10px;
+    }
+}
+
+/* Footer */
+.menu-footer {
+    padding: 12px 24px;
+    border-top: 2px solid rgba(242, 124, 17, 0.3);
+    background: rgba(20, 20, 24, 0.8);
+    text-align: center;
+    min-height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.hint-text {
+    font-size: 0.95em;
+    color: #999;
+    font-style: italic;
+    transition: color 0.2s;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/*
+ * CHIM 4 additions from here on. The original Tools buttons closed the menu and showed nothing;
+ * CHIM 4 keeps the window open and shows each export's progress, result and Stop button.
+ */
+
+/* The foldout stays hidden when collapsed, whatever display its class would give it. */
+[hidden] {
+    display: none !important;
+}
+
+/* The header and footer keep their height; only the content between them gives way and scrolls. */
+.modal-header,
+.menu-footer {
+    flex: 0 0 auto;
+}
+
+.modal-content {
+    min-height: 0;
+    overscroll-behavior: contain;
+}
+
+/*
+ * The footer keeps the original's resting height whatever help it shows, so the controls above it
+ * never move or get covered while the mouse is on them. A longer help text scrolls inside the
+ * footer. The automatic margins keep a short line centred as in the original.
+ */
+.menu-footer {
+    height: 50px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.hint-text {
+    margin: auto;
+}
+
+.menu-footer::-webkit-scrollbar {
+    width: 8px;
+}
+
+.menu-footer::-webkit-scrollbar-track {
+    background: rgba(20, 20, 24, 0.5);
+}
+
+.menu-footer::-webkit-scrollbar-thumb {
+    background: rgba(242, 124, 17, 0.5);
+    border-radius: 4px;
+}
+
+/* "Export running" note on the Tools bar, so a running export shows while the foldout is closed. */
+.tools-activity {
+    margin-left: auto;
+    margin-right: 12px;
+    font-size: 0.85em;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: rgb(242, 124, 17);
+}
+
+/* Progress readback of one tool: label and Stop, the bar, the counts and the status line. */
+.tool-readback {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(242, 124, 17, 0.2);
+}
+
+.tool-readback-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 .tool-progress {
@@ -154,94 +416,87 @@ body {
 }
 
 .tool-counts {
-    margin: 8px 0 0;
     min-height: 1.4em;
-    font-size: 14px;
-    color: #b8b8c0;
+    font-size: 0.85em;
+    color: #bbb;
+    overflow-wrap: anywhere;
 }
 
 .tool-status {
     min-height: 1.4em;
-    margin: 4px 0 10px;
-    font-size: 14px;
+    font-size: 0.9em;
     font-style: italic;
-    color: #a9a9b2;
+    color: #ddd;
     overflow-wrap: anywhere;
 }
 
-.tool-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
+/* A tool that cannot be used now is dimmed and does not react to the mouse. */
+.setting-btn:disabled,
+.layout-reset-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
-/* Buttons as in the original chatbox: the main action orange-tinted, Stop red. */
-.tool-button {
-    padding: 8px 16px;
-    border: 1px solid rgba(242, 124, 17, 0.5);
-    border-radius: 4px;
-    background: rgba(242, 124, 17, 0.22);
-    color: #f2f2f2;
-    font: inherit;
-    font-size: 15px;
-    white-space: nowrap;
-    cursor: pointer;
+.setting-btn:disabled:hover {
+    background: rgba(40, 40, 44, 0.8);
+    border-color: rgba(242, 124, 17, 0.2);
+    transform: none;
+    color: #e8e8e8;
+    box-shadow: none;
 }
 
-.tool-button:hover:enabled {
-    border-color: rgba(242, 124, 17, 0.75);
-    background: rgba(242, 124, 17, 0.36);
-}
-
-.tool-button-quiet {
-    border-color: rgba(214, 58, 58, 0.62);
-    background: rgba(150, 26, 26, 0.42);
-    color: #fff3f3;
-}
-
-.tool-button-quiet:hover:enabled {
-    border-color: rgba(235, 106, 106, 0.76);
-    background: rgba(184, 34, 34, 0.6);
-}
-
-.tool-button:disabled {
-    opacity: 0.45;
-    cursor: default;
+.layout-reset-btn:disabled:hover {
+    background: rgba(231, 76, 60, 0.2);
+    border-color: rgba(231, 76, 60, 0.4);
+    color: #f6d0cc;
 }
 
 /*
- * Keyboard focus is shown on every control. Plain :focus is used on purpose: an engine without
- * :focus-visible would drop the whole rule and leave focus invisible.
+ * Keyboard focus ring on every control, in the way the original draws it for its header buttons.
+ * The :focus-visible rule hides the ring for mouse focus; an engine without that pseudo-class
+ * drops the rule and keeps the ring, so keyboard focus is never invisible.
  */
-.tools-close:focus,
-.tool-button:focus {
+.close-btn:focus,
+.setting-btn:focus,
+.layout-toggle-btn:focus,
+.layout-reset-btn:focus {
     outline: 2px solid rgb(242, 124, 17);
-    outline-offset: 1px;
-    box-shadow: 0 0 0 4px rgba(242, 124, 17, 0.24);
+    outline-offset: 2px;
 }
 
-.tools-close:focus {
-    color: rgb(242, 124, 17);
+/* The footer fills the panel's width, so its ring is drawn inside its edge. */
+.menu-footer:focus {
+    outline: 2px solid rgb(242, 124, 17);
+    outline-offset: -2px;
+}
+
+.menu-footer:focus:not(:focus-visible) {
+    outline: none;
+}
+
+.close-btn:focus:not(:focus-visible),
+.setting-btn:focus:not(:focus-visible),
+.layout-toggle-btn:focus:not(:focus-visible),
+.layout-reset-btn:focus:not(:focus-visible) {
+    outline: none;
 }
 
 /* Short windows: tighter spacing, so more of each tool shows without scrolling. */
 @media (max-height: 560px) {
-    body {
-        padding: 8px;
-    }
-
-    .tools-head {
+    .modal-header {
         padding-top: 6px;
         padding-bottom: 6px;
     }
 
-    .tools-body {
+    .modal-content {
         padding-top: 12px;
         padding-bottom: 12px;
     }
 
-    .tool + .tool {
-        margin-top: 14px;
+    .menu-footer {
+        min-height: 36px;
+        height: 36px;
+        padding-top: 6px;
+        padding-bottom: 6px;
     }
 }
