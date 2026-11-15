@@ -1,0 +1,286 @@
+// Purchase confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
+// SDK header needs <Windows.h> with the Unicode API, so it is only included here.
+
+#include "ui/ConfirmationView.h"
+
+#include "core/LoadEpoch.h"
+#include "core/Text.h"
+#include "ui/ViewSupport.h"
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <Windows.h>
+
+#include "ui/PrismaUI_API.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+namespace chim {
+    namespace {
+        // The SDK stays confined to this file; the header stores only its opaque pointer.
+        PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
+            return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
+        }
+
+        // Game menus whose opening takes the screen or pauses the game: the ones
+        // ViewSupport::isGameMenuBlocking() looks for, and the game's own pausing menus. They are
+        // compared by name because the menu listener's thread may not read the UI. PrismaUI's focus
+        // menu, which this dialog opens itself, the HUD and the cursor are deliberately not listed.
+        constexpr std::array<std::string_view, 24> INTERRUPTING_MENUS = {
+            RE::MessageBoxMenu::MENU_NAME, RE::Console::MENU_NAME, RE::DialogueMenu::MENU_NAME, RE::LoadingMenu::MENU_NAME,
+            RE::MainMenu::MENU_NAME, RE::InventoryMenu::MENU_NAME, RE::ContainerMenu::MENU_NAME, RE::BarterMenu::MENU_NAME,
+            RE::GiftMenu::MENU_NAME, RE::MagicMenu::MENU_NAME, RE::FavoritesMenu::MENU_NAME, RE::CraftingMenu::MENU_NAME,
+            RE::JournalMenu::MENU_NAME, RE::MapMenu::MENU_NAME, RE::TweenMenu::MENU_NAME, RE::StatsMenu::MENU_NAME,
+            RE::LevelUpMenu::MENU_NAME, RE::SleepWaitMenu::MENU_NAME, RE::LockpickingMenu::MENU_NAME, RE::BookMenu::MENU_NAME,
+            RE::TrainingMenu::MENU_NAME, RE::TutorialMenu::MENU_NAME, RE::RaceSexMenu::MENU_NAME, RE::CreditsMenu::MENU_NAME};
+    }
+
+    void ConfirmationView::init() {
+        // Without PrismaUI open() always answers false and the game's message box is used.
+        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        if (!prisma) {
+            spdlog::info("confirmation_view_disabled reason=prisma_missing");
+            return;
+        }
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+            // Counted here, not on the game thread, so the old page is refused from this moment on.
+            const auto generation = latestDomGeneration.fetch_add(1) + 1;
+            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
+        });
+        if (!view || !api(prisma)->IsValid(view)) {
+            spdlog::error("confirmation_view_disabled reason=view_create_failed path={}", VIEW_PATH);
+            view = 0;
+            return;
+        }
+        api(prisma)->Hide(view);
+        api(prisma)->RegisterJSListener(view, ANSWER_FUNCTION, [](const char* argJson) {
+            // The game being played and the page load are noted now, so a click that waits across a
+            // game load or a page load is refused. The text is copied: the page's string is not ours.
+            const auto originEpoch = LoadEpoch::current();
+            const auto generation = latestDomGeneration.load();
+            auto json = Text::from(argJson);
+            if (json.size() > MAX_ANSWER_LENGTH) {
+                spdlog::warn("confirmation_answer_ignored reason=too_long");
+                return;
+            }
+            ViewSupport::onGameThread([json = std::move(json), originEpoch, generation]() { onAnswer(json, originEpoch, generation); });
+        });
+        spdlog::info("confirmation_view_created path={}", VIEW_PATH);
+    }
+
+    void ConfirmationView::onDomReady(std::uint64_t argGeneration) {
+        // Only the newest reported load is taken in. A dialog left open over a reloaded page is closed
+        // without an answer; isAnswerable() then tells the caller to withdraw the purchase.
+        if (!view || argGeneration <= domGeneration || argGeneration != latestDomGeneration.load()) {
+            return;
+        }
+        if (isOpen) {
+            spdlog::info("confirmation_closed token={} reason=page_reloaded", token);
+            retire();
+        } else {
+            ++openingSequence;
+        }
+        pageCompatible = false;
+        domGeneration = argGeneration;
+        // PrismaUI's callback cannot carry data, so the script echoes this load's generation ("1/3").
+        const auto script = "String(window.chim4ConfirmationVersion) + '/" + std::to_string(domGeneration) + "'";
+        api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
+            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+                // The result may come back as plain text or as a JSON string.
+                std::string_view answer = result;
+                if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
+                    answer = answer.substr(1, answer.size() - 2);
+                }
+                // The echoed load is read first: only the result of the page load taken in last, which
+                // is still the newest, may change whether the page is used. A late result of an
+                // earlier load, or one that names no load, changes nothing.
+                const auto slash = answer.rfind('/');
+                const auto echoed = slash == std::string_view::npos ? std::string_view() : answer.substr(slash + 1);
+                std::uint64_t echoedGeneration = 0;
+                const auto parsed = std::from_chars(echoed.data(), echoed.data() + echoed.size(), echoedGeneration);
+                if (echoed.empty() || parsed.ec != std::errc() || parsed.ptr != echoed.data() + echoed.size()) {
+                    spdlog::warn("confirmation_page_check_ignored reason=no_generation found={}", result);
+                    return;
+                }
+                if (echoedGeneration != domGeneration || domGeneration != latestDomGeneration.load()) {
+                    spdlog::info("confirmation_page_check_ignored reason=other_page generation={}", echoedGeneration);
+                    return;
+                }
+                pageCompatible = answer.substr(0, slash) == PAGE_VERSION;
+                if (!pageCompatible) {
+                    spdlog::error("confirmation_view_disabled reason=page_version_mismatch expected={} found={}", PAGE_VERSION, result);
+                }
+            });
+        });
+    }
+
+    bool ConfirmationView::open(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // Every refusal happens before anything is shown, so the caller's message box is the only
+        // question on screen. The page has no gamepad handling, so an enabled gamepad keeps the box.
+        // The menu count is read before the screen is checked: a menu that opens during the checks is
+        // then either seen by them or counted as an interruption of this opening.
+        const auto interruptionsBefore = menuInterruptions.load();
+        auto* ui = RE::UI::GetSingleton();
+        auto* input = RE::BSInputDeviceManager::GetSingleton();
+        const char* refusal = nullptr;
+        if (!prisma || !view) {
+            refusal = "no_view";
+        } else if (!pageCompatible || domGeneration != latestDomGeneration.load()) {
+            refusal = "page_not_ready";
+        } else if (isOpen || !argOnAnswer || argMessage.empty() || argMessage.size() > MAX_MESSAGE_BYTES) {
+            refusal = "busy_or_invalid";
+        } else if (argEpoch == 0 || argEpoch != LoadEpoch::current() || !LoadEpoch::isReady(argEpoch)) {
+            refusal = "other_game";
+        } else if (!input || input->IsGamepadEnabled()) {
+            refusal = "gamepad";
+        } else if (!ui || ui->GameIsPaused() || ViewSupport::isGameMenuBlocking() || api(prisma)->HasAnyActiveFocus()) {
+            refusal = "screen_in_use";
+        }
+        if (refusal) {
+            spdlog::info("confirmation_not_opened token={} reason={}", argToken, refusal);
+            return false;
+        }
+        // A name the game holds in another encoding is shown with replacement characters. The page
+        // gets the question before it is shown, and shows it as text, never as markup.
+        ++openingSequence;
+        const auto state = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"status", "open"}, {"message", argMessage}}
+            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
+        api(prisma)->Show(view);
+        // Not paused: the purchase is carried out by the player update, which must keep running.
+        if (!api(prisma)->Focus(view, false, false)) {
+            retire();
+            spdlog::warn("confirmation_not_opened token={} reason=focus_refused", argToken);
+            return false;
+        }
+        isOpen = true;
+        token = argToken;
+        openEpoch = argEpoch;
+        onAnswered = argOnAnswer;
+        openInterruptions = interruptionsBefore;
+        spdlog::info("confirmation_opened token={} opening={}", token, openingSequence);
+        return true;
+    }
+
+    bool ConfirmationView::ownsScreen() {
+        // A visible flag is not proof: the focus, the page, the game and the absence of any game menu
+        // or pause are all checked again. A menu that opened and closed again in between is no longer
+        // on screen, so the count of menu openings taken by open() must also be unchanged.
+        auto* ui = RE::UI::GetSingleton();
+        return isOpen && prisma && view && ui && menuInterruptions.load() == openInterruptions && !ui->GameIsPaused() &&
+            !ViewSupport::isGameMenuBlocking() && api(prisma)->HasFocus(view) && domGeneration == latestDomGeneration.load() &&
+            openEpoch == LoadEpoch::current() && LoadEpoch::isReady(openEpoch);
+    }
+
+    bool ConfirmationView::isAnswerable(std::uint64_t argToken) {
+        // A dialog that was interrupted is closed here and never offered again, so its purchase
+        // cannot be applied after the menu that covered it has gone.
+        if (!isOpen || token != argToken) {
+            return false;
+        }
+        if (!ownsScreen()) {
+            spdlog::info("confirmation_closed token={} reason=interrupted", token);
+            retire();
+            return false;
+        }
+        return true;
+    }
+
+    void ConfirmationView::close(std::uint64_t argToken) {
+        // Only the dialog of that purchase; no answer is reported, because the caller already decided.
+        if (isOpen && token == argToken) {
+            spdlog::info("confirmation_closed token={} reason=withdrawn", token);
+            retire();
+        }
+    }
+
+    void ConfirmationView::onGameEnding() {
+        // The caller withdraws the purchase through its own load handling; nothing is answered here.
+        if (isOpen) {
+            spdlog::info("confirmation_closed token={} reason=game_ending", token);
+            retire();
+        }
+    }
+
+    void ConfirmationView::onGameMenuChanged(std::string_view argMenuName, bool argOpening) {
+        // The listener may run on a UI thread, so only the event itself and the atomic count are used
+        // here. Counting at once is what ends the dialog: ownsScreen() fails from now on, also when
+        // the menu has closed again before the task below runs.
+        if (!argOpening || std::find(INTERRUPTING_MENUS.begin(), INTERRUPTING_MENUS.end(), argMenuName) == INTERRUPTING_MENUS.end()) {
+            return;
+        }
+        const auto interruption = menuInterruptions.fetch_add(1) + 1;
+        // The task closes only a dialog that was open when this menu opened; a dialog opened later
+        // took a count that already includes it. The task also runs while the game is paused.
+        ViewSupport::onGameThread([interruption, menuName = std::string(argMenuName)]() {
+            if (isOpen && openInterruptions < interruption) {
+                spdlog::info("confirmation_closed token={} reason=menu_interrupted menu={}", token, menuName);
+                retire();
+            }
+        });
+    }
+
+    void ConfirmationView::retire() {
+        // Also used when focus was refused or the page reloaded, so it never assumes the dialog is
+        // open. The new opening number makes every click still on its way a stale one.
+        if (prisma && view) {
+            if (pageCompatible && domGeneration == latestDomGeneration.load()) {
+                const auto state = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"status", "closed"}}.dump();
+                api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
+            }
+            api(prisma)->Unfocus(view);
+            api(prisma)->Hide(view);
+        }
+        ++openingSequence;
+        isOpen = false;
+        token = 0;
+        openEpoch = 0;
+        onAnswered = nullptr;
+    }
+
+    void ConfirmationView::onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration) {
+        // Answers are data from the page: a malformed one, or one of an earlier opening or page, is
+        // logged and does nothing. The opening is retired before the answer is reported, so a second
+        // click finds no dialog, and the focus is back with the game before the purchase can start.
+        const auto answer = nlohmann::json::parse(argJson, nullptr, false);
+        if (!answer.is_object()) {
+            spdlog::warn("confirmation_answer_ignored reason=not_json");
+            return;
+        }
+        // Treat missing or non-string fields as malformed, without JSON conversion exceptions.
+        const auto readText = [&answer](const char* argKey) {
+            const auto found = answer.find(argKey);
+            return found != answer.end() && found->is_string() ? found->get<std::string>() : std::string();
+        };
+        if (argGeneration != domGeneration || argGeneration != latestDomGeneration.load()) {
+            spdlog::info("confirmation_answer_ignored reason=other_page");
+            return;
+        }
+        if (!isOpen || readText("opening") != std::to_string(openingSequence)) {
+            spdlog::info("confirmation_answer_ignored reason=earlier_opening");
+            return;
+        }
+        const auto choice = readText("answer");
+        if (choice != "buy" && choice != "cancel") {
+            spdlog::warn("confirmation_answer_ignored reason=unknown_answer");
+            return;
+        }
+        // Buy counts only from a dialog that was clicked in its own game and still owns the screen
+        // now, with no game menu opened over it since open(); anything else is a Cancel.
+        const bool accepted = choice == "buy" && argOriginEpoch == openEpoch && ownsScreen();
+        const auto answeredToken = token;
+        const auto answeredEpoch = openEpoch;
+        const auto handler = onAnswered;
+        spdlog::info("confirmation_answered token={} answer={} accepted={}", answeredToken, choice, accepted);
+        retire();
+        handler(answeredToken, answeredEpoch, accepted);
+    }
+}

@@ -1,0 +1,158 @@
+/*
+ * CHIM 4 purchase confirmation: the original CHIM confirmation panel, centred over a dimmed game.
+ * Cancel is the resting choice; Buy is the accented one. Focus is always visible, because the
+ * keyboard is the main way to answer.
+ */
+
+* {
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: Arial, Helvetica, sans-serif;
+    background: transparent;
+    color: #f2f2f2;
+    user-select: none;
+}
+
+.confirmation-root {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.confirmation-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.46);
+}
+
+.confirmation-panel {
+    position: relative;
+    width: min(520px, calc(100vw - 48px));
+    max-height: calc(100vh - 48px);
+    display: flex;
+    flex-direction: column;
+    border: 1px solid rgba(242, 124, 17, 0.42);
+    border-radius: 6px;
+    background: rgba(18, 18, 22, 0.96);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+}
+
+.confirmation-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.confirmation-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: #f2f2f2;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.confirmation-close {
+    width: 32px;
+    height: 32px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #d8d8d8;
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.confirmation-close:hover,
+.confirmation-close:focus {
+    border-color: rgba(242, 124, 17, 0.65);
+    color: #ffffff;
+    outline: none;
+}
+
+.confirmation-close:focus {
+    box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.6);
+}
+
+/* The question arrives as plain text with blank lines between its three parts. */
+.confirmation-message {
+    padding: 18px 16px;
+    color: #ddd;
+    font-size: 16px;
+    line-height: 1.45;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+}
+
+.confirmation-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px 16px;
+}
+
+.confirmation-button {
+    min-width: 120px;
+    min-height: 38px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    padding: 8px 14px;
+    color: #f2f2f2;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+/* Stronger than the original ring: the focused button is the one Enter will press. */
+.confirmation-button:focus {
+    outline: none;
+    border-color: #ffffff;
+    box-shadow: 0 0 0 3px rgba(242, 124, 17, 0.6);
+}
+
+.confirmation-button-cancel {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.confirmation-button-cancel:hover {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.confirmation-button-accept {
+    border-color: rgba(242, 124, 17, 0.64);
+    background: rgba(242, 124, 17, 0.82);
+}
+
+.confirmation-button-accept:hover {
+    background: rgba(255, 141, 38, 0.94);
+}
+
+@media (max-width: 420px) {
+    .confirmation-button {
+        flex: 1 1 100%;
+    }
+}

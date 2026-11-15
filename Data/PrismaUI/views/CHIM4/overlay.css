@@ -1,0 +1,181 @@
+/*
+ * CHIM 4 Status card: the original CHIM overlay card, with only the sections CHIM 4 can fill from
+ * the game itself (target, server link, voice). The view never takes focus, so nothing here depends
+ * on hover, clicks or scrolling. Every state is also written as text, never as colour alone.
+ */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    font-family: 'Segoe UI', 'Roboto', 'Arial', sans-serif;
+    background: transparent;
+    color: #e8e8e8;
+    pointer-events: none;
+    user-select: none;
+}
+
+/* Main Overlay Container */
+#chim-overlay {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    width: min(320px, calc(100vw - 40px));
+    background: rgba(10, 10, 15, 0.97);
+    border: 1px solid rgba(242, 124, 17, 0.5);
+    border-radius: 8px;
+    box-shadow:
+        0 4px 20px rgba(0, 0, 0, 0.7),
+        0 0 20px rgba(242, 124, 17, 0.2);
+    overflow: hidden;
+    /* No backdrop-filter: renderer blur triggered ASW stalls in VR. */
+}
+
+/* Header */
+.overlay-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    background: linear-gradient(180deg, rgba(242, 124, 17, 0.2), rgba(242, 124, 17, 0.05));
+    border-bottom: 1px solid rgba(242, 124, 17, 0.3);
+}
+
+.overlay-title {
+    font-size: 0.95em;
+    font-weight: 600;
+    color: rgb(242, 124, 17);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+/* Content */
+.overlay-content {
+    padding: 12px;
+}
+
+/* Info Sections */
+.info-section {
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(60, 60, 70, 0.4);
+}
+
+.info-section:last-child {
+    border-bottom: none;
+    margin-bottom: 0;
+    padding-bottom: 0;
+}
+
+.info-label {
+    font-size: 0.75em;
+    color: #9a9a9a;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+}
+
+.info-value {
+    font-size: 0.9em;
+    color: #ddd;
+}
+
+/* Horizontal Group - Server and Voice */
+.horizontal-group {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+}
+
+.info-block {
+    flex: 1;
+    min-width: 0;
+}
+
+.info-block .info-label {
+    font-size: 0.7em;
+}
+
+.info-block .info-value {
+    font-size: 0.85em;
+}
+
+/* Crosshair Target Section */
+.target-section {
+    border: 1px solid rgba(242, 124, 17, 0.4);
+    background: rgba(242, 124, 17, 0.05);
+    padding: 10px;
+    border-radius: 4px;
+}
+
+.target-name {
+    display: block;
+    color: rgb(242, 124, 17);
+    font-weight: 600;
+    font-size: 0.95em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.target-name.no-target {
+    color: #8a8a8a;
+    font-style: italic;
+}
+
+.target-name.blocked-target {
+    color: #d98c53;
+}
+
+.target-status {
+    color: #aaa;
+    font-size: 0.78em;
+    margin-top: 4px;
+    line-height: 1.25;
+}
+
+.target-status:empty {
+    display: none;
+}
+
+/* Toggle Indicator */
+.toggle-indicator {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 0.8em;
+    font-weight: 600;
+}
+
+.toggle-indicator.on {
+    background: rgba(46, 204, 113, 0.2);
+    color: #58d68d;
+    border: 1px solid rgba(46, 204, 113, 0.4);
+}
+
+.toggle-indicator.off {
+    background: rgba(100, 100, 110, 0.2);
+    color: #9a9a9a;
+    border: 1px solid rgba(100, 100, 110, 0.4);
+}
+
+/* The lost server link is the one state the player must notice. */
+.toggle-indicator.offline {
+    background: rgba(231, 76, 60, 0.2);
+    color: #f1948a;
+    border: 1px solid rgba(231, 76, 60, 0.4);
+}

@@ -32,6 +32,9 @@
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
 #include "ui/NpcView.h"
+#include "ui/BrowserView.h"
+#include "ui/StatusHudView.h"
+#include "ui/ConfirmationView.h"
 #include "ui/SettingsView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
@@ -65,6 +68,7 @@ namespace chim {
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
+            StatusHudView::poll(*argPlayer);
         }
 
         // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
@@ -118,6 +122,9 @@ namespace chim {
                     }
                     if (talkKey != 0 && key == talkKey) {
                         const bool down = button->IsDown();
+                        if (down && onActorThread() && ConfirmationView::isVisible()) {
+                            continue;
+                        }
                         const bool up = button->IsUp();
                         if ((down && ptt.onNarratorKeyDown()) || (up && ptt.onNarratorKeyUp())) {
                             spdlog::info("push_to_talk_input_receipt key={} outcome=narrator_{}", talkKey, down ? "down" : "up");
@@ -290,6 +297,9 @@ namespace chim {
                 MasterMenuView::init();
                 HistoryView::init();
                 NpcView::init();
+                BrowserView::init();
+                StatusHudView::init();
+                ConfirmationView::init();
                 SettingsView::init();
                 ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
@@ -300,6 +310,9 @@ namespace chim {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
                             NpcView::close();
+                            BrowserView::onGameEnding();
+                            StatusHudView::onGameEnding();
+                            ConfirmationView::onGameEnding();
                             SettingsView::onGameEnding();
                             ConfigManagerView::onGameEnding();
                             ChatView::clearContext();
@@ -468,7 +481,7 @@ namespace chim {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
                     auto*       ui = RE::UI::GetSingleton();
                     if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != activateKey ||
-                        (ui && ui->GameIsPaused())) {
+                        (ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
                         continue;
                     }
                     auto*      pick = RE::CrosshairPickData::GetSingleton();
@@ -508,6 +521,8 @@ namespace chim {
         // also end a push-to-talk take. The UI sends this on the main thread.
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
+                StatusHudView::onGameMenuChanged();
+                ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.
