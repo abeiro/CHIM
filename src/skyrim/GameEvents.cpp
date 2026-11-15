@@ -32,6 +32,7 @@
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
 #include "ui/NpcView.h"
+#include "ui/BrowserView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 
@@ -288,6 +289,7 @@ namespace chim {
                 MasterMenuView::init();
                 HistoryView::init();
                 NpcView::init();
+                BrowserView::init();
                 SaveState::setEndingHandler([]() {
                     // Revert-only transitions follow the same path; queued work keeps its original epoch.
                     const auto epoch = LoadEpoch::current();
@@ -296,6 +298,7 @@ namespace chim {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
                             NpcView::close();
+                            BrowserView::onGameEnding();
                             ChatView::clearContext();
                         }
                     });
