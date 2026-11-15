@@ -48,6 +48,7 @@
         conflict: 'It changed on the server meanwhile. Press Reload, check the value and save again.',
         refused: 'The server refused this value.',
         not_sent: 'The request was not sent. Press Save to try again.',
+        too_large: 'This batch is too large. Shorten or undo some edits, then save again.',
         unknown: 'The server did not confirm the save; it may or may not be stored. Press Reload to see the stored value.',
         unreconciled: 'An earlier save was not confirmed. Press Reload to see the stored value first.',
         unavailable: 'This plugin version cannot save settings.',
@@ -588,7 +589,11 @@
         write = command.write;
         saving = {write: command.write, change: change};
         render();
-        if (!sendCommand(command)) {
+        // Count the same UTF-8 bytes as the native listener, including the opening and JSON escaping.
+        command.opening = opening;
+        if (encodeURIComponent(JSON.stringify(command)).replace(/%[0-9A-F]{2}/g, 'x').length > 64 * 1024) {
+            takeResult('too_large');
+        } else if (!sendCommand(command)) {
             takeResult('not_sent');
         }
     }
