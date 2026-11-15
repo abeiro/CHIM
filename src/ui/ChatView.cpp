@@ -1006,7 +1006,7 @@ namespace chim {
         }
         if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
             spdlog::info("chat_soulgaze_refused reason=not_focused");
-            setStatus("Soulgaze is unavailable while another menu is open.");
+            setStatus("Soulgaze needs the chat in front with no other menu open. Reopen the chat to use Soulgaze.");
             return;
         }
         // The chat gives up the keyboard and asks its page to hide the focused window first. The

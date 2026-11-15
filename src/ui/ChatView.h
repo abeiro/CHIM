@@ -1,6 +1,6 @@
 // The chat window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/chat.html). A key opens it;
 // the player types a line and presses Enter; the line goes to the submit handler. Lines said by
-// the player and NPCs are shown in its log. Its Soulgaze menu closes the window and hands the NPC
+// the player and NPCs are shown in its log. Its Soulgaze button closes the window and hands the NPC
 // noted when it opened to the CHIM Actions Soulgaze handoff. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once

@@ -659,7 +659,9 @@
 
     // Settles the line waited on. Only an outcome for this page, this opening and the waited request
     // counts; anything else, malformed or late, is ignored and the line stays waited on. The box is
-    // cleared only on acceptance, and only if the player has not edited it since sending.
+    // cleared only on acceptance, and only if the player has not edited it since sending. A refusal says
+    // the line was kept only while the box still holds it unedited; after a Clear Text or other edit it
+    // says only that the line was not sent.
     window.chim4ChatSendResult = function (json) {
         var data = parse(json);
         if (!data || !pending || data.page !== pageId || data.request !== pending.request || data.opening !== opening
@@ -668,14 +670,16 @@
         }
         var sent = pending;
         pending = null;
+        var unedited = editRevision === sent.revision && input.value === sent.value && draftToken === sent.token;
         if (data.outcome === 'accepted') {
-            if (editRevision === sent.revision && input.value === sent.value && draftToken === sent.token) {
+            if (unedited) {
                 input.value = '';
             }
         } else if (data.outcome === 'not_ready') {
-            showStatus('The game is not ready yet. Your line was kept; press Send to try again.');
+            showStatus(unedited ? 'The game is not ready yet. Your line was kept; press Send to try again.'
+                : 'The game was not ready yet, so your last line was not sent.');
         } else if (data.outcome === 'not_sent' || data.outcome === 'not_received') {
-            showStatus('Your line was not sent. It was kept; press Send to try again.');
+            showStatus(unedited ? 'Your line was not sent. It was kept; press Send to try again.' : 'Your last line was not sent.');
         }
     };
 
