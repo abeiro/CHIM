@@ -1,0 +1,290 @@
+# CHIM status displays and the purchase dialog
+
+Four menus of the original CHIM were reviewed for CHIM 4: the status card (`overlay`), the mini
+HUD (`status_hud`), the confirmation dialog (`confirmation`) and the item interaction window
+(`item_interaction`). Three are implemented with what CHIM 4 really knows; one is not offered.
+
+Code: `src/ui/StatusHudView` (both status displays), `src/ui/ConfirmationView` (the dialog) and
+the pages `overlay`, `status_hud` and `confirmation` (`.html`, `.css`, `.js`) in
+`Data/PrismaUI/views/CHIM4`. The look follows the original pages at donor commit `fc56996`.
+
+**These classes are not wired in yet.** `CMakeLists.txt`, `GameEvents` and the master menu belong
+to another change; until the additions under [Integration](#integration) are made, the plugin
+does not link and no display can be opened.
+
+## Checklist
+
+| Original menu | CHIM 4 | Shown or done | Left out, and why |
+| --- | --- | --- | --- |
+| `overlay` (CHIM Status card) | Implemented, passive | Crosshair actor and its registration, server link, voice playing | Mode, active model, Compact Chat, profile slots, nearby agents: no source in CHIM 4 (see below). Close button: a passive view cannot be clicked. |
+| `status_hud` (mini HUD) | Implemented, passive | The same three facts, as icon tiles, badges and the target row | Thinking icon, mode badge, model badge, focus badge: no source in CHIM 4. |
+| `confirmation` | Implemented for one caller | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`) | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. |
+| `item_interaction` | **Not implemented** | Nothing | Needs a trigger, a selection snapshot, a server route and an executor that do not exist (see below). |
+
+## Status displays
+
+### What is shown and where it comes from
+
+Everything is read on the game thread from state the plugin already holds. Nothing is fetched,
+and no server request is made.
+
+| Field sent to the page | Source | Meaning |
+| --- | --- | --- |
+| `target.name` | `RE::CrosshairPickData` target, when it is an actor other than the player; `GetDisplayFullName()`, cut to 128 bytes | The name the game already shows the player |
+| `target.registration` | `AgentRegistry::find()` by the actor's rid, accepted only when the record's `sessionId` is the current `LoadSession` (and, for a runtime FormID, the name still matches) | `active` (managed and AI-driven), `inactive` (managed, not AI-driven), `pending` (`npc.add` sent, no answer yet), `none` |
+| `connected` | `ServerSocket::clientId()` is not empty | The server welcomed this connection. Only the fact is sent, never the id. |
+| `speaking` | `AudioManager::playingId() != 0` | A voice line is playing |
+| `besideOverlay` | Mini HUD only: the card is shown too | Layout only: the HUD moves left of the card, or to the bottom right corner in a view narrower than 580 px, where it does not fit beside the card |
+
+A state is `{"opening", "status": "shown" | "hidden", "facts"}`. Its only free text is the name,
+cut to 128 bytes before JSON escaping; a page refuses a state above 2048 characters. The pages
+show every value as text, validate the types, and hide completely on anything unexpected.
+
+Privacy: no client id, session id, URL, character id, model name, prompt, chat text or setting
+reaches these pages. The pages contain no `fetch`, storage, timer or outgoing call.
+
+### Original fields that are left out
+
+They are omitted, not faked. Each needs the following before it can be shown:
+
+- **Thinking** icon: a plugin-side record of requests in flight per kind (dialogue, speech to
+  text, voice), or a server status message. Today only individual features know their own request.
+- **Mode**, **active model / model slot**, **Compact Chat**, **profile slots**: the original read
+  them from `chim_overlay.php` and `chim_status.php`. CHIM 4 would need a server route that
+  returns them for the current session, read through `ApiClient` by native code, not by the page.
+- **Active AI agents nearby**: the original used a spatial snapshot refreshed every 250 ms.
+  CHIM 4 has no such list; scanning the whole `AgentRegistry` would list agents of the session,
+  not nearby ones, so it is not shown.
+- **Hearing/distance text** of the target: needs the listener selection result of
+  `DialogueRequests` exposed for a display.
+- **Corner choice**: the original stored it in `localStorage`. CHIM 4 pages store nothing; a
+  corner setting would have to come from `chim.ini` through native code.
+
+### Lifecycle
+
+- **Show and hide.** `toggleOverlayFromMenu()` and `toggleStatusFromMenu()` first call
+  `MasterMenuView::releaseFocus()` and do nothing unless the menu really owned focus. The two
+  displays are independent. Showing needs a compatible page of the newest load, a ready
+  `LoadSession` and no blocking game menu; otherwise the player gets a notice.
+- **No focus.** The views are never focused or unfocused, sit at order `-1` below the CHIM
+  windows and use `pointer-events: none`. They register no listener.
+- **Updates.** `poll()` runs on the player update. While nothing is shown it reads two flags.
+  While shown it reads the game at most every 500 ms and sends a state only when it differs from
+  the last one sent to that page. No timer, thread or event listener is added.
+- **Masking.** While `ViewSupport::isGameMenuBlocking()` or `GameIsPaused()` holds, a shown
+  display is cleared and hidden, and nothing is read. It returns with fresh values afterwards.
+  The player update stops during a pause, so `onGameMenuChanged()` is what makes this immediate.
+- **Load.** `onGameEnding()` closes both. `poll()` also closes both when the stored session is
+  no longer the ready one. Nothing reopens by itself.
+- **Page reload.** The new load is counted on PrismaUI's thread; the display is hidden, the new
+  page is version-checked, and it stays off until the player turns it on again.
+- **Stale work.** Each showing has an opening number; a page ignores a state of an earlier one.
+
+## Purchase dialog
+
+`ConfirmedTrading::present()` builds the same question as before and first offers it to
+`ConfirmationView::open()`. Nothing else changed in trading: the offer binding, the `before`
+snapshot, the fence, the two lifetimes, the session checks and `TradeTransfer` are untouched,
+and the answer still enters through `ConfirmedTrading::queueAnswer()` and is carried out by
+`answer()` on the next player update.
+
+### When the dialog is used
+
+`open()` returns false, showing nothing, and the game's Yes/Cancel box is used exactly as before
+when any of these holds: PrismaUI is missing; the page is missing, not yet checked or of another
+version; a gamepad is enabled (`BSInputDeviceManager::IsGamepadEnabled()`; the page has no
+gamepad handling); the game is paused, a blocking game menu is open or any PrismaUI view has
+focus; a dialog is already open; the epoch is not the game being played; PrismaUI refuses focus.
+Every refusal happens before anything is shown, so the two are never on screen together. Once
+the dialog was shown, a later failure cancels; it never falls back to the box.
+
+Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::install()`).
+
+### Focus and keys
+
+- Focus is `Focus(view, false, false)`: the game is not paused, because the purchase is carried
+  out by the player update.
+- Cancel has the focus when the dialog appears. Enter and Space press the focused button.
+- Escape always cancels. Tab, Shift+Tab and the arrow keys stay inside Cancel, Buy and the
+  header's close control (which also cancels). A click beside the panel keeps the focus.
+- Buy is ignored for the first 400 ms, so a click already on its way cannot buy.
+
+### One answer
+
+- Each opening has a number; the page echoes it with `{"opening", "answer": "buy" | "cancel"}`.
+- The page retires the opening before it sends, and native code retires it before it reports,
+  so a double click or a late answer finds no dialog. An answer of an earlier page load, an
+  earlier opening or an unknown value is logged and ignored.
+- Native code unfocuses and hides the view first and only then calls `queueAnswer()`.
+- Buy counts only when it was clicked in the dialog's own game and the dialog still owns the
+  screen (focus held, same page, same ready epoch, no game menu open or opened since `open()`,
+  not paused). Otherwise it is reported as Cancel.
+- `ConfirmedTrading::answer()` takes the proposal out before anything else, as before, so even a
+  repeated report could not move anything twice.
+
+### What closes the dialog without buying
+
+| Event | Path | Player sees |
+| --- | --- | --- |
+| Cancel, Escape, close control | `onAnswer()` → `queueAnswer(cancel)` | "You declined. Nothing changed." |
+| New line, Cancel reply, push-to-talk, disconnect | fence raised → `present()` → `dropProposal()` → `close()` | "That offer was withdrawn. Nothing changed." |
+| 60 s without an answer | `present()` → `dropProposal("expired")` → `close()` | "...'s offer expired. Nothing changed." |
+| Game menu opened | `onGameMenuChanged(name, true)` counts it at once and queues the close; `isAnswerable()` false → `dropProposal("interrupted")` | "That offer was withdrawn. Nothing changed." |
+| Pause, lost focus | `isAnswerable()` false (each player update) → `dropProposal("interrupted")` | the same |
+| Page reload | `onDomReady()` closes; `isAnswerable()` false | the same |
+| Load or new game | `onGameEnding()` closes; the fence drops the proposal | nothing in the new game |
+
+An interrupted dialog is closed for good: when the menu that covered it is gone, the purchase
+cannot be applied.
+
+### Game menus over the dialog
+
+A menu can open and close again before the game thread looks, so the opening itself is what
+counts, not what is on screen later:
+
+- `onGameMenuChanged(menuName, opening)` runs on the menu listener's thread. For the opening of
+  a listed game menu it raises the atomic count `menuInterruptions` at once and reads nothing
+  else. Closings and all other menus are ignored.
+- `open()` notes the count before its screen checks. `ownsScreen()` requires it unchanged, so
+  from the moment of the event Buy is refused in `onAnswer()` and `isAnswerable()` is false,
+  whether or not the menu is still open.
+- The event also queues a game task that closes the dialog, which works while the game is
+  paused. The task carries the count of its own event and closes only a dialog opened before
+  it, so a late task cannot close a newer dialog.
+- Listed menus: MessageBoxMenu, Console, Dialogue, Loading, Main, Inventory, Container, Barter,
+  Gift, Magic, Favorites, Crafting, Journal, Map, Tween, Stats, LevelUp, Sleep/Wait,
+  Lockpicking, Book, Training, Tutorial, RaceSex and Credits (`INTERRUPTING_MENUS` in
+  `ConfirmationView.cpp`). `PrismaUI_FocusMenu`, which the dialog's own focus opens, the HUD
+  and the cursor are not listed, so the dialog does not interrupt itself.
+
+The earlier guard that treated a player update gap of more than one second as an interruption
+is removed; a frame hitch no longer withdraws a purchase.
+
+## Item interaction: not available
+
+No picker or action window is offered, because nothing behind it exists. It needs all of:
+
+1. **A trigger.** The original opened it by casting a power from its ESP. CHIM 4 ships no such
+   power or spell and has no key for it.
+2. **A selection snapshot bound to the session.** The player's chosen inventory item or spell
+   with the player's state, captured once on the game thread with its `LoadSession`, so that a
+   later answer can be checked against it.
+3. **A server route.** The original posted the player's intent to `item_interaction.php` and
+   got back a plan. The CHIM 4 server has no item interaction planner route.
+4. **A native executor with a fixed list of allowed steps.** The original ran up to five
+   returned steps (give, consume, injure, unlock, spells). CHIM 4 has no executor for such
+   plans, and none of these steps has been qualified.
+
+The confirmed purchase above is a separate, narrower feature: one unit of one item, from the
+NPC that answered, after an explicit Buy. It is not item interaction and does not grow into it.
+
+## Integration
+
+The following additions belong to files this change does not own.
+
+**`CMakeLists.txt`**, with the other `src/ui` sources:
+
+```
+src/ui/StatusHudView.cpp src/ui/StatusHudView.h
+src/ui/ConfirmationView.cpp src/ui/ConfirmationView.h
+```
+
+The nine page files are picked up from `Data` as they are.
+
+**`src/skyrim/GameEvents.cpp`** (include `ui/StatusHudView.h` and `ui/ConfirmationView.h`):
+
+- At `kDataLoaded`, after `NpcView::init();`:
+  `StatusHudView::init(); ConfirmationView::init();`
+- In the `SaveState::setEndingHandler` game-thread task, with the other views:
+  `StatusHudView::onGameEnding(); ConfirmationView::onGameEnding();`
+- In the player update, after `ConfirmedTrading::get().onPlayerUpdate(*argPlayer);`:
+  `StatusHudView::poll(*argPlayer);`
+- In the existing `RE::MenuOpenCloseEvent` callback, directly in the callback and for every
+  event, opening and closing, not filtered and not deferred to a task:
+
+  ```cpp
+  StatusHudView::onGameMenuChanged();
+  ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
+  ```
+
+  `ConfirmationView` must get the name and the opening flag of the event as it was seen: it
+  filters them itself and counts an interruption in the callback, before any task runs. Both
+  calls read no game state there (an atomic count and a queued game task), so the callback's
+  thread does not matter.
+
+**`src/ui/MasterMenuView.cpp`**, in `onCommand()` beside `npcView`:
+
+```cpp
+} else if (action == "overlay") {
+    StatusHudView::toggleOverlayFromMenu();
+} else if (action == "statusHud") {
+    StatusHudView::toggleStatusFromMenu();
+```
+
+with two buttons in the master menu page sending those actions. `sendState()` may add
+`StatusHudView::isOverlayVisible()` and `isStatusVisible()` for the buttons' pressed state.
+
+**Other inputs while the dialog owns focus:**
+
+| Input | Today | Needed |
+| --- | --- | --- |
+| Chat key, Utilities key | `open()` refuses while `HasAnyActiveFocus()` | Nothing |
+| Master menu, History, Terminator View, status displays | Reachable only through the chat or Utilities window | Nothing |
+| Soulgaze (`Soulgaze::inputBlocked()`) | Not blocked; its line withdraws the purchase | Add `ConfirmationView::isVisible() \|\|` |
+| Push-to-talk (`PushToTalk::inputBlocked()`) | Not blocked; an accepted press withdraws the purchase | Add `ConfirmationView::isVisible()` to the first check |
+| NPC activation hotkey (`GameEvents.cpp`) | Checks `GameIsPaused()` only; the dialog does not pause the game, so the key still acts | Add a `ConfirmationView::isVisible()` guard beside the pause check |
+| `ConfirmedTrading::present()` | Waits behind chat, Utilities, menu and History | Nothing; it opens no second question while one waits |
+
+Without the three guards the key acts on the game behind a dialog. For Soulgaze and push-to-talk
+the outcome is still safe (the purchase is withdrawn, never applied). `GameEvents.cpp` is not
+owned by this change; the activation guard is left to its integration.
+
+## Validation and limits
+
+Checked for this change: `node --check` on the three new scripts, and a throwaway DOM-stub run
+of them (one answer per opening, Cancel focus, Tab wrap, Escape, stale openings, invalid state
+hides the display). No test file was added.
+
+After the review corrections (menu interruption count, page check by echoed load, narrow
+layout): `node --check` on the three scripts again, and a throwaway headless browser measurement
+of the card and the mini HUD shown together with an 87-character target name. At 360x800,
+390x844 and 579x800 the HUD sits in the bottom right corner, at 580x800 and 1920x1080 left of
+the card; in all five the two do not overlap, the HUD is inside the view and the name is cut
+inside the HUD.
+
+A later headless browser run passed at 360 and 390 px width. These are synthetic browser
+fixtures only: the pages were fed hand-made states in an ordinary browser, not in PrismaUI or
+the game.
+
+- Status displays: both shown with a long target name stay inside the view, the name stays
+  inside its bounds and the two do not overlap.
+- Purchase dialog: Cancel has the focus on opening; Enter presses the focused button; Escape
+  cancels; a single Buy sends one answer and a double click sends no second one; a state of a
+  stale opening is ignored; text is shown escaped, not as markup; Tab stays inside the dialog;
+  clearing empties and hides it.
+
+The pages add and use no server HTTP endpoint, so there was none to test.
+
+Not done, and not claimed:
+
+- **Build.** The sources are not in `CMakeLists.txt` yet. Before the review corrections they
+  compiled in an x64 Release build that was given the source list from outside the repository.
+  A rebuild of the corrected sources was still running when this was written; no result is
+  claimed for it.
+- **No live tests.** Nothing was run against a live server or provider.
+- **Not run in the game.** In particular these need a look on Skyrim SE 1.6.1170 with PrismaUI:
+  that `HasFocus()` is true from the frame after `Focus(view, false, false)` (otherwise the
+  dialog would close itself as interrupted); that the player update keeps running under that
+  focus; that Escape, Tab and Enter reach the page; that the emoji in the mini HUD render.
+- The menu list holds the game's own menus. A pausing menu added by another mod is noticed
+  only if the game is still paused, or the dialog's focus still lost, at the next player update;
+  one that opens and closes between two updates is not seen. A pause without any menu likewise.
+- The narrow layout puts the mini HUD in the bottom right corner because it cannot know the
+  card's height. In a view that is both narrower than 580 px and shorter than about 350 px the
+  two would meet; that size was not measured.
+- A Buy refused as interrupted is reported as a decline, so the notice says "You declined".
+- Terminator View's Settings panel uses the same top-right corner as the status card; shown
+  together they overlap. The mini HUD only makes room for the card.
+- `IsGamepadEnabled()` is true for any enabled gamepad, also one the player is not holding;
+  those players keep the game's box.
+- The displays stay on the last state for up to 500 ms.

@@ -1,0 +1,207 @@
+/*
+ * CHIM 4 mini HUD: the original small card with icon tiles, badges and the crosshair target.
+ * The view never takes focus, so nothing here depends on hover, clicks or scrolling. Every state is
+ * also written as text, so colour is never the only signal.
+ */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    background: transparent;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    pointer-events: none;
+    user-select: none;
+}
+
+#chim-status-hud {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    padding: 8px 12px;
+    background: rgba(0, 0, 0, 0.6);
+    /* No backdrop-filter: renderer blur can stall ASW in VR. */
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 120px;
+    max-width: min(220px, calc(100vw - 20px));
+    animation: fadeIn 0.3s ease;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+}
+
+/* The CHIM Status card uses the same corner (320px wide, 20px from the edge); the HUD sits beside it. */
+#chim-status-hud.beside-overlay {
+    right: 350px;
+}
+
+/*
+ * Below 580px (350 + the HUD's 220 + a 10px margin) the HUD no longer fits beside the card. The card
+ * is another view whose height this page cannot know, so the HUD leaves the card's corner for the
+ * bottom one instead of guessing an offset under it.
+ */
+@media (max-width: 579px) {
+    #chim-status-hud.beside-overlay {
+        top: auto;
+        right: 10px;
+        bottom: 10px;
+    }
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ===== Status Icons ===== */
+.status-icons {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+}
+
+.status-icon {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    transition: all 0.2s ease;
+    opacity: 0.35;
+}
+
+.status-icon .icon {
+    font-size: 16px;
+    filter: grayscale(100%);
+    transition: all 0.2s ease;
+}
+
+.status-icon.active {
+    opacity: 1;
+    background: rgba(74, 222, 128, 0.15);
+    box-shadow: 0 0 12px rgba(74, 222, 128, 0.3);
+}
+
+.status-icon.active .icon {
+    filter: grayscale(0%);
+}
+
+/* Only a playing voice pulses; a steady link stays still. */
+#voice-status.active {
+    animation: glow 1.5s ease-in-out infinite;
+}
+
+/* The lost server link is the one state the player must notice. */
+.status-icon.offline {
+    opacity: 1;
+    background: rgba(239, 68, 68, 0.18);
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.3);
+}
+
+@keyframes glow {
+    0%, 100% { box-shadow: 0 0 8px rgba(74, 222, 128, 0.3); }
+    50% { box-shadow: 0 0 16px rgba(74, 222, 128, 0.5); }
+}
+
+/* ===== Badges Row ===== */
+.badges-row {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.badge {
+    font-size: 9px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    transition: all 0.2s ease;
+    background: rgba(100, 100, 100, 0.3);
+    color: #aaa;
+}
+
+.badge.on {
+    background: rgba(34, 197, 94, 0.25);
+    color: #86efac;
+}
+
+.badge.offline {
+    background: rgba(239, 68, 68, 0.25);
+    color: #fca5a5;
+}
+
+/* ===== Target Row ===== */
+.target-row {
+    text-align: center;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+/* One line, cut with an ellipsis inside the HUD's own width; the status line below may wrap. */
+.target-name {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 11px;
+    font-weight: 500;
+    color: #8a8a8a;
+    transition: color 0.2s ease;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.target-row.has-target .target-name {
+    color: #fbbf24;
+}
+
+.target-row.blocked-target .target-name {
+    color: #fdba74;
+}
+
+.target-status {
+    font-size: 9px;
+    font-weight: 500;
+    color: #9a9a9a;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #chim-status-hud,
+    #voice-status.active {
+        animation: none;
+    }
+
+    .status-icon,
+    .status-icon .icon,
+    .badge,
+    .target-name {
+        transition: none;
+    }
+}

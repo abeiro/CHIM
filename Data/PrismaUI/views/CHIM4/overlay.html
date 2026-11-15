@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- Passive CHIM Status card. Native code supplies every value and owns show and hide; the page sends nothing. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM Overlay</title>
+    <link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+    <div id="chim-overlay" role="status" aria-labelledby="overlay-title" hidden>
+        <div class="overlay-header">
+            <span id="overlay-title" class="overlay-title">CHIM Status</span>
+        </div>
+
+        <div class="overlay-content">
+            <div class="info-section target-section">
+                <div class="info-label">Currently Targeting</div>
+                <div class="info-value">
+                    <span id="target-name" class="target-name no-target"></span>
+                    <div id="target-status" class="target-status"></div>
+                </div>
+            </div>
+
+            <div class="info-section horizontal-group">
+                <div class="info-block">
+                    <div class="info-label">Server</div>
+                    <div class="info-value">
+                        <span id="link-indicator" class="toggle-indicator off"></span>
+                    </div>
+                </div>
+
+                <div class="info-block">
+                    <div class="info-label">Voice</div>
+                    <div class="info-value">
+                        <span id="voice-indicator" class="toggle-indicator off"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="overlay.js"></script>
+</body>
+</html>
