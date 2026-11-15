@@ -1,0 +1,301 @@
+/*
+ * Read-only CHIM 4 Terminator View: three corner panels (Config, Settings, Roleplay Info) over gameplay.
+ * The view never takes focus, so nothing here depends on hover, clicks or scrolling; long content is
+ * cut off inside its panel instead.
+ */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 14px;
+    background: transparent;
+    color: #e8e8e8;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* The target strip follows the donor's centered placement without taking clicks. */
+.target-bar {
+    position: fixed;
+    top: 15px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(450px, calc(100vw - 24px));
+    padding: 12px 18px;
+    overflow-wrap: anywhere;
+    background: rgba(10, 10, 15, 0.93);
+    border: 1px solid rgba(242, 124, 17, 0.6);
+    border-radius: 6px;
+    box-shadow: 0 2px 15px rgba(0, 0, 0, 0.8), 0 0 20px rgba(242, 124, 17, 0.2);
+}
+
+.target-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+}
+
+#target-meta {
+    color: #aaa;
+    font-size: 0.85em;
+}
+
+/* Corner panels */
+.corner-panel {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    width: min(390px, 29vw);
+    max-height: 46vh;
+    background: rgba(10, 10, 15, 0.93);
+    border: 1px solid rgba(242, 124, 17, 0.5);
+    border-radius: 6px;
+    box-shadow:
+        0 2px 15px rgba(0, 0, 0, 0.8),
+        0 0 20px rgba(242, 124, 17, 0.2);
+    overflow: hidden;
+}
+
+.corner-top-left {
+    top: 20px;
+    left: 20px;
+    max-height: calc(100vh - 40px);
+}
+
+.corner-top-right {
+    top: 20px;
+    right: 20px;
+    width: min(330px, 28vw);
+}
+
+.corner-bottom-right {
+    bottom: 12px;
+    right: 20px;
+    width: calc(100vw - 430px);
+    max-height: calc(52vh - 20px);
+}
+
+.panel-title {
+    flex: 0 0 auto;
+    padding: 10px 14px;
+    font-size: 0.9em;
+    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: rgb(242, 124, 17);
+    text-shadow: 0 0 10px rgba(242, 124, 17, 0.3);
+    background: linear-gradient(180deg, rgba(242, 124, 17, 0.2), rgba(242, 124, 17, 0.05));
+    border-bottom: 1px solid rgba(242, 124, 17, 0.3);
+}
+
+/* The body cannot scroll in a passive view, so it clips and fades out at the bottom edge. */
+.panel-body {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px 12px;
+    overflow: hidden;
+}
+
+.panel-body::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 14px;
+    background: linear-gradient(to top, rgba(18, 18, 22, 0.9), transparent);
+}
+
+.npc-name {
+    font-size: 1.15em;
+    font-weight: 600;
+    color: rgb(242, 124, 17);
+    overflow-wrap: anywhere;
+}
+
+.group-title {
+    margin: 10px 0 4px;
+    padding-top: 6px;
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: #999;
+    border-top: 1px solid rgba(242, 124, 17, 0.2);
+}
+
+/* Label and value rows */
+.row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    line-height: 1.4;
+}
+
+.row-label {
+    flex: 0 0 auto;
+    max-width: 45%;
+    color: #999;
+    overflow-wrap: anywhere;
+}
+
+.row-value {
+    min-width: 0;
+    color: #e8e8e8;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+/* Biography entries read as a heading followed by a paragraph. */
+.rows-stacked .row {
+    display: block;
+    padding: 0 0 8px;
+}
+
+.rows-stacked .row-label {
+    display: block;
+    max-width: none;
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+.rows-stacked .row-value {
+    display: block;
+    color: #ccc;
+    text-align: left;
+    line-height: 1.5;
+    white-space: pre-wrap;
+}
+
+.rows-note {
+    padding: 2px 0;
+    font-size: 0.9em;
+    color: #777;
+}
+
+/* Small or short viewports: stack the panels in one column and let them share the height. */
+@media (max-width: 1180px), (max-height: 520px) {
+    #npc-view {
+        position: fixed;
+        top: 0;
+        left: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+        height: 100%;
+        padding: 8px;
+    }
+
+    .target-bar {
+        position: static;
+        transform: none;
+        width: 100%;
+        padding: 7px 10px;
+        flex: 0 0 auto;
+    }
+
+    .corner-panel,
+    .corner-bottom-right {
+        position: static;
+        flex: 0 1 auto;
+        width: 100%;
+        max-width: none;
+        max-height: none;
+        min-height: 0;
+    }
+
+    .group-title {
+        padding-top: 3px;
+        margin: 4px 0;
+    }
+
+    .panel-title {
+        padding: 6px 10px;
+    }
+
+    .panel-body {
+        padding: 6px 10px;
+    }
+}
+
+@media (min-width: 1181px) and (min-height: 521px) {
+    #bio-rows {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+}
+
+.state-message {
+    padding: 12px;
+    color: #aaa;
+    text-align: center;
+}
+
+/* Grouped cards use the donor's darker inner surfaces and orange headings. */
+.group {
+    border: 1px solid rgba(60, 60, 70, 0.4);
+    border-radius: 4px;
+    margin-bottom: 8px;
+}
+
+.group .group-title {
+    margin: 0;
+    padding: 8px;
+    color: rgb(242, 124, 17);
+    background: rgba(35, 35, 42, 0.55);
+    border: 0;
+}
+
+.group .rows {
+    padding: 4px 8px;
+}
+
+#identity-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 8px;
+}
+
+#identity-rows .row {
+    display: block;
+}
+
+#identity-rows .row-value {
+    display: block;
+    text-align: left;
+}
+
+#settings-rows .row,
+#bio-rows .row {
+    padding: 5px 8px;
+    background: rgba(35, 35, 42, 0.42);
+    border-radius: 3px;
+}
+
+#bio-rows .row-label {
+    color: rgb(242, 124, 17);
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- Read-only Terminator View. A passive overlay: native code supplies every value and owns open and close. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM Terminator View</title>
+    <link rel="stylesheet" href="aiview.css">
+</head>
+<body>
+    <main id="npc-view">
+        <header class="target-bar" id="target-bar" hidden>
+            <div class="target-summary"><span id="npc-name" class="npc-name"></span><span id="target-meta"></span></div>
+            <div id="view-status" role="status" hidden></div>
+        </header>
+
+        <section id="config-panel" class="corner-panel corner-top-left" aria-labelledby="config-title" hidden>
+            <h2 id="config-title" class="panel-title">Config</h2>
+            <div class="state-message" aria-hidden="true" hidden></div>
+            <div class="panel-body">
+                <div class="group">
+                    <h3 class="group-title">Profile &amp; LLMs</h3>
+                    <div id="profile-rows" class="rows"></div>
+                    <div id="models-rows" class="rows"></div>
+                </div>
+                <div class="group">
+                    <h3 class="group-title">Identity</h3>
+                    <div id="identity-rows" class="rows"></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="settings-panel" class="corner-panel corner-top-right" aria-labelledby="settings-title" hidden>
+            <h2 id="settings-title" class="panel-title">Settings</h2>
+            <div class="state-message" aria-hidden="true" hidden></div>
+            <div class="panel-body">
+                <div id="settings-rows" class="rows"></div>
+            </div>
+        </section>
+
+        <section id="bio-panel" class="corner-panel corner-bottom-right" aria-labelledby="bio-title" hidden>
+            <h2 id="bio-title" class="panel-title">Roleplay Info</h2>
+            <div class="state-message" aria-hidden="true" hidden></div>
+            <div class="panel-body">
+                <div id="bio-rows" class="rows rows-stacked"></div>
+            </div>
+        </section>
+    </main>
+    <script src="aiview.js"></script>
+</body>
+</html>
