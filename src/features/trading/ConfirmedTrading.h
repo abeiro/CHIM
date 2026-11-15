@@ -2,9 +2,10 @@
 // line, for the price that NPC named. A request offers trading only while that NPC may trade now
 // (confirmed_trading: 1); the server may then return one offer with the reply. The offer is bound to
 // that exact line (chain_id), session, NPC and character, taken at most once, and turned on the player
-// update into a Yes/Cancel box that names the NPC, the item, the count, the price and the player's
-// gold. Only Yes moves anything, through TradeTransfer. One offer exists at a time; nothing of it is
-// saved, and a purchase leaves nothing behind in the world to clean up.
+// update into a question that names the NPC, the item, the count, the price and the player's gold:
+// the CHIM Buy/Cancel dialog (ui/ConfirmationView) when it can own the screen, else the game's
+// Yes/Cancel box, never both. Only Buy or Yes moves anything, through TradeTransfer. One offer exists
+// at a time; nothing of it is saved, and a purchase leaves nothing behind in the world to clean up.
 
 #pragma once
 
@@ -131,6 +132,9 @@ namespace chim {
             Clock::time_point confirmBy;
             // The four stacks the box described; Yes requires them unchanged.
             TradeStacks before;
+            // True when the CHIM dialog asks instead of the game's box. That dialog can be closed, so
+            // a withdrawn purchase leaves no stale box behind.
+            bool inDialog = false;
         };
 
         // A box still on screen whose purchase was withdrawn or expired; its answer only gets a notice.
@@ -150,7 +154,8 @@ namespace chim {
         // late answer finds nothing and can never move anything twice.
         void answer(const Answer& argAnswer, RE::PlayerCharacter& argPlayer);
 
-        // Drops the waiting proposal; a box already on screen keeps argNotice for its answer.
+        // Drops the waiting proposal; a box already on screen keeps argNotice for its answer, while a
+        // CHIM dialog is closed and argNotice shown at once.
         void dropProposal(const char* argReason, const std::string& argNotice);
 
         // The participants and item of argCommand, resolved again, while both actors may still trade:

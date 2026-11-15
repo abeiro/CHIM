@@ -25,6 +25,7 @@ Chat and Utilities shortcuts still open their original windows; no binding is ch
 - [Post-combat companion comments](docs/design/companion-comments.md).
 - Follow, Wait and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
 - Buying one item from the NPC the player speaks to, after a Yes/Cancel box: [docs/design/confirmed-trading.md](docs/design/confirmed-trading.md).
+- CHIM status displays and the purchase dialog: [docs/design/prisma-overlays.md](docs/design/prisma-overlays.md).
 - Push-to-talk speech input: [docs/design/push-to-talk.md](docs/design/push-to-talk.md).
 - Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
 

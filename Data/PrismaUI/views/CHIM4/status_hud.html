@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- Passive CHIM mini HUD. Native code supplies every value and owns show and hide; the page sends nothing. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM Status HUD</title>
+    <link rel="stylesheet" href="status_hud.css">
+</head>
+<body>
+    <div id="chim-status-hud" role="status" aria-label="CHIM status" hidden>
+        <div class="status-icons">
+            <div class="status-icon" id="link-status" title="Server link">
+                <span class="icon" aria-hidden="true">&#128225;</span>
+            </div>
+            <div class="status-icon" id="voice-status" title="Voice playing">
+                <span class="icon" aria-hidden="true">&#128266;</span>
+            </div>
+        </div>
+
+        <div class="badges-row">
+            <span class="badge link-badge" id="link-badge"></span>
+            <span class="badge voice-badge" id="voice-badge"></span>
+        </div>
+
+        <div class="target-row" id="target-row">
+            <span class="target-name" id="target-name"></span>
+            <span class="target-status" id="target-status"></span>
+        </div>
+    </div>
+    <script src="status_hud.js"></script>
+</body>
+</html>

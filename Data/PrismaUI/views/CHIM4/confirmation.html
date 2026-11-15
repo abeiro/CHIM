@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Buy/Cancel dialog of a confirmed purchase. Native code supplies the question and owns open and close. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM Confirmation</title>
+    <link rel="stylesheet" href="confirmation.css">
+</head>
+<body>
+    <div id="chim-confirmation" class="confirmation-root" role="alertdialog" aria-modal="true"
+         aria-labelledby="confirmation-title" aria-describedby="confirmation-message" hidden>
+        <div class="confirmation-backdrop"></div>
+        <div class="confirmation-panel">
+            <div class="confirmation-header">
+                <h1 id="confirmation-title" class="confirmation-title">Confirm Purchase</h1>
+                <button id="confirmation-close" class="confirmation-close" type="button" title="Cancel (Esc)"
+                        aria-label="Cancel purchase">&times;</button>
+            </div>
+            <div id="confirmation-message" class="confirmation-message"></div>
+            <div class="confirmation-actions">
+                <button id="confirmation-cancel" class="confirmation-button confirmation-button-cancel" type="button">Cancel</button>
+                <button id="confirmation-accept" class="confirmation-button confirmation-button-accept" type="button">Buy</button>
+            </div>
+        </div>
+    </div>
+    <script src="confirmation.js"></script>
+</body>
+</html>

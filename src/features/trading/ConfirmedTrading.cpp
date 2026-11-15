@@ -10,6 +10,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
 #include "ui/ChatView.h"
+#include "ui/ConfirmationView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
 #include "ui/BrowserView.h"
@@ -29,6 +30,7 @@ namespace chim {
         constexpr auto BUTTON_YES = "Yes";
         constexpr auto BUTTON_CANCEL = "Cancel";
         constexpr std::int32_t ANSWER_YES = 0;
+        constexpr std::int32_t ANSWER_CANCEL = 1;
         // Menus that own the screen; the box waits until none is open.
         constexpr std::array<std::string_view, 7> BLOCKING_MENUS = {RE::MessageBoxMenu::MENU_NAME, RE::DialogueMenu::MENU_NAME,
             RE::BarterMenu::MENU_NAME, RE::ContainerMenu::MENU_NAME, RE::GiftMenu::MENU_NAME, RE::Console::MENU_NAME, RE::LoadingMenu::MENU_NAME};
@@ -367,6 +369,9 @@ namespace chim {
         if (waiting.shown) {
             if (now >= waiting.confirmBy) {
                 dropProposal("expired", std::format("{}'s offer expired. Nothing changed.", command.npcName));
+            } else if (waiting.inDialog && !ConfirmationView::isAnswerable(waiting.token)) {
+                // A game menu, a pause or a reloaded page interrupted the dialog: it is never applied later.
+                dropProposal("interrupted", WITHDRAWN_NOTICE);
             }
             return;
         }
@@ -406,15 +411,22 @@ namespace chim {
         }
         const auto body = std::format("{} offers to sell you {} {} for {} gold.\n\nYou have {} gold.\n\nBuy {} {} from {} for {} gold?", command.npcName,
             ITEM_COUNT, command.itemName, command.price, stacks.playerGold.total, ITEM_COUNT, command.itemName, command.npcName, command.price);
-        if (!showBox(body, waiting.token, command.session.localEpoch)) {
+        // The CHIM dialog asks when it can own the screen; it has given its focus back before its
+        // answer is queued. Otherwise the game's box asks, so only one of the two is ever shown.
+        const bool inDialog = ConfirmationView::open(waiting.token, command.session.localEpoch, body,
+            [](std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
+                ConfirmedTrading::get().queueAnswer(argToken, argEpoch, argAccepted ? ANSWER_YES : ANSWER_CANCEL);
+            });
+        if (!inDialog && !showBox(body, waiting.token, command.session.localEpoch)) {
             notify("The offer could not be shown. Nothing changed.");
             dropProposal("box_unavailable", {});
             return;
         }
         waiting.before = std::move(stacks);
         waiting.shown = true;
+        waiting.inDialog = inDialog;
         waiting.confirmBy = now + CONFIRM_LIFETIME;
-        spdlog::info("trade_box_shown token={} before=({})", waiting.token, TradeTransfer::describe(waiting.before));
+        spdlog::info("trade_box_shown token={} dialog={} before=({})", waiting.token, inDialog, TradeTransfer::describe(waiting.before));
     }
 
     void ConfirmedTrading::answer(const Answer& argAnswer, RE::PlayerCharacter& argPlayer) {
@@ -503,7 +515,13 @@ namespace chim {
             return;
         }
         spdlog::info("trade_proposal_dropped token={} reason={} shown={}", proposal->token, argReason, proposal->shown);
-        if (proposal->shown) {
+        if (proposal->shown && proposal->inDialog) {
+            // The dialog leaves the screen now, so the player is told now; a notice of an ended game is not shown.
+            ConfirmationView::close(proposal->token);
+            if (LoadEpoch::matches(proposal->command.session)) {
+                notify(argNotice.empty() ? std::string(WITHDRAWN_NOTICE) : argNotice);
+            }
+        } else if (proposal->shown) {
             staleBox = StaleBox{proposal->token, argNotice.empty() ? std::string(WITHDRAWN_NOTICE) : argNotice};
         }
         proposal.reset();
