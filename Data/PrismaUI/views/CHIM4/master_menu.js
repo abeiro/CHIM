@@ -20,7 +20,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 2;
+    window.chim4MasterMenuVersion = 3;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -156,6 +156,9 @@
 
     // History is a read-only child, with the same one-handoff-per-opening rule as the other panels.
     historyButton.addEventListener('click', function () { handOver('history'); });
+
+    // The native toggle releases the menu without focusing the overlay.
+    document.getElementById('npc-view-button').addEventListener('click', function () { handOver('npcView'); });
 
     // The switch waits for the plugin's answer before it shows the new state.
     contextButton.addEventListener('click', function () {
