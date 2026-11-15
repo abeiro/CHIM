@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- Read-only Conversation History. The native view supplies only server-qualified public fields. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM Conversation History</title>
+    <link rel="stylesheet" href="history.css">
+</head>
+<body>
+    <main id="chim-history-panel" role="dialog" aria-modal="true" aria-labelledby="history-title">
+        <header class="panel-header">
+            <h2 id="history-title" class="panel-title">Conversation History</h2>
+            <div class="panel-controls">
+                <button id="history-refresh" class="btn-refresh" type="button" title="Refresh" aria-label="Refresh history">&#8635;</button>
+                <button id="history-close" class="btn-close" type="button" title="Close (Esc)" aria-label="Close history">&times;</button>
+            </div>
+        </header>
+        <div class="panel-body" tabindex="0" aria-label="History entries">
+            <div id="history-list"></div>
+            <div id="loading-indicator" role="status" hidden><span class="loading-spinner"></span><span>Loading...</span></div>
+            <div id="empty-message" role="status" hidden><p>No conversation history yet.</p></div>
+            <div id="error-message" role="status" hidden>History is unavailable. Try Refresh.</div>
+        </div>
+    </main>
+    <script src="history.js"></script>
+</body>
+</html>

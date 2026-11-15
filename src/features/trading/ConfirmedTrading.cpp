@@ -11,6 +11,7 @@
 #include "skyrim/ActorInventory.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
+#include "ui/HistoryView.h"
 #include "ui/UtilitiesView.h"
 
 #include <algorithm>
@@ -380,7 +381,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible() || MasterMenuView::isVisible()) {
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();

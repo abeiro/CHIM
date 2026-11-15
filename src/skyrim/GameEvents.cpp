@@ -30,6 +30,7 @@
 #include "skyrim/MissingEvents.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
+#include "ui/HistoryView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 
@@ -284,12 +285,14 @@ namespace chim {
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
                 MasterMenuView::init();
+                HistoryView::init();
                 SaveState::setEndingHandler([]() {
                     // Revert-only transitions follow the same path; queued work keeps its original epoch.
                     const auto epoch = LoadEpoch::current();
                     ViewSupport::onGameThread([epoch]() {
                         if (LoadEpoch::current() == epoch) {
                             MasterMenuView::onGameEnding();
+                            HistoryView::onGameEnding();
                             ChatView::clearContext();
                         }
                     });
