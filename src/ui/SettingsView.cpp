@@ -1,0 +1,504 @@
+// CHIM Actions menu. See SettingsView.h. Built like HistoryView: the PrismaUI SDK header needs
+// <Windows.h> with the Unicode API, so it is only included here. The NPC under the crosshair is read
+// once, when the menu opens, as the original menu did.
+
+#include "ui/SettingsView.h"
+
+#include "core/AgentRegistry.h"
+#include "core/Text.h"
+#include "features/references/ReferenceResolver.h"
+#include "ui/MasterMenuView.h"
+#include "ui/ViewSupport.h"
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <Windows.h>
+
+#include "ui/PrismaUI_API.h"
+
+#include <array>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+namespace chim {
+    namespace {
+        using Json = nlohmann::json;
+
+        constexpr std::int64_t MAX_RECORD_ID = 2147483647;
+        constexpr auto EDIT_PATH = "/api/v1/edit/";
+        constexpr std::array<const char*, 4> MODES = {"standard", "fast", "powerful", "experimental"};
+
+        // Keep the SDK type out of the public header.
+        PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
+            return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
+        }
+
+        // The member argKey of an object, or null when it is missing or argObject is not an object.
+        const Json& member(const Json& argObject, const char* argKey) {
+            static const Json missing;
+            const auto found = argObject.is_object() ? argObject.find(argKey) : argObject.end();
+            return argObject.is_object() && found != argObject.end() ? *found : missing;
+        }
+
+        // The text of a member; empty when it is missing or not text.
+        std::string textOf(const Json& argObject, const char* argKey) {
+            const auto& value = member(argObject, argKey);
+            return value.is_string() ? value.get<std::string>() : std::string();
+        }
+
+        // The ID of a stored record: a whole number from 1 to the largest the server's tables hold.
+        std::optional<std::int64_t> recordId(const Json& argValue) {
+            if (!argValue.is_number_integer() || argValue.is_number_float()) {
+                return std::nullopt;
+            }
+            if (argValue.is_number_unsigned() && argValue.get<std::uint64_t>() > static_cast<std::uint64_t>(MAX_RECORD_ID)) {
+                return std::nullopt;
+            }
+            const auto id = argValue.get<std::int64_t>();
+            return id > 0 && id <= MAX_RECORD_ID ? std::optional(id) : std::nullopt;
+        }
+
+        // True for one of the four chat model modes the server accepts.
+        bool isMode(const std::string& argMode) {
+            for (const auto* known : MODES) {
+                if (argMode == known) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // How a save ended, judged from its answer alone. Reads only its arguments, so it may run on
+        // the HTTP worker. A 200 counts only when argAcknowledged says it confirms this very save.
+        // The server refuses with 400, 404 or 405 and reports a changed value with 409, each with an
+        // "error" text and nothing written. Every other answer, or none, leaves the outcome unknown.
+        const char* outcomeOf(const ApiResponse& argResponse, bool argAcknowledged) {
+            if (argResponse.withdrawn) {
+                return "not_sent";
+            }
+            if (argResponse.status == 200) {
+                return argAcknowledged ? "saved" : "unknown";
+            }
+            if (!member(argResponse.body, "error").is_string()) {
+                return "unknown";
+            }
+            if (argResponse.status == 409) {
+                return "conflict";
+            }
+            return argResponse.status == 400 || argResponse.status == 404 || argResponse.status == 405 ? "refused" : "unknown";
+        }
+
+        // The actor under the crosshair, read from the settled pick; never the player.
+        RE::NiPointer<RE::TESObjectREFR> crosshairActor() {
+            const auto* pick = RE::CrosshairPickData::GetSingleton();
+            const auto ref = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+            return ref && ref.get() != RE::PlayerCharacter::GetSingleton() && ref->As<RE::Actor>() ? ref : RE::NiPointer<RE::TESObjectREFR>();
+        }
+
+        // The server ID of an actor, only for a registration this game's session was given; 0 otherwise.
+        std::int64_t registeredId(RE::TESObjectREFR& argRef, const LoadSession& argSession) {
+            const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argRef.GetFormID()));
+            if (!agent || agent->state != Agent::State::MANAGED || !agent->active || agent->sessionId != argSession.sessionId ||
+                (ReferenceResolver::isRuntimeForm(argRef.GetFormID()) && agent->name != Text::from(argRef.GetDisplayFullName()))) {
+                return 0;
+            }
+            return agent->characterId;
+        }
+    }
+
+    void SettingsView::init() {
+        // Without PrismaUI no command is registered and the menu is never offered.
+        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        if (!prisma) {
+            spdlog::warn("actions_menu_disabled reason=prisma_missing");
+            return;
+        }
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+            // Counted here, not on the game thread, so the old page is refused from this moment on.
+            const auto next = latestGeneration.fetch_add(1) + 1;
+            ViewSupport::onGameThread([next]() { onDomReady(next); });
+        });
+        if (!view || !api(prisma)->IsValid(view)) {
+            spdlog::error("actions_menu_disabled reason=view_create_failed path={}", VIEW_PATH);
+            view = 0;
+            return;
+        }
+        api(prisma)->Hide(view);
+        api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
+            // The page load and the game are noted now, so a click that waits across either is
+            // refused. The text is copied: the page's string is not ours to keep.
+            const auto page = latestGeneration.load();
+            const auto epoch = LoadEpoch::ready();
+            auto json = Text::from(argJson);
+            if (json.size() <= MAX_COMMAND_LENGTH) {
+                ViewSupport::onGameThread([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
+            }
+        });
+        spdlog::info("actions_menu_view_created path={}", VIEW_PATH);
+    }
+
+    void SettingsView::onDomReady(std::uint64_t argGeneration) {
+        // Only the newest reported load is taken in. A menu left open over a reloaded page is closed
+        // to give the keyboard back, and the new page must answer with its version before it can open.
+        if (argGeneration <= generation || argGeneration != latestGeneration.load()) {
+            return;
+        }
+        close();
+        generation = argGeneration;
+        compatible = false;
+        const auto check = "String(window.chim4ActionsVersion) + '/" + std::to_string(generation) + "'";
+        api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
+            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+                // The result may come back as plain text or as a JSON string.
+                const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
+                if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
+                    compatible = true;
+                }
+            });
+        });
+    }
+
+    void SettingsView::openFromMenu() {
+        // A failed handoff stays closed; it never restores the menu or takes another window's focus.
+        if (!MasterMenuView::releaseFocus()) {
+            return;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
+            ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
+            RE::DebugNotification("CHIM Actions are unavailable.", nullptr, false);
+            return;
+        }
+        const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!current) {
+            RE::DebugNotification("Load a game before opening CHIM Actions.", nullptr, false);
+            return;
+        }
+        session = *current;
+        // The target is taken now and kept for this opening: the game pauses while the menu is shown.
+        const auto target = crosshairActor();
+        targetName = target ? Text::limit(Text::from(target->GetDisplayFullName()), MAX_LABEL_LENGTH) : std::string();
+        targetCharacter = target ? registeredId(*target, session) : 0;
+        ++opening;
+        isOpen = true;
+        sendState("loading");
+        api(prisma)->Show(view);
+        if (!api(prisma)->Focus(view, true, false)) {
+            close();
+            spdlog::warn("actions_menu_open_failed reason=focus_refused");
+            return;
+        }
+        refresh();
+    }
+
+    void SettingsView::fetch(const std::string& argPath, BodyHandler argOnBody) {
+        // The answer keeps the opening, page and game it was asked for and is dropped when any of them
+        // moved on. Nothing but a 200 JSON object is handed on, on the game thread.
+        const auto origin = session;
+        const auto originOpening = opening;
+        const auto originPage = generation;
+        const bool queued = ApiClient::get().get(argPath,
+            [origin, originOpening, originPage, onBody = std::move(argOnBody)](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originPage, onBody]() {
+                    if (!isOpen || opening != originOpening || generation != originPage ||
+                        latestGeneration.load() != originPage || !LoadEpoch::matches(origin)) {
+                        return;
+                    }
+                    if (response.status != 200 || !response.body.is_object()) {
+                        sendState("error");
+                        return;
+                    }
+                    onBody(response.body);
+                });
+            }, origin.localEpoch);
+        if (!queued) {
+            sendState("error");
+        }
+    }
+
+    void SettingsView::refresh() {
+        // First the active chat model mode. With a registered target, the profile slots and then the
+        // target's own profile follow; an unregistered or missing target needs neither.
+        fetch(std::string(EDIT_PATH) + "config/" + MODE_KEY, [](const Json& argSetting) {
+            const auto& item = member(argSetting, "item");
+            const auto value = textOf(item, "value");
+            if (textOf(item, "key") != MODE_KEY || !isMode(value)) {
+                sendState("error");
+                return;
+            }
+            mode = value;
+            modeStored = textOf(item, "source") == "global";
+            modeKnown = true;
+            reconcile("mode");
+            if (targetCharacter <= 0) {
+                sendState("ready", {{"mode", mode}, {"target", targetName.empty() ? Json() : Json{{"name", targetName}, {"registered", false}}}});
+                return;
+            }
+            fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=slot", [](const Json& argProfiles) {
+                const auto& items = member(argProfiles, "items");
+                if (!items.is_array() || items.size() > MAX_PROFILES) {
+                    sendState("error");
+                    return;
+                }
+                // The original menu offers the profiles in slots 1 to 4; a slot nobody uses stays empty.
+                auto slots = Json::array();
+                std::set<std::int64_t> ids;
+                for (const auto& item : items) {
+                    const auto id = recordId(member(item, "id"));
+                    const auto slot = recordId(member(item, "slot"));
+                    if (id && slot && *slot <= 4 && ids.insert(*id).second) {
+                        slots.push_back({{"slot", *slot}, {"id", *id}, {"label", Text::limit(textOf(item, "label"), MAX_LABEL_LENGTH)}});
+                    }
+                }
+                fetch(std::string(EDIT_PATH) + "npc/" + std::to_string(targetCharacter), [slots = std::move(slots), ids = std::move(ids)](const Json& argNpc) {
+                    const auto& item = member(argNpc, "item");
+                    if (recordId(member(item, "character_id")) != targetCharacter) {
+                        sendState("error");
+                        return;
+                    }
+                    // A profile that is neither empty nor an ID, or a lock flag that is not 0 or 1, is
+                    // not shown as something else.
+                    const auto& stored = member(item, "profile_id");
+                    const auto& lock = member(item, "lock_profile");
+                    const auto profile = recordId(stored);
+                    if (!(stored.is_null() || profile) || !(lock == 0 || lock == 1)) {
+                        sendState("error");
+                        return;
+                    }
+                    slotProfiles = ids;
+                    targetLocked = lock == 1;
+                    targetKnown = true;
+                    reconcile(targetOwner());
+                    sendState("ready", {{"mode", mode}, {"slots", slots},
+                        {"target", {{"name", targetName}, {"registered", true}, {"profileId", profile ? Json(*profile) : Json()},
+                            {"locked", targetLocked}}}});
+                });
+            });
+        });
+    }
+
+    void SettingsView::onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch) {
+        // Commands are data from the page. Close stays possible during a load; a save needs the game
+        // the menu was opened in and the menu's own keyboard focus.
+        const auto command = Json::parse(argJson, nullptr, false);
+        if (!isOpen || argGeneration != generation || argGeneration != latestGeneration.load() || !command.is_object() ||
+            textOf(command, "opening") != std::to_string(opening)) {
+            return;
+        }
+        const auto action = textOf(command, "action");
+        if (action == "close") {
+            close();
+        } else if (action == "save") {
+            // Every save gets an answer, so the page never waits on one that was not sent.
+            const auto next = LoadEpoch::parseToken(textOf(command, "write"));
+            if (next <= write) {
+                return;
+            }
+            write = next;
+            if (argEpoch != session.localEpoch || !LoadEpoch::matches(session) || !api(prisma)->HasFocus(view) ||
+                ViewSupport::isGameMenuBlocking()) {
+                sendSaveResult(next, "not_sent");
+            } else {
+                save(command);
+            }
+        } else {
+            spdlog::warn("actions_menu_command_ignored reason=unknown_action");
+        }
+    }
+
+    void SettingsView::save(const nlohmann::json& argCommand) {
+        // Two saves exist: the chat model mode, and the profile of the target this opening read. One
+        // save is in flight at a time, also across a close, and nothing is sent for a value whose
+        // last save has an unknown outcome.
+        const auto serial = write;
+        if (pendingWrite != 0) {
+            sendSaveResult(serial, "busy");
+            return;
+        }
+        if (!WRITE_AVAILABLE) {
+            sendSaveResult(serial, "unavailable");
+            return;
+        }
+        const auto kind = textOf(argCommand, "kind");
+        const auto newMode = textOf(argCommand, "mode");
+        const auto profile = recordId(member(argCommand, "profile"));
+        const bool isModeSave = kind == "mode";
+        std::string path;
+        Json body;
+        if (isModeSave && modeKnown && isMode(newMode)) {
+            // The server changes the mode only while the value this opening read is still stored.
+            path = std::string(EDIT_PATH) + "config/" + MODE_KEY;
+            body = {{"present", true}, {"value", newMode}, {"expected", {{"present", modeStored}, {"value", modeStored ? Json(mode) : Json()}}}};
+        } else if (kind == "assign" && targetKnown && !targetLocked && targetCharacter > 0 && profile && slotProfiles.contains(*profile)) {
+            // Only the profile column is sent; the NPC's other values and metadata are not touched.
+            // The server does not compare the previous profile: the last save wins.
+            path = std::string(EDIT_PATH) + "npc/" + std::to_string(targetCharacter);
+            body = {{"profile_id", *profile}};
+        } else {
+            sendSaveResult(serial, "invalid");
+            return;
+        }
+        const auto owner = isModeSave ? std::string("mode") : targetOwner();
+        if (isFenced(owner)) {
+            sendSaveResult(serial, "unreconciled");
+            return;
+        }
+        // Everything the answer is judged by is copied now; the worker reads these copies and
+        // nothing else. The send check holds the admission number and page load of this moment.
+        const auto token = ++lastWriteToken;
+        const auto character = targetCharacter;
+        const auto assigned = profile.value_or(0);
+        const auto originPage = generation;
+        const auto admitted = admission.load();
+        pendingWrite = token;
+        pendingOpening = opening;
+        pendingSerial = serial;
+        const bool queued = queueWrite(path, std::move(body),
+            [token, owner, isModeSave, newMode, character, assigned](const ApiResponse& argResponse) {
+                // The answer must be the record this save changed, holding the value it sent. The
+                // setting answer has no owner besides its key; the NPC answer names the NPC.
+                const auto& item = member(argResponse.body, "item");
+                const bool acknowledged = isModeSave
+                    ? textOf(item, "key") == MODE_KEY && member(item, "value") == newMode && textOf(item, "source") == "global"
+                    : recordId(member(item, "character_id")) == character && recordId(member(item, "profile_id")) == assigned;
+                const auto* outcome = outcomeOf(argResponse, acknowledged);
+                const int status = argResponse.status;
+                ViewSupport::onGameThread([token, owner, outcome, status, stored = isModeSave ? newMode : std::string()]() {
+                    finishWrite(token, outcome, owner, stored, status);
+                });
+            },
+            session.localEpoch,
+            [admitted, originPage]() { return admission.load() == admitted && latestGeneration.load() == originPage; });
+        if (!queued) {
+            pendingWrite = 0;
+            sendSaveResult(serial, "not_sent");
+        }
+    }
+
+    void SettingsView::finishWrite(std::uint64_t argToken, const char* argOutcome, const std::string& argOwner,
+        const std::string& argNewMode, int argStatus) {
+        // The fence is set whether or not the menu is still there: an unconfirmed save stays
+        // unconfirmed after a close. The page is told only in the opening the save was made in; a
+        // close, a page reload and a load each end that opening, so one comparison covers them.
+        if (argToken != pendingWrite) {
+            return;
+        }
+        const auto serial = pendingSerial;
+        const auto originOpening = pendingOpening;
+        pendingWrite = 0;
+        const std::string_view outcome = argOutcome;
+        if (outcome == "unknown") {
+            fence(argOwner, originOpening);
+        }
+        if (!isOpen || opening != originOpening || generation != latestGeneration.load() || !LoadEpoch::matches(session)) {
+            spdlog::info("actions_menu_save_answer_unshown outcome={} status={}", argOutcome, argStatus);
+            return;
+        }
+        if (outcome == "saved" && !argNewMode.empty()) {
+            mode = argNewMode;
+            modeStored = true;
+        }
+        sendSaveResult(serial, argOutcome);
+    }
+
+    bool SettingsView::queueWrite(const std::string& argPath, nlohmann::json argBody, ApiClient::Callback argCallback,
+        std::uint64_t argEpoch, std::function<bool()> argCanSend) {
+        // Both saves are PATCH requests, and ApiClient queues GET and POST only. Nothing is sent and
+        // nothing else is tried instead: the page never contacts the server itself. When ApiClient
+        // gains a queued PATCH, this method passes all five arguments to it, argCanSend included, and
+        // only then WRITE_AVAILABLE becomes true. Without the send check a save still waiting in the
+        // queue would be sent after the menu closed.
+        static_cast<void>(argPath);
+        static_cast<void>(argBody);
+        static_cast<void>(argCallback);
+        static_cast<void>(argEpoch);
+        static_cast<void>(argCanSend);
+        return false;
+    }
+
+    void SettingsView::fence(const std::string& argOwner, std::uint64_t argOpening) {
+        // Bounded: when the list is full, everything is fenced instead of forgetting one.
+        if (!fences.contains(argOwner) && fences.size() >= MAX_FENCES) {
+            fenceOverflow = true;
+            spdlog::error("actions_menu_fence_overflow");
+            return;
+        }
+        fences[argOwner] = argOpening;
+        spdlog::warn("actions_menu_save_unconfirmed owner={}", argOwner);
+    }
+
+    bool SettingsView::isFenced(const std::string& argOwner) {
+        return fenceOverflow || fences.contains(argOwner);
+    }
+
+    void SettingsView::reconcile(const std::string& argOwner) {
+        // Requests are sent one at a time in order, so a read of a later opening was sent after the
+        // fenced save was answered or given up. A read of the save's own opening proves nothing.
+        const auto found = fences.find(argOwner);
+        if (found != fences.end() && opening > found->second && pendingWrite == 0) {
+            fences.erase(found);
+        }
+    }
+
+    std::string SettingsView::targetOwner() {
+        return targetCharacter > 0 ? "npc:" + std::to_string(targetCharacter) : std::string();
+    }
+
+    void SettingsView::sendState(const char* argStatus, const nlohmann::json& argData) {
+        // Receipts travel as text, because JavaScript numbers lose precision above 2^53.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        // "write" lets a reloaded page continue the save numbers. "fenced" names what cannot be saved
+        // until a later opening reads it well.
+        const auto owner = targetOwner();
+        const auto state = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(write)}, {"status", argStatus},
+            {"canSave", WRITE_AVAILABLE}, {"fenced", {{"mode", isFenced("mode")}, {"target", !owner.empty() && isFenced(owner)}}},
+            {"data", argData}}
+                               .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
+    }
+
+    void SettingsView::sendSaveResult(std::uint64_t argWrite, const char* argOutcome) {
+        // The page matches the answer to the save it sent by the opening and the save's number.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto result = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(argWrite)}, {"outcome", argOutcome}}.dump();
+        api(prisma)->InteropCall(view, SAVE_RESULT_FUNCTION, result.c_str());
+    }
+
+    void SettingsView::close() {
+        // The page's receipt is retired before it is hidden, so a late answer cannot fill it again.
+        // A save still waiting in the queue is withdrawn by the new admission number. One already
+        // sent cannot be recalled: it stays the save in flight, and finishWrite() fences its value
+        // unless the answer confirms or refuses it.
+        if (pendingWrite != 0) {
+            spdlog::warn("actions_menu_closed_during_save");
+        }
+        sendState("closed");
+        ++opening;
+        admission.fetch_add(1);
+        if (prisma && view) {
+            api(prisma)->Unfocus(view);
+            api(prisma)->Hide(view);
+        }
+        isOpen = false;
+        session = {};
+        targetName.clear();
+        targetCharacter = 0;
+        modeKnown = false;
+        modeStored = false;
+        mode.clear();
+        targetKnown = false;
+        targetLocked = false;
+        slotProfiles.clear();
+    }
+
+    void SettingsView::onGameEnding() {
+        // Called through the existing save invalidation on the game thread.
+        close();
+    }
+}

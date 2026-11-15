@@ -1,0 +1,1065 @@
+// Settings window. See ConfigManagerView.h. Built like HistoryView: the PrismaUI SDK header needs
+// <Windows.h> with the Unicode API, so it is only included here. Reads use the server's edit API
+// (GET /api/v1/edit/...) through the ordered ApiClient queue; each answer is checked against the
+// opening, read, page and game it was asked for before anything reaches the page.
+
+#include "ui/ConfigManagerView.h"
+
+#include "core/Text.h"
+#include "ui/MasterMenuView.h"
+#include "ui/ViewSupport.h"
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <Windows.h>
+
+#include "ui/PrismaUI_API.h"
+
+#include <algorithm>
+#include <array>
+#include <map>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+namespace chim {
+    namespace {
+        using Json = nlohmann::json;
+
+        constexpr std::int64_t MAX_RECORD_ID = 2147483647;
+        constexpr auto EDIT_PATH = "/api/v1/edit/";
+
+        // NPC texts the editor shows and may save, by column name.
+        constexpr std::array<const char*, 10> NPC_TEXT_COLUMNS = {"prompt_head", "core", "npc_static_bio", "appearance",
+            "personality", "occupation", "speechstyle", "tags", "oghma_knowledge_tags", "emote_moods"};
+        // NPC values shown for information only.
+        constexpr std::array<const char*, 3> NPC_SHOWN_COLUMNS = {"voiceid", "voicefilter", "base"};
+        // Profile connector columns with the names the editor shows. The first four are the chat model
+        // slots, whose saves must carry the value they replace.
+        constexpr std::array<std::pair<const char*, const char*>, 6> PROFILE_CONNECTORS = {{
+            {"llm_primary_id", "Standard LLM"}, {"llm_secondary_id", "Fast LLM"}, {"llm_tertiary_id", "Powerful LLM"},
+            {"llm_quaternary_id", "Experimental LLM"}, {"tts_connector_id", "NPC Voice"}, {"itt_connector_id", "Vision"}}};
+        constexpr std::size_t LLM_SLOT_COUNT = 4;
+
+        // Keep the SDK type out of the public header.
+        PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
+            return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
+        }
+
+        // The member argKey of an object, or null when it is missing or argObject is not an object.
+        const Json& member(const Json& argObject, const char* argKey) {
+            static const Json missing;
+            const auto found = argObject.is_object() ? argObject.find(argKey) : argObject.end();
+            return argObject.is_object() && found != argObject.end() ? *found : missing;
+        }
+
+        // The text of a member; empty when it is missing or not text.
+        std::string textOf(const Json& argObject, const char* argKey) {
+            const auto& value = member(argObject, argKey);
+            return value.is_string() ? value.get<std::string>() : std::string();
+        }
+
+        // A whole number, or nothing for any other JSON value (a float such as 3.0 included).
+        std::optional<std::int64_t> wholeNumber(const Json& argValue) {
+            if (argValue.is_number_unsigned() && argValue.get<std::uint64_t>() > static_cast<std::uint64_t>(INT64_MAX)) {
+                return std::nullopt;
+            }
+            return argValue.is_number_integer() ? std::optional(argValue.get<std::int64_t>()) : std::nullopt;
+        }
+
+        // The ID of a stored record: a whole number from 1 to the largest the server's tables hold.
+        std::optional<std::int64_t> recordId(const Json& argValue) {
+            const auto id = wholeNumber(argValue);
+            return id && *id > 0 && *id <= MAX_RECORD_ID ? id : std::nullopt;
+        }
+
+        // A value simple enough to show in one control and to save: true or false, a number or a
+        // text of bounded length. Lists and objects are never passed on.
+        bool isScalar(const Json& argValue) {
+            return argValue.is_boolean() || argValue.is_number() ||
+                (argValue.is_string() && argValue.get_ref<const std::string&>().size() <= ConfigManagerView::MAX_TEXT_LENGTH);
+        }
+
+        // A setting key as the server writes them (such as "context.max_events"). Only these
+        // characters are ever put into a request path.
+        bool isSettingKey(std::string_view argKey) {
+            if (argKey.empty() || argKey.size() > 64) {
+                return false;
+            }
+            for (const char letter : argKey) {
+                if (!(letter >= 'a' && letter <= 'z') && !(letter >= '0' && letter <= '9') && letter != '_' && letter != '.') {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // The revision of a stored override: 64 lowercase hexadecimal digits.
+        bool isRevision(std::string_view argText) {
+            return argText.size() == 64 && argText.find_first_not_of("0123456789abcdef") == std::string_view::npos;
+        }
+
+        // Percent-encodes search text for a query string.
+        std::string encodeQuery(std::string_view argText) {
+            static constexpr char DIGITS[] = "0123456789ABCDEF";
+            std::string encoded;
+            for (const unsigned char letter : argText) {
+                if ((letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9') ||
+                    letter == '-' || letter == '_' || letter == '.') {
+                    encoded += static_cast<char>(letter);
+                } else {
+                    encoded += '%';
+                    encoded += DIGITS[letter >> 4];
+                    encoded += DIGITS[letter & 0x0F];
+                }
+            }
+            return encoded;
+        }
+
+        // A stored text for an editable box: {"value", "editable"}. Empty storage shows as empty text.
+        // A missing column, another type or a text longer than argLimit is shown as not editable and
+        // without its value, so it can never be saved back cut short.
+        Json textField(const Json& argRecord, const char* argColumn, std::size_t argLimit) {
+            const auto found = argRecord.find(argColumn);
+            if (found != argRecord.end() && found->is_null()) {
+                return {{"value", ""}, {"editable", true}};
+            }
+            if (found != argRecord.end() && found->is_string() && found->get_ref<const std::string&>().size() <= argLimit) {
+                return {{"value", *found}, {"editable", true}};
+            }
+            return {{"value", ""}, {"editable", false}};
+        }
+
+        // Turns one setting description of the server into what the page needs to draw its control:
+        // key, group, description, the kind of control and its limits or choices. Null when the
+        // description is malformed. A setting this window cannot edit safely gets the control
+        // "readonly": connector choices, and values that are lists. A service address is marked
+        // "withheld" as well: it can hold a user name or key, so its value is never passed on.
+        Json settingField(const Json& argDefinition) {
+            const auto key = textOf(argDefinition, "key");
+            const auto type = textOf(argDefinition, "type");
+            if (!isSettingKey(key) || type.empty()) {
+                return nullptr;
+            }
+            const auto group = textOf(argDefinition, "group");
+            const auto& schema = member(argDefinition, "json_schema");
+            const bool isConnector = key.find("connector_id") != std::string::npos || group == "llm";
+            std::string control = "readonly";
+            if (type == "bool") {
+                control = "bool";
+            } else if (member(schema, "enum").is_array()) {
+                control = "select";
+            } else if (type == "int" && !isConnector) {
+                control = "int";
+            } else if (type == "float") {
+                control = "float";
+            } else if (type == "voice") {
+                control = "text";
+            } else if (type == "multiline_text") {
+                control = "multiline";
+            }
+            Json field = {{"key", key}, {"group", Text::limit(group, 40)}, {"control", control},
+                {"description", Text::limit(textOf(argDefinition, "description"), 400)}, {"withheld", type == "url"}};
+            for (const auto& [name, source] : {std::pair{"min", "minimum"}, std::pair{"max", "maximum"}}) {
+                if (member(schema, source).is_number()) {
+                    field[name] = member(schema, source);
+                }
+            }
+            if (const auto length = wholeNumber(member(schema, "maxLength")); length && *length > 0) {
+                field["maxLength"] = std::min<std::int64_t>(*length, ConfigManagerView::MAX_TEXT_LENGTH);
+            }
+            if (control == "select") {
+                const auto& values = member(schema, "enum");
+                const auto& names = member(schema, "enumNames");
+                auto options = Json::array();
+                for (std::size_t index = 0; index < values.size() && values.size() <= ConfigManagerView::MAX_OPTIONS; ++index) {
+                    if (!isScalar(values[index])) {
+                        break;
+                    }
+                    const bool named = names.is_array() && index < names.size() && names[index].is_string();
+                    options.push_back({{"value", values[index]},
+                        {"label", named ? Text::limit(names[index].get<std::string>(), ConfigManagerView::MAX_LABEL_LENGTH) : std::string()}});
+                }
+                if (options.empty() || options.size() != values.size()) {
+                    field["control"] = "readonly";
+                } else {
+                    field["options"] = std::move(options);
+                }
+            }
+            return field;
+        }
+
+        // The profiles of a list answer as {"id", "label", "slot"}, or null when the answer is malformed.
+        // argIds receives the IDs, which later saves may name.
+        Json profileList(const Json& argBody, std::set<std::int64_t>& argIds) {
+            const auto& items = member(argBody, "items");
+            if (!items.is_array() || items.size() > ConfigManagerView::MAX_PROFILES) {
+                return nullptr;
+            }
+            auto profiles = Json::array();
+            for (const auto& item : items) {
+                const auto id = recordId(member(item, "id"));
+                if (!id) {
+                    return nullptr;
+                }
+                argIds.insert(*id);
+                const auto label = textOf(item, "label");
+                const auto slot = wholeNumber(member(item, "slot"));
+                profiles.push_back({{"id", *id},
+                    {"label", label.empty() ? "Profile " + std::to_string(*id) : Text::limit(label, ConfigManagerView::MAX_LABEL_LENGTH)},
+                    {"slot", slot ? Json(*slot) : Json()}});
+            }
+            return profiles;
+        }
+
+        // The overridable settings of a profile or NPC answer, each with the value in use and the
+        // stored override. Null when the answer is malformed. argKeys receives the keys a save may name.
+        Json overrideList(const Json& argBody, std::set<std::string>& argKeys) {
+            const auto& settings = member(argBody, "settings");
+            if (!settings.is_array() || settings.size() > ConfigManagerView::MAX_SETTINGS) {
+                return nullptr;
+            }
+            auto fields = Json::array();
+            for (const auto& definition : settings) {
+                const auto& override = member(definition, "override");
+                if (override.is_null()) {
+                    continue;
+                }
+                auto field = settingField(definition);
+                const auto revision = textOf(override, "revision");
+                if (field.is_null() || !member(override, "present").is_boolean() || !isRevision(revision)) {
+                    return nullptr;
+                }
+                const bool present = member(override, "present").get<bool>();
+                const auto& stored = member(override, "value");
+                const auto& effective = member(member(definition, "effective"), "value");
+                // A stored override that is not a simple valid value is left for the web settings.
+                if (present && (!isScalar(stored) || member(override, "valid") != true)) {
+                    field["control"] = "readonly";
+                }
+                const bool passed = field["withheld"] == false;
+                field["present"] = present;
+                field["value"] = passed && present && isScalar(stored) ? stored : Json();
+                field["revision"] = revision;
+                field["effective"] = passed && isScalar(effective) ? effective : Json();
+                field["source"] = Text::limit(textOf(member(definition, "effective"), "source"), 20);
+                if (field["control"] != "readonly") {
+                    argKeys.insert(field["key"].get<std::string>());
+                }
+                fields.push_back(std::move(field));
+            }
+            return fields;
+        }
+
+        // How a save ended, judged from its answer alone. Reads only its arguments, so it may run on
+        // the HTTP worker. A 200 counts only when argAcknowledged says it confirms this very save.
+        // The server refuses with 400, 404 or 405 and reports a changed value with 409, each with an
+        // "error" text and nothing written. Every other answer, or none, leaves the outcome unknown.
+        const char* outcomeOf(const ApiResponse& argResponse, bool argAcknowledged) {
+            if (argResponse.withdrawn) {
+                return "not_sent";
+            }
+            if (argResponse.status == 200) {
+                return argAcknowledged ? "saved" : "unknown";
+            }
+            if (!member(argResponse.body, "error").is_string()) {
+                return "unknown";
+            }
+            if (argResponse.status == 409) {
+                return "conflict";
+            }
+            return argResponse.status == 400 || argResponse.status == 404 || argResponse.status == 405 ? "refused" : "unknown";
+        }
+
+        // An NPC's goals as plain lines for reading; the structured list is edited in the web settings.
+        std::string goalsText(const Json& argGoals) {
+            if (argGoals.is_string()) {
+                return Text::limit(argGoals.get<std::string>(), ConfigManagerView::MAX_TEXT_LENGTH);
+            }
+            std::string lines;
+            for (const auto& goal : argGoals.is_array() ? argGoals : Json::array()) {
+                lines += "[" + Text::limit(textOf(goal, "status"), 20) + "] " + Text::limit(textOf(goal, "text"), 500) + "\n";
+            }
+            return Text::limit(lines, ConfigManagerView::MAX_TEXT_LENGTH);
+        }
+    }
+
+    // The kind decides which answer confirms the save: "global" and "setting" answers repeat the
+    // setting, "favorite" and "record" answers repeat the record.
+    struct ConfigManagerView::WriteIntent {
+        std::string kind;
+        std::string path;
+        Json        body;
+        // The record the answer must name, and the column that holds its ID there.
+        const char*  idColumn = "id";
+        std::int64_t id = 0;
+        // The setting, whether it is stored afterwards, and the value the answer must hold.
+        std::string key;
+        bool        present = true;
+        Json        value;
+        // Each saved column with the value the answer must hold.
+        Json        columns = Json::object();
+    };
+
+    void ConfigManagerView::init() {
+        // Without PrismaUI no command is registered and the window is never offered.
+        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        if (!prisma) {
+            spdlog::warn("config_manager_disabled reason=prisma_missing");
+            return;
+        }
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+            // Counted here, not on the game thread, so the old page is refused from this moment on.
+            const auto next = latestGeneration.fetch_add(1) + 1;
+            ViewSupport::onGameThread([next]() { onDomReady(next); });
+        });
+        if (!view || !api(prisma)->IsValid(view)) {
+            spdlog::error("config_manager_disabled reason=view_create_failed path={}", VIEW_PATH);
+            view = 0;
+            return;
+        }
+        api(prisma)->Hide(view);
+        api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
+            // The page load and the game are noted now, so a click that waits across either is
+            // refused. The text is copied: the page's string is not ours to keep.
+            const auto page = latestGeneration.load();
+            const auto epoch = LoadEpoch::ready();
+            auto json = Text::from(argJson);
+            if (json.size() > MAX_COMMAND_LENGTH) {
+                spdlog::warn("config_manager_command_ignored reason=too_long");
+                return;
+            }
+            ViewSupport::onGameThread([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
+        });
+        spdlog::info("config_manager_view_created path={}", VIEW_PATH);
+    }
+
+    void ConfigManagerView::onDomReady(std::uint64_t argGeneration) {
+        // Only the newest reported load is taken in. A window left open over a reloaded page is closed
+        // to give the keyboard back, and the new page must answer with its version before it can open.
+        if (argGeneration <= generation || argGeneration != latestGeneration.load()) {
+            return;
+        }
+        close();
+        generation = argGeneration;
+        compatible = false;
+        const auto check = "String(window.chim4ConfigVersion) + '/" + std::to_string(generation) + "'";
+        api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
+            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+                // The result may come back as plain text or as a JSON string.
+                const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
+                if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
+                    compatible = true;
+                }
+            });
+        });
+    }
+
+    void ConfigManagerView::openFromMenu() {
+        // A failed handoff stays closed; it never restores the menu or takes another window's focus.
+        if (!MasterMenuView::releaseFocus()) {
+            return;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
+            ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
+            RE::DebugNotification("CHIM Settings are unavailable.", nullptr, false);
+            return;
+        }
+        const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!current) {
+            RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
+            return;
+        }
+        session = *current;
+        ++opening;
+        ++request;
+        isOpen = true;
+        reading = "globals";
+        readingId = 0;
+        loaded = {};
+        admission.fetch_add(1);
+        sendState("loading");
+        api(prisma)->Show(view);
+        if (!api(prisma)->Focus(view, true, false)) {
+            close();
+            spdlog::warn("config_manager_open_failed reason=focus_refused");
+            return;
+        }
+        readGlobals();
+    }
+
+    void ConfigManagerView::onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch) {
+        // Commands are data from the page. Close stays possible during a load; reading and saving
+        // need the game the window was opened in and the window's own keyboard focus.
+        const auto command = Json::parse(argJson, nullptr, false);
+        if (!isOpen || argGeneration != generation || argGeneration != latestGeneration.load() || !command.is_object() ||
+            textOf(command, "opening") != std::to_string(opening)) {
+            return;
+        }
+        const auto action = textOf(command, "action");
+        if (action == "close") {
+            close();
+            return;
+        }
+        const bool current = argEpoch == session.localEpoch && LoadEpoch::matches(session) &&
+            api(prisma)->HasFocus(view) && !ViewSupport::isGameMenuBlocking();
+        if (action == "read") {
+            // No read starts while a save of this opening is in flight: its answer belongs to the
+            // record on screen, and the page keeps that record there until the answer came.
+            const auto next = LoadEpoch::parseToken(textOf(command, "request"));
+            if (pendingWrite != 0 && pendingOpening == opening) {
+                spdlog::warn("config_manager_command_ignored reason=read_during_save");
+            } else if (current && next > request) {
+                read(command, next);
+            }
+        } else if (action == "save") {
+            // Every save gets an answer, so the page never waits on one that was not sent.
+            const auto next = LoadEpoch::parseToken(textOf(command, "write"));
+            if (next <= write) {
+                return;
+            }
+            write = next;
+            if (!current) {
+                sendSaveResult(next, "not_sent");
+            } else {
+                save(command);
+            }
+        } else {
+            spdlog::warn("config_manager_command_ignored reason=unknown_action");
+        }
+    }
+
+    void ConfigManagerView::read(const nlohmann::json& argCommand, std::uint64_t argRequest) {
+        // The page is told at once, so the values of the previous read leave the screen before the
+        // new ones are asked for. A record is named by its ID only. From here on nothing of the
+        // previous read may be saved, also when this read fails, and a save still waiting is withdrawn.
+        request = argRequest;
+        loaded = {};
+        admission.fetch_add(1);
+        reading = textOf(argCommand, "what");
+        const auto id = recordId(member(argCommand, "id"));
+        readingId = id.value_or(0);
+        sendState("loading");
+        if (reading == "globals") {
+            readGlobals();
+        } else if (reading == "profiles") {
+            readProfiles();
+        } else if (reading == "profile" && id) {
+            readProfile(*id);
+        } else if (reading == "npcs") {
+            readNpcs(argCommand);
+        } else if (reading == "npc" && id) {
+            readNpc(*id);
+        } else {
+            sendState("error");
+        }
+    }
+
+    void ConfigManagerView::fetch(const std::string& argPath, BodyHandler argOnBody) {
+        // The answer keeps the opening, read, page and game it was asked for. It is dropped when any
+        // of them moved on, and nothing but a 200 JSON object is handed on. No page call or engine
+        // read happens on the HTTP worker.
+        const auto origin = session;
+        const auto originOpening = opening;
+        const auto originRequest = request;
+        const auto originPage = generation;
+        const bool queued = ApiClient::get().get(argPath,
+            [origin, originOpening, originRequest, originPage, onBody = std::move(argOnBody)](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, onBody]() {
+                    if (!isOpen || opening != originOpening || request != originRequest || generation != originPage ||
+                        latestGeneration.load() != originPage || !LoadEpoch::matches(origin)) {
+                        return;
+                    }
+                    if (response.status != 200 || !response.body.is_object()) {
+                        sendState("error");
+                        return;
+                    }
+                    onBody(response.body);
+                });
+            }, origin.localEpoch);
+        if (!queued) {
+            sendState("error");
+        }
+    }
+
+    void ConfigManagerView::readGlobals() {
+        // Two reads: the descriptions of the settings (limits and choices), then their values. A
+        // setting is shown only when both name it; its value is passed on only when it is simple.
+        fetch(std::string(EDIT_PATH) + "config/_schema", [](const Json& argSchema) {
+            const auto& definitions = member(argSchema, "settings");
+            if (!definitions.is_array() || definitions.size() > MAX_SETTINGS) {
+                sendState("error");
+                return;
+            }
+            std::map<std::string, Json> fields;
+            for (const auto& definition : definitions) {
+                auto field = settingField(definition);
+                if (field.is_null()) {
+                    sendState("error");
+                    return;
+                }
+                const auto key = field["key"].get<std::string>();
+                fields.emplace(key, std::move(field));
+            }
+            fetch(std::string(EDIT_PATH) + "config", [fields = std::move(fields)](const Json& argList) {
+                const auto& items = member(argList, "items");
+                if (!items.is_array() || items.size() > MAX_SETTINGS) {
+                    sendState("error");
+                    return;
+                }
+                Loaded next;
+                next.request = request;
+                next.owner = "globals";
+                auto settings = Json::array();
+                for (const auto& item : items) {
+                    const auto found = fields.find(textOf(item, "key"));
+                    if (found == fields.end()) {
+                        continue;
+                    }
+                    auto field = found->second;
+                    const auto& value = member(item, "value");
+                    const auto& fallback = member(item, "default");
+                    const bool passed = isScalar(value) && field["withheld"] == false;
+                    if (!isScalar(value)) {
+                        field["control"] = "readonly";
+                    }
+                    field["value"] = passed ? value : Json();
+                    field["default"] = isScalar(fallback) && field["withheld"] == false ? fallback : Json();
+                    // "global" means a stored value; otherwise the default applies and nothing is stored.
+                    field["present"] = textOf(item, "source") == "global";
+                    if (field["control"] != "readonly") {
+                        next.globalKeys.insert(found->first);
+                    }
+                    settings.push_back(std::move(field));
+                }
+                loaded = std::move(next);
+                reconcile(loaded.owner);
+                sendState("ready", {{"settings", std::move(settings)}});
+            });
+        });
+    }
+
+    void ConfigManagerView::readProfiles() {
+        // The sidebar needs only names and slots; the prompt and connectors come with one profile.
+        fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label", [](const Json& argList) {
+            std::set<std::int64_t> ids;
+            auto profiles = profileList(argList, ids);
+            const auto total = wholeNumber(member(argList, "total"));
+            if (profiles.is_null() || !total) {
+                sendState("error");
+                return;
+            }
+            const bool complete = *total <= static_cast<std::int64_t>(profiles.size());
+            sendState("ready", {{"profiles", std::move(profiles)}, {"complete", complete}});
+        });
+    }
+
+    void ConfigManagerView::readProfile(std::int64_t argId) {
+        // Two reads: the profile itself, then its settings with the connector choices (names and
+        // models only; the server never returns keys there, and none would be passed on).
+        const auto path = std::string(EDIT_PATH) + "profile/" + std::to_string(argId);
+        fetch(path, [argId, path](const Json& argRecord) {
+            const auto item = member(argRecord, "item");
+            if (recordId(member(item, "id")) != argId) {
+                sendState("error");
+                return;
+            }
+            fetch(path + "/settings", [argId, item](const Json& argSettings) {
+                Loaded next;
+                next.request = request;
+                next.owner = "profile:" + std::to_string(argId);
+                next.id = argId;
+                auto settings = overrideList(argSettings, next.settingKeys);
+                if (settings.is_null()) {
+                    sendState("error");
+                    return;
+                }
+                auto connectors = Json::array();
+                for (const auto& [column, label] : PROFILE_CONNECTORS) {
+                    const auto found = item.find(column);
+                    const auto& choices = member(member(argSettings, "choices"), column);
+                    if (found == item.end() || !(found->is_null() || recordId(*found)) || !choices.is_array() || choices.size() > MAX_OPTIONS) {
+                        continue;
+                    }
+                    auto options = Json::array();
+                    for (const auto& choice : choices) {
+                        if (const auto id = recordId(member(choice, "id"))) {
+                            options.push_back({{"id", *id}, {"label", Text::limit(textOf(choice, "label"), MAX_LABEL_LENGTH)},
+                                {"model", Text::limit(textOf(choice, "model"), MAX_LABEL_LENGTH)}});
+                        }
+                    }
+                    connectors.push_back({{"column", column}, {"label", label}, {"value", *found}, {"options", std::move(options)}});
+                    next.columns.insert(column);
+                }
+                // Only what is shown with its whole value may be saved: a name or prompt too long to
+                // show stays out of the list, and so does a connector that was not shown.
+                const auto label = textField(item, "label", MAX_LABEL_LENGTH);
+                const auto prompt = textField(item, "prompt", MAX_TEXT_LENGTH);
+                if (label["editable"] == true) {
+                    next.columns.insert("label");
+                }
+                if (prompt["editable"] == true) {
+                    next.columns.insert("prompt");
+                }
+                const auto slot = wholeNumber(member(item, "slot"));
+                loaded = std::move(next);
+                reconcile(loaded.owner);
+                sendState("ready", {{"id", argId}, {"label", label},
+                    {"prompt", prompt}, {"slot", slot ? Json(*slot) : Json()},
+                    {"isDefault", recordId(member(argSettings, "default_profile_id")) == argId},
+                    {"connectors", std::move(connectors)}, {"settings", std::move(settings)}});
+            });
+        });
+    }
+
+    void ConfigManagerView::readNpcs(const nlohmann::json& argCommand) {
+        // Two reads: the profile names for the cards and the filter, then one page of NPCs in the
+        // server's card order. Search text and filter are bounded here and encoded into the query.
+        const auto offset = wholeNumber(member(argCommand, "offset")).value_or(0);
+        const auto search = textOf(argCommand, "search");
+        const auto profile = recordId(member(argCommand, "profile"));
+        if (offset < 0 || offset > 1000000 || search.size() > MAX_SEARCH_LENGTH) {
+            sendState("error");
+            return;
+        }
+        auto path = std::string(EDIT_PATH) + "npc?npc_order=cards&limit=" + std::to_string(NPC_PAGE_SIZE) + "&offset=" + std::to_string(offset);
+        if (!search.empty()) {
+            path += "&q=" + encodeQuery(search);
+        }
+        if (profile) {
+            path += "&filter%5Bprofile_id%5D=" + std::to_string(*profile);
+        }
+        fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label", [path, offset](const Json& argProfiles) {
+            std::set<std::int64_t> ids;
+            auto profiles = profileList(argProfiles, ids);
+            if (profiles.is_null()) {
+                sendState("error");
+                return;
+            }
+            fetch(path, [profiles = std::move(profiles), offset](const Json& argList) {
+                const auto& items = member(argList, "items");
+                const auto total = wholeNumber(member(argList, "total"));
+                if (!items.is_array() || items.size() > NPC_PAGE_SIZE || !total || *total < 0) {
+                    sendState("error");
+                    return;
+                }
+                auto npcs = Json::array();
+                for (const auto& item : items) {
+                    const auto id = recordId(member(item, "character_id"));
+                    if (!id) {
+                        sendState("error");
+                        return;
+                    }
+                    const auto profileId = recordId(member(item, "profile_id"));
+                    npcs.push_back({{"id", *id}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
+                        {"occupation", Text::limit(textOf(item, "occupation"), 80)},
+                        {"favorite", member(item, "npc_favorite") == 1}, {"locked", member(item, "lock_profile") == 1},
+                        {"profileId", profileId ? Json(*profileId) : Json()}});
+                }
+                sendState("ready", {{"npcs", std::move(npcs)}, {"profiles", profiles}, {"total", *total},
+                    {"offset", offset}, {"pageSize", NPC_PAGE_SIZE}});
+            });
+        });
+    }
+
+    void ConfigManagerView::readNpc(std::int64_t argId) {
+        // Three reads: the profiles the NPC may be given, the NPC itself, then its settings. Only the
+        // listed text columns are passed on; metadata, extension data and history never reach the page.
+        const auto path = std::string(EDIT_PATH) + "npc/" + std::to_string(argId);
+        fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label", [argId, path](const Json& argProfiles) {
+            std::set<std::int64_t> ids;
+            auto profiles = profileList(argProfiles, ids);
+            if (profiles.is_null()) {
+                sendState("error");
+                return;
+            }
+            fetch(path, [argId, path, profiles = std::move(profiles), ids = std::move(ids)](const Json& argRecord) {
+                const auto item = member(argRecord, "item");
+                if (recordId(member(item, "character_id")) != argId) {
+                    sendState("error");
+                    return;
+                }
+                fetch(path + "/settings", [argId, item, profiles, ids](const Json& argSettings) {
+                    Loaded next;
+                    next.request = request;
+                    next.owner = "npc:" + std::to_string(argId);
+                    next.id = argId;
+                    next.profileIds = ids;
+                    auto settings = overrideList(argSettings, next.settingKeys);
+                    if (settings.is_null()) {
+                        sendState("error");
+                        return;
+                    }
+                    // Only a column shown with its whole value may be saved.
+                    auto texts = Json::object();
+                    for (const auto* column : NPC_TEXT_COLUMNS) {
+                        texts[column] = textField(item, column, MAX_TEXT_LENGTH);
+                        if (texts[column]["editable"] == true) {
+                            next.columns.insert(column);
+                        }
+                    }
+                    auto shown = Json::object();
+                    for (const auto* column : NPC_SHOWN_COLUMNS) {
+                        shown[column] = Text::limit(textOf(item, column), MAX_LABEL_LENGTH);
+                    }
+                    shown["goals"] = goalsText(member(item, "goals"));
+                    const auto profileId = recordId(member(item, "profile_id"));
+                    const auto& favorite = member(item, "npc_favorite");
+                    const auto& locked = member(item, "lock_profile");
+                    // The profile is editable while it is empty or an ID; the two switches only while
+                    // the stored flag is exactly 0 or 1.
+                    const bool profileEditable = member(item, "profile_id").is_null() || profileId.has_value();
+                    const bool favoriteEditable = favorite == 0 || favorite == 1;
+                    const bool lockedEditable = locked == 0 || locked == 1;
+                    if (profileEditable) {
+                        next.columns.insert("profile_id");
+                    }
+                    if (favoriteEditable) {
+                        next.columns.insert("npc_favorite");
+                    }
+                    if (lockedEditable) {
+                        next.columns.insert("lock_profile");
+                    }
+                    loaded = std::move(next);
+                    reconcile(loaded.owner);
+                    sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
+                        {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
+                        {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
+                        {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},
+                        {"texts", std::move(texts)}, {"shown", std::move(shown)}, {"settings", std::move(settings)}});
+                });
+            });
+        });
+    }
+
+    void ConfigManagerView::save(const nlohmann::json& argCommand) {
+        // One save at a time, also across a close, and only of what the completed read showed as
+        // editable. Nothing is sent for a record whose last save has an unknown outcome.
+        const auto serial = write;
+        if (pendingWrite != 0) {
+            sendSaveResult(serial, "busy");
+            return;
+        }
+        if (!WRITE_AVAILABLE) {
+            sendSaveResult(serial, "unavailable");
+            return;
+        }
+        WriteIntent intent;
+        if (!buildWrite(argCommand, intent)) {
+            spdlog::warn("config_manager_save_refused reason=not_allowed");
+            sendSaveResult(serial, "invalid");
+            return;
+        }
+        if (isFenced(loaded.owner)) {
+            sendSaveResult(serial, "unreconciled");
+            return;
+        }
+        // What the answer must still find unchanged is kept with the save in flight. The answer is
+        // judged on the worker from the intent alone; the send check holds the admission number and
+        // page load of this moment.
+        const auto token = ++lastWriteToken;
+        const auto originPage = generation;
+        const auto admitted = admission.load();
+        pendingWrite = token;
+        pendingOpening = opening;
+        pendingRequest = loaded.request;
+        pendingPage = originPage;
+        pendingSerial = serial;
+        pendingSession = session;
+        pendingOwner = loaded.owner;
+        auto path = intent.path;
+        auto body = intent.body;
+        const bool queued = queueWrite(path, std::move(body),
+            [token, intent = std::move(intent)](const ApiResponse& argResponse) {
+                const auto* outcome = outcomeOf(argResponse, argResponse.status == 200 && isAcknowledged(intent, argResponse.body));
+                const int status = argResponse.status;
+                ViewSupport::onGameThread([token, outcome, status]() { finishWrite(token, outcome, status); });
+            },
+            session.localEpoch,
+            [admitted, originPage]() { return admission.load() == admitted && latestGeneration.load() == originPage; });
+        if (!queued) {
+            pendingWrite = 0;
+            sendSaveResult(serial, "not_sent");
+        }
+    }
+
+    void ConfigManagerView::finishWrite(std::uint64_t argToken, const char* argOutcome, int argStatus) {
+        // The fence is set whether or not the window is still there: an unconfirmed save stays
+        // unconfirmed after a close. The page is told only while the opening, read, page load, game
+        // and record the save was made for are all unchanged.
+        if (argToken != pendingWrite) {
+            return;
+        }
+        pendingWrite = 0;
+        if (std::string_view(argOutcome) == "unknown") {
+            fence(pendingOwner, pendingRequest);
+        }
+        const bool current = isOpen && opening == pendingOpening && request == pendingRequest && generation == pendingPage &&
+            latestGeneration.load() == pendingPage && LoadEpoch::matches(pendingSession) &&
+            loaded.request == pendingRequest && loaded.owner == pendingOwner;
+        if (!current) {
+            spdlog::info("config_manager_save_answer_unshown outcome={} status={}", argOutcome, argStatus);
+            return;
+        }
+        sendSaveResult(pendingSerial, argOutcome);
+    }
+
+    bool ConfigManagerView::buildWrite(const nlohmann::json& argCommand, WriteIntent& argIntent) {
+        // The page chooses among six fixed kinds of save and names the read its values came from. That
+        // read must be the completed one, so a control of an earlier record changes nothing. The path
+        // is built here from the record or key that read showed, and the body holds only checked values.
+        const auto kind = textOf(argCommand, "kind");
+        const auto key = textOf(argCommand, "key");
+        const auto id = recordId(member(argCommand, "id"));
+        const auto& value = member(argCommand, "value");
+        const auto& expected = member(argCommand, "expected");
+        if (loaded.request == 0 || loaded.request != request || textOf(argCommand, "request") != std::to_string(loaded.request)) {
+            return false;
+        }
+        if (kind == "global") {
+            const auto& stored = member(expected, "value");
+            if (loaded.owner != "globals" || !loaded.globalKeys.contains(key) || !isScalar(value) ||
+                !member(expected, "present").is_boolean() || !(stored.is_null() || isScalar(stored))) {
+                return false;
+            }
+            argIntent.kind = "global";
+            argIntent.key = key;
+            argIntent.value = value;
+            argIntent.path = std::string(EDIT_PATH) + "config/" + key;
+            argIntent.body = {{"present", true}, {"value", value}, {"expected", {{"present", member(expected, "present")}, {"value", stored}}}};
+            return true;
+        }
+        const bool isProfile = kind == "profile" || kind == "profileSetting";
+        if (!id || *id != loaded.id || loaded.owner != (isProfile ? "profile:" : "npc:") + std::to_string(*id)) {
+            return false;
+        }
+        const auto recordPath = std::string(EDIT_PATH) + (isProfile ? "profile/" : "npc/") + std::to_string(*id);
+        argIntent.id = *id;
+        argIntent.idColumn = isProfile ? "id" : "character_id";
+        if (kind == "profileSetting" || kind == "npcSetting") {
+            const auto& present = member(argCommand, "present");
+            if (!loaded.settingKeys.contains(key) || !present.is_boolean() || !expected.is_string() ||
+                !isRevision(expected.get_ref<const std::string&>()) || (present.get<bool>() && !isScalar(value))) {
+                return false;
+            }
+            argIntent.kind = "setting";
+            argIntent.key = key;
+            argIntent.present = present.get<bool>();
+            argIntent.value = argIntent.present ? value : Json();
+            argIntent.path = recordPath + "/settings/" + key;
+            argIntent.body = {{"present", present}, {"expected", expected}};
+            if (argIntent.present) {
+                argIntent.body["value"] = value;
+            }
+            return true;
+        }
+        if (kind == "npcFavorite") {
+            const auto& favorite = member(argCommand, "favorite");
+            if (!loaded.columns.contains("npc_favorite") || !favorite.is_boolean() || !expected.is_boolean()) {
+                return false;
+            }
+            argIntent.kind = "favorite";
+            argIntent.value = favorite.get<bool>() ? 1 : 0;
+            argIntent.path = recordPath + "/favorite";
+            argIntent.body = {{"favorite", favorite}, {"expected", expected}};
+            return true;
+        }
+        const auto& columns = member(argCommand, "columns");
+        if ((kind != "profile" && kind != "npc") || !columns.is_object() || columns.empty() || columns.size() > 16) {
+            return false;
+        }
+        // Only the changed columns are sent, each one shown as editable by the completed read and
+        // checked by name and type. Metadata is never among them, so a save here cannot replace
+        // settings or plugin data stored beside the record. The server does not compare the previous
+        // value of these columns, except for the chat model slots: the last save wins.
+        argIntent.kind = "record";
+        argIntent.body = Json::object();
+        for (const auto& [column, change] : columns.items()) {
+            if (!loaded.columns.contains(column) || column == "npc_favorite") {
+                return false;
+            }
+            const bool isText = change.is_string() && change.get_ref<const std::string&>().size() <= MAX_TEXT_LENGTH;
+            Json stored = change;
+            bool allowed = false;
+            if (isProfile && column == "label") {
+                allowed = isText && !change.get_ref<const std::string&>().empty() && change.get_ref<const std::string&>().size() <= MAX_LABEL_LENGTH;
+            } else if (isProfile && column == "prompt") {
+                allowed = isText;
+            } else if (isProfile) {
+                std::size_t index = 0;
+                while (index < PROFILE_CONNECTORS.size() && column != PROFILE_CONNECTORS[index].first) {
+                    ++index;
+                }
+                allowed = index < PROFILE_CONNECTORS.size() && (change.is_null() || recordId(change));
+                if (allowed && index < LLM_SLOT_COUNT) {
+                    // The server compares the slot's previous value before it changes a chat model.
+                    const auto previous = expected.is_object() ? expected.find(column) : expected.end();
+                    allowed = expected.is_object() && previous != expected.end() && (previous->is_null() || recordId(*previous));
+                    if (allowed) {
+                        argIntent.body["expected_" + column] = *previous;
+                    }
+                }
+            } else if (column == "profile_id") {
+                const auto profile = recordId(change);
+                allowed = change.is_null() || (profile && loaded.profileIds.contains(*profile));
+            } else if (column == "lock_profile") {
+                allowed = change.is_boolean();
+                stored = allowed && change.get<bool>() ? 1 : 0;
+            } else {
+                for (const auto* text : NPC_TEXT_COLUMNS) {
+                    allowed = allowed || (isText && column == text);
+                }
+            }
+            if (!allowed) {
+                return false;
+            }
+            argIntent.body[column] = stored;
+            argIntent.columns[column] = stored;
+        }
+        argIntent.path = recordPath;
+        return true;
+    }
+
+    bool ConfigManagerView::isAcknowledged(const WriteIntent& argIntent, const nlohmann::json& argAnswer) {
+        // Each route answers in its own shape (server: api/v1/editing/index.php). A setting answer has
+        // no owner field: the save went to the owner's own path, so the key and the stored value are
+        // what is compared. An answer that does not hold the saved values confirms nothing.
+        const auto& item = member(argAnswer, "item");
+        if (argIntent.kind == "global") {
+            return textOf(item, "key") == argIntent.key && member(item, "value") == argIntent.value && textOf(item, "source") == "global";
+        }
+        if (argIntent.kind == "setting") {
+            const auto& settings = member(argAnswer, "settings");
+            if (!settings.is_array() || settings.size() > MAX_SETTINGS) {
+                return false;
+            }
+            for (const auto& definition : settings) {
+                if (textOf(definition, "key") != argIntent.key) {
+                    continue;
+                }
+                const auto& override = member(definition, "override");
+                return member(override, "present") == Json(argIntent.present) && isRevision(textOf(override, "revision")) &&
+                    (!argIntent.present || (member(override, "valid") == true && member(override, "value") == argIntent.value));
+            }
+            return false;
+        }
+        if (recordId(member(item, argIntent.idColumn)) != argIntent.id) {
+            return false;
+        }
+        if (argIntent.kind == "favorite") {
+            return member(item, "npc_favorite") == argIntent.value && member(argAnswer, "changed").is_boolean();
+        }
+        for (const auto& [column, saved] : argIntent.columns.items()) {
+            if (!item.contains(column)) {
+                return false;
+            }
+            // An emptied text may come back as no value; the read shows both as empty.
+            const auto& stored = member(item, column.c_str());
+            if (stored != saved && !(saved == Json("") && stored.is_null())) {
+                return false;
+            }
+        }
+        return !argIntent.columns.empty();
+    }
+
+    bool ConfigManagerView::queueWrite(const std::string& argPath, nlohmann::json argBody, ApiClient::Callback argCallback,
+        std::uint64_t argEpoch, std::function<bool()> argCanSend) {
+        // Every save route used here is PATCH, and ApiClient queues GET and POST only. Nothing is sent
+        // and nothing else is tried instead: the page never contacts the server itself. When ApiClient
+        // gains a queued PATCH, this method passes all five arguments to it, argCanSend included, and
+        // only then WRITE_AVAILABLE becomes true. Without the send check a save still waiting in the
+        // queue would be sent after the window closed or showed another record.
+        static_cast<void>(argPath);
+        static_cast<void>(argBody);
+        static_cast<void>(argCallback);
+        static_cast<void>(argEpoch);
+        static_cast<void>(argCanSend);
+        return false;
+    }
+
+    void ConfigManagerView::fence(const std::string& argOwner, std::uint64_t argRequest) {
+        // Bounded: when the list is full, everything is fenced instead of forgetting one.
+        if (!fences.contains(argOwner) && fences.size() >= MAX_FENCES) {
+            fenceOverflow = true;
+            spdlog::error("config_manager_fence_overflow");
+            return;
+        }
+        fences[argOwner] = argRequest;
+        spdlog::warn("config_manager_save_unconfirmed owner={}", argOwner);
+    }
+
+    bool ConfigManagerView::isFenced(const std::string& argOwner) {
+        return fenceOverflow || fences.contains(argOwner);
+    }
+
+    void ConfigManagerView::reconcile(const std::string& argOwner) {
+        // Requests are sent one at a time in order, so a read that started after the fenced save was
+        // queued was sent after that save was answered or given up. An earlier read proves nothing.
+        const auto found = fences.find(argOwner);
+        if (found != fences.end() && request > found->second && pendingWrite == 0) {
+            fences.erase(found);
+        }
+    }
+
+    std::string ConfigManagerView::readingOwner() {
+        if (reading == "globals") {
+            return "globals";
+        }
+        return (reading == "profile" || reading == "npc") && readingId > 0 ? reading + ":" + std::to_string(readingId) : std::string();
+    }
+
+    void ConfigManagerView::sendState(const char* argStatus, const nlohmann::json& argData) {
+        // Receipts travel as text, because JavaScript numbers lose precision above 2^53.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        // "write" lets a reloaded page continue the save numbers. "fenced" is true while the record
+        // this read is of has a save of unknown outcome that no later read has cleared.
+        const auto owner = readingOwner();
+        const auto state = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(request)},
+            {"write", std::to_string(write)}, {"status", argStatus},
+            {"what", reading}, {"id", readingId}, {"canSave", WRITE_AVAILABLE},
+            {"fenced", !owner.empty() && isFenced(owner)}, {"data", argData}}
+                               .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
+    }
+
+    void ConfigManagerView::sendSaveResult(std::uint64_t argWrite, const char* argOutcome) {
+        // The page matches the answer to the save it sent by the opening and the save's number.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto result = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(argWrite)}, {"outcome", argOutcome}}.dump();
+        api(prisma)->InteropCall(view, SAVE_RESULT_FUNCTION, result.c_str());
+    }
+
+    void ConfigManagerView::close() {
+        // The page's receipts are retired before it is hidden, so a late answer cannot fill it again.
+        // A save still waiting in the queue is withdrawn by the new admission number. One already
+        // sent cannot be recalled: it stays the save in flight, and finishWrite() fences its record
+        // unless the answer confirms or refuses it.
+        if (pendingWrite != 0) {
+            spdlog::warn("config_manager_closed_during_save");
+        }
+        sendState("closed");
+        ++opening;
+        ++request;
+        admission.fetch_add(1);
+        if (prisma && view) {
+            api(prisma)->Unfocus(view);
+            api(prisma)->Hide(view);
+        }
+        isOpen = false;
+        session = {};
+        reading.clear();
+        readingId = 0;
+        loaded = {};
+    }
+
+    void ConfigManagerView::onGameEnding() {
+        // Called through the existing save invalidation on the game thread.
+        close();
+    }
+}

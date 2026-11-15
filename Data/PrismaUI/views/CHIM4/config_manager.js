@@ -1,0 +1,1291 @@
+/*
+ * CHIM Settings behaviour. The page never contacts the server: the plugin reads what is shown, field
+ * by field, and is the only one that can save. Edits stay on the page until Save is pressed, and an
+ * edit is only taken as saved when the plugin reports that the server stored it.
+ *
+ * Web -> native: window.chim4ConfigCommand(json), registered by the plugin, with
+ *   {"action": "close", "opening"}
+ *   {"action": "read", "opening", "request", "what": "globals" | "profiles" | "profile" | "npcs" | "npc",
+ *    "id", "offset", "search", "profile"}       id for one profile or NPC; the last three for "npcs"
+ *   {"action": "save", "opening", "write", "request", "kind", ...}   one change, with the read that
+ *     showed the values it replaces; kind is
+ *     "global"          {"key", "value", "expected": {"present", "value"}}
+ *     "profile"         {"id", "columns": {...}, "expected": {slot column: previous value}}
+ *     "npc"             {"id", "columns": {...}}        only the changed columns, never metadata
+ *     "profileSetting"  {"id", "key", "present", "value", "expected": revision}
+ *     "npcSetting"      the same for an NPC
+ *     "npcFavorite"     {"id", "favorite", "expected"}
+ * Native -> web:
+ *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "canSave",
+ *     "fenced", "data"}
+ *     status is "loading", "ready", "error" or "closed"; data of "ready" is what the read named by
+ *     "what" returned. canSave is false while the plugin cannot save. fenced is true while an earlier
+ *     save of the record being read has an unknown outcome; only a read that ends well clears it.
+ *   window.chim4ConfigSaveResult(json) {"opening", "write", "outcome"}
+ *     outcome is "saved", "conflict", "refused", "not_sent", "unknown", "unreconciled", "unavailable",
+ *     "busy" or "invalid".
+ * A state of an earlier opening or read, and a result of another save, are ignored.
+ *
+ * What a save is checked against: a global setting, an override, the favorite switch and a profile's
+ * chat model slots carry the value the edit was made over, and the server refuses the save when that
+ * value changed. The other columns of a profile or NPC have no such check on the server: the last
+ * save wins. The page only notices a change it sees in a later read.
+ */
+(function () {
+    'use strict';
+
+    // Checked by the plugin before it opens the window: a page of another version is never focused.
+    window.chim4ConfigVersion = 1;
+
+    // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
+    var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
+    var PAGES = ['globals', 'profiles', 'npcs', 'mcm'];
+    var MAX_TEXT_BYTES = 8000;
+    var WEB_NOTE = 'Edit it in the CHIM web settings.';
+    var READ_ONLY_NOTE = 'Read only: this plugin version cannot save settings.';
+    // What is said for each way a save can end without being stored for certain.
+    var OUTCOME_TEXT = {
+        conflict: 'It changed on the server meanwhile. Press Reload, check the value and save again.',
+        refused: 'The server refused this value.',
+        not_sent: 'The request was not sent. Press Save to try again.',
+        unknown: 'The server did not confirm the save; it may or may not be stored. Press Reload to see the stored value.',
+        unreconciled: 'An earlier save was not confirmed. Press Reload to see the stored value first.',
+        unavailable: 'This plugin version cannot save settings.',
+        busy: 'Another save was still running. Press Save to try again.',
+        invalid: 'The plugin did not accept this change. Press Reload and try again.'
+    };
+
+    // Receipts of the plugin; '' before the first opening.
+    var opening = '';
+    var request = '';
+    var write = '';
+    var active = false;
+    var retired = false;
+    var canSave = false;
+    // The last state of the newest read, and the last "ready" data of each kind of read.
+    var view = {status: 'loading', what: 'globals', id: 0};
+    var store = {};
+    // Unsaved edits, client-side problems, server refusals and "reload first" marks, by scope
+    // ("globals", "profile:3", "npc:12") and then by field. bases holds, for each edit, the stored
+    // value it was made over; moved marks an edit whose stored value changed in a later read.
+    var drafts = {};
+    var bases = {};
+    var moved = {};
+    var invalid = {};
+    var failed = {};
+    var blocked = {};
+    // The wrappers of the fields drawn for each scope, to mark them without drawing again.
+    var wrappers = {};
+    // Saves of one Save press that still wait, the one in flight, and the tally for the note.
+    var queue = [];
+    var saving = null;
+    var tally = null;
+    var page = 'globals';
+    var globalGroup = '';
+    var selectedProfile = 0;
+    var editorNpc = 0;
+    var editorTab = 'general';
+    var editorSaved = false;
+    var npcQuery = {offset: 0, search: '', profile: 0};
+    var closeArmed = false;
+    var searchTimer = 0;
+
+    // Finds one element of the page by its ID.
+    function byId(id) { return document.getElementById(id); }
+
+    // Creates an element with a class and plain text; data is never written as markup.
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text !== undefined && text !== null) { node.textContent = text; }
+        return node;
+    }
+
+    // Empties an element before it is drawn again.
+    function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
+
+    // True when left is a later receipt than right; compared as text so large numbers stay exact.
+    function isNewer(left, right) {
+        return left.length !== right.length ? left.length > right.length : left > right;
+    }
+
+    // The receipt after argNumber, as text; '1' after ''.
+    function nextNumber(argNumber) {
+        var digits = argNumber.split('');
+        var index = digits.length - 1;
+        while (index >= 0 && digits[index] === '9') { digits[index--] = '0'; }
+        if (index < 0) { digits.unshift('1'); } else { digits[index] = String(Number(digits[index]) + 1); }
+        return digits.join('');
+    }
+
+    // True when two plain values are equal, compared as JSON.
+    function same(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
+
+    // Bytes of a text in UTF-8, the unit of the plugin's length limit.
+    function byteLength(text) {
+        var bytes = 0;
+        for (var index = 0; index < text.length; index++) {
+            var code = text.charCodeAt(index);
+            bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : (code >= 0xD800 && code <= 0xDFFF) ? 2 : 3;
+        }
+        return bytes;
+    }
+
+    // "context.max_events" -> "Max events"; the full key stays in the tooltip.
+    function labelOf(key) {
+        var text = key.split('.').slice(1).join(' ').replace(/_/g, ' ') || key;
+        return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+
+    // Sends one command of this opening to the plugin. Outside the game the function is missing.
+    function sendCommand(command) {
+        if (!active || retired || typeof window.chim4ConfigCommand !== 'function') { return false; }
+        command.opening = opening;
+        try {
+            window.chim4ConfigCommand(JSON.stringify(command));
+            return true;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    // Asks the plugin for one read. The page shows "loading" at once, so the values of the previous
+    // read leave the screen and its late answer is ignored.
+    function requestRead(what, extra) {
+        // The answer of a save belongs to the record on screen, so that record stays until it came.
+        if (saving) { return; }
+        var command = extra || {};
+        command.action = 'read';
+        command.what = what;
+        command.request = nextNumber(request);
+        request = command.request;
+        view = {status: sendCommand(command) ? 'loading' : 'error', what: what, id: command.id || 0};
+        render();
+    }
+
+    // ---- Edits ---------------------------------------------------------------------------------
+
+    // The fields kept for one scope in one of the maps above, created on first use.
+    function bucket(map, scope) { return map[scope] || (map[scope] = {}); }
+
+    // The value a field shows: its unsaved edit when there is one, else the stored value.
+    function shown(scope, field, stored) {
+        var edits = drafts[scope];
+        return edits && Object.prototype.hasOwnProperty.call(edits, field) ? edits[field] : stored;
+    }
+
+    // Keeps or drops an edit: an edit equal to the stored value is no edit. result is what the
+    // control read: {ok, value} or {ok: false, message}.
+    function edit(scope, field, stored, result) {
+        delete bucket(failed, scope)[field];
+        if (!result.ok) {
+            bucket(invalid, scope)[field] = result.message;
+        } else {
+            delete bucket(invalid, scope)[field];
+            // A new edit, and an edit made again after its stored value changed, is made over the
+            // value stored now. An edit that is only continued keeps the value it started from.
+            var edits = bucket(drafts, scope);
+            var isFresh = !Object.prototype.hasOwnProperty.call(edits, field) || !!bucket(moved, scope)[field];
+            delete bucket(moved, scope)[field];
+            if (same(result.value, stored)) {
+                delete edits[field];
+                delete bucket(bases, scope)[field];
+            } else {
+                edits[field] = result.value;
+                if (isFresh) { bucket(bases, scope)[field] = storedOf(scope, field); }
+            }
+        }
+        closeArmed = false;
+        mark(scope);
+    }
+
+    // What the server holds for one field, as far as the last read of its record told: the value, and
+    // for a setting also whether it is stored and its revision. undefined when the read did not show it.
+    function storedOf(scope, field) {
+        var parts = scope.split(':');
+        if (scope === 'globals') {
+            var setting = store.globals ? findSetting(store.globals.settings, field) : null;
+            return setting ? {present: setting.present, value: setting.value} : undefined;
+        }
+        var record = store[parts[0]];
+        if (!record || record.id !== Number(parts[1])) { return undefined; }
+        if (field === 'fav') { return record.favorite; }
+        if (field.indexOf('s:') === 0) {
+            var override = findSetting(record.settings, field.slice(2));
+            return override ? {present: override.present, value: override.present ? override.value : null, revision: override.revision} : undefined;
+        }
+        var column = field.slice(2);
+        if (parts[0] === 'profile') {
+            if (column === 'label' || column === 'prompt') { return record[column].value; }
+            var connector = connectorOf(column);
+            return connector ? connector.value : undefined;
+        }
+        if (column === 'profile_id') { return record.profileId; }
+        if (column === 'lock_profile') { return record.locked; }
+        return record.texts[column] ? record.texts[column].value : undefined;
+    }
+
+    // After a read: compares each kept edit of the scope with what is stored now. An edit whose
+    // stored value is unchanged stays as it is. One that now equals the stored value is no edit any
+    // more. Any other is kept on screen but cannot be saved until it is changed again, so a value
+    // nobody looked at is never written over.
+    function review(scope) {
+        var edits = drafts[scope] || {};
+        Object.keys(edits).forEach(function (field) {
+            var now = storedOf(scope, field);
+            var base = bucket(bases, scope)[field];
+            var plain = now && typeof now === 'object' ? (now.present ? now.value : null) : now;
+            var wanted = edits[field] && typeof edits[field] === 'object' ? (edits[field].present ? edits[field].value : null) : edits[field];
+            var isSetting = field.indexOf('s:') === 0;
+            if (now !== undefined && (scope !== 'globals' || now.present) && same(wanted, plain)
+                && (!isSetting || edits[field].present === now.present)) {
+                delete edits[field];
+                delete bucket(bases, scope)[field];
+                delete bucket(moved, scope)[field];
+            } else if (now === undefined) {
+                bucket(moved, scope)[field] = 'This value can no longer be edited here. Your edit is kept but cannot be saved.';
+            } else if (!same(now, base)) {
+                var text = scope === 'globals' ? now.value : plain;
+                bucket(moved, scope)[field] = 'The stored value changed' +
+                    (text === null || text === undefined || text === '' ? '' : ' to "' + String(text).slice(0, 60) + '"') +
+                    '. Your edit is kept but not saved: change this field again to save over the new value.';
+            } else {
+                delete bucket(moved, scope)[field];
+            }
+        });
+    }
+
+    // How many fields of a scope a map holds.
+    function count(map, scope) { return map[scope] ? Object.keys(map[scope]).length : 0; }
+
+    // True while any scope has an unsaved edit.
+    function hasEdits() {
+        return Object.keys(drafts).some(function (scope) { return count(drafts, scope) > 0; });
+    }
+
+    // Registers the wrapper of a field so mark() can show its state.
+    function track(scope, field, wrapper) {
+        bucket(wrappers, scope)[field] = wrapper;
+        return wrapper;
+    }
+
+    // Shows which fields are edited or were refused, and whether Save can be pressed, for one scope.
+    function mark(scope) {
+        var fields = wrappers[scope] || {};
+        Object.keys(fields).forEach(function (field) {
+            var wrapper = fields[field];
+            var problem = (invalid[scope] || {})[field] || (moved[scope] || {})[field] || (failed[scope] || {})[field] || '';
+            wrapper.classList.toggle('is-dirty', !problem && Object.prototype.hasOwnProperty.call(drafts[scope] || {}, field));
+            wrapper.classList.toggle('has-error', !!problem);
+            var note = wrapper.querySelector('.field-problem');
+            if (problem && !note) {
+                note = el('small', 'field-note error field-problem');
+                wrapper.appendChild(note);
+            }
+            if (note) {
+                note.textContent = problem;
+                note.hidden = !problem;
+            }
+        });
+        var button = saveButton(scope);
+        if (button) {
+            button.disabled = !canSave || view.status !== 'ready' || !!saving || !!blocked[scope] ||
+                count(drafts, scope) === 0 || count(invalid, scope) > 0 || count(moved, scope) > 0;
+        }
+    }
+
+    // The Save button that belongs to a scope.
+    function saveButton(scope) {
+        return byId(scope === 'globals' ? 'globals-save' : scope.indexOf('profile:') === 0 ? 'profile-save' : 'save-button');
+    }
+
+    // The line beside a Save button: what the last save did, or why saving is not possible.
+    function note(scope, text, kind) {
+        var node = byId(scope === 'globals' ? 'globals-save-note' : scope.indexOf('profile:') === 0 ? 'profile-save-note' : 'save-status');
+        node.textContent = text;
+        node.className = (node.id === 'save-status' ? '' : 'save-note ') + (kind || '');
+    }
+
+    // ---- Controls ------------------------------------------------------------------------------
+
+    // Builds the control of one value: a checkbox, number, list, line or text box, as the server
+    // describes the setting. read() checks what was typed before it can become an edit.
+    function makeControl(spec, onChange) {
+        var kind = spec.control;
+        var isNumber = kind === 'int' || kind === 'float';
+        var node = el(kind === 'select' ? 'select' : kind === 'multiline' ? 'textarea' : 'input');
+        if (kind === 'bool') {
+            node.type = 'checkbox';
+        } else if (kind === 'select') {
+            spec.options.forEach(function (option) {
+                var item = el('option', '', option.label || String(option.value));
+                item.value = JSON.stringify(option.value);
+                node.appendChild(item);
+            });
+        } else if (kind === 'multiline') {
+            node.rows = spec.rows || 4;
+        } else {
+            node.type = isNumber ? 'number' : 'text';
+            if (isNumber) {
+                if (typeof spec.min === 'number') { node.min = spec.min; }
+                if (typeof spec.max === 'number') { node.max = spec.max; }
+                node.step = kind === 'int' ? '1' : 'any';
+            }
+            node.readOnly = kind === 'readonly';
+        }
+        if (typeof spec.maxLength === 'number' && (kind === 'text' || kind === 'multiline')) { node.maxLength = spec.maxLength; }
+        var control = {node: node};
+        control.set = function (value) {
+            if (kind === 'bool') {
+                node.checked = value === true;
+            } else if (kind === 'select') {
+                var wanted = JSON.stringify(value);
+                var found = Array.prototype.some.call(node.options, function (item) { return item.value === wanted; });
+                if (!found) {
+                    // A stored value outside the list is shown as it is, never silently replaced.
+                    var extra = el('option', '', value === null || value === undefined ? 'Not set' : String(value) + ' (stored)');
+                    extra.value = value === null || value === undefined ? '' : wanted;
+                    node.insertBefore(extra, node.firstChild);
+                }
+                node.value = found || (value !== null && value !== undefined) ? wanted : '';
+            } else if (kind === 'readonly') {
+                node.value = value === null || value === undefined ? '' : String(value);
+                node.placeholder = WEB_NOTE;
+            } else {
+                node.value = value === null || value === undefined ? '' : String(value);
+            }
+        };
+        control.read = function () {
+            if (kind === 'bool') { return {ok: true, value: node.checked}; }
+            if (kind === 'select') {
+                return node.value === '' ? {ok: false, message: 'Choose a value.'} : {ok: true, value: JSON.parse(node.value)};
+            }
+            if (isNumber) {
+                var text = node.value.trim();
+                var number = Number(text);
+                if (text === '' || !isFinite(number) || (kind === 'int' && Math.floor(number) !== number)) {
+                    return {ok: false, message: kind === 'int' ? 'Enter a whole number.' : 'Enter a number.'};
+                }
+                if ((typeof spec.min === 'number' && number < spec.min) || (typeof spec.max === 'number' && number > spec.max)) {
+                    return {ok: false, message: 'Use a value from ' + spec.min + ' to ' + spec.max + '.'};
+                }
+                return {ok: true, value: number};
+            }
+            if (byteLength(node.value) > (spec.maxBytes || MAX_TEXT_BYTES)) {
+                return {ok: false, message: 'This text is too long to save here.'};
+            }
+            return spec.required && node.value.trim() === '' ? {ok: false, message: 'This cannot be empty.'} : {ok: true, value: node.value};
+        };
+        if (kind !== 'readonly') {
+            node.addEventListener(kind === 'bool' || kind === 'select' ? 'change' : 'input', function () { onChange(control.read()); });
+        }
+        return control;
+    }
+
+    // One labelled value in a form: label, control, optional help line. The wrapper is tracked so an
+    // edit, a refusal or a typing problem shows on it. spec.note explains a control that is disabled.
+    function fieldRow(scope, field, spec, stored, enabled) {
+        var isCheck = spec.control === 'bool';
+        var wrapper = el('label', spec.className || (isCheck ? 'toggle-field' : 'field'));
+        var control = makeControl(spec, function (result) { edit(scope, field, stored, result); });
+        var caption = el('span', '', spec.label);
+        if (spec.title) { caption.title = spec.title; }
+        control.node.setAttribute('data-fid', scope + '|' + field);
+        control.set(shown(scope, field, stored));
+        control.node.disabled = !enabled && spec.control !== 'readonly';
+        if (isCheck) {
+            wrapper.appendChild(control.node);
+            wrapper.appendChild(caption);
+        } else {
+            wrapper.appendChild(caption);
+            wrapper.appendChild(control.node);
+        }
+        var help = spec.note || spec.description;
+        if (help) {
+            var box = isCheck ? el('div', 'field') : wrapper;
+            if (isCheck) {
+                box.appendChild(wrapper);
+                box.appendChild(el('small', '', help));
+                track(scope, field, box);
+                return box;
+            }
+            box.appendChild(el('small', '', help));
+        }
+        return track(scope, field, wrapper);
+    }
+
+    // The spec of a setting for fieldRow: its label, help and why it may be shown only.
+    function settingSpec(setting, extraNote) {
+        var spec = {control: setting.control, label: labelOf(setting.key), title: setting.key, description: setting.description,
+            min: setting.min, max: setting.max, maxLength: setting.maxLength, options: setting.options || []};
+        if (setting.control === 'readonly') {
+            spec.note = (setting.description ? setting.description + ' ' : '') + (setting.withheld ? 'Not shown in the game. ' : '') + WEB_NOTE;
+        }
+        if (extraNote) { spec.note = (spec.note || spec.description || '') + ' ' + extraNote; }
+        return spec;
+    }
+
+    // Values of a scope can be edited while saving is possible and no save or reload is pending.
+    function editable(scope) { return canSave && !blocked[scope] && !saving; }
+
+    // An override of a profile or NPC: a switch that says whether it overrides, and the value. With
+    // the switch off the value in use is shown and the stored override is removed on Save.
+    function overrideRow(scope, setting) {
+        var field = 's:' + setting.key;
+        var stored = {present: setting.present, value: setting.present ? setting.value : null};
+        var current = shown(scope, field, stored);
+        var canEdit = editable(scope) && setting.control !== 'readonly' && typeof setting.revision === 'string';
+        var row = el('div', 'override-field' + (current.present ? '' : ' disabled'));
+        var enable = el('label', 'override-enable');
+        var toggle = el('input');
+        toggle.type = 'checkbox';
+        toggle.checked = current.present;
+        toggle.disabled = !canEdit;
+        toggle.setAttribute('data-fid', scope + '|' + field + '|on');
+        enable.appendChild(toggle);
+        var caption = el('span', '', labelOf(setting.key));
+        caption.title = setting.key;
+        enable.appendChild(caption);
+        row.appendChild(enable);
+        var spec = settingSpec(setting, 'In use: ' + (setting.effective === null ? 'not set' : String(setting.effective)) +
+            (setting.source ? ' (' + setting.source + ')' : '') + '.');
+        spec.label = 'Value';
+        spec.className = spec.control === 'bool' ? 'toggle-field' : 'field';
+        var control = makeControl(spec, function (result) {
+            edit(scope, field, stored, result.ok ? {ok: true, value: {present: true, value: result.value}} : result);
+        });
+        control.node.setAttribute('data-fid', scope + '|' + field);
+        control.node.setAttribute('aria-label', labelOf(setting.key) + ' value');
+        control.set(current.present ? current.value : setting.effective);
+        control.node.disabled = !canEdit || !current.present;
+        var box = el('div', 'field');
+        box.appendChild(control.node);
+        box.appendChild(el('small', '', spec.note || spec.description || ''));
+        row.appendChild(box);
+        toggle.addEventListener('change', function () {
+            row.classList.toggle('disabled', !toggle.checked);
+            control.node.disabled = !toggle.checked;
+            if (toggle.checked) {
+                var result = control.read();
+                edit(scope, field, stored, result.ok ? {ok: true, value: {present: true, value: result.value}} : result);
+            } else {
+                control.set(setting.effective);
+                edit(scope, field, stored, {ok: true, value: {present: false, value: null}});
+            }
+        });
+        return track(scope, field, row);
+    }
+
+    // An on/off setting of an NPC as in the original's Profile Features: the switch and an Inherit
+    // button that removes the NPC's own value so its profile decides again.
+    function featureCard(scope, setting) {
+        var field = 's:' + setting.key;
+        var stored = {present: setting.present, value: setting.present ? setting.value : null};
+        var current = shown(scope, field, stored);
+        var canEdit = editable(scope) && typeof setting.revision === 'string';
+        var card = el('div', 'toggle-card');
+        var toggle = el('input');
+        toggle.type = 'checkbox';
+        toggle.checked = current.present ? current.value === true : setting.effective === true;
+        toggle.disabled = !canEdit;
+        toggle.setAttribute('data-fid', scope + '|' + field);
+        toggle.setAttribute('aria-label', labelOf(setting.key));
+        var caption = el('span', 'toggle-label', labelOf(setting.key));
+        caption.title = setting.description || setting.key;
+        var inherit = el('button', 'inherit-button' + (current.present ? '' : ' inherited'), current.present ? 'Inherit' : 'Inherited');
+        inherit.type = 'button';
+        inherit.disabled = !canEdit || !current.present;
+        inherit.setAttribute('aria-label', 'Inherit ' + labelOf(setting.key) + ' from the profile');
+        inherit.setAttribute('data-fid', scope + '|' + field + '|inherit');
+        function update(value) {
+            edit(scope, field, stored, {ok: true, value: value});
+            inherit.textContent = value.present ? 'Inherit' : 'Inherited';
+            inherit.classList.toggle('inherited', !value.present);
+            inherit.disabled = !value.present;
+        }
+        toggle.addEventListener('change', function () { update({present: true, value: toggle.checked}); });
+        inherit.addEventListener('click', function () {
+            toggle.checked = setting.effective === true;
+            update({present: false, value: null});
+        });
+        card.appendChild(toggle);
+        card.appendChild(caption);
+        card.appendChild(inherit);
+        return track(scope, field, card);
+    }
+
+    // ---- Saving --------------------------------------------------------------------------------
+
+    // Turns the edits of one scope into single saves: one per setting, and one for all changed
+    // columns of a record. Each lists the fields it covers, to mark them by the outcome. What the
+    // server compares is the value each edit was made over, not whatever a later read brought.
+    function changesOf(scope) {
+        var edits = drafts[scope] || {};
+        var base = bases[scope] || {};
+        var parts = scope.split(':');
+        var id = Number(parts[1]);
+        var changes = [];
+        var columns = {};
+        var expected = {};
+        var columnFields = [];
+        Object.keys(edits).forEach(function (field) {
+            var value = edits[field];
+            if (scope === 'globals') {
+                changes.push({fields: [field], command: {kind: 'global', key: field, value: value,
+                    expected: {present: base[field].present, value: base[field].present ? base[field].value : null}}});
+            } else if (field === 'fav') {
+                changes.push({fields: [field], command: {kind: 'npcFavorite', id: id, favorite: value, expected: base[field]}});
+            } else if (field.indexOf('s:') === 0) {
+                var key = field.slice(2);
+                changes.push({fields: [field], command: {kind: parts[0] + 'Setting', id: id, key: key, present: value.present,
+                    value: value.present ? value.value : null, expected: base[field].revision}});
+            } else {
+                var column = field.slice(2);
+                columns[column] = value;
+                columnFields.push(field);
+                if (parts[0] === 'profile' && /^llm_/.test(column)) { expected[column] = base[field]; }
+            }
+        });
+        if (columnFields.length) {
+            changes.unshift({fields: columnFields, command: {kind: parts[0], id: id, columns: columns, expected: expected}});
+        }
+        return changes;
+    }
+
+    // The setting of a list with the given key.
+    function findSetting(settings, key) {
+        return settings.filter(function (setting) { return setting.key === key; })[0];
+    }
+
+    // The connector choice of the loaded profile for one column.
+    function connectorOf(column) {
+        return store.profile.connectors.filter(function (connector) { return connector.column === column; })[0];
+    }
+
+    // Save was pressed: nothing is sent for a scope with a typing problem or without edits.
+    function startSave(scope) {
+        if (saving || !canSave || blocked[scope] || view.status !== 'ready' || count(invalid, scope) > 0 || count(moved, scope) > 0) { return; }
+        queue = changesOf(scope);
+        if (!queue.length) { return; }
+        failed[scope] = {};
+        tally = {scope: scope, total: queue.length, saved: 0};
+        note(scope, 'Saving...', '');
+        sendNext();
+    }
+
+    // Sends the next waiting save; the page waits for its result before the one after.
+    function sendNext() {
+        var change = queue.shift();
+        if (!change) {
+            finishSave('');
+            return;
+        }
+        var command = JSON.parse(JSON.stringify(change.command));
+        command.action = 'save';
+        // The read that showed this record: the plugin saves nothing for any other.
+        command.request = request;
+        command.write = nextNumber(write);
+        write = command.write;
+        saving = {write: command.write, change: change};
+        render();
+        if (!sendCommand(command)) {
+            takeResult('not_sent');
+        }
+    }
+
+    // Only "saved" turns an edit into the stored value. Anything else keeps the edit on screen, says
+    // why on its field, and stops the saves still waiting so nothing is sent blindly after a failure.
+    function takeResult(outcome) {
+        var scope = tally.scope;
+        var change = saving.change;
+        saving = null;
+        if (outcome === 'saved') {
+            change.fields.forEach(function (field) {
+                applySaved(scope, field, drafts[scope][field]);
+                delete drafts[scope][field];
+                delete bucket(bases, scope)[field];
+            });
+            tally.saved++;
+            if (scope.indexOf('npc:') === 0) { editorSaved = true; }
+            sendNext();
+            return;
+        }
+        change.fields.forEach(function (field) { bucket(failed, scope)[field] = 'Not saved. ' + (OUTCOME_TEXT[outcome] || OUTCOME_TEXT.unknown); });
+        if (outcome === 'unknown' || outcome === 'unreconciled' || outcome === 'conflict' || outcome === 'invalid') { blocked[scope] = true; }
+        queue = [];
+        finishSave(OUTCOME_TEXT[outcome] || OUTCOME_TEXT.unknown);
+    }
+
+    // Writes the tally beside the Save button. After a confirmed save the scope is read again, so the
+    // page shows what the server holds and has the revisions the next save needs.
+    function finishSave(problem) {
+        var done = tally;
+        tally = null;
+        var text = problem ? 'Saved ' + done.saved + ' of ' + done.total + '. ' + problem + ' Your edits are kept.'
+            : 'Saved ' + done.saved + (done.saved === 1 ? ' change.' : ' changes.');
+        if (done.saved > 0 && !blocked[done.scope]) {
+            reload();
+        } else {
+            render();
+        }
+        note(done.scope, text, problem ? 'error' : 'ok');
+    }
+
+    // Puts a confirmed value where the page keeps the stored ones, until the next read replaces it.
+    function applySaved(scope, field, value) {
+        if (scope === 'globals') {
+            var setting = findSetting(store.globals.settings, field);
+            setting.value = value;
+            setting.present = true;
+            return;
+        }
+        var record = store[scope.split(':')[0]];
+        if (field === 'fav') {
+            record.favorite = value;
+        } else if (field.indexOf('s:') === 0) {
+            var override = findSetting(record.settings, field.slice(2));
+            override.present = value.present;
+            override.value = value.value;
+            // The revision of the new override is only known after the next read.
+            override.revision = null;
+        } else if (field === 'c:label' || field === 'c:prompt') {
+            record[field.slice(2)].value = value;
+        } else if (field === 'c:profile_id') {
+            record.profileId = value;
+        } else if (field === 'c:lock_profile') {
+            record.locked = value;
+        } else if (scope.indexOf('profile:') === 0) {
+            connectorOf(field.slice(2)).value = value;
+        } else {
+            record.texts[field.slice(2)].value = value;
+        }
+    }
+
+    // ---- Drawing -------------------------------------------------------------------------------
+
+    // Whether the newest read is of the given kind and still running, or failed.
+    function isLoading(what) { return view.status === 'loading' && view.what === what; }
+    function isBroken(what) { return view.status === 'error' && view.what === what; }
+
+    // Draws every part again from the last state and the kept edits, and keeps the keyboard where it
+    // was when the same control still exists.
+    function render() {
+        var focused = document.activeElement;
+        var focusKey = focused && focused.getAttribute ? (focused.getAttribute('data-fid') || focused.id) : '';
+        wrappers = {};
+        try {
+            renderShell();
+            if (page === 'globals') { renderGlobals(); }
+            if (page === 'profiles') { renderProfiles(); }
+            if (page === 'npcs') { renderNpcs(); }
+            renderEditor();
+        } catch (error) {
+            // Data the page cannot draw is treated as a failed read, never shown half drawn.
+            view.status = 'error';
+            renderShell();
+        }
+        ['globals', 'profile:' + selectedProfile, 'npc:' + editorNpc].concat(Object.keys(wrappers)).forEach(mark);
+        if (focusKey && (!document.activeElement || document.activeElement === document.body)) {
+            var again = document.querySelector('[data-fid="' + focusKey.replace(/["\\]/g, '\\$&') + '"]') || byId(focusKey);
+            if (again && !again.disabled) { again.focus(); }
+        }
+    }
+
+    // The tabs, the status line and which page is visible.
+    function renderShell() {
+        PAGES.forEach(function (name) {
+            var tab = byId('tab-' + name);
+            var isActive = name === page;
+            tab.classList.toggle('active', isActive);
+            tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            tab.tabIndex = isActive ? 0 : -1;
+            byId(name + '-page').hidden = !isActive;
+            byId(name + '-page').classList.toggle('active', isActive);
+        });
+        var line = byId('status-line');
+        var names = {globals: 'global settings', profiles: 'profiles', profile: 'profile', npcs: 'NPCs', npc: 'NPC'};
+        line.parentNode.classList.toggle('error', view.status === 'error');
+        line.textContent = closeArmed ? line.textContent
+            : view.status === 'loading' ? 'Loading ' + names[view.what] + '...'
+            : view.status === 'error' ? 'The CHIM server could not be read. Press Reload to try again.'
+            : saving ? 'Saving...'
+            : canSave ? 'Showing what the CHIM server holds. Edits are saved only when you press Save.' : 'Showing what the CHIM server holds.';
+        byId('reload-button').disabled = page === 'mcm' || !!saving || view.status === 'loading';
+        byId('editor-reload').disabled = !!saving || view.status === 'loading';
+        byId('save-notice').hidden = canSave;
+    }
+
+    // Global Settings: one tab per group, one card per part of the key, one row per setting.
+    function renderGlobals() {
+        var tabs = byId('global-tabs');
+        var sections = byId('global-sections');
+        clear(tabs);
+        clear(sections);
+        var data = store.globals;
+        if (isLoading('globals') || isBroken('globals') || !data) {
+            sections.appendChild(el('p', 'loading-row', isBroken('globals') ? 'Global settings are unavailable.' : 'Loading global settings...'));
+            return;
+        }
+        var groups = [];
+        data.settings.forEach(function (setting) { if (groups.indexOf(setting.group) < 0) { groups.push(setting.group); } });
+        if (groups.indexOf(globalGroup) < 0) { globalGroup = groups[0] || ''; }
+        groups.forEach(function (group) {
+            // Short group names are abbreviations (stt, tts, llm) and are written in capitals.
+            var tab = el('button', 'sub-tab' + (group === globalGroup ? ' active' : ''), group.length <= 3 ? group.toUpperCase() : group);
+            tab.type = 'button';
+            tab.id = 'global-tab-' + group;
+            tab.setAttribute('role', 'tab');
+            tab.setAttribute('aria-selected', group === globalGroup ? 'true' : 'false');
+            tab.addEventListener('click', function () {
+                globalGroup = group;
+                render();
+            });
+            tabs.appendChild(tab);
+        });
+        // Settings of a group are gathered in cards by the second part of their key.
+        var cards = {};
+        data.settings.forEach(function (setting) {
+            if (setting.group !== globalGroup) { return; }
+            var parts = setting.key.split('.');
+            var name = parts.length > 2 ? parts[1].replace(/_/g, ' ') : 'general';
+            if (!cards[name]) {
+                cards[name] = el('section', 'settings-section');
+                cards[name].appendChild(el('h2', '', name.charAt(0).toUpperCase() + name.slice(1)));
+                sections.appendChild(cards[name]);
+            }
+            var spec = settingSpec(setting, setting.present ? '' : 'Default in use.');
+            if (parts.length > 2) { spec.label = labelOf(parts.slice(1).join('.')); }
+            cards[name].appendChild(fieldRow('globals', setting.key, spec, setting.value, editable('globals')));
+        });
+        if (!canSave) { note('globals', READ_ONLY_NOTE, ''); }
+    }
+
+    // Profiles: the slot summary and the list; the editor beside it is drawn by renderProfile().
+    function renderProfiles() {
+        var list = byId('profile-list');
+        var slots = byId('profile-slot-summary');
+        clear(list);
+        clear(slots);
+        var data = store.profiles;
+        if (!data || isLoading('profiles') || isBroken('profiles')) {
+            list.appendChild(el('p', 'loading-row', isBroken('profiles') ? 'Profiles are unavailable.' : 'Loading profiles...'));
+        } else {
+            [1, 2, 3, 4].forEach(function (slot) {
+                var row = el('div', 'slot-summary-row');
+                var owner = data.profiles.filter(function (profile) { return profile.slot === slot; })[0];
+                row.appendChild(el('strong', '', 'Slot ' + slot));
+                row.appendChild(el('span', '', owner ? owner.label : 'Empty'));
+                slots.appendChild(row);
+            });
+            data.profiles.forEach(function (profile) {
+                var card = el('button', 'profile-card' + (profile.id === selectedProfile ? ' active' : ''));
+                card.type = 'button';
+                card.id = 'profile-card-' + profile.id;
+                card.setAttribute('aria-pressed', profile.id === selectedProfile ? 'true' : 'false');
+                card.disabled = !!saving;
+                var title = el('span', 'profile-card-title');
+                title.appendChild(el('strong', '', profile.label));
+                if (profile.slot !== null) {
+                    var badges = el('span', 'profile-badges');
+                    badges.appendChild(el('span', 'profile-badge', 'Slot ' + profile.slot));
+                    title.appendChild(badges);
+                }
+                card.appendChild(title);
+                card.appendChild(el('small', '', 'Profile ' + profile.id + (count(drafts, 'profile:' + profile.id) ? ' - unsaved edits' : '')));
+                card.addEventListener('click', function () {
+                    if (saving) { return; }
+                    selectedProfile = profile.id;
+                    requestRead('profile', {id: profile.id});
+                });
+                list.appendChild(card);
+            });
+            if (!data.complete) { list.appendChild(el('p', 'field-note', 'Only the first 100 profiles are listed.')); }
+        }
+        renderProfile();
+    }
+
+    // The profile editor: name, slot, prompt, connector choices and setting overrides.
+    function renderProfile() {
+        var body = byId('profile-body');
+        var empty = byId('profile-empty');
+        var profile = store.profile && store.profile.id === selectedProfile ? store.profile : null;
+        var busy = isLoading('profile') || isBroken('profile');
+        body.hidden = !profile || busy;
+        empty.hidden = !!profile && !busy;
+        empty.textContent = isBroken('profile') ? 'This profile is unavailable.' : isLoading('profile') ? 'Loading profile...'
+            : 'Select a profile to see its settings.';
+        byId('profile-editor-name').textContent = profile ? (shown('profile:' + profile.id, 'c:label', profile.label.value) || 'Profile ' + profile.id) : 'Select a profile';
+        if (!profile || busy) {
+            byId('profile-save').disabled = true;
+            return;
+        }
+        var scope = 'profile:' + profile.id;
+        var canEdit = editable(scope);
+        var core = byId('profile-core');
+        clear(core);
+        core.appendChild(fieldRow(scope, 'c:label', {control: 'text', label: 'Name', maxLength: 128, maxBytes: 128, required: true,
+            note: profile.label.editable ? '' : 'Too long to edit here. ' + WEB_NOTE}, profile.label.value, canEdit && profile.label.editable));
+        var slot = el('label', 'field');
+        slot.appendChild(el('span', '', 'Slot'));
+        var slotValue = el('input');
+        slotValue.readOnly = true;
+        slotValue.value = profile.slot === null ? 'No slot' : String(profile.slot);
+        slot.appendChild(slotValue);
+        slot.appendChild(el('small', '', 'Read only here.'));
+        core.appendChild(slot);
+        var fallback = el('label', 'toggle-field profile-default-card');
+        var check = el('input');
+        check.type = 'checkbox';
+        check.checked = profile.isDefault;
+        check.disabled = true;
+        fallback.appendChild(check);
+        fallback.appendChild(el('span', '', 'Default NPC Profile'));
+        fallback.title = 'Set in the server\'s configuration file.';
+        core.appendChild(fallback);
+        var prompt = byId('profile-prompt');
+        clear(prompt);
+        prompt.appendChild(fieldRow(scope, 'c:prompt', {control: 'multiline', rows: 7, label: 'Prompt',
+            note: profile.prompt.editable ? '' : 'Too long to edit here. ' + WEB_NOTE}, profile.prompt.value, canEdit && profile.prompt.editable));
+
+        var connectors = byId('profile-connectors');
+        clear(connectors);
+        profile.connectors.forEach(function (connector) {
+            var card = el('section', 'settings-section');
+            card.appendChild(el('h2', '', connector.label));
+            var options = [{value: null, label: 'Use the default profile\'s'}].concat(connector.options.map(function (option) {
+                return {value: option.id, label: option.label + (option.model ? ' (' + option.model + ')' : '')};
+            }));
+            card.appendChild(fieldRow(scope, 'c:' + connector.column, {control: 'select', label: 'Connector', options: options}, connector.value, canEdit));
+            connectors.appendChild(card);
+        });
+        if (!profile.connectors.length) { connectors.appendChild(el('p', 'field-note', 'No connector choices were returned.')); }
+
+        var overrides = byId('profile-override-sections');
+        clear(overrides);
+        profile.settings.forEach(function (setting) { overrides.appendChild(overrideRow(scope, setting)); });
+        if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
+    }
+
+    // CHIM NPCs: the filter choices, the count, the page of cards and the paging buttons.
+    function renderNpcs() {
+        var grid = byId('npc-grid');
+        var data = store.npcs;
+        clear(grid);
+        var filter = byId('profile-filter');
+        if (data) {
+            var chosen = String(npcQuery.profile || '');
+            clear(filter);
+            filter.appendChild(el('option', '', 'All profiles')).value = '';
+            data.profiles.forEach(function (profile) { filter.appendChild(el('option', '', profile.label)).value = String(profile.id); });
+            filter.value = chosen;
+        }
+        var loading = isLoading('npcs');
+        var broken = isBroken('npcs');
+        byId('status-text').textContent = broken ? 'NPCs are unavailable.' : loading || !data ? 'Loading NPCs...' : 'All NPCs the CHIM server knows.';
+        byId('result-count').textContent = data && !loading && !broken ? data.total + (data.total === 1 ? ' NPC' : ' NPCs') : '';
+        var pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+        var current = data ? Math.floor(data.offset / data.pageSize) + 1 : 1;
+        byId('page-label').textContent = 'Page ' + current + ' of ' + pages;
+        byId('previous-page').disabled = !data || loading || !!saving || current <= 1;
+        byId('next-page').disabled = !data || loading || !!saving || current >= pages;
+        filter.disabled = !!saving;
+        byId('search-input').disabled = !!saving;
+        byId('refresh-button').disabled = !!saving;
+        if (!data || loading || broken) { return; }
+        if (!data.npcs.length) {
+            grid.appendChild(el('div', 'empty-state', 'No NPCs match.'));
+            return;
+        }
+        data.npcs.forEach(function (npc) {
+            var card = el('button', 'npc-card');
+            card.type = 'button';
+            card.id = 'npc-card-' + npc.id;
+            card.disabled = !!saving;
+            card.appendChild(el('span', 'npc-card-portrait', npc.name.charAt(0).toUpperCase() || '?')).setAttribute('aria-hidden', 'true');
+            var copy = el('span', 'npc-card-copy');
+            copy.appendChild(el('span', 'npc-card-name', npc.name || 'NPC ' + npc.id)).style.display = 'block';
+            copy.appendChild(el('span', 'npc-card-meta', npc.occupation || 'NPC ' + npc.id)).style.display = 'block';
+            copy.appendChild(el('span', 'npc-card-profile', profileLabel(npc.profileId))).style.display = 'block';
+            var flags = el('span', 'npc-card-flags');
+            if (npc.favorite) { flags.appendChild(el('span', 'pill good', 'Favorite')); }
+            if (npc.locked) { flags.appendChild(el('span', 'pill', 'Locked')); }
+            if (count(drafts, 'npc:' + npc.id)) { flags.appendChild(el('span', 'pill nearby', 'Unsaved edits')); }
+            copy.appendChild(flags);
+            card.appendChild(copy);
+            card.addEventListener('click', function () { openEditor(npc.id); });
+            grid.appendChild(card);
+        });
+    }
+
+    // The name of a profile for an NPC card; an NPC without one uses the default profile.
+    function profileLabel(id) {
+        if (id === null) { return 'Default profile'; }
+        var match = store.npcs ? store.npcs.profiles.filter(function (profile) { return profile.id === id; })[0] : null;
+        return match ? match.label : 'Profile ' + id;
+    }
+
+    // The NPC editor: its tabs, and the values of the NPC it was opened for.
+    function renderEditor() {
+        var backdrop = byId('editor-backdrop');
+        backdrop.classList.toggle('hidden', !editorNpc);
+        byId('settings-shell').setAttribute('aria-hidden', editorNpc ? 'true' : 'false');
+        if (!editorNpc) { return; }
+        var npc = store.npc && store.npc.id === editorNpc ? store.npc : null;
+        var busy = isLoading('npc') || isBroken('npc') || !npc;
+        var scope = 'npc:' + editorNpc;
+        Array.prototype.forEach.call(document.querySelectorAll('.editor-tab'), function (tab) {
+            var isActive = tab.getAttribute('data-tab') === editorTab;
+            tab.classList.toggle('active', isActive);
+            tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            tab.tabIndex = isActive ? 0 : -1;
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('.tab-panel'), function (panel) {
+            var isActive = !busy && panel.getAttribute('data-panel') === editorTab;
+            panel.classList.toggle('active', isActive);
+            panel.hidden = !isActive;
+        });
+        var loading = byId('editor-loading');
+        loading.hidden = !busy;
+        loading.textContent = isBroken('npc') ? 'This NPC is unavailable. Press Reload to try again.' : 'Loading NPC...';
+        byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC Profile';
+        byId('editor-subtitle').textContent = npc ? 'NPC ' + npc.id + ' - ' + profileLabel(npc.profileId) : '';
+        byId('editor-portrait').textContent = npc ? npc.name.charAt(0).toUpperCase() : '';
+        if (busy) {
+            byId('save-button').disabled = true;
+            return;
+        }
+        var canEdit = editable(scope);
+        byId('npc-name').value = npc.name;
+        byId('npc-base').value = npc.shown.base;
+        byId('npc-voiceid').value = npc.shown.voiceid;
+        byId('npc-voicefilter').value = npc.shown.voicefilter;
+        byId('npc-goals').value = npc.shown.goals;
+
+        var profileField = byId('npc-profile-field');
+        var options = [{value: null, label: 'Default profile'}].concat(npc.profiles.map(function (profile) {
+            return {value: profile.id, label: profile.label};
+        }));
+        var replacement = fieldRow(scope, 'c:profile_id', {control: 'select', label: 'Profile', options: options, className: 'form-field'},
+            npc.profileId, canEdit && npc.profileEditable);
+        replacement.id = 'npc-profile-field';
+        profileField.parentNode.replaceChild(replacement, profileField);
+
+        [['npc-favorite', 'fav', npc.favorite, npc.favoriteEditable], ['npc-locked', 'c:lock_profile', npc.locked, npc.lockedEditable]].forEach(function (flag) {
+            var box = byId(flag[0]);
+            box.checked = shown(scope, flag[1], flag[2]);
+            box.disabled = !canEdit || !flag[3];
+            box.setAttribute('data-fid', scope + '|' + flag[1]);
+            box.onchange = function () { edit(scope, flag[1], flag[2], {ok: true, value: box.checked}); };
+            track(scope, flag[1], byId(flag[0] + '-field'));
+        });
+
+        var toggles = byId('feature-toggles');
+        var others = byId('npc-settings');
+        clear(toggles);
+        clear(others);
+        npc.settings.forEach(function (setting) {
+            if (setting.control === 'bool') { toggles.appendChild(featureCard(scope, setting)); } else { others.appendChild(overrideRow(scope, setting)); }
+        });
+        if (!npc.settings.length) { toggles.appendChild(el('p', 'field-note', 'No settings can be overridden for an NPC.')); }
+
+        Array.prototype.forEach.call(document.querySelectorAll('[data-text]'), function (holder) {
+            var column = holder.getAttribute('data-text');
+            var text = npc.texts[column];
+            clear(holder);
+            holder.appendChild(fieldRow(scope, 'c:' + column, {control: 'multiline', rows: Number(holder.getAttribute('data-rows')),
+                label: holder.getAttribute('data-label'), className: 'form-field',
+                note: text.editable ? '' : 'Too long or not text: not editable here. ' + WEB_NOTE}, text.value, canEdit && text.editable));
+        });
+        if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
+    }
+
+    // ---- Navigation ----------------------------------------------------------------------------
+
+    // Reads again what the visible page shows. Edits are kept. Nothing is unblocked here: a record
+    // that needs a reload stays blocked until its read ends well (see chim4ConfigSetState), so a
+    // failed read never makes saving possible again.
+    function reload() {
+        if (page === 'globals') {
+            requestRead('globals');
+        } else if (page === 'profiles') {
+            requestRead('profiles');
+        } else if (page === 'npcs' && editorNpc) {
+            requestRead('npc', {id: editorNpc});
+        } else if (page === 'npcs') {
+            readNpcs();
+        }
+    }
+
+    // Reads one page of NPCs with the current search text and profile filter.
+    function readNpcs() {
+        var command = {offset: npcQuery.offset, search: npcQuery.search};
+        if (npcQuery.profile) { command.profile = npcQuery.profile; }
+        requestRead('npcs', command);
+    }
+
+    // Shows a top page and reads it; edits of the other pages stay in memory.
+    function showPage(name) {
+        if (saving || name === page) { return; }
+        page = name;
+        closeArmed = false;
+        if (name === 'mcm') { render(); } else { reload(); }
+    }
+
+    // Opens the NPC editor over the list and reads that NPC.
+    function openEditor(id) {
+        if (saving) { return; }
+        editorNpc = id;
+        editorTab = 'general';
+        editorSaved = false;
+        note('npc:' + id, '', '');
+        requestRead('npc', {id: id});
+        document.querySelector('.editor-tab').focus();
+    }
+
+    // Closing the editor keeps its unsaved edits in memory; the list is read again after a save.
+    function closeEditor() {
+        if (saving) { return; }
+        var id = editorNpc;
+        editorNpc = 0;
+        if (editorSaved) {
+            readNpcs();
+        } else {
+            view = {status: 'ready', what: 'npcs', id: 0};
+            render();
+        }
+        var card = byId('npc-card-' + id);
+        if (card) { card.focus(); } else { byId('tab-npcs').focus(); }
+    }
+
+    // Esc and the close button give the keyboard back to the game through the plugin. Unsaved edits
+    // or a running save ask for a second press first, because closing discards what is on the page.
+    function closeWindow() {
+        if ((hasEdits() || saving) && !closeArmed) {
+            closeArmed = true;
+            byId('status-line').textContent = saving ? 'A save is running; closing now will not show whether it was stored. Press Esc again to close.'
+                : 'You have unsaved edits. Press Esc again to close and discard them.';
+            return;
+        }
+        if (sendCommand({action: 'close'})) { retired = true; }
+    }
+
+    // Takes the state the plugin sends. A newer opening starts the window afresh; a closed or older
+    // opening, or an older read, can never fill it again.
+    window.chim4ConfigSetState = function (json) {
+        var state;
+        try { state = JSON.parse(json); } catch (error) { return; }
+        if (!state || typeof state.opening !== 'string' || !NUMBER_PATTERN.test(state.opening)
+            || typeof state.request !== 'string' || !NUMBER_PATTERN.test(state.request)
+            || ['loading', 'ready', 'error', 'closed'].indexOf(state.status) < 0) {
+            return;
+        }
+        if (isNewer(state.opening, opening)) {
+            if (state.status !== 'loading') { return; }
+            opening = state.opening;
+            request = '';
+            active = true;
+            retired = false;
+            store = {};
+            drafts = {};
+            bases = {};
+            moved = {};
+            invalid = {};
+            failed = {};
+            blocked = {};
+            queue = [];
+            saving = null;
+            tally = null;
+            page = 'globals';
+            selectedProfile = 0;
+            editorNpc = 0;
+            npcQuery = {offset: 0, search: '', profile: 0};
+            closeArmed = false;
+            byId('search-input').value = '';
+            ['globals', 'profile:0', 'npc:0'].forEach(function (scope) { note(scope, '', ''); });
+            byId('tab-globals').focus();
+        } else if (state.opening !== opening || !active || (retired && state.status !== 'closed')) {
+            return;
+        }
+        if (isNewer(request, state.request)) { return; }
+        request = state.request;
+        // The plugin's save number outlives a page reload, so the page continues from it.
+        if (typeof state.write === 'string' && NUMBER_PATTERN.test(state.write) && isNewer(state.write, write)) { write = state.write; }
+        canSave = state.canSave === true;
+        if (state.status === 'closed') {
+            active = false;
+            return;
+        }
+        view = {status: state.status, what: String(state.what), id: Number(state.id) || 0};
+        // Data that is not what this read should return is a failed read: what was shown before is
+        // not replaced by it, and nothing can be saved over it.
+        if (state.status === 'ready') {
+            if (isValidData(view.what, view.id, state.data)) { store[view.what] = state.data; } else { view.status = 'error'; }
+        }
+        var scope = view.what === 'globals' ? 'globals' : (view.what === 'profile' || view.what === 'npc') && view.id ? view.what + ':' + view.id : '';
+        if (scope && state.fenced === true) {
+            blocked[scope] = true;
+        } else if (scope && view.status === 'ready') {
+            // Only a read that ended well lifts a "reload first" mark; then every kept edit is
+            // compared with what is stored now.
+            if (blocked[scope]) {
+                delete blocked[scope];
+                delete failed[scope];
+            }
+            review(scope);
+        }
+        render();
+        // The profile list is followed by the selected profile, so the editor never shows old values.
+        if (view.status === 'ready' && view.what === 'profiles' && page === 'profiles' && selectedProfile) {
+            var exists = store.profiles.profiles.some(function (profile) { return profile.id === selectedProfile; });
+            if (exists) { requestRead('profile', {id: selectedProfile}); } else { selectedProfile = 0; render(); }
+        }
+    };
+
+    // True when data has the parts the page draws for a read of the given kind, with the right record.
+    function isValidData(what, id, data) {
+        var isList = Array.isArray;
+        if (!data || typeof data !== 'object') { return false; }
+        var hasSettings = isList(data.settings) && data.settings.every(function (setting) {
+            return setting && typeof setting.key === 'string' && typeof setting.control === 'string';
+        });
+        var hasProfiles = isList(data.profiles) && data.profiles.every(function (profile) {
+            return profile && typeof profile.id === 'number' && typeof profile.label === 'string';
+        });
+        if (what === 'globals') {
+            return hasSettings && data.settings.every(function (setting) { return typeof setting.group === 'string' && typeof setting.present === 'boolean'; });
+        }
+        if (what === 'profiles') { return hasProfiles; }
+        if (what === 'profile') {
+            return data.id === id && hasSettings && isList(data.connectors) && !!data.label && !!data.prompt
+                && typeof data.label.value === 'string' && typeof data.prompt.value === 'string'
+                && data.connectors.every(function (connector) { return connector && typeof connector.column === 'string' && isList(connector.options); });
+        }
+        if (what === 'npcs') {
+            return hasProfiles && isList(data.npcs) && typeof data.total === 'number' && typeof data.offset === 'number' && data.pageSize > 0
+                && data.npcs.every(function (npc) { return npc && typeof npc.id === 'number' && typeof npc.name === 'string'; });
+        }
+        if (what === 'npc') {
+            return data.id === id && hasSettings && hasProfiles && typeof data.name === 'string' && !!data.shown && !!data.texts
+                && typeof data.favorite === 'boolean' && typeof data.locked === 'boolean'
+                && Object.keys(data.texts).every(function (column) { return data.texts[column] && typeof data.texts[column].value === 'string'; });
+        }
+        return false;
+    }
+
+    // Takes the outcome of the save this page is waiting for; any other is ignored.
+    window.chim4ConfigSaveResult = function (json) {
+        var result;
+        try { result = JSON.parse(json); } catch (error) { return; }
+        if (!result || !active || retired || result.opening !== opening || !saving || result.write !== saving.write
+            || typeof result.outcome !== 'string') {
+            return;
+        }
+        takeResult(result.outcome);
+    };
+
+    // ---- Wiring --------------------------------------------------------------------------------
+
+    PAGES.forEach(function (name) {
+        byId('tab-' + name).addEventListener('click', function () { showPage(name); });
+    });
+
+    // Left and Right move between tabs of a tab row, as in a tab list.
+    function arrowKeys(selector, choose) {
+        document.addEventListener('keydown', function (event) {
+            var tabs = Array.prototype.slice.call(document.querySelectorAll(selector));
+            var index = tabs.indexOf(document.activeElement);
+            if (index < 0 || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) { return; }
+            event.preventDefault();
+            var next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            (choose(next) || next).focus();
+        });
+    }
+    arrowKeys('.top-tab', function (tab) { showPage(tab.getAttribute('data-page')); });
+    arrowKeys('.editor-tab', function (tab) {
+        editorTab = tab.getAttribute('data-tab');
+        render();
+    });
+    // A group tab is drawn again when chosen, so the keyboard moves to its new element.
+    arrowKeys('.sub-tab', function (tab) {
+        tab.click();
+        return byId(tab.id);
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.editor-tab'), function (tab) {
+        tab.addEventListener('click', function () {
+            editorTab = tab.getAttribute('data-tab');
+            render();
+        });
+    });
+
+    byId('reload-button').addEventListener('click', function () { if (!saving) { reload(); } });
+    byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });
+    byId('close-button').addEventListener('click', closeWindow);
+    byId('editor-close').addEventListener('click', closeEditor);
+    byId('cancel-button').addEventListener('click', closeEditor);
+    byId('globals-form').addEventListener('submit', function (event) {
+        event.preventDefault();
+        startSave('globals');
+    });
+    byId('profile-form').addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (selectedProfile) { startSave('profile:' + selectedProfile); }
+    });
+    byId('npc-form').addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (editorNpc) { startSave('npc:' + editorNpc); }
+    });
+
+    byId('refresh-button').addEventListener('click', function () { if (!saving) { readNpcs(); } });
+    byId('previous-page').addEventListener('click', function () {
+        if (saving) { return; }
+        npcQuery.offset = Math.max(0, npcQuery.offset - store.npcs.pageSize);
+        readNpcs();
+    });
+    byId('next-page').addEventListener('click', function () {
+        if (saving) { return; }
+        npcQuery.offset += store.npcs.pageSize;
+        readNpcs();
+    });
+    byId('profile-filter').addEventListener('change', function (event) {
+        if (saving) { return; }
+        npcQuery.profile = Number(event.target.value) || 0;
+        npcQuery.offset = 0;
+        readNpcs();
+    });
+    // The search waits for a pause in typing, then reads the first page of matches.
+    byId('search-input').addEventListener('input', function (event) {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () {
+            npcQuery.search = event.target.value.trim().slice(0, 64);
+            while (byteLength(npcQuery.search) > 64) { npcQuery.search = npcQuery.search.slice(0, -1); }
+            npcQuery.offset = 0;
+            if (active && !retired && page === 'npcs' && !editorNpc && !saving) { readNpcs(); }
+        }, 350);
+    });
+
+    document.addEventListener('keydown', function (event) {
+        // The key code is checked as well: the in-game browser does not always report the key name.
+        if (event.key === 'Escape' || event.keyCode === 27) {
+            event.preventDefault();
+            if (editorNpc) { closeEditor(); } else { closeWindow(); }
+            return;
+        }
+        // Tab stays inside the NPC editor while it is open.
+        if (event.key === 'Tab' && editorNpc) {
+            var items = Array.prototype.filter.call(byId('editor-modal').querySelectorAll('button, input, select, textarea'), function (item) {
+                return !item.disabled && item.tabIndex !== -1 && item.offsetParent !== null;
+            });
+            if (!items.length) { return; }
+            var first = items[0];
+            var last = items[items.length - 1];
+            if (items.indexOf(document.activeElement) < 0 || (event.shiftKey && document.activeElement === first) ||
+                (!event.shiftKey && document.activeElement === last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            }
+        }
+    });
+
+    render();
+}());
