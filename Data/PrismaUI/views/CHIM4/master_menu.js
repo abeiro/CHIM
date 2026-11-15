@@ -6,7 +6,14 @@
  *   {"action": "chat", "opening"}       the CHIM Chat button: the menu closes and the chat opens
  *   {"action": "utilities", "opening"}  the Utilities button under Tools: the menu closes and the
  *                                       Utilities window opens
- *   {"action": "context", "opening"}    the Context Window switch: shows or hides the passive Recent
+ *   {"action": "history", "opening"}    the Conversation History button: the menu closes and the
+ *                                       read-only history opens
+ *   {"action": "npcView", "opening"}    the Terminator View button: the menu closes and the passive
+ *                                       NPC view is shown or hidden
+ *   {"action": "actions", "opening"}    the CHIM Actions button: the menu closes and CHIM Actions
+ *                                       opens
+ *   {"action": "settings", "opening"}   the Settings button: the menu closes and Settings opens
+ *   {"action": "context", "opening"}   the Context Window switch: shows or hides the passive Recent
  *                                       Context viewer; the menu stays open
  *   {"action": "close", "opening"}      Esc or the close button
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
@@ -20,7 +27,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 3;
+    window.chim4MasterMenuVersion = 4;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -159,6 +166,10 @@
 
     // The native toggle releases the menu without focusing the overlay.
     document.getElementById('npc-view-button').addEventListener('click', function () { handOver('npcView'); });
+
+    // CHIM Actions and Settings are child windows, handed over once per opening like the panels above.
+    document.getElementById('actions-button').addEventListener('click', function () { handOver('actions'); });
+    document.getElementById('settings-button').addEventListener('click', function () { handOver('settings'); });
 
     // The switch waits for the plugin's answer before it shows the new state.
     contextButton.addEventListener('click', function () {

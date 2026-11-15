@@ -966,17 +966,8 @@ namespace chim {
 
     bool ConfigManagerView::queueWrite(const std::string& argPath, nlohmann::json argBody, ApiClient::Callback argCallback,
         std::uint64_t argEpoch, std::function<bool()> argCanSend) {
-        // Every save route used here is PATCH, and ApiClient queues GET and POST only. Nothing is sent
-        // and nothing else is tried instead: the page never contacts the server itself. When ApiClient
-        // gains a queued PATCH, this method passes all five arguments to it, argCanSend included, and
-        // only then WRITE_AVAILABLE becomes true. Without the send check a save still waiting in the
-        // queue would be sent after the window closed or showed another record.
-        static_cast<void>(argPath);
-        static_cast<void>(argBody);
-        static_cast<void>(argCallback);
-        static_cast<void>(argEpoch);
-        static_cast<void>(argCanSend);
-        return false;
+        // Close, record changes and load changes withdraw pending saves before they reach the server.
+        return ApiClient::get().patch(argPath, std::move(argBody), std::move(argCallback), argEpoch, std::move(argCanSend));
     }
 
     void ConfigManagerView::fence(const std::string& argOwner, std::uint64_t argRequest) {

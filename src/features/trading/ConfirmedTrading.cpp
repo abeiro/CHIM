@@ -12,6 +12,8 @@
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
+#include "ui/SettingsView.h"
+#include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 
 #include <algorithm>
@@ -381,7 +383,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible()) {
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || SettingsView::isVisible() || ConfigManagerView::isVisible()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();

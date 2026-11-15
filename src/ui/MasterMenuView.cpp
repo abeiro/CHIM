@@ -8,6 +8,8 @@
 #include "ui/ChatView.h"
 #include "ui/HistoryView.h"
 #include "ui/NpcView.h"
+#include "ui/SettingsView.h"
+#include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 
@@ -209,6 +211,10 @@ namespace chim {
             HistoryView::openFromMenu();
         } else if (action == "npcView") {
             NpcView::toggleFromMenu();
+        } else if (action == "actions") {
+            SettingsView::openFromMenu();
+        } else if (action == "settings") {
+            ConfigManagerView::openFromMenu();
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());

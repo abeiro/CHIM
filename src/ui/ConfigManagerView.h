@@ -45,11 +45,8 @@ namespace chim {
         // Most records whose last save has an unknown outcome that are remembered one by one. Beyond
         // this every save is refused until the game is restarted.
         static constexpr std::size_t MAX_FENCES = 64;
-        // False until queueWrite() can send: every save route of the server's edit API is PATCH and
-        // ApiClient offers GET and POST only. The page shows its Save buttons disabled while false.
-        // Setting this to true alone enables nothing: queueWrite() must first hand the request and
-        // its send check to a queued PATCH of ApiClient (see queueWrite()).
-        static constexpr bool WRITE_AVAILABLE = false;
+        // The current view and record gate each save.
+        static constexpr bool WRITE_AVAILABLE = true;
 
         // Creates the hidden view. Called once at kDataLoaded, after the CHIM menu.
         static void init();
@@ -110,7 +107,7 @@ namespace chim {
         // The answer of the save in flight arrived (game thread). argOutcome is one of the words of
         // sendSaveResult(); the page hears it only while everything the save was made for still holds.
         static void finishWrite(std::uint64_t argToken, const char* argOutcome, int argStatus);
-        // Sends one PATCH. Returns false, without sending, while ApiClient cannot (WRITE_AVAILABLE).
+        // Routes a fixed settings command through the shared queue and its send admission checks.
         // argCanSend is the check ApiClient must run on its worker right before sending: it reads two
         // atomics only, and is false once the window closed, another read started or the page reloaded.
         static bool queueWrite(const std::string& argPath, nlohmann::json argBody, ApiClient::Callback argCallback,

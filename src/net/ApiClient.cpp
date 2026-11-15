@@ -59,12 +59,18 @@ namespace chim {
 
     bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback, std::uint64_t argOriginEpoch, std::function<bool()> argCanSend) {
         // Only queues; the worker does the network work.
-        return enqueue({argPath, std::move(argBody), std::move(argCallback), false, argOriginEpoch, std::move(argCanSend)});
+        return enqueue({argPath, std::move(argBody), std::move(argCallback), Method::POST, argOriginEpoch, std::move(argCanSend)});
+    }
+
+    bool ApiClient::patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
+        std::uint64_t argOriginEpoch, std::function<bool()> argCanSend) {
+        // Use the same FIFO and immediate pre-send admission as the existing methods.
+        return enqueue({argPath, std::move(argBody), std::move(argCallback), Method::PATCH, argOriginEpoch, std::move(argCanSend)});
     }
 
     bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch) {
         // Same queue as the POSTs, so a GET never overtakes an earlier request.
-        return enqueue({argPath, nullptr, std::move(argCallback), true, argOriginEpoch, {}});
+        return enqueue({argPath, nullptr, std::move(argCallback), Method::GET, argOriginEpoch, {}});
     }
 
     void ApiClient::withdrawStale() {
@@ -172,8 +178,17 @@ namespace chim {
         ApiResponse response;
         const auto  path = pathPrefix + argRequest.path;
         const auto  startedAt = std::chrono::steady_clock::now();
-        const auto  result = argRequest.isGet ? client.Get(path)
-                                              : client.Post(path, argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
+        const auto send = [&]() {
+            if (argRequest.method == Method::GET) {
+                return client.Get(path);
+            }
+            const auto body = argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+            if (argRequest.method == Method::PATCH) {
+                return client.Patch(path, body, "application/json");
+            }
+            return client.Post(path, body, "application/json");
+        };
+        const auto result = send();
         if (!result) {
             response.error = httplib::to_string(result.error());
             // A read that fails before the timeout ran out is a closed connection, not a slow answer.
