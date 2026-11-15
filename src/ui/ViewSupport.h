@@ -11,6 +11,14 @@ namespace chim {
     // Small helpers with no PrismaUI dependency, so each view keeps its own PrismaUI code.
     class ViewSupport {
     public:
+        // A CHIM handoff must not take input from a game menu, even while CHIM itself pauses the game.
+        static bool isGameMenuBlocking() {
+            auto* ui = RE::UI::GetSingleton();
+            return !ui || ui->IsItemMenuOpen() || ui->IsMenuOpen(RE::Console::MENU_NAME) ||
+                ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) ||
+                ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME);
+        }
+
         // Runs argWork on the game thread; PrismaUI calls back on its own thread.
         static void onGameThread(std::function<void()> argWork) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {

@@ -58,7 +58,15 @@ namespace chim {
             spdlog::critical("save_state_epoch_exhausted epoch={}", next);
         }
         ApiClient::get().withdrawStale();
+        if (endingHandler) {
+            endingHandler();
+        }
         spdlog::info("load_epoch_started epoch={} reason={}", next, argReason);
+    }
+
+    void SaveState::setEndingHandler(std::function<void()> argHandler) {
+        // Installed once with the other game-event handlers, before a save can load.
+        endingHandler = std::move(argHandler);
     }
 
     void SaveState::onNewGame() {

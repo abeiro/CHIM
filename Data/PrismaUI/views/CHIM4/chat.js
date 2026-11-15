@@ -6,13 +6,14 @@
  *   {"action": "query", "page", "request", "opening"}  asks again for the outcome of a line still waited on
  *   {"action": "close", "opening"}     Esc or the close button
  *   {"action": "cancel", "token", "opening"}  the Cancel reply button
+ *   {"action": "menu", "opening"}      the title: the chat closes and the CHIM menu opens
  * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
  * whose token is not the game being played, so text typed for a previous game is never sent. opening
  * is the one given by the last chim4ChatSetTarget; a command of an earlier opening is ignored. page is
  * this page's random id and request a number that only grows within the page; each request is decided
  * at most once, so a repeated or late line is never sent twice.
  * Native -> web:
- *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system"}
+ *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system", "context"}
  *   window.chim4ChatSetTarget(json) {"name", "token", "opening", "page"}  who answers, shown when the window opens;
  *     opening is a whole number above 0 as text and token "" or such a number; a target that is malformed
  *     or not of a newer opening than the last is ignored
@@ -29,6 +30,12 @@
  * window and moves that same panel under it; chim4ChatClearNarrator, sent when the game closes the chat, moves
  * it back. The private narrator, its status and its transcripts appear only in the focused window, never in
  * the viewer. Original controls CHIM 4 lacks are disabled in the page and have no handlers.
+ * Recent Context of one game (page version 13): "context" is the local load epoch a line is shown in, a
+ * whole number as text. window.chim4ChatClearContext(json) {"context"}, sent when a load or a new
+ * game starts, empties the public Recent Context and its New context marker; a line of an earlier context
+ * that arrives afterwards is dropped. window.chim4ChatSetContextVisible(json) {"page", "visible"} shows or
+ * hides the idle viewer only: the focused window always includes the Recent Context. Neither touches the
+ * private narrator, its cue, the status line or a typed draft.
  */
 (function () {
     'use strict';
@@ -41,7 +48,9 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 12;
+    window.chim4ChatVersion = 13;
+    // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
+    var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
     var log = document.getElementById('chat-log');
     var logEmpty = document.getElementById('focus-chatbox-story-empty');
@@ -71,6 +80,8 @@
     var contextToggle = document.getElementById('focus-chatbox-context-toggle');
     // Minimised only for this page load and only while focused, as in the original; never stored.
     var contextCollapsed = false;
+    // Newest accepted public context; older lines and resets are no longer shown.
+    var contextToken = '0';
     var narratorCue = document.getElementById('narrator-cue');
     // Clear also advances the receipt so a delayed show cannot resurrect a retired cue.
     var latestCue = '';
@@ -436,6 +447,13 @@
         if (!line || typeof line.text !== 'string') {
             return;
         }
+        // A line of a game that ended before the last clear arrived late: it is not shown.
+        if (typeof line.context !== 'string' || !CONTEXT_PATTERN.test(line.context) || isNewerOpening(contextToken, line.context)) {
+            return;
+        }
+        if (isNewerOpening(line.context, contextToken)) {
+            clearPublicContext(line.context);
+        }
         var following = chat.hidden || log.scrollHeight - log.scrollTop - log.clientHeight < 24;
         var row = document.createElement('div');
         row.className = 'story-entry ' + (line.kind === 'player' || line.kind === 'npc' ? line.kind : 'system');
@@ -465,6 +483,36 @@
             scrollLogToBottom();
         } else {
             logNewButton.hidden = false;
+        }
+    };
+
+    // Advances to the game the plugin reports. A reset cannot remove lines already received for that
+    // game or a newer one, even if it was delayed behind them.
+    window.chim4ChatClearContext = function (json) {
+        var data = parse(json);
+        if (!data || typeof data.context !== 'string' || !CONTEXT_PATTERN.test(data.context) || !isNewerOpening(data.context, contextToken)) {
+            return;
+        }
+        clearPublicContext(data.context);
+    };
+
+    // A newer line and a load reset both advance the public log; a delayed reset cannot erase newer lines.
+    function clearPublicContext(token) {
+        contextToken = token;
+        log.textContent = '';
+        logEmpty.hidden = false;
+        logNewButton.hidden = true;
+    }
+
+    // Shows or hides the idle viewer. The panel itself is untouched, so the focused window still has it.
+    window.chim4ChatSetContextVisible = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || typeof data.visible !== 'boolean') {
+            return;
+        }
+        contextViewer.classList.toggle('context-hidden', !data.visible);
+        if (data.visible) {
+            scrollLogToBottom();
         }
     };
 
@@ -649,6 +697,11 @@
 
     closeButton.addEventListener('click', function () {
         sendCommand({action: 'close', opening: opening});
+    });
+
+    // The title opens the CHIM menu: the plugin closes the chat first. A typed draft is kept as on close.
+    document.getElementById('chat-menu').addEventListener('click', function () {
+        sendCommand({action: 'menu', opening: opening});
     });
 
     // Stops the pending reply: the plugin cancels it on the server and stops any line being spoken.

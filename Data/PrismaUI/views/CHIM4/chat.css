@@ -46,7 +46,9 @@ body {
     pointer-events: none;
 }
 
-#chim-chatbox-viewer.context-attached {
+/* context-hidden is a CHIM 4 addition: the Context Window switch of the CHIM menu turned the viewer off. */
+#chim-chatbox-viewer.context-attached,
+#chim-chatbox-viewer.context-hidden {
     display: none;
 }
 
@@ -545,6 +547,27 @@ body {
     border-bottom: 1px solid rgba(242, 124, 17, 0.25);
     color: rgb(242, 124, 17);
     font-weight: 600;
+}
+
+/* CHIM 4 addition: the title is a button that opens the CHIM menu. It keeps the title's text and size. */
+.focus-chatbox-title {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.focus-chatbox-title:focus {
+    outline: 2px solid rgb(242, 124, 17);
+    outline-offset: 3px;
+}
+
+.focus-chatbox-title:focus:not(:focus-visible) {
+    outline: none;
 }
 
 .chatbox-targets-panel {

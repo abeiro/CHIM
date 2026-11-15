@@ -4,8 +4,9 @@
     original CHIM master menu: the same centred panel, header (icon and title in the middle, close on
     the right), Tools foldout and footer help line. CHIM 4 has two tools, the location export and the
     game voice export. The progress, counts, status line and Stop button under each tool are CHIM 4
-    additions: the original menu closed and showed no progress. Behaviour is in utilities.js; the
-    element IDs are part of its wiring.
+    additions: the original menu closed and showed no progress. The title is a button that opens the
+    CHIM menu, also a CHIM 4 addition. Behaviour is in utilities.js; the element IDs are part of its
+    wiring.
 -->
 <html lang="en">
 <head>
@@ -19,8 +20,11 @@
         <!-- Header: the left column stays empty, the original's On/Off switch has no CHIM 4 action. -->
         <header class="modal-header">
             <h1 class="breadcrumb">
-                <img class="master-menu-icon" src="images/chim-icon.png" alt="">
-                <span id="utilities-title">CHIM</span>
+                <button type="button" id="utilities-menu" class="breadcrumb-btn" aria-label="CHIM: open the CHIM menu"
+                        title="Open the CHIM menu" data-help-id="menu-help">
+                    <img class="master-menu-icon" src="images/chim-icon.png" alt="">
+                    <span id="utilities-title">CHIM</span>
+                </button>
             </h1>
             <button type="button" id="tools-close" class="close-btn" aria-label="Close utilities"
                     title="Close (Esc)" data-help-id="close-help">&times;</button>
@@ -96,6 +100,7 @@
             <p id="locations-stop-help">Stops the location export that is running.</p>
             <p id="voices-help">Sends one sample of every voice type in your load order to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
             <p id="voices-stop-help">Stops the game voice export that is running.</p>
+            <p id="menu-help">Open the CHIM menu. A running export goes on.</p>
             <p id="close-help">Close the Utilities window (Esc). A running export goes on.</p>
         </div>
     </main>

@@ -2,6 +2,7 @@
 
 #include "features/connection/ConnectionNotice.h"
 
+#include "core/LoadEpoch.h"
 #include "net/ServerSocket.h"
 #include "ui/ChatView.h"
 
@@ -145,9 +146,12 @@ namespace chim {
         lastShownText = argText;
         lastShownAt = now;
         spdlog::info("server_link_notice text=\"{}\"", argText);
-        tasks->AddTask([argText]() {
+        // A notice still queued when its game ends is not written into the next game's Recent Context.
+        tasks->AddTask([argText, epoch = LoadEpoch::current()]() {
             RE::DebugNotification(argText.c_str(), nullptr, false);
-            ChatView::addLine({}, argText, "system");
+            if (epoch == LoadEpoch::current()) {
+                ChatView::addLine({}, argText, "system");
+            }
         });
     }
 }

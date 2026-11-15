@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<!--
+    CHIM 4 menu, laid out like the original CHIM master menu (CHIM fc56996, master_menu.html): the
+    centred panel, the header with the icon and title, Menu Select with its row of large buttons, the
+    Tools foldout and the footer help line. Only what CHIM 4 offers is listed: the chat, the Recent
+    Context switch and, under Tools, the Utilities window, which runs the exports and shows their
+    progress. The panel, header, foldout and footer are drawn by utilities.css, which already holds the
+    original's rules; master_menu.css adds the button row. Behaviour is in master_menu.js; the element
+    IDs are part of its wiring.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM</title>
+    <link rel="stylesheet" href="utilities.css">
+    <link rel="stylesheet" href="master_menu.css">
+</head>
+<body>
+    <main id="master-modal" class="modal-container" aria-labelledby="master-menu-title master-menu-group-title">
+        <header class="modal-header">
+            <h1 class="breadcrumb">
+                <img class="master-menu-icon" src="images/chim-icon.png" alt="">
+                <span id="master-menu-title">CHIM</span>
+            </h1>
+            <button type="button" id="menu-close" class="close-btn" aria-label="Close menu"
+                    title="Close (Esc)" data-help-id="close-help">&times;</button>
+        </header>
+
+        <div class="modal-content">
+            <div class="settings-group">
+                <div class="group-title-row">
+                    <h2 id="master-menu-group-title" class="group-title">Menu Select</h2>
+                </div>
+
+                <div class="prisma-panels-layout">
+                    <div class="primary-actions-row">
+                        <button type="button" class="setting-btn primary-panel-btn" id="chim-chat-button"
+                                aria-describedby="chat-help" data-help-id="chat-help">CHIM Chat</button>
+                        <button type="button" class="setting-btn primary-panel-btn" id="context-window-button"
+                                aria-pressed="true" aria-describedby="context-help" data-help-id="context-help">
+                            <span>Context Window</span>
+                            <span class="panel-state" id="context-window-state">On</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="layout-collapsible">
+                    <button type="button" class="layout-toggle-btn" id="tools-toggle"
+                            aria-expanded="false" aria-controls="tools-dropdown"
+                            aria-describedby="tools-help" data-help-id="tools-help">
+                        <span>Tools</span>
+                        <span class="layout-toggle-indicator" id="tools-indicator" aria-hidden="true">+</span>
+                    </button>
+
+                    <div class="layout-dropdown" id="tools-dropdown" hidden>
+                        <div class="tools-grid">
+                            <button type="button" class="setting-btn" id="utilities-button"
+                                    aria-describedby="utilities-help" data-help-id="utilities-help">Utilities</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer: help for the control under the mouse or with keyboard focus, as in the original. -->
+        <footer class="menu-footer">
+            <div class="hint-text" id="hover-description">Select a panel to toggle</div>
+        </footer>
+
+        <!-- Help texts: shown in the footer by master_menu.js and read out with their control. -->
+        <div class="visually-hidden">
+            <p id="chat-help">Open CHIM Chat to type a line</p>
+            <p id="context-help">Hide the Recent Context window</p>
+            <p id="tools-help">Expand Tools: location and voice exports</p>
+            <p id="utilities-help">Open Utilities: exports, progress and Stop</p>
+            <p id="close-help">Close the menu (Esc)</p>
+        </div>
+    </main>
+    <script src="master_menu.js"></script>
+</body>
+</html>

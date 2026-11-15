@@ -10,6 +10,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
 #include "ui/ChatView.h"
+#include "ui/MasterMenuView.h"
 #include "ui/UtilitiesView.h"
 
 #include <algorithm>
@@ -379,7 +380,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible()) {
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();
@@ -528,9 +529,12 @@ namespace chim {
             spdlog::error("trade_notice_skipped reason=no_task_interface");
             return;
         }
-        tasks->AddTask([argText]() {
+        // A notice still queued when its game ends is not written into the next game's Recent Context.
+        tasks->AddTask([argText, epoch = LoadEpoch::current()]() {
             RE::DebugNotification(argText.c_str(), nullptr, false);
-            ChatView::addLine({}, argText, "system");
+            if (epoch == LoadEpoch::current()) {
+                ChatView::addLine({}, argText, "system");
+            }
         });
     }
 

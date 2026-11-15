@@ -145,6 +145,7 @@ add_commonlibsse_plugin(
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
+		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
 		src/ui/ViewSupport.h
 		src/ui/PrismaUI_API.h
 )

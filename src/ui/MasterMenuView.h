@@ -1,0 +1,78 @@
+// The CHIM menu, a PrismaUI web view (Data/PrismaUI/views/CHIM4/master_menu.html) laid out like the
+// original CHIM master menu. It has no key of its own: the title of the chat or of the Utilities
+// window opens it. It offers the chat, the Recent Context switch and the Utilities window, and runs
+// nothing itself. Everything PrismaUI-specific stays in src/ui.
+
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace chim {
+    // Single CHIM menu. Every public method runs on the game's main thread; PrismaUI callbacks, which
+    // arrive on PrismaUI's own thread, are moved to the game thread before they act.
+    class MasterMenuView {
+    public:
+        static constexpr auto VIEW_PATH = "CHIM4/master_menu.html";
+        // JavaScript functions: web -> native command, native -> web state.
+        static constexpr auto COMMAND_FUNCTION = "chim4MasterMenuCommand";
+        static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
+        // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
+        // version. The check script gets the page load's generation appended when it is run.
+        static constexpr auto PAGE_VERSION = "1";
+        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
+        // Longest command the page may send; a longer one is malformed and ignored.
+        static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
+
+        // Creates the hidden view. Called once at kDataLoaded, after the chat and the Utilities window.
+        static void init();
+
+        // True while the menu is shown and owns the keyboard (game thread).
+        static bool isVisible() { return isOpen; }
+
+        // Opens the menu for a CHIM window that had the keyboard and closed itself just before this
+        // call. Nothing else may call it: the caller's own focus is the proof that no game menu is open.
+        // Does nothing when the menu is already open; a refused focus leaves the game running.
+        static void openFromWindow();
+
+        // Closes an open menu and says whether it still owned focus in this game. A child may open only
+        // after a true result, and must still check for another focus owner or game menu.
+        static bool releaseFocus();
+
+        // A load or revert retires the menu and its queued commands before the next game is played.
+        static void onGameEnding();
+
+    private:
+        // The page was loaded or reloaded (game thread): closes an open menu and checks the new page.
+        static void onDomReady(std::uint64_t argGeneration);
+
+        // A command from the page (game thread): {"action": "chat" | "utilities" | "context" | "close",
+        // "opening"}. argOriginEpoch is LoadEpoch::current() and argGeneration the newest page load when
+        // PrismaUI delivered it. A command of an earlier opening, page or game does nothing.
+        static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
+
+        // Gives the keyboard back to the game and hides the page.
+        static void close();
+
+        // Tells the page its opening and whether the Recent Context is shown.
+        static void sendState();
+
+        static inline void*         prisma = nullptr;
+        static inline std::uint64_t view = 0;
+        // Newest page load PrismaUI reported, counted on PrismaUI's thread, so a command of a replaced
+        // page is refused before the game thread takes the new load in.
+        static inline std::atomic<std::uint64_t> latestDomGeneration = 0;
+        // Page state, game thread only. domGeneration is the page load taken in last.
+        static inline bool          pageCompatible = false;
+        static inline bool          pageChecked = false;
+        static inline std::uint64_t domGeneration = 0;
+        static inline bool          isOpen = false;
+        // Changes on each opening, closing and page load; the page echoes it, so a late click of an
+        // earlier opening cannot open or close anything.
+        static inline std::uint64_t openingSequence = 0;
+        // The game being played when the menu opened; its buttons do nothing for another game.
+        static inline std::uint64_t openEpoch = 0;
+    };
+}

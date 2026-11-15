@@ -10,7 +10,8 @@
  *   {"action": "stop_voices"}    the game voices Stop button
  *   {"action": "export_locations"}  the Send locations button
  *   {"action": "stop_locations"}    the locations Stop button
- *   {"action": "close"}          Esc or the close button
+ *   {"action": "close", "opening"}  Esc or the close button
+ *   {"action": "menu", "opening"}   the title: the window closes and the CHIM menu opens
  * Native -> web:
  *   window.chim4UtilitiesSetVoiceExport(json)
  *     {"running", "total", "stored", "failed", "missing", "message"}  progress of the voice export
@@ -22,7 +23,24 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 3;
+    window.chim4UtilitiesVersion = 4;
+    var opening = '';
+
+    // Navigation belongs to one native opening; late updates cannot revive an older receipt.
+    window.chim4UtilitiesSetOpening = function (json) {
+        var data;
+        try {
+            data = JSON.parse(json);
+        } catch (error) {
+            return;
+        }
+        if (!data || typeof data.opening !== 'string' || !/^[1-9][0-9]{0,19}$/.test(data.opening)
+            || data.opening.length < opening.length
+            || (data.opening.length === opening.length && data.opening < opening)) {
+            return;
+        }
+        opening = data.opening;
+    };
 
     var DEFAULT_HELP = 'Select a tool to run';
     var DEFAULT_HELP_COLOR = '#999';
@@ -57,6 +75,12 @@
 
     // Sends a command to the plugin; outside the game (a browser preview) it only logs it.
     function sendCommand(command) {
+        if (command.action === 'menu' || command.action === 'close') {
+            if (opening === '') {
+                return;
+            }
+            command.opening = opening;
+        }
         if (typeof window.chim4UtilitiesCommand === 'function') {
             window.chim4UtilitiesCommand(JSON.stringify(command));
         } else {
@@ -206,6 +230,11 @@
 
     closeButton.addEventListener('click', function () {
         sendCommand({action: 'close'});
+    });
+
+    // The title opens the CHIM menu: the plugin closes this window first. A running export goes on.
+    document.getElementById('utilities-menu').addEventListener('click', function () {
+        sendCommand({action: 'menu'});
     });
 
     // The Tools bar opens and closes the foldout. Nothing is sent to the plugin and nothing is saved.

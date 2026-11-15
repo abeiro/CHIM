@@ -23,12 +23,14 @@ namespace chim {
         static constexpr auto SET_TARGET_FUNCTION = "chim4ChatSetTarget";
         static constexpr auto SET_STATUS_FUNCTION = "chim4ChatSetStatus";
         static constexpr auto SEND_RESULT_FUNCTION = "chim4ChatSendResult";
+        static constexpr auto CLEAR_CONTEXT_FUNCTION = "chim4ChatClearContext";
+        static constexpr auto SET_CONTEXT_VISIBLE_FUNCTION = "chim4ChatSetContextVisible";
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
         // Longest page id a send or query may carry; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "12";
+        static constexpr auto PAGE_VERSION = "13";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -49,6 +51,18 @@ namespace chim {
 
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
+
+        // Opens the chat in place of the CHIM menu, which gives up its focus first. Returns false, and
+        // does nothing, unless the menu owned the keyboard.
+        static bool openFromMenu();
+
+        // Whether the passive Recent Context viewer is shown. Kept in memory only, never saved.
+        static bool isContextVisible() { return contextVisible; }
+        // Shows or hides the passive viewer only; the focused chat always includes its Recent Context.
+        static void setContextVisible(bool argVisible);
+        // Empties the public Recent Context when a game ends (a load or a new game), after the new local
+        // epoch started. Lines stamped with an earlier epoch are dropped by the page from then on.
+        static void clearContext();
 
         // Game-thread borrow for immediate validation only; null outside this opening's paused focus.
         static const NarratorObjectSelection* objectSelection();
@@ -92,8 +106,8 @@ namespace chim {
         static bool isCurrentPage(std::uint64_t argGeneration);
 
         // A command from the page (game thread): {"action":"send","text","token","page","request","opening"},
-        // {"action":"query","page","request","opening"}, {"action":"cancel","token","opening"} or
-        // {"action":"close","opening"}. A command of an earlier opening or page is ignored. argOriginEpoch
+        // {"action":"query","page","request","opening"}, {"action":"cancel","token","opening"},
+        // {"action":"close","opening"} or {"action":"menu","opening"} (the title: close, then the CHIM menu). A command of an earlier opening or page is ignored. argOriginEpoch
         // is LoadEpoch::ready() and argGeneration the newest page load when PrismaUI delivered it. Any
         // command counts only if no page load was reported since or is still waiting to be taken in; a
         // send or cancel also needs that epoch and the page's token to be the game still being played.
@@ -128,6 +142,7 @@ namespace chim {
         static inline std::uint64_t       domGeneration = 0;
         static inline std::string         domPageId;
         static inline bool                isOpen = false;
+        static inline bool                contextVisible = true;
         // Changes on each opening and page load; the page echoes it, so a command or outcome of an
         // earlier opening cannot send, close or clear anything in a newer one.
         static inline std::uint64_t       openingSequence = 0;
