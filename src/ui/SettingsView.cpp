@@ -31,6 +31,7 @@
 
 #include <array>
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <system_error>
@@ -377,15 +378,17 @@ namespace chim {
         // The release of the keyboard and of the pause may only take effect on a later frame. A short
         // wait off the game thread asks the game thread to look again; it touches no game object and
         // ends as soon as the handoff was started, refused or replaced. The check queued last runs
-        // after the deadline and reports that the game did not come back in time.
+        // after the deadline and reports that the game did not come back in time. clearSince lives
+        // only as long as these checks do; the wait passes it on and the game thread alone reads it.
         const auto ticket = handoff.load();
         const auto deadline = std::chrono::steady_clock::now() + SETTLE_TIMEOUT;
+        const auto clearSince = std::make_shared<std::optional<std::chrono::steady_clock::time_point>>();
         try {
-            std::thread([ticket, argToChat, origin, listener, deadline]() {
+            std::thread([ticket, argToChat, origin, listener, deadline, clearSince]() {
                 while (handoff.load() == ticket) {
                     std::this_thread::sleep_for(SETTLE_INTERVAL);
-                    ViewSupport::onGameThread([ticket, argToChat, origin, listener, deadline]() {
-                        settleHandoff(ticket, argToChat, origin, listener ? &*listener : nullptr, deadline);
+                    ViewSupport::onGameThread([ticket, argToChat, origin, listener, deadline, clearSince]() {
+                        settleHandoff(ticket, argToChat, origin, listener ? &*listener : nullptr, deadline, *clearSince);
                     });
                     if (std::chrono::steady_clock::now() >= deadline) {
                         break;
@@ -400,7 +403,8 @@ namespace chim {
     }
 
     void SettingsView::settleHandoff(std::uint64_t argTicket, bool argToChat, const LoadSession& argSession,
-        const DialogueTarget* argListener, std::chrono::steady_clock::time_point argDeadline) {
+        const DialogueTarget* argListener, std::chrono::steady_clock::time_point argDeadline,
+        std::optional<std::chrono::steady_clock::time_point>& argClearSince) {
         // A new opening, a close or a load changed the ticket: this handoff is over. Every way out
         // below except waiting changes the ticket too, so the checks still queued do nothing.
         if (handoff.load() != argTicket) {
@@ -409,7 +413,8 @@ namespace chim {
         const char* name = argToChat ? "chat" : "soulgaze";
         const char* unavailable = argToChat ? "CHIM Chat is unavailable." : "CHIM: Soulgaze is unavailable here.";
         // The clock decides first, so a check that waited in the queue never acts late.
-        if (std::chrono::steady_clock::now() >= argDeadline) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= argDeadline) {
             handoff.fetch_add(1);
             spdlog::warn("actions_menu_handoff_dropped to={} reason=release_not_settled", name);
             RE::DebugNotification(unavailable, nullptr, false);
@@ -433,7 +438,21 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         if (!api(prisma)->IsHidden(view) || api(prisma)->HasFocus(view) || (ui && ui->GameIsPaused()) ||
             api(prisma)->HasAnyActiveFocus()) {
+            argClearSince.reset();
             return;
+        }
+        // A capture must not start on the first check that finds the game running: the menu may
+        // still be on the screen. Soulgaze waits for a second such check a set time later on the
+        // clock, so two checks run in one frame do not count. This lowers the chance of capturing
+        // the menu; it cannot show that a frame without it was drawn. The chat needs no such wait.
+        if (!argToChat) {
+            if (!argClearSince) {
+                argClearSince = now;
+                return;
+            }
+            if (now - *argClearSince < SETTLE_SEPARATION) {
+                return;
+            }
         }
         // The game runs again. Whoever would answer now is compared with the NPC of the opening:
         // Soulgaze needs that very actor. The chat keeps its own choice when the narrator is
@@ -459,8 +478,9 @@ namespace chim {
             }
             return;
         }
-        // Started exactly as the Soulgaze key does, with the listener of the opening as the one who
-        // must still answer. Soulgaze checks that again when the description arrives.
+        // Started as the Soulgaze key does, with the pinned listener of the opening as the one who
+        // must still answer. Soulgaze says so itself when it is busy or blocked, and the pinned actor
+        // is checked once more before the scene is sent.
         PushToTalk::get().cancel("soulgaze");
         Soulgaze::get().onKeyDown(DialogueRequests::sendScene, argListener);
     }

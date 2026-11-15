@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -42,6 +43,10 @@ namespace chim {
         // on the clock, however late a waiting check runs.
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
         static constexpr std::chrono::milliseconds SETTLE_TIMEOUT{2000};
+        // Soulgaze starts only when two checks at least this far apart on the clock both found the
+        // menu hidden, unfocused and the game running. Checks run one after another in one frame are
+        // closer than this. It does not prove that a frame without the menu was drawn.
+        static constexpr std::chrono::milliseconds SETTLE_SEPARATION{30};
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         static constexpr std::size_t MAX_PROFILES = 100;
         // The setting that holds the active chat model mode, and the modes it accepts.
@@ -78,9 +83,12 @@ namespace chim {
         // or pausing the game. Once the game runs again it opens the chat or starts the capture, but
         // only in the game argSession with no other window or game menu open, and never for another
         // actor than argListener, the NPC noted when the menu opened (null when there was none).
-        // A handoff that was replaced does nothing; one past argDeadline gives up.
+        // A handoff that was replaced does nothing; one past argDeadline gives up. argClearSince
+        // belongs to this handoff alone: the time of the first check in a row that found the game
+        // running, which Soulgaze needs SETTLE_SEPARATION before it starts.
         static void settleHandoff(std::uint64_t argTicket, bool argToChat, const LoadSession& argSession,
-            const DialogueTarget* argListener, std::chrono::steady_clock::time_point argDeadline);
+            const DialogueTarget* argListener, std::chrono::steady_clock::time_point argDeadline,
+            std::optional<std::chrono::steady_clock::time_point>& argClearSince);
         // Reads the active mode and, for a registered target, the profile slots and its profile.
         static void refresh();
         // Queues one GET for this opening and hands its JSON object to argOnBody.
