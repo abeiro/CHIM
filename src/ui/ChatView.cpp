@@ -3,14 +3,17 @@
 
 #include "ui/ChatView.h"
 
+#include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/MasterMenuView.h"
+#include "ui/SettingsView.h"
 #include "ui/ViewSupport.h"
 
 // The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
@@ -178,6 +181,12 @@ namespace chim {
         std::uint64_t objectPage = 0;
         std::uint64_t objectOpening = 0;
         std::uint64_t objectLifetimeAtOpen = 0;
+
+        // Game-thread only. The NPC who would answer a Soulgaze scene when this opening began, with
+        // its actor pinned, and why Soulgaze is not offered when it is not. Read once per opening, as
+        // the CHIM Actions menu does; the Soulgaze button never chooses anyone else.
+        std::optional<DialogueTarget> soulgazeListener;
+        std::string soulgazeProblem;
 
         // The bound object entry argId of a manifest, or nullptr when argId is not an object entry.
         const nlohmann::json* boundEntry(const NarratorCheckpoint::Manifest& argManifest, const std::string& argId) {
@@ -471,7 +480,7 @@ namespace chim {
         // The page must be this plugin's chat.js: an older CHIM chat page (left in another mod or
         // folder) never answers our commands and would keep keyboard focus with no way to close it.
         // PrismaUI's callback cannot carry data, so the script echoes this page load's generation after
-        // the version ("13/3"); an answer for a page replaced since is ignored.
+        // the version ("14/3"); an answer for a page replaced since is ignored.
         const auto script = std::string(PAGE_CHECK_SCRIPT) + " + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
             ViewSupport::onGameThread([result = Text::from(argResult)]() {
@@ -734,8 +743,23 @@ namespace chim {
         const auto currentEpoch = LoadEpoch::current();
         const auto token = currentEpoch == 0 ? std::string() : std::to_string(currentEpoch);
         ++openingSequence;
+        // Soulgaze is offered only where its key would work, for the NPC who would answer now. The
+        // narrator never answers a scene, so the page names the NPC that will.
+        std::string nobody;
+        soulgazeListener = DialogueRequests::prepareTarget(nobody, true);
+        soulgazeProblem.clear();
+        if (REL::Module::IsVR()) {
+            soulgazeProblem = "Soulgaze is not offered in VR.";
+        } else if (Config::get().soulgazeKey == 0.0f) {
+            soulgazeProblem = "Soulgaze is turned off in chim.ini.";
+        } else if (!soulgazeListener) {
+            soulgazeProblem = nobody;
+        }
+        const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
         nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}, {"page", domPageId},
-            {"opening", std::to_string(openingSequence)}};
+            {"opening", std::to_string(openingSequence)},
+            {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
+                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()}}}};
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
@@ -788,6 +812,8 @@ namespace chim {
     void ChatView::close() {
         openingObject.reset();
         openingObjectReason.clear();
+        soulgazeListener.reset();
+        soulgazeProblem.clear();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
         if (prisma && view) {
@@ -837,6 +863,8 @@ namespace chim {
             // The chat closes first; a menu that cannot open leaves the game running.
             close();
             MasterMenuView::openFromWindow();
+        } else if (action == "soulgaze") {
+            onSoulgaze(token, argOriginEpoch);
         } else if (action == "cancel") {
             if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
                 spdlog::info("chat_command_refused action=cancel reason=other_game");
@@ -958,6 +986,37 @@ namespace chim {
         } else {
             spdlog::warn("chat_command_ignored action={}", action);
         }
+    }
+
+    void ChatView::onSoulgaze(std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+        // Admitted only for the NPC this opening noted, in the game the page was given and still
+        // played, while the chat holds the keyboard and no game menu is open. A refusal keeps the
+        // chat open and says why, so the draft and the window stay as they were.
+        const bool offered = soulgazeListener && soulgazeProblem.empty();
+        if (!offered) {
+            spdlog::info("chat_soulgaze_refused reason=not_offered");
+            setStatus(soulgazeProblem.empty() ? std::string("Soulgaze is unavailable here.") : soulgazeProblem);
+            return;
+        }
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch || argOriginEpoch != soulgazeListener->session.localEpoch ||
+            !LoadEpoch::matches(soulgazeListener->session)) {
+            spdlog::info("chat_soulgaze_refused reason=other_game");
+            setStatus("The game changed since the chat opened. Reopen the chat to use Soulgaze.");
+            return;
+        }
+        if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
+            spdlog::info("chat_soulgaze_refused reason=not_focused");
+            setStatus("Soulgaze is unavailable while another menu is open.");
+            return;
+        }
+        // The chat gives up the keyboard and asks its page to hide the focused window first. The
+        // listener is copied before close() forgets it. The CHIM Actions handoff then waits for the
+        // game to run again and checks the pinned actor once more before anything is captured. It
+        // carries this opening and page load, so a later opening or page load ends it. The passive
+        // Recent Context viewer stays on screen, as it does for the Soulgaze key.
+        const auto listener = *soulgazeListener;
+        close();
+        SettingsView::handOffSoulgaze(listener, openingSequence, domGeneration);
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,

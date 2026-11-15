@@ -1032,7 +1032,8 @@ body {
     line-height: 1;
 }
 
-/* The original Soulgaze and Vanilla Dialogue sizing, kept by their disabled CHIM 4 stand-ins. */
+/* The original Soulgaze and Vanilla Dialogue sizing. Soulgaze is the one-action CHIM 4 button; Vanilla Dialogue
+   is a disabled stand-in. */
 .focus-btn-soulgaze {
     display: inline-flex;
     align-items: center;
@@ -1166,5 +1167,12 @@ body {
         width: 100%;
         margin-right: 0;
         justify-content: flex-start;
+    }
+
+    /* Soulgaze stays on the Vanilla Dialogue line: on a line of its own it falls under the Recent Context,
+       which then takes its clicks. Vanilla Dialogue keeps its place at the left. */
+    .focus-chatbox-actions-row-secondary > .focus-chatbox-capture-controls {
+        flex: 1 1 0;
+        width: auto;
     }
 }

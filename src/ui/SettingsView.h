@@ -65,6 +65,13 @@ namespace chim {
         static void onGameEnding();
         // True while the menu is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
+        // Starts Soulgaze for CHIM Chat, which noted argListener with its actor pinned when it opened
+        // and has already closed itself (game thread). The same handoff as this menu's Soulgaze
+        // button follows: it waits for the game to run again and captures only for that very actor
+        // in that same game, while the game window is in the foreground. It replaces any handoff still
+        // waiting, and ends when the chat opens again after argChatOpening or its page argChatPage is
+        // replaced, even if the chat closed again before the next check.
+        static void handOffSoulgaze(const DialogueTarget& argListener, std::uint64_t argChatOpening, std::uint64_t argChatPage);
 
     private:
         // Called with the JSON object of a 200 answer, on the game thread, while the opening is current.
@@ -79,16 +86,23 @@ namespace chim {
         // for the game to run again and then opens the chat (argToChat) or starts Soulgaze for the
         // NPC noted when the menu opened.
         static void handOff(bool argToChat, bool argOwned);
+        // Starts the checks of one handoff under the current ticket, for the window argFrom names in
+        // the log ("actions_menu" or "chat"). argListener may be null and is copied. argChatOpening and
+        // argChatPage are the chat opening and page load a chat handoff came from, 0 for this menu.
+        static void startHandoff(bool argToChat, const char* argFrom, const LoadSession& argSession, const DialogueTarget* argListener,
+            std::uint64_t argChatOpening = 0, std::uint64_t argChatPage = 0);
         // One check of a handoff (game thread). Does nothing while the menu is still shown, focused
         // or pausing the game. Once the game runs again it opens the chat or starts the capture, but
         // only in the game argSession with no other window or game menu open, and never for another
-        // actor than argListener, the NPC noted when the menu opened (null when there was none).
-        // A handoff that was replaced does nothing; one past argDeadline gives up. argClearSince
-        // belongs to this handoff alone: the time of the first check in a row that found the game
-        // running, which Soulgaze needs SETTLE_SEPARATION before it starts.
-        static void settleHandoff(std::uint64_t argTicket, bool argToChat, const LoadSession& argSession,
-            const DialogueTarget* argListener, std::chrono::steady_clock::time_point argDeadline,
-            std::optional<std::chrono::steady_clock::time_point>& argClearSince);
+        // actor than argListener, the NPC noted when the menu or the chat opened (null when there was
+        // none). A handoff that was replaced does nothing; one past argDeadline gives up.
+        // argClearSince belongs to this handoff alone: the time of the first check in a row that
+        // found the game running, which Soulgaze needs SETTLE_SEPARATION before it starts. A handoff
+        // from the chat (argChatOpening not 0) also ends once the chat opened again or its page was
+        // replaced, and waits for the game window to be in the foreground.
+        static void settleHandoff(std::uint64_t argTicket, bool argToChat, const char* argFrom, const LoadSession& argSession,
+            const DialogueTarget* argListener, std::uint64_t argChatOpening, std::uint64_t argChatPage,
+            std::chrono::steady_clock::time_point argDeadline, std::optional<std::chrono::steady_clock::time_point>& argClearSince);
         // Reads the active mode and, for a registered target, the profile slots and its profile.
         static void refresh();
         // Queues one GET for this opening and hands its JSON object to argOnBody.
@@ -130,8 +144,8 @@ namespace chim {
         // close, which a load and a page reload cause too. Written on the game thread, read by the
         // HTTP worker through the send check of a save.
         static inline std::atomic<std::uint64_t> admission{0};
-        // Changes on every opening and close, and when a handoff ends, so a handoff still waiting
-        // for the game to run again is dropped. Written on the game thread, read by the short wait
+        // Changes on every opening and close, when the chat starts a Soulgaze handoff and when a
+        // handoff ends, so a handoff still waiting for the game to run again is dropped. Written on the game thread, read by the short wait
         // of a handoff.
         static inline std::atomic<std::uint64_t> handoff{0};
         // Game thread only from here on. generation is the page load taken in last.

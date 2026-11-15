@@ -1,6 +1,7 @@
 // The chat window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/chat.html). A key opens it;
 // the player types a line and presses Enter; the line goes to the submit handler. Lines said by
-// the player and NPCs are shown in its log. Everything PrismaUI-specific stays in src/ui.
+// the player and NPCs are shown in its log. Its Soulgaze menu closes the window and hands the NPC
+// noted when it opened to the CHIM Actions Soulgaze handoff. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
 
@@ -28,9 +29,11 @@ namespace chim {
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
         // Longest page id a send or query may carry; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
+        // Longest NPC name the Soulgaze button shows.
+        static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "13";
+        static constexpr auto PAGE_VERSION = "14";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -60,6 +63,13 @@ namespace chim {
         // CHIM Actions menu once the game runs again. The same checks as the chat key apply; returns
         // true only when the chat is open afterwards.
         static bool openFromWindow();
+
+        // True while the chat is still closed from the opening argOpening of the page load argGeneration:
+        // no later opening, not even one closed again since, and no page load since (game thread). A
+        // Soulgaze handoff from the chat goes on only while this holds.
+        static bool isClosedSince(std::uint64_t argOpening, std::uint64_t argGeneration) {
+            return !isOpen && argOpening == openingSequence && isCurrentPage(argGeneration);
+        }
 
         // Whether the passive Recent Context viewer is shown. Kept in memory only, never saved.
         static bool isContextVisible() { return contextVisible; }
@@ -112,11 +122,18 @@ namespace chim {
 
         // A command from the page (game thread): {"action":"send","text","token","page","request","opening"},
         // {"action":"query","page","request","opening"}, {"action":"cancel","token","opening"},
-        // {"action":"close","opening"} or {"action":"menu","opening"} (the title: close, then the CHIM menu). A command of an earlier opening or page is ignored. argOriginEpoch
+        // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu) or
+        // {"action":"soulgaze","token","opening"} (Describe Scene). A command of an earlier opening or page is ignored. argOriginEpoch
         // is LoadEpoch::ready() and argGeneration the newest page load when PrismaUI delivered it. Any
         // command counts only if no page load was reported since or is still waiting to be taken in; a
         // send or cancel also needs that epoch and the page's token to be the game still being played.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
+
+        // Handles Describe Scene of a current opening: when this opening offered Soulgaze, the token and
+        // argOriginEpoch are the game still played and the chat holds the keyboard, closes the chat and
+        // hands the NPC noted at opening to the CHIM Actions Soulgaze handoff. Otherwise the chat stays
+        // open and its status line says why.
+        static void onSoulgaze(std::uint64_t argToken, std::uint64_t argOriginEpoch);
 
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.

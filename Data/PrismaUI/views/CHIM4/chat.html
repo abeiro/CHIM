@@ -6,7 +6,8 @@
     under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer keep their
     place but are disabled and never send anything. The private narrator editor is a CHIM 4 addition,
     opened from the Current Target tile. The window's title is a button that opens the CHIM menu, also
-    a CHIM 4 addition. Behaviour is in chat.js; the element IDs are part of its wiring.
+    a CHIM 4 addition. Of the original Soulgaze menu only Describe Scene is offered, by the Soulgaze button
+    itself; Clear Text clears only the message being typed. Behaviour is in chat.js; the element IDs are part of its wiring.
 -->
 <html lang="en">
 <head>
@@ -171,7 +172,7 @@
                                 </div>
                                 <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
                                 <button class="focus-btn" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Continue Speaking</button>
-                                <button class="focus-btn focus-btn-danger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Clear Text</button>
+                                <button id="chat-clear" class="focus-btn focus-btn-danger" type="button" title="Clear the message you are typing">Clear Text</button>
                                 <button id="chat-cancel" class="focus-btn focus-btn-stop" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
                                 <button class="focus-btn focus-btn-stop" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Halt AI Actions</button>
                                 <button class="focus-btn" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Wait Here</button>
@@ -180,7 +181,10 @@
                                 <div class="focus-chatbox-capture-controls">
                                     <button class="focus-btn focus-btn-capture" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Vanilla Dialogue</button>
                                 </div>
-                                <button class="focus-btn focus-btn-soulgaze" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4"><span>Soulgaze</span><span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span></button>
+                                <!-- The original Soulgaze menu button, in its place. CHIM 4 offers only its Describe Scene, so the
+                                     button does that directly; chat.js enables it only when Soulgaze is offered for this opening. -->
+                                <button id="chat-soulgaze" class="focus-btn focus-btn-soulgaze" type="button" disabled aria-describedby="chat-soulgaze-note" title="Soulgaze is unavailable here."><span>Soulgaze</span><span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span></button>
+                                <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
                                 <div class="focus-chatbox-event-controls">
                                     <span class="focus-chatbox-delete-label">Delete Events</span>
                                     <button class="focus-btn focus-btn-danger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Delete</button>
