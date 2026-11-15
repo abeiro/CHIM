@@ -6,7 +6,15 @@
  *   {"action": "chat", "opening"}       the CHIM Chat button: the menu closes and the chat opens
  *   {"action": "utilities", "opening"}  the Utilities button under Tools: the menu closes and the
  *                                       Utilities window opens
- *   {"action": "context", "opening"}    the Context Window switch: shows or hides the passive Recent
+ *   {"action": "history", "opening"}    the Conversation History button: the menu closes and the
+ *                                       read-only history opens
+ *   {"action": "npcView", "opening"}    the Terminator View button: the menu closes and the passive
+ *                                       NPC view is shown or hidden
+ *   {"action": "overlay", "opening"}    the Status Bar button: the menu closes and the passive
+ *                                       Status Bar is shown or hidden
+ *   {"action": "statusHud", "opening"}  the MiniHUD button: the menu closes and the passive MiniHUD
+ *                                       is shown or hidden
+ *   {"action": "context", "opening"}   the Context Window switch: shows or hides the passive Recent
  *                                       Context viewer; the menu stays open
  *   {"action": "close", "opening"}      Esc or the close button
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
@@ -20,7 +28,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 3;
+    window.chim4MasterMenuVersion = 4;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -159,6 +167,10 @@
 
     // The native toggle releases the menu without focusing the overlay.
     document.getElementById('npc-view-button').addEventListener('click', function () { handOver('npcView'); });
+
+    // The Status Bar and MiniHUD are passive overlays, handed over once per opening like Terminator View.
+    document.getElementById('overlay-button').addEventListener('click', function () { handOver('overlay'); });
+    document.getElementById('status-hud-button').addEventListener('click', function () { handOver('statusHud'); });
 
     // The switch waits for the plugin's answer before it shows the new state.
     contextButton.addEventListener('click', function () {

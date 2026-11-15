@@ -7,6 +7,7 @@
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
+#include "ui/ConfirmationView.h"
 #include "ui/UtilitiesView.h"
 
 #include <thread>
@@ -19,7 +20,7 @@ namespace chim {
 
     bool Soulgaze::inputBlocked() {
         auto* ui = RE::UI::GetSingleton();
-        return !ui || ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || ui->GameIsPaused() || ui->IsItemMenuOpen() ||
+        return !ui || ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || ConfirmationView::isVisible() || ui->GameIsPaused() || ui->IsItemMenuOpen() ||
                ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::Console::MENU_NAME) ||
                ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
     }
