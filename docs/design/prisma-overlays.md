@@ -8,9 +8,8 @@ Code: `src/ui/StatusHudView` (both status displays), `src/ui/ConfirmationView` (
 the pages `overlay`, `status_hud` and `confirmation` (`.html`, `.css`, `.js`) in
 `Data/PrismaUI/views/CHIM4`. The look follows the original pages at donor commit `fc56996`.
 
-**These classes are not wired in yet.** `CMakeLists.txt`, `GameEvents` and the master menu belong
-to another change; until the additions under [Integration](#integration) are made, the plugin
-does not link and no display can be opened.
+The Master Menu toggles the two passive displays. The existing purchase path opens the
+confirmation dialog. Native focus and gameplay remain to be verified on the rig.
 
 ## Checklist
 

@@ -32,6 +32,7 @@
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
 #include "ui/NpcView.h"
+#include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/UtilitiesView.h"
@@ -294,6 +295,7 @@ namespace chim {
                 MasterMenuView::init();
                 HistoryView::init();
                 NpcView::init();
+                BrowserView::init();
                 StatusHudView::init();
                 ConfirmationView::init();
                 SaveState::setEndingHandler([]() {
@@ -304,6 +306,7 @@ namespace chim {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
                             NpcView::close();
+                            BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
                             ChatView::clearContext();

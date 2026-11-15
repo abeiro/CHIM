@@ -1,0 +1,173 @@
+// Keeps navigation inside an unprivileged remote frame and closes it on the current game's lifecycle.
+#include "ui/BrowserView.h"
+#include "core/Config.h"
+#include "core/Text.h"
+#include "ui/MasterMenuView.h"
+#include "ui/ViewSupport.h"
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <Windows.h>
+#include "ui/PrismaUI_API.h"
+#include <nlohmann/json.hpp>
+#include <regex>
+
+namespace chim {
+    namespace {
+        // Keep the external SDK type out of the public header.
+        PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
+            return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
+        }
+    }
+
+    void BrowserView::init() {
+        // The local shell can load without contacting the configured server.
+        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        if (!prisma) {
+            return;
+        }
+        view = api(prisma)->CreateView("CHIM4/browser.html", [](PrismaView) {
+            const auto next = latestGeneration.fetch_add(1) + 1;
+            ViewSupport::onGameThread([next]() { onDomReady(next); });
+        });
+        if (!view || !api(prisma)->IsValid(view)) {
+            view = 0;
+            return;
+        }
+        api(prisma)->Hide(view);
+        api(prisma)->RegisterJSListener(view, "chim4BrowserCommand", [](const char* argJson) {
+            const auto page = latestGeneration.load();
+            auto json = Text::from(argJson);
+            if (json.size() <= 256) {
+                ViewSupport::onGameThread([json = std::move(json), page]() { onCommand(json, page); });
+            }
+        });
+    }
+
+    void BrowserView::onDomReady(std::uint64_t argGeneration) {
+        // A replaced document invalidates the old open, including commands already queued by it.
+        if (argGeneration <= generation || argGeneration != latestGeneration.load()) {
+            return;
+        }
+        close();
+        generation = argGeneration;
+        compatible = false;
+        const auto check = "String(window.chim4BrowserVersion) + '/" + std::to_string(generation) + "'";
+        api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
+            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+                const auto expected = "1/" + std::to_string(generation);
+                if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
+                    compatible = true;
+                }
+            });
+        });
+    }
+
+    std::string BrowserView::serverUrl(bool argRequestLogs) {
+        // Match the HTTP-only native client. Reject credentials, encoded separators and ambiguous paths.
+        auto base = Config::get().apiUrl;
+        if (base.size() > 2048) {
+            return {};
+        }
+        static const std::regex address(R"(^http://([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[A-Fa-f0-9:]+\])(:([0-9]{1,5}))?((/[A-Za-z0-9_.-]+)*/?)$)");
+        std::smatch match;
+        if (!std::regex_match(base, match, address)) {
+            return {};
+        }
+        if (match[4].matched) {
+            const auto port = std::stoul(match[4].str());
+            if (port == 0 || port > 65535) {
+                return {};
+            }
+        }
+        const auto path = match[5].str();
+        std::size_t start = 1;
+        while (start < path.size()) {
+            const auto end = path.find('/', start);
+            const auto segment = path.substr(start, end == std::string::npos ? end : end - start);
+            if (segment == "." || segment == "..") {
+                return {};
+            }
+            if (end == std::string::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        while (!base.empty() && base.back() == '/') {
+            base.pop_back();
+        }
+        if (base.ends_with("/api/v1")) {
+            base.resize(base.size() - 7);
+        }
+        return base + (argRequestLogs ? "/ui/?section=control&tab=requests" : "/ui/");
+    }
+
+    void BrowserView::openFromMenu(bool argRequestLogs) {
+        // Failed handoffs stay closed and do not steal focus back from another menu.
+        if (!MasterMenuView::releaseFocus()) {
+            return;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
+            ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
+            RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+            return;
+        }
+        const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!current) {
+            RE::DebugNotification("Load a game before opening server pages.", nullptr, false);
+            return;
+        }
+        const auto url = serverUrl(argRequestLogs);
+        if (url.empty()) {
+            RE::DebugNotification("Server browser needs a valid HTTP server address.", nullptr, false);
+            return;
+        }
+        ++opening;
+        isOpen = true;
+        api(prisma)->Show(view);
+        if (!api(prisma)->Focus(view, true, false)) {
+            close();
+            return;
+        }
+        sendState("open", url);
+    }
+
+    void BrowserView::onCommand(std::string argJson, std::uint64_t argGeneration) {
+        // Remote documents have no listener; local commands must still match this opening and page.
+        const auto command = nlohmann::json::parse(argJson, nullptr, false);
+        if (!isOpen || argGeneration != generation || argGeneration != latestGeneration.load() || !command.is_object() ||
+            command.value("opening", nlohmann::json()) != std::to_string(opening)) {
+            return;
+        }
+        if (command.value("action", nlohmann::json()) == "close") {
+            close();
+        }
+    }
+
+    void BrowserView::sendState(const char* argStatus, const std::string& argUrl) {
+        // JSON carries the configured address as data, never as executable script.
+        if (prisma && view && compatible && generation == latestGeneration.load()) {
+            const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"status", argStatus}, {"url", argUrl}}.dump();
+            api(prisma)->InteropCall(view, "chim4BrowserSetState", state.c_str());
+        }
+    }
+
+    void BrowserView::close() {
+        // Clear the frame before hiding; a late command cannot close a subsequent opening.
+        sendState("closed");
+        ++opening;
+        if (prisma && view) {
+            if (api(prisma)->HasFocus(view)) {
+                api(prisma)->Unfocus(view);
+            }
+            api(prisma)->Hide(view);
+        }
+        isOpen = false;
+    }
+
+    void BrowserView::onGameEnding() {
+        // Forced game transitions discard drafts. A submitted server write has its own outcome.
+        close();
+    }
+}

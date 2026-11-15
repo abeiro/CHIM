@@ -8,6 +8,7 @@
 #include "ui/ChatView.h"
 #include "ui/HistoryView.h"
 #include "ui/NpcView.h"
+#include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/UtilitiesView.h"
@@ -211,6 +212,10 @@ namespace chim {
             HistoryView::openFromMenu();
         } else if (action == "npcView") {
             NpcView::toggleFromMenu();
+        } else if (action == "browserHome") {
+            BrowserView::openFromMenu(false);
+        } else if (action == "requestLogs") {
+            BrowserView::openFromMenu(true);
         } else if (action == "overlay") {
             StatusHudView::toggleOverlayFromMenu();
         } else if (action == "statusHud") {
