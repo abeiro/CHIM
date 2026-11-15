@@ -1,7 +1,8 @@
 // Settings window. See ConfigManagerView.h. Built like HistoryView: the PrismaUI SDK header needs
 // <Windows.h> with the Unicode API, so it is only included here. Reads use the server's edit API
 // (GET /api/v1/edit/...) through the ordered ApiClient queue; each answer is checked against the
-// opening, read, page and game it was asked for before anything reaches the page.
+// opening, read, page and game it was asked for before anything reaches the page. The Relationships
+// tab reads GET /api/v1/edit/playthrough/{id}/relationships/{source}/{target} the same way.
 
 #include "ui/ConfigManagerView.h"
 
@@ -41,6 +42,13 @@ namespace chim {
             {"llm_primary_id", "Standard LLM"}, {"llm_secondary_id", "Fast LLM"}, {"llm_tertiary_id", "Powerful LLM"},
             {"llm_quaternary_id", "Experimental LLM"}, {"tts_connector_id", "NPC Voice"}, {"itt_connector_id", "Vision"}}};
         constexpr std::size_t LLM_SLOT_COUNT = 4;
+        // Global connector settings offered as a choice among the connectors the server lists for them
+        // ("choices" of GET /api/v1/edit/config). Every other connector setting stays read only.
+        constexpr std::array<std::string_view, 2> CONNECTOR_CHOICE_KEYS = {"stt.connector_id", "player.tts_connector_id"};
+        // Limits of a relationship as the server stores it.
+        constexpr std::int64_t AFFINITY_MIN = -100;
+        constexpr std::int64_t AFFINITY_MAX = 100;
+        constexpr std::size_t RELATION_TYPE_LENGTH = 50;
 
         // Keep the SDK type out of the public header.
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
@@ -100,6 +108,47 @@ namespace chim {
             return argText.size() == 64 && argText.find_first_not_of("0123456789abcdef") == std::string_view::npos;
         }
 
+        // A playthrough ID as the server requires it in a path: a lowercase UUID with dashes.
+        bool isUuid(std::string_view argText) {
+            if (argText.size() != 36) {
+                return false;
+            }
+            for (std::size_t index = 0; index < argText.size(); ++index) {
+                const char letter = argText[index];
+                const bool isDash = index == 8 || index == 13 || index == 18 || index == 23;
+                if (isDash ? letter != '-' : !((letter >= '0' && letter <= '9') || (letter >= 'a' && letter <= 'f'))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // The connectors the server lists for one global connector setting, as {"value", "label"}.
+        // Null when the list is missing (an older server) or malformed; the setting then stays read
+        // only. Only the ID and the name are read: the server sends no keys there.
+        Json connectorOptions(const Json& argChoices) {
+            if (!argChoices.is_array() || argChoices.size() > ConfigManagerView::MAX_OPTIONS) {
+                return nullptr;
+            }
+            auto options = Json::array();
+            std::set<std::int64_t> ids;
+            for (const auto& choice : argChoices) {
+                const auto id = recordId(member(choice, "id"));
+                if (!id || !ids.insert(*id).second) {
+                    return nullptr;
+                }
+                options.push_back({{"value", *id}, {"label", Text::limit(textOf(choice, "label"), ConfigManagerView::MAX_LABEL_LENGTH)}});
+            }
+            return options;
+        }
+
+        // One authored text of a relationship: the text, or null when it is missing, not text or
+        // longer than the server stores, so it is shown as malformed and never cut.
+        Json relationText(const Json& argItem, const char* argColumn, std::size_t argLimit) {
+            const auto& value = member(argItem, argColumn);
+            return value.is_string() && value.get_ref<const std::string&>().size() <= argLimit ? value : Json();
+        }
+
         // Percent-encodes search text for a query string.
         std::string encodeQuery(std::string_view argText) {
             static constexpr char DIGITS[] = "0123456789ABCDEF";
@@ -134,8 +183,9 @@ namespace chim {
         // Turns one setting description of the server into what the page needs to draw its control:
         // key, group, description, the kind of control and its limits or choices. Null when the
         // description is malformed. A setting this window cannot edit safely gets the control
-        // "readonly": connector choices, and values that are lists. A service address is marked
-        // "withheld" as well: it can hold a user name or key, so its value is never passed on.
+        // "readonly": connector choices, and values that are lists. readGlobals() turns two global
+        // connector settings into a choice when the server lists their connectors. A service address is
+        // marked "withheld" as well: it can hold a user name or key, so its value is never passed on.
         Json settingField(const Json& argDefinition) {
             const auto key = textOf(argDefinition, "key");
             const auto type = textOf(argDefinition, "type");
@@ -426,6 +476,8 @@ namespace chim {
             } else {
                 save(command);
             }
+        } else if (action == "relation") {
+            readRelation(command, current);
         } else {
             spdlog::warn("config_manager_command_ignored reason=unknown_action");
         }
@@ -437,6 +489,8 @@ namespace chim {
         // previous read may be saved, also when this read fails, and a save still waiting is withdrawn.
         request = argRequest;
         loaded = {};
+        relationCandidates.clear();
+        relationOther = 0;
         admission.fetch_add(1);
         reading = textOf(argCommand, "what");
         const auto id = recordId(member(argCommand, "id"));
@@ -505,6 +559,7 @@ namespace chim {
             }
             fetch(std::string(EDIT_PATH) + "config", [fields = std::move(fields)](const Json& argList) {
                 const auto& items = member(argList, "items");
+                const auto& choices = member(argList, "choices");
                 if (!items.is_array() || items.size() > MAX_SETTINGS) {
                     sendState("error");
                     return;
@@ -529,6 +584,26 @@ namespace chim {
                     field["default"] = isScalar(fallback) && field["withheld"] == false ? fallback : Json();
                     // "global" means a stored value; otherwise the default applies and nothing is stored.
                     field["present"] = textOf(item, "source") == "global";
+                    // A connector setting becomes a choice only when the server lists its connectors
+                    // and the value in use is a whole number. An older answer without the list, or a
+                    // stored value of another kind, leaves it read only, so nothing wrong is saved.
+                    const bool isChoiceKey = std::find(CONNECTOR_CHOICE_KEYS.begin(), CONNECTOR_CHOICE_KEYS.end(), found->first) != CONNECTOR_CHOICE_KEYS.end();
+                    auto options = isChoiceKey ? connectorOptions(member(choices, found->first.c_str())) : Json();
+                    if (!options.is_null() && field["control"] == "readonly" && wholeNumber(value)) {
+                        std::set<std::int64_t> ids;
+                        for (const auto& option : options) {
+                            ids.insert(option["value"].get<std::int64_t>());
+                        }
+                        // A lowest value of 0 means the setting may be switched off (no connector).
+                        const bool allowsNone = member(field, "min") == 0;
+                        if (allowsNone) {
+                            ids.insert(0);
+                        }
+                        field["control"] = "connector";
+                        field["allowsNone"] = allowsNone;
+                        field["options"] = std::move(options);
+                        next.connectorChoices.emplace(found->first, std::move(ids));
+                    }
                     if (field["control"] != "readonly") {
                         next.globalKeys.insert(found->first);
                     }
@@ -734,6 +809,159 @@ namespace chim {
         });
     }
 
+    void ConfigManagerView::readRelation(const nlohmann::json& argCommand, bool argCurrent) {
+        // Two side reads serve the Relationships tab: one page of NPCs to pick the other NPC from,
+        // and the directed pair itself. Each kind has its own number, so a newer read retires the
+        // older one of its kind, and neither replaces the NPC read the editor shows. Every number
+        // taken in gets an answer, so the page never waits on a read that was not made.
+        const auto what = textOf(argCommand, "what");
+        const bool isPair = what == "pair";
+        if (!isPair && what != "npcs") {
+            spdlog::warn("config_manager_command_ignored reason=unknown_relation_read");
+            return;
+        }
+        // The command names the NPC read its page showed. Unless that is the completed read and still
+        // the current one, the command was made for an earlier NPC of this opening: it takes no
+        // number and asks nothing of the server. The page has dropped that choice already.
+        const auto shown = LoadEpoch::parseToken(textOf(argCommand, "read"));
+        if (shown == 0 || shown != loaded.request || shown != request) {
+            spdlog::warn("config_manager_command_ignored reason=relation_of_earlier_read");
+            return;
+        }
+        auto& latest = isPair ? relationPairRequest : relationListRequest;
+        const auto next = LoadEpoch::parseToken(textOf(argCommand, "request"));
+        if (next <= latest) {
+            return;
+        }
+        latest = next;
+        // That read must be of an NPC, in the game and with the keyboard the window was opened with.
+        if (!argCurrent || loaded.request == 0 || loaded.request != request || loaded.id <= 0 ||
+            loaded.owner != "npc:" + std::to_string(loaded.id)) {
+            sendRelation(isPair, next, "error");
+            return;
+        }
+        if (isPair) {
+            readRelationPair(argCommand, next);
+        } else {
+            readRelationNpcs(argCommand, next);
+        }
+    }
+
+    void ConfigManagerView::readRelationNpcs(const nlohmann::json& argCommand, std::uint64_t argRequest) {
+        // The same bounded, paged NPC list as the CHIM NPCs page, in smaller pages. Only the ID and
+        // the name are passed on; the IDs are remembered as the ones a pair may name.
+        const auto offset = wholeNumber(member(argCommand, "offset")).value_or(0);
+        const auto search = textOf(argCommand, "search");
+        if (offset < 0 || offset > 1000000 || search.size() > MAX_SEARCH_LENGTH) {
+            sendRelation(false, argRequest, "error");
+            return;
+        }
+        auto path = std::string(EDIT_PATH) + "npc?npc_order=cards&limit=" + std::to_string(RELATION_PAGE_SIZE) + "&offset=" + std::to_string(offset);
+        if (!search.empty()) {
+            path += "&q=" + encodeQuery(search);
+        }
+        fetchRelation(path, false, [offset](const ApiResponse& argResponse) {
+            const auto& items = member(argResponse.body, "items");
+            const auto total = wholeNumber(member(argResponse.body, "total"));
+            if (argResponse.status != 200 || !items.is_array() || items.size() > RELATION_PAGE_SIZE || !total || *total < 0) {
+                sendRelation(false, relationListRequest, "error");
+                return;
+            }
+            auto npcs = Json::array();
+            std::set<std::int64_t> ids;
+            for (const auto& item : items) {
+                const auto id = recordId(member(item, "character_id"));
+                if (!id) {
+                    sendRelation(false, relationListRequest, "error");
+                    return;
+                }
+                ids.insert(*id);
+                npcs.push_back({{"id", *id}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)}});
+            }
+            relationCandidates = std::move(ids);
+            sendRelation(false, relationListRequest, "ready", {{"npcs", std::move(npcs)}, {"total", *total},
+                {"offset", offset}, {"pageSize", RELATION_PAGE_SIZE}});
+        });
+    }
+
+    void ConfigManagerView::readRelationPair(const nlohmann::json& argCommand, std::uint64_t argRequest) {
+        // Both IDs are whole numbers in the server's range and differ. One is the NPC the editor
+        // shows; the other was offered by the last list or is the one picked before (a switch of
+        // direction). The playthrough is the one of the game the window was opened in.
+        const auto source = recordId(member(argCommand, "source"));
+        const auto target = recordId(member(argCommand, "target"));
+        const bool named = source && target && *source != *target && (*source == loaded.id || *target == loaded.id);
+        const auto other = named ? (*source == loaded.id ? *target : *source) : 0;
+        if (!named || !(relationCandidates.contains(other) || other == relationOther) || !isUuid(session.playthroughId)) {
+            sendRelation(true, argRequest, "error");
+            return;
+        }
+        relationOther = other;
+        const auto path = std::string(EDIT_PATH) + "playthrough/" + session.playthroughId + "/relationships/" +
+            std::to_string(*source) + "/" + std::to_string(*target);
+        fetchRelation(path, true, [source = *source, target = *target, playthrough = session.playthroughId](const ApiResponse& argResponse) {
+            // The page always hears which pair the answer is of, so it can drop one it no longer shows.
+            Json data = {{"source", source}, {"target", target}};
+            const auto& item = member(argResponse.body, "item");
+            const auto& exists = member(argResponse.body, "exists");
+            if (argResponse.status == 404 && textOf(argResponse.body, "error").starts_with("not_found: ")) {
+                // The server knows this route and says the playthrough or an NPC is not stored.
+                sendRelation(true, relationPairRequest, "missing", data);
+                return;
+            }
+            if (argResponse.status != 200 || !argResponse.body.is_object()) {
+                sendRelation(true, relationPairRequest, "error", data);
+                return;
+            }
+            // The answer must be of exactly this playthrough and this direction.
+            if (textOf(item, "playthrough_id") != playthrough || recordId(member(item, "source_character_id")) != source ||
+                recordId(member(item, "target_character_id")) != target || !member(item, "stored").is_boolean() ||
+                !member(exists, "playthrough").is_boolean() || !member(exists, "source_character").is_boolean() ||
+                !member(exists, "target_character").is_boolean()) {
+                sendRelation(true, relationPairRequest, "malformed", data);
+                return;
+            }
+            // Only the public authored fields are copied, one by one. The private notes and the lock
+            // flag of the answer are never read, so they cannot reach the page. A field of the wrong
+            // kind or outside the server's limits is passed on as null and shown as malformed.
+            const auto affinity = wholeNumber(member(item, "baseline_affinity"));
+            const auto type = textOf(item, "baseline_type");
+            data["stored"] = member(item, "stored");
+            data["exists"] = {{"playthrough", member(exists, "playthrough")}, {"source", member(exists, "source_character")},
+                {"target", member(exists, "target_character")}};
+            data["relationDetail"] = relationText(item, "relation_detail", RELATION_DETAIL_LENGTH);
+            data["customInfo"] = relationText(item, "custom_info", RELATION_INFO_LENGTH);
+            data["affinity"] = affinity && *affinity >= AFFINITY_MIN && *affinity <= AFFINITY_MAX ? Json(*affinity) : Json();
+            data["type"] = !type.empty() && type.size() <= RELATION_TYPE_LENGTH ? Json(type) : Json();
+            sendRelation(true, relationPairRequest, "ready", data);
+        });
+    }
+
+    void ConfigManagerView::fetchRelation(const std::string& argPath, bool argIsPair, AnswerHandler argOnAnswer) {
+        // Like fetch(), with the number of the Relationships read added to what the answer must still
+        // find unchanged. A close, a load, another NPC in the editor and a newer read of the same
+        // kind each drop the answer. No page call or engine read happens on the HTTP worker.
+        const auto origin = session;
+        const auto originOpening = opening;
+        const auto originRequest = request;
+        const auto originPage = generation;
+        const auto originRelation = argIsPair ? relationPairRequest : relationListRequest;
+        const bool queued = ApiClient::get().get(argPath,
+            [origin, originOpening, originRequest, originPage, originRelation, argIsPair, onAnswer = std::move(argOnAnswer)](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, originRelation, argIsPair, onAnswer]() {
+                    if (!isOpen || opening != originOpening || request != originRequest || generation != originPage ||
+                        latestGeneration.load() != originPage || !LoadEpoch::matches(origin) ||
+                        (argIsPair ? relationPairRequest : relationListRequest) != originRelation) {
+                        return;
+                    }
+                    onAnswer(response);
+                });
+            }, origin.localEpoch);
+        if (!queued) {
+            sendRelation(argIsPair, originRelation, "error");
+        }
+    }
+
     void ConfigManagerView::save(const nlohmann::json& argCommand) {
         // One save at a time, also across a close, and only of what the completed read showed as
         // editable. Nothing is sent for a record whose last save has an unknown outcome.
@@ -807,7 +1035,7 @@ namespace chim {
     }
 
     bool ConfigManagerView::buildWrite(const nlohmann::json& argCommand, WriteIntent& argIntent) {
-        // The page chooses among six fixed kinds of save and names the read its values came from. That
+        // The page chooses among seven fixed kinds of save and names the read its values came from. That
         // read must be the completed one, so a control of an earlier record changes nothing. The path
         // is built here from the record or key that read showed, and the body holds only checked values.
         const auto kind = textOf(argCommand, "kind");
@@ -818,17 +1046,37 @@ namespace chim {
         if (loaded.request == 0 || loaded.request != request || textOf(argCommand, "request") != std::to_string(loaded.request)) {
             return false;
         }
-        if (kind == "global") {
+        if (kind == "global" || kind == "globalReset") {
+            // A reset removes the stored value so the default applies again. It is offered for the
+            // connector choices only, and only over a value the read showed as stored. A connector
+            // choice may name nothing but a connector the server listed, or 0 where that means none.
+            const bool isReset = kind == "globalReset";
             const auto& stored = member(expected, "value");
-            if (loaded.owner != "globals" || !loaded.globalKeys.contains(key) || !isScalar(value) ||
+            const auto choices = loaded.connectorChoices.find(key);
+            const bool isChoice = choices != loaded.connectorChoices.end();
+            if (loaded.owner != "globals" || !loaded.globalKeys.contains(key) ||
                 !member(expected, "present").is_boolean() || !(stored.is_null() || isScalar(stored))) {
                 return false;
             }
+            if (isReset) {
+                if (!isChoice || member(expected, "present") != true) {
+                    return false;
+                }
+            } else {
+                const auto chosen = wholeNumber(value);
+                if (!isScalar(value) || (isChoice && !(chosen && choices->second.contains(*chosen)))) {
+                    return false;
+                }
+            }
             argIntent.kind = "global";
             argIntent.key = key;
-            argIntent.value = value;
+            argIntent.present = !isReset;
+            argIntent.value = isReset ? Json() : value;
             argIntent.path = std::string(EDIT_PATH) + "config/" + key;
-            argIntent.body = {{"present", true}, {"value", value}, {"expected", {{"present", member(expected, "present")}, {"value", stored}}}};
+            argIntent.body = {{"present", !isReset}, {"expected", {{"present", member(expected, "present")}, {"value", stored}}}};
+            if (!isReset) {
+                argIntent.body["value"] = value;
+            }
             return true;
         }
         const bool isProfile = kind == "profile" || kind == "profileSetting";
@@ -928,6 +1176,10 @@ namespace chim {
         // what is compared. An answer that does not hold the saved values confirms nothing.
         const auto& item = member(argAnswer, "item");
         if (argIntent.kind == "global") {
+            // A reset is confirmed by the default being in use again; a value by being the stored one.
+            if (!argIntent.present) {
+                return textOf(item, "key") == argIntent.key && textOf(item, "source") == "default";
+            }
             return textOf(item, "key") == argIntent.key && member(item, "value") == argIntent.value && textOf(item, "source") == "global";
         }
         if (argIntent.kind == "setting") {
@@ -1026,6 +1278,17 @@ namespace chim {
         api(prisma)->InteropCall(view, SAVE_RESULT_FUNCTION, result.c_str());
     }
 
+    void ConfigManagerView::sendRelation(bool argIsPair, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData) {
+        // The page matches the answer to the read it sent by the opening, the kind and the number.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto answer = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(argRequest)},
+            {"what", argIsPair ? "pair" : "npcs"}, {"status", argStatus}, {"data", argData}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_RELATION_FUNCTION, answer.c_str());
+    }
+
     void ConfigManagerView::close() {
         // The page's receipts are retired before it is hidden, so a late answer cannot fill it again.
         // A save still waiting in the queue is withdrawn by the new admission number. One already
@@ -1047,6 +1310,11 @@ namespace chim {
         reading.clear();
         readingId = 0;
         loaded = {};
+        // The next opening numbers its Relationships reads from the start again.
+        relationListRequest = 0;
+        relationPairRequest = 0;
+        relationCandidates.clear();
+        relationOther = 0;
     }
 
     void ConfigManagerView::onGameEnding() {

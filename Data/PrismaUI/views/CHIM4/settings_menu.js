@@ -6,9 +6,15 @@
  *   {"action": "close", "opening"}                                 Esc or the close button
  *   {"action": "save", "opening", "write", "kind": "mode", "mode"}  an LLM Profiles button
  *   {"action": "save", "opening", "write", "kind": "assign", "profile"}  an Assign Profile button
+ *   {"action": "chat", "opening"}                                  Standard Chat: close, then CHIM Chat
+ *   {"action": "soulgaze", "opening"}                              Soulgaze: close, then capture the scene
  * opening is the one of the last chim4ActionsSetState; write is a number that grows with each save.
+ * The plugin closes the menu for "chat" and "soulgaze" whether or not it can go on.
  * Native -> web:
- *   window.chim4ActionsSetState(json) {"opening", "write", "status", "canSave", "fenced", "data"}
+ *   window.chim4ActionsSetState(json) {"opening", "write", "status", "canSave", "fenced", "actions", "data"}
+ *     actions {"chat", "soulgaze", "soulgazeReason", "listener"} says which of the two handoffs this
+ *     opening offers: soulgaze is true only while an NPC who would answer was found as the menu
+ *     opened (listener is its name); soulgazeReason says why not. They need no server read.
  *     status is "loading", "ready", "error" or "closed". data of "ready" holds "mode", and for an NPC
  *     under the crosshair "target" {"name", "registered", "profileId", "locked"} and "slots"
  *     [{"slot", "id", "label"}]. canSave is false while the plugin cannot save. write is the number
@@ -25,7 +31,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4ActionsVersion = 1;
+    window.chim4ActionsVersion = 2;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -34,6 +40,10 @@
     var NO_SAVE_REASON = 'Shown from the server. Changing it here needs a plugin update that can save settings.';
     var STALE_REASON = 'Close and reopen the menu to see what is stored.';
     var FENCED_REASON = 'An earlier save was not confirmed. Close and reopen the menu to read what is stored.';
+    var SOULGAZE_HELP = 'Full soulgaze scene description';
+    // What the footer says once a handoff button was pressed, and what is offered before any state.
+    var HANDOFF_TEXT = {chat: 'Opening CHIM Chat...', soulgaze: 'Closing the menu to capture the scene...'};
+    var NO_ACTIONS = {chat: false, soulgaze: false, soulgazeReason: '', listener: ''};
     // What the footer says for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
         conflict: 'Not saved: the value changed elsewhere. Close and reopen the menu.',
@@ -55,6 +65,7 @@
     var roleplayGroup = document.getElementById('roleplay-npc-actions');
     var modeButtons = Array.prototype.slice.call(document.querySelectorAll('[data-mode]'));
     var slotButtons = Array.prototype.slice.call(document.querySelectorAll('[data-slot]'));
+    var commandButtons = Array.prototype.slice.call(document.querySelectorAll('[data-command]'));
 
     // Receipts of the plugin; '' before the first opening.
     var opening = '';
@@ -70,6 +81,8 @@
     var stale = false;
     // What the plugin still holds back after an unconfirmed save: {mode, target}.
     var fenced = {mode: false, target: false};
+    // The handoffs the plugin offers in this opening: {chat, soulgaze, soulgazeReason, listener}.
+    var actions = NO_ACTIONS;
     var focusedControl = null;
 
     // True when left is a later receipt than right. Compared as text, by length and then digit by
@@ -94,8 +107,10 @@
     }
 
     // Sends one command of this opening to the plugin. Outside the game the function is missing.
+    // Once a close or a handoff was taken the opening is retired: nothing more is sent from it, so
+    // Esc and the close button do not close it a second time.
     function sendCommand(command) {
-        if (!active || typeof window.chim4ActionsCommand !== 'function') {
+        if (!active || retired || typeof window.chim4ActionsCommand !== 'function') {
             return false;
         }
         command.opening = opening;
@@ -159,10 +174,26 @@
         return saving ? 'A save is running.' : '';
     }
 
-    // Draws the LLM Profiles and Assign Profile groups from the last state.
+    // Why a handoff button ('chat' or 'soulgaze') cannot be used right now; '' when it can. The two
+    // do not wait for the server, so they stay usable while it loads or could not be read.
+    function handoffBlockReason(name) {
+        if (!active) { return 'The menu is not open.'; }
+        if (saving) { return 'A save is running.'; }
+        if (name === 'chat') { return actions.chat ? '' : 'CHIM Chat cannot be opened from here right now.'; }
+        return actions.soulgaze ? '' : (actions.soulgazeReason || 'Soulgaze is unavailable here.');
+    }
+
+    // Draws the two handoff buttons, then the LLM Profiles and Assign Profile groups, from the last state.
     function render() {
         var ready = status === 'ready' && data;
         var target = ready && data.target ? data.target : null;
+        commandButtons.forEach(function (button) {
+            var name = button.getAttribute('data-command');
+            setAvailable(button, handoffBlockReason(name));
+            if (name === 'soulgaze') {
+                button.setAttribute('data-help', SOULGAZE_HELP + (actions.soulgaze && actions.listener ? ', for ' + actions.listener + ' to comment on' : ''));
+            }
+        });
         modeButtons.forEach(function (button) {
             setActive(button, !!ready && data.mode === button.getAttribute('data-mode'));
             setAvailable(button, saveBlockReason('mode'));
@@ -246,6 +277,11 @@
         }
         canSave = state.canSave === true;
         fenced = {mode: !!state.fenced && state.fenced.mode === true, target: !!state.fenced && state.fenced.target === true};
+        // Only exact values are taken: a state without "actions" offers neither handoff.
+        var offered = state.actions && typeof state.actions === 'object' ? state.actions : NO_ACTIONS;
+        actions = {chat: offered.chat === true, soulgaze: offered.soulgaze === true,
+            soulgazeReason: typeof offered.soulgazeReason === 'string' ? offered.soulgazeReason : '',
+            listener: typeof offered.listener === 'string' ? offered.listener : ''};
         status = state.status;
         data = null;
         if (status === 'closed') {
@@ -296,6 +332,17 @@
         }
     }
 
+    // Hands over to the plugin, which closes this menu first. Like closing, it retires the menu, so
+    // nothing more is sent from it; the plugin's "closed" state follows.
+    function startHandoff(name) {
+        if (sendCommand({action: name})) {
+            retired = true;
+            announce(HANDOFF_TEXT[name], false);
+        } else {
+            announce('The plugin did not take the command. Close the menu and try again.', true);
+        }
+    }
+
     // One listener for every action button: an unavailable one only explains itself.
     modal.addEventListener('click', function (event) {
         var button = event.target.closest ? event.target.closest('.setting-btn') : null;
@@ -304,6 +351,8 @@
         }
         if (button.getAttribute('aria-disabled') === 'true') {
             announce('Unavailable: ' + (button.reason || 'not offered by CHIM 4.'), true);
+        } else if (button.hasAttribute('data-command')) {
+            startHandoff(button.getAttribute('data-command'));
         } else if (button.hasAttribute('data-mode')) {
             if (data && data.mode !== button.getAttribute('data-mode')) { startSave(button, 'mode', button.getAttribute('data-mode')); }
         } else if (button.hasAttribute('data-slot') && button.profileId) {
@@ -339,10 +388,11 @@
     });
 
     // Actions CHIM 4 does not offer are fixed in the page: each carries its reason, or its group's.
+    // A handoff button is drawn from the plugin's state instead.
     Array.prototype.forEach.call(document.querySelectorAll('.setting-btn'), function (button) {
         var group = button.parentNode.getAttribute('data-group-reason');
         var reason = button.getAttribute('data-reason') || group;
-        if (reason) {
+        if (reason && !button.hasAttribute('data-command')) {
             setAvailable(button, reason);
         }
     });

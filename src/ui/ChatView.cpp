@@ -692,6 +692,15 @@ namespace chim {
         return true;
     }
 
+    bool ChatView::openFromWindow() {
+        // The caller released its own focus first. If the chat cannot open, the game simply goes on.
+        if (isOpen) {
+            return false;
+        }
+        open();
+        return isOpen;
+    }
+
     void ChatView::open() {
         // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
         // open handler given by GameEvents runs.

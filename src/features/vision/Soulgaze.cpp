@@ -43,12 +43,23 @@ namespace chim {
         request.request_stop();
     }
 
-    void Soulgaze::onKeyDown(Deliver argDeliver) {
+    void Soulgaze::onKeyDown(Deliver argDeliver, const DialogueTarget* argExpected) {
         if (REL::Module::IsVR() || busy.load() || inputBlocked()) {
             return;
         }
         std::string problem;
         const auto target = DialogueRequests::prepareTarget(problem);
+        if (argExpected) {
+            // The earlier choice is compared by game, form and live actor, so a scene is never
+            // captured for another NPC, for a reused form or for a game loaded since.
+            const auto expected = argExpected->listenerHandle.get();
+            if (!target || target->session != argExpected->session || target->listenerId != argExpected->listenerId ||
+                !expected || RE::TESForm::LookupByID<RE::Actor>(target->listenerId) != expected.get()) {
+                spdlog::info("soulgaze_refused reason=target_changed listener={:08X}", argExpected->listenerId);
+                RE::DebugNotification("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
+                return;
+            }
+        }
         const auto* player = RE::PlayerCharacter::GetSingleton();
         const auto* cell = player ? player->GetParentCell() : nullptr;
         const auto* window = RE::BSGraphics::Renderer::GetCurrentRenderWindow();

@@ -1,6 +1,7 @@
 // The CHIM Actions menu, a PrismaUI web view (Data/PrismaUI/views/CHIM4/settings_menu.html) laid out
 // like the original CHIM Actions menu. It shows which chat model mode is active and, for the NPC
-// under the crosshair, which profile it uses. Native code owns every server request; the page only
+// under the crosshair, which profile it uses. It also hands over to the chat and starts Soulgaze for
+// the NPC who would answer when the menu opened. Native code owns every server request; the page only
 // picks among fixed actions. Actions CHIM 4 does not offer stay on the page, disabled.
 
 #pragma once
@@ -11,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -19,6 +21,9 @@
 #include <string>
 
 namespace chim {
+    // The NPC chosen to answer a line; see features/dialogue/DialogueRequests.h.
+    struct DialogueTarget;
+
     // Single CHIM Actions menu. Every public method runs on the game's main thread; PrismaUI and
     // HTTP callbacks are moved to the game thread before they act.
     class SettingsView {
@@ -29,9 +34,14 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4ActionsSetState";
         static constexpr auto SAVE_RESULT_FUNCTION = "chim4ActionsSaveResult";
         // settings_menu.js sets window.chim4ActionsVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "1";
+        static constexpr auto PAGE_VERSION = "2";
         // Longest command the page may send; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
+        // After the menu gave up the keyboard for the chat or for Soulgaze, the game is checked this
+        // often until it runs again without the menu. Nothing is started once this long has passed
+        // on the clock, however late a waiting check runs.
+        static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
+        static constexpr std::chrono::milliseconds SETTLE_TIMEOUT{2000};
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         static constexpr std::size_t MAX_PROFILES = 100;
         // The setting that holds the active chat model mode, and the modes it accepts.
@@ -57,8 +67,20 @@ namespace chim {
 
         // The page was loaded or reloaded (game thread): closes the menu and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
-        // A command from the page (game thread): {"action": "close" | "save", "opening", ...}.
+        // A command from the page (game thread): {"action": "close" | "save" | "chat" | "soulgaze",
+        // "opening", ...}.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
+        // Closes the menu and, when argOwned says it still held the keyboard in its own game, waits
+        // for the game to run again and then opens the chat (argToChat) or starts Soulgaze for the
+        // NPC noted when the menu opened.
+        static void handOff(bool argToChat, bool argOwned);
+        // One check of a handoff (game thread). Does nothing while the menu is still shown, focused
+        // or pausing the game. Once the game runs again it opens the chat or starts the capture, but
+        // only in the game argSession with no other window or game menu open, and never for another
+        // actor than argListener, the NPC noted when the menu opened (null when there was none).
+        // A handoff that was replaced does nothing; one past argDeadline gives up.
+        static void settleHandoff(std::uint64_t argTicket, bool argToChat, const LoadSession& argSession,
+            const DialogueTarget* argListener, std::chrono::steady_clock::time_point argDeadline);
         // Reads the active mode and, for a registered target, the profile slots and its profile.
         static void refresh();
         // Queues one GET for this opening and hands its JSON object to argOnBody.
@@ -100,6 +122,10 @@ namespace chim {
         // close, which a load and a page reload cause too. Written on the game thread, read by the
         // HTTP worker through the send check of a save.
         static inline std::atomic<std::uint64_t> admission{0};
+        // Changes on every opening and close, and when a handoff ends, so a handoff still waiting
+        // for the game to run again is dropped. Written on the game thread, read by the short wait
+        // of a handoff.
+        static inline std::atomic<std::uint64_t> handoff{0};
         // Game thread only from here on. generation is the page load taken in last.
         static inline std::uint64_t generation = 0;
         static inline bool          compatible = false;

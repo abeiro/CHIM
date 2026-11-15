@@ -15,7 +15,10 @@ namespace chim {
         using Deliver = std::function<void(const DialogueTarget&, const std::string&)>;
 
         static Soulgaze& get();
-        void onKeyDown(Deliver argDeliver);
+        // Starts one capture for the NPC who would answer now. A caller that chose its NPC earlier,
+        // such as the CHIM Actions menu, passes it as argExpected: nothing is captured unless that
+        // same actor in that same game is still the one who would answer.
+        void onKeyDown(Deliver argDeliver, const DialogueTarget* argExpected = nullptr);
         void cancel();
         void onMenuOpened();
 

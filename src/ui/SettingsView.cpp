@@ -1,13 +1,25 @@
 // CHIM Actions menu. See SettingsView.h. Built like HistoryView: the PrismaUI SDK header needs
-// <Windows.h> with the Unicode API, so it is only included here. The NPC under the crosshair is read
-// once, when the menu opens, as the original menu did.
+// <Windows.h> with the Unicode API, so it is only included here. The NPC under the crosshair, and the
+// NPC who would answer the chat or a Soulgaze scene, are read once, when the menu opens, as the
+// original menu did.
 
 #include "ui/SettingsView.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "core/Text.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/PushToTalk.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/vision/Soulgaze.h"
+#include "ui/BrowserView.h"
+#include "ui/ChatView.h"
+#include "ui/ConfigManagerView.h"
+#include "ui/ConfirmationView.h"
+#include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
+#include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 
 #ifndef UNICODE
@@ -18,13 +30,22 @@
 #include "ui/PrismaUI_API.h"
 
 #include <array>
+#include <chrono>
 #include <optional>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 namespace chim {
     namespace {
         using Json = nlohmann::json;
+
+        // Game thread only. The NPC who would answer when the menu opened, kept for this opening
+        // with its actor pinned, and why Soulgaze is not offered when it is not. The types belong to
+        // the dialogue feature, so they stay out of the header. A handoff carries its own copy.
+        std::optional<DialogueTarget> openingListener;
+        std::string soulgazeProblem;
 
         constexpr std::int64_t MAX_RECORD_ID = 2147483647;
         constexpr auto EDIT_PATH = "/api/v1/edit/";
@@ -106,6 +127,20 @@ namespace chim {
             }
             return agent->characterId;
         }
+
+        // True while another CHIM window is open, focused or not: the windows Soulgaze stays out of.
+        bool isOtherWindowOpen() {
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() ||
+                BrowserView::isVisible() || ConfirmationView::isVisible() || ConfigManagerView::isVisible();
+        }
+
+        // True when argCurrent, the NPC who would answer now, is the very actor pinned in argPinned:
+        // the same game, the same form and the same live actor, so a reused form is not taken for it.
+        bool isSameListener(const DialogueTarget& argPinned, const DialogueTarget& argCurrent) {
+            const auto pinned = argPinned.listenerHandle.get();
+            return pinned && argCurrent.session == argPinned.session && argCurrent.listenerId == argPinned.listenerId &&
+                RE::TESForm::LookupByID<RE::Actor>(argCurrent.listenerId) == pinned.get();
+        }
     }
 
     void SettingsView::init() {
@@ -181,6 +216,20 @@ namespace chim {
         const auto target = crosshairActor();
         targetName = target ? Text::limit(Text::from(target->GetDisplayFullName()), MAX_LABEL_LENGTH) : std::string();
         targetCharacter = target ? registeredId(*target, session) : 0;
+        // The chat and Soulgaze from this menu go to the NPC who would answer now, as the chat key
+        // and the Soulgaze key choose. The actor is pinned, so the later handoff can tell it from
+        // another one with the same form. Soulgaze is offered only where its key would work.
+        std::string nobody;
+        openingListener = DialogueRequests::prepareTarget(nobody, true);
+        soulgazeProblem.clear();
+        if (REL::Module::IsVR()) {
+            soulgazeProblem = "Soulgaze is not offered in VR.";
+        } else if (Config::get().soulgazeKey == 0.0f) {
+            soulgazeProblem = "Soulgaze is turned off in chim.ini.";
+        } else if (!openingListener) {
+            soulgazeProblem = nobody;
+        }
+        handoff.fetch_add(1);
         ++opening;
         isOpen = true;
         sendState("loading");
@@ -303,9 +352,117 @@ namespace chim {
             } else {
                 save(command);
             }
+        } else if (action == "chat" || action == "soulgaze") {
+            // The menu always closes; what follows needs the game the menu was opened in and the
+            // menu's own keyboard focus, checked before that focus is given up.
+            const bool owned = argEpoch == session.localEpoch && LoadEpoch::matches(session) && api(prisma)->HasFocus(view) &&
+                !ViewSupport::isGameMenuBlocking();
+            handOff(action == "chat", owned);
         } else {
             spdlog::warn("actions_menu_command_ignored reason=unknown_action");
         }
+    }
+
+    void SettingsView::handOff(bool argToChat, bool argOwned) {
+        // What the opening noted is copied first: close() forgets it. The menu gives up the keyboard
+        // and hides before anything else happens, so it is never part of a capture.
+        const auto origin = session;
+        const auto listener = openingListener;
+        const bool offered = argToChat || (listener && soulgazeProblem.empty());
+        close();
+        if (!argOwned || !offered) {
+            RE::DebugNotification(argToChat ? "CHIM Chat is unavailable." : "CHIM: Soulgaze is unavailable here.", nullptr, false);
+            return;
+        }
+        // The release of the keyboard and of the pause may only take effect on a later frame. A short
+        // wait off the game thread asks the game thread to look again; it touches no game object and
+        // ends as soon as the handoff was started, refused or replaced. The check queued last runs
+        // after the deadline and reports that the game did not come back in time.
+        const auto ticket = handoff.load();
+        const auto deadline = std::chrono::steady_clock::now() + SETTLE_TIMEOUT;
+        try {
+            std::thread([ticket, argToChat, origin, listener, deadline]() {
+                while (handoff.load() == ticket) {
+                    std::this_thread::sleep_for(SETTLE_INTERVAL);
+                    ViewSupport::onGameThread([ticket, argToChat, origin, listener, deadline]() {
+                        settleHandoff(ticket, argToChat, origin, listener ? &*listener : nullptr, deadline);
+                    });
+                    if (std::chrono::steady_clock::now() >= deadline) {
+                        break;
+                    }
+                }
+            }).detach();
+        } catch (const std::system_error&) {
+            handoff.fetch_add(1);
+            spdlog::warn("actions_menu_handoff_failed reason=thread_start");
+            RE::DebugNotification(argToChat ? "CHIM Chat is unavailable." : "CHIM: Soulgaze is unavailable here.", nullptr, false);
+        }
+    }
+
+    void SettingsView::settleHandoff(std::uint64_t argTicket, bool argToChat, const LoadSession& argSession,
+        const DialogueTarget* argListener, std::chrono::steady_clock::time_point argDeadline) {
+        // A new opening, a close or a load changed the ticket: this handoff is over. Every way out
+        // below except waiting changes the ticket too, so the checks still queued do nothing.
+        if (handoff.load() != argTicket) {
+            return;
+        }
+        const char* name = argToChat ? "chat" : "soulgaze";
+        const char* unavailable = argToChat ? "CHIM Chat is unavailable." : "CHIM: Soulgaze is unavailable here.";
+        // The clock decides first, so a check that waited in the queue never acts late.
+        if (std::chrono::steady_clock::now() >= argDeadline) {
+            handoff.fetch_add(1);
+            spdlog::warn("actions_menu_handoff_dropped to={} reason=release_not_settled", name);
+            RE::DebugNotification(unavailable, nullptr, false);
+            return;
+        }
+        // The game the menu was opened in must still be played; after a load nothing is said.
+        if (!LoadEpoch::matches(argSession)) {
+            handoff.fetch_add(1);
+            spdlog::info("actions_menu_handoff_dropped to={} reason=game_changed", name);
+            return;
+        }
+        // A game menu or another CHIM window that opened meanwhile keeps the keyboard and the screen.
+        if (ViewSupport::isGameMenuBlocking() || isOtherWindowOpen()) {
+            handoff.fetch_add(1);
+            spdlog::info("actions_menu_handoff_dropped to={} reason=menu_or_window_open", name);
+            RE::DebugNotification(unavailable, nullptr, false);
+            return;
+        }
+        // Still shown, focused or paused: the next check looks again. A focus of any PrismaUI view
+        // counts, so nothing starts under a window of another plugin either.
+        auto* ui = RE::UI::GetSingleton();
+        if (!api(prisma)->IsHidden(view) || api(prisma)->HasFocus(view) || (ui && ui->GameIsPaused()) ||
+            api(prisma)->HasAnyActiveFocus()) {
+            return;
+        }
+        // The game runs again. Whoever would answer now is compared with the NPC of the opening:
+        // Soulgaze needs that very actor. The chat keeps its own choice when the narrator is
+        // addressed, when the menu found nobody or when nobody would answer now; only another actor
+        // than the one the menu was opened for is refused.
+        std::string problem;
+        const auto current = DialogueRequests::prepareTarget(problem);
+        const bool isSame = argListener && current && isSameListener(*argListener, *current);
+        const bool isChanged = argToChat ? (argListener && current && !isSame && !NarratorDialogue::isTarget(argSession)) : !isSame;
+        handoff.fetch_add(1);
+        if (isChanged) {
+            spdlog::info("actions_menu_handoff_dropped to={} reason=target_changed listener={:08X}", name,
+                argListener ? argListener->listenerId : 0);
+            RE::DebugNotification(argToChat ? "CHIM: the chat target changed; the chat was not opened."
+                                            : "CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
+            return;
+        }
+        if (argToChat) {
+            // The chat opens as it does from the CHIM menu, with its own checks and its own target.
+            if (!ChatView::openFromWindow()) {
+                spdlog::warn("actions_menu_handoff_failed to=chat reason=chat_refused");
+                RE::DebugNotification(unavailable, nullptr, false);
+            }
+            return;
+        }
+        // Started exactly as the Soulgaze key does, with the listener of the opening as the one who
+        // must still answer. Soulgaze checks that again when the description arrives.
+        PushToTalk::get().cancel("soulgaze");
+        Soulgaze::get().onKeyDown(DialogueRequests::sendScene, argListener);
     }
 
     void SettingsView::save(const nlohmann::json& argCommand) {
@@ -443,11 +600,15 @@ namespace chim {
             return;
         }
         // "write" lets a reloaded page continue the save numbers. "fenced" names what cannot be saved
-        // until a later opening reads it well.
+        // until a later opening reads it well. "actions" says which handoffs this opening offers; they
+        // do not depend on the server, so every state carries them.
         const auto owner = targetOwner();
+        const bool offersSoulgaze = isOpen && openingListener && soulgazeProblem.empty();
+        const auto actions = Json{{"chat", isOpen}, {"soulgaze", offersSoulgaze}, {"soulgazeReason", soulgazeProblem},
+            {"listener", offersSoulgaze ? Text::limit(openingListener->listenerName, MAX_LABEL_LENGTH) : std::string()}};
         const auto state = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(write)}, {"status", argStatus},
             {"canSave", WRITE_AVAILABLE}, {"fenced", {{"mode", isFenced("mode")}, {"target", !owner.empty() && isFenced(owner)}}},
-            {"data", argData}}
+            {"actions", actions}, {"data", argData}}
                                .dump(-1, ' ', false, Json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
     }
@@ -472,12 +633,16 @@ namespace chim {
         sendState("closed");
         ++opening;
         admission.fetch_add(1);
+        // A handoff still waiting belongs to an earlier close and is dropped here.
+        handoff.fetch_add(1);
         if (prisma && view) {
             api(prisma)->Unfocus(view);
             api(prisma)->Hide(view);
         }
         isOpen = false;
         session = {};
+        openingListener.reset();
+        soulgazeProblem.clear();
         targetName.clear();
         targetCharacter = 0;
         modeKnown = false;
