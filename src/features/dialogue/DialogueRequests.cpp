@@ -294,6 +294,13 @@ namespace chim {
 
     bool DialogueRequests::sendScene(const DialogueTarget& argTarget, const std::string& argDescription) {
         auto* listener = RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId);
+        // A target that carries a pinned actor is only served while that very actor still owns the
+        // form; one that cannot be resolved is refused. A target without a pin is found by its form.
+        const auto pinned = argTarget.listenerHandle.get();
+        if (argTarget.listenerHandle && (!pinned || pinned.get() != listener)) {
+            spdlog::info("dialogue_request_dropped reason=listener_replaced listener={:08X}", argTarget.listenerId);
+            return false;
+        }
         return LoadEpoch::matches(argTarget.session) && canListen(listener) && distanceToPlayer(listener) <= MAX_LISTENER_DISTANCE &&
                sendTo(listener, argTarget.reason, argDescription, "soulgaze", argTarget.session);
     }

@@ -43,12 +43,32 @@ namespace chim {
         request.request_stop();
     }
 
-    void Soulgaze::onKeyDown(Deliver argDeliver) {
-        if (REL::Module::IsVR() || busy.load() || inputBlocked()) {
+    void Soulgaze::onKeyDown(Deliver argDeliver, const DialogueTarget* argExpected) {
+        const bool isBusy = busy.load();
+        if (REL::Module::IsVR() || isBusy || inputBlocked()) {
+            // The key stays silent here. A menu closed itself for this, so it is told why nothing follows.
+            if (argExpected) {
+                spdlog::info("soulgaze_refused reason={}", isBusy ? "busy" : "blocked");
+                RE::DebugNotification(isBusy ? "CHIM: Soulgaze is already running." : "CHIM: Soulgaze is unavailable here.", nullptr, false);
+            }
             return;
         }
         std::string problem;
-        const auto target = DialogueRequests::prepareTarget(problem);
+        auto target = DialogueRequests::prepareTarget(problem);
+        if (argExpected) {
+            // The earlier choice is compared by game, form and live actor, so no capture starts for
+            // another NPC, for a reused form or for a game loaded since.
+            const auto expected = argExpected->listenerHandle.get();
+            if (!target || target->session != argExpected->session || target->listenerId != argExpected->listenerId ||
+                !expected || RE::TESForm::LookupByID<RE::Actor>(target->listenerId) != expected.get()) {
+                spdlog::info("soulgaze_refused reason=target_changed listener={:08X}", argExpected->listenerId);
+                RE::DebugNotification("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
+                return;
+            }
+            // The pin travels with the target, so the delivery can tell that actor from a later one
+            // with the same form. It is a plain number; only the game thread resolves it.
+            target->listenerHandle = argExpected->listenerHandle;
+        }
         const auto* player = RE::PlayerCharacter::GetSingleton();
         const auto* cell = player ? player->GetParentCell() : nullptr;
         const auto* window = RE::BSGraphics::Renderer::GetCurrentRenderWindow();
@@ -58,6 +78,9 @@ namespace chim {
             return;
         }
         if (busy.exchange(true)) {
+            if (argExpected) {
+                RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
+            }
             return;
         }
 

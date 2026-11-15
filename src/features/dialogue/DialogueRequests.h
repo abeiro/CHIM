@@ -83,7 +83,8 @@ namespace chim {
         // given to a different NPC or session.
         static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId);
 
-        // Queues a non-spoken scene observation for the frozen NPC and session.
+        // Queues a non-spoken scene observation for the frozen NPC and session. When argTarget has a
+        // pinned actor (listenerHandle), nothing is sent unless that actor still owns the form.
         static bool sendScene(const DialogueTarget& argTarget, const std::string& argDescription);
 
         // Game thread. Queues what argNpc saw while carrying out the dialogue.action argActionMessageId

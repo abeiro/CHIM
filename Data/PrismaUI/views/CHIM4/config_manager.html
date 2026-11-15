@@ -3,8 +3,10 @@
     CHIM Settings, laid out like the original CHIM Settings hub (CHIM fc56996, config_manager.html):
     the header, the four top tabs, the status line, Global Settings, Profiles, CHIM NPCs with the
     NPC editor and its eight tabs. The plugin reads everything shown from the CHIM server; the page
-    never contacts the server. Parts of the original that CHIM 4 does not offer stay visible, cannot
-    be used and say why. Behaviour is in config_manager.js; the element IDs are part of its wiring.
+    never contacts the server. The Relationships tab is read only: it shows how the NPC and one
+    other NPC see each other, without the private notes. Parts of the original that CHIM 4 does not
+    offer stay visible, cannot be used and say why. Behaviour is in config_manager.js; the element
+    IDs are part of its wiring.
 -->
 <html lang="en">
 <head>
@@ -212,8 +214,25 @@
                     </section>
 
                     <section class="tab-panel" data-panel="relationships" hidden>
-                        <div class="unavailable-panel"><h3>Relationships</h3>
-                            <p>Unavailable: CHIM 4 stores how one NPC sees another per playthrough, and this plugin version cannot read or save that here. Edit relationships in the CHIM web settings.</p></div>
+                        <p class="field-note">Read only. How this NPC and one other NPC see each other in the playthrough of this game, as the
+                            CHIM server holds it. Private notes are never shown in the game. Edit relationships in the CHIM web settings.</p>
+                        <div class="relation-picker">
+                            <label class="form-field"><span>Other NPC</span>
+                                <input id="relation-search" type="search" maxlength="64" placeholder="Name or other text"></label>
+                            <button id="relation-search-button" class="button secondary" type="button">Search</button>
+                        </div>
+                        <div id="relation-candidates" class="relation-candidates" role="group" aria-label="NPCs to choose from"></div>
+                        <div class="relation-paging">
+                            <button id="relation-previous" class="button secondary compact" type="button" disabled>Previous</button>
+                            <span id="relation-page-label">Page 1</span>
+                            <button id="relation-next" class="button secondary compact" type="button" disabled>Next</button>
+                        </div>
+                        <div class="relation-direction">
+                            <strong id="relation-direction-label" role="status" aria-live="polite"></strong>
+                            <button id="relation-switch" class="button secondary compact" type="button" disabled>Switch direction</button>
+                            <button id="relation-reload" class="button secondary compact" type="button" disabled>Read again</button>
+                        </div>
+                        <div id="relation-view" class="relation-view"></div>
                     </section>
 
                     <section class="tab-panel" data-panel="info" hidden>

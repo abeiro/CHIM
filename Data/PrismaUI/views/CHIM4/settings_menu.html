@@ -3,8 +3,10 @@
     CHIM Actions, laid out like the original CHIM Actions menu (CHIM fc56996, settings_menu.html): the
     same groups, buttons, order and footer help line. CHIM 4 backs two groups with real data: LLM
     Profiles shows the active chat model mode, and Assign Profile shows the profile of the NPC under
-    the crosshair. Every other button is an action CHIM 4 does not offer; it stays visible, cannot be
-    used, and says why (data-reason). Behaviour is in settings_menu.js; data-help is the footer text.
+    the crosshair. Two buttons hand over to the plugin (data-command): Standard Chat opens CHIM Chat
+    and Soulgaze captures the scene. Every other button is an action CHIM 4 does not offer; it stays
+    visible, cannot be used, and says why (data-reason). Behaviour is in settings_menu.js; data-help
+    is the footer text.
 -->
 <html lang="en">
 <head>
@@ -35,7 +37,8 @@
             <section class="settings-group" aria-labelledby="group-mode">
                 <h2 id="group-mode" class="group-title">Mode</h2>
                 <div class="options-grid" data-group-reason="CHIM 4 has one chat mode; the original's chat modes are not supported.">
-                    <button type="button" class="setting-btn" data-help="Normal conversation mode with roleplay and event injection support">Standard Chat</button>
+                    <button type="button" class="setting-btn" data-command="chat"
+                            data-help="Open CHIM Chat, the normal conversation mode of CHIM 4">Standard Chat</button>
                     <button type="button" class="setting-btn" data-help="Project your voice farther. Doubles the spatial hearing distance for player speech.">Shout Chat</button>
                     <button type="button" class="setting-btn" data-help="Private conversation mode - only nearby NPCs (4 meters) can hear and respond">Whisper Chat</button>
                     <button type="button" class="setting-btn" data-help="Private narrator mode - only The Narrator hears the conversation">Narrator Mode</button>
@@ -122,8 +125,8 @@
             <section class="settings-group" aria-labelledby="group-soulgaze">
                 <h2 id="group-soulgaze" class="group-title">Soulgaze</h2>
                 <div class="options-grid">
-                    <button type="button" class="setting-btn" data-help="Full soulgaze scene description"
-                            data-reason="Use the Soulgaze key set in chim.ini; this menu cannot start it.">Soulgaze</button>
+                    <button type="button" class="setting-btn" data-command="soulgaze"
+                            data-help="Full soulgaze scene description">Soulgaze</button>
                     <button type="button" class="setting-btn" data-help="Take close-up photo of NPCs for the CHIM NPC profile picture"
                             data-reason="CHIM 4 has no NPC photos.">NPC Photo Zoom</button>
                     <button type="button" class="setting-btn" data-help="Take standard photo of NPCs for the CHIM NPC profile picture"

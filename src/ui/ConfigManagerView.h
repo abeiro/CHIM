@@ -1,7 +1,9 @@
 // The Settings window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/config_manager.html) laid out
 // like the original CHIM Settings hub: Global Settings, Profiles and CHIM NPCs. Native code owns every
 // server request. The page only names what to read or save from a fixed list, and receives values
-// picked field by field from the server's answer, never an answer as a whole. PrismaUI stays in src/ui.
+// picked field by field from the server's answer, never an answer as a whole. The NPC editor also
+// shows, read only, how its NPC and one other NPC see each other in the playthrough being played.
+// PrismaUI stays in src/ui.
 
 #pragma once
 
@@ -28,8 +30,10 @@ namespace chim {
         static constexpr auto COMMAND_FUNCTION = "chim4ConfigCommand";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfigSetState";
         static constexpr auto SAVE_RESULT_FUNCTION = "chim4ConfigSaveResult";
+        // Native -> web answer of a Relationships read, kept apart from the state of the main read.
+        static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "1";
+        static constexpr auto PAGE_VERSION = "2";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -39,6 +43,12 @@ namespace chim {
         static constexpr std::size_t MAX_SEARCH_LENGTH = 64;
         // List sizes asked of the server and accepted from it.
         static constexpr std::size_t NPC_PAGE_SIZE = 24;
+        // NPCs offered per page when the other NPC of a relationship is picked.
+        static constexpr std::size_t RELATION_PAGE_SIZE = 8;
+        // Longest relationship texts shown, in bytes: the server's limits of 512 and 4096 characters
+        // at four bytes each. A longer text is shown as malformed, never cut.
+        static constexpr std::size_t RELATION_DETAIL_LENGTH = 2048;
+        static constexpr std::size_t RELATION_INFO_LENGTH = 16384;
         static constexpr std::size_t MAX_PROFILES = 100;
         static constexpr std::size_t MAX_SETTINGS = 300;
         static constexpr std::size_t MAX_OPTIONS = 200;
@@ -60,12 +70,30 @@ namespace chim {
     private:
         // Called with the JSON object of a 200 answer, on the game thread, while the read is current.
         using BodyHandler = std::function<void(const nlohmann::json&)>;
+        // Called with any answer of a Relationships read, on the game thread, while that read is current.
+        using AnswerHandler = std::function<void(const ApiResponse&)>;
 
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
-        // A command from the page (game thread): {"action": "close" | "read" | "save", "opening", ...}.
-        // Commands of an earlier opening, page or game do nothing.
+        // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation",
+        // "opening", ...}. Commands of an earlier opening, page or game do nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
+        // Starts the Relationships read named by a "relation" command: {"read", "what": "npcs",
+        // "offset", "search"} or {"read", "what": "pair", "source", "target"}. "read" must name the
+        // completed, current read of the NPC the editor shows; a command of an earlier read is
+        // ignored before it takes a number. The NPC read is never replaced. argCurrent is false when
+        // the window lost its game or its focus; the page is then told the read failed.
+        static void readRelation(const nlohmann::json& argCommand, bool argCurrent);
+        // One page of NPCs the other NPC of a relationship may be picked from: IDs and names only.
+        static void readRelationNpcs(const nlohmann::json& argCommand, std::uint64_t argRequest);
+        // How one NPC sees another in the playthrough being played: the public authored fields only.
+        static void readRelationPair(const nlohmann::json& argCommand, std::uint64_t argRequest);
+        // Queues one GET for the newest Relationships read of its kind and hands the answer on. The
+        // answer is dropped when the opening, the NPC read, the page, the game or that read moved on.
+        static void fetchRelation(const std::string& argPath, bool argIsPair, AnswerHandler argOnAnswer);
+        // Sends the page the answer of a Relationships read: "ready", "missing", "malformed" or
+        // "error"; argData holds only fields built here.
+        static void sendRelation(bool argIsPair, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData = nullptr);
         // Starts the read named by a "read" command; each new read retires the previous one.
         static void read(const nlohmann::json& argCommand, std::uint64_t argRequest);
         // Queues one GET for the current read and hands its JSON object to argOnBody.
@@ -87,6 +115,8 @@ namespace chim {
             std::int64_t id = 0;
             // Global settings shown with an editable control.
             std::set<std::string> globalKeys;
+            // For each global connector setting shown as a choice: the IDs a save may name.
+            std::map<std::string, std::set<std::int64_t>> connectorChoices;
             // Columns of the record shown as editable ("npc_favorite" stands for the favorite switch).
             std::set<std::string> columns;
             // Overrides of the record shown with an editable control.
@@ -162,6 +192,13 @@ namespace chim {
         // The game the window was opened in.
         static inline LoadSession   session;
         static inline Loaded        loaded;
+        // Relationships reads of this opening: the newest number of each kind, the NPCs the last list
+        // offered and the other NPC picked last. A pair may only name the editor's NPC and one of
+        // these. Emptied when another NPC read starts and when the window closes.
+        static inline std::uint64_t relationListRequest = 0;
+        static inline std::uint64_t relationPairRequest = 0;
+        static inline std::set<std::int64_t> relationCandidates;
+        static inline std::int64_t  relationOther = 0;
         // Records whose last save has an unknown outcome, each with the read that was current when the
         // save was queued. Kept across closing and loading: only a later read that ends well lifts one.
         static inline std::map<std::string, std::uint64_t> fences;

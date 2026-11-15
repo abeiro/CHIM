@@ -56,6 +56,11 @@ namespace chim {
         // does nothing, unless the menu owned the keyboard.
         static bool openFromMenu();
 
+        // Opens the chat for a CHIM window that had the keyboard and has given it up, such as the
+        // CHIM Actions menu once the game runs again. The same checks as the chat key apply; returns
+        // true only when the chat is open afterwards.
+        static bool openFromWindow();
+
         // Whether the passive Recent Context viewer is shown. Kept in memory only, never saved.
         static bool isContextVisible() { return contextVisible; }
         // Shows or hides the passive viewer only; the focused chat always includes its Recent Context.

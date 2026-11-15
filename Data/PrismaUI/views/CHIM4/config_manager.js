@@ -10,11 +10,19 @@
  *   {"action": "save", "opening", "write", "request", "kind", ...}   one change, with the read that
  *     showed the values it replaces; kind is
  *     "global"          {"key", "value", "expected": {"present", "value"}}
+ *     "globalReset"     {"key", "expected": {"present", "value"}}   a stored connector choice back
+ *                       to the server's default
  *     "profile"         {"id", "columns": {...}, "expected": {slot column: previous value}}
  *     "npc"             {"id", "columns": {...}}        only the changed columns, never metadata
  *     "profileSetting"  {"id", "key", "present", "value", "expected": revision}
  *     "npcSetting"      the same for an NPC
  *     "npcFavorite"     {"id", "favorite", "expected"}
+ *   {"action": "relation", "opening", "request", "read", "what": "npcs", "offset", "search"}
+ *   {"action": "relation", "opening", "request", "read", "what": "pair", "source", "target"}
+ *     the two read-only reads of the Relationships tab. Each kind counts its own "request". "read"
+ *     is the "request" of the completed NPC read the editor shows; the plugin ignores the command
+ *     when that is no longer its current read. One of source and target is the NPC the editor
+ *     shows; the other was offered by the last "npcs" read.
  * Native -> web:
  *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "canSave",
  *     "fenced", "data"}
@@ -24,7 +32,16 @@
  *   window.chim4ConfigSaveResult(json) {"opening", "write", "outcome"}
  *     outcome is "saved", "conflict", "refused", "not_sent", "unknown", "unreconciled", "unavailable",
  *     "busy" or "invalid".
+ *   window.chim4ConfigSetRelation(json) {"opening", "request", "what", "status", "data"}
+ *     what is "npcs" or "pair"; status is "ready", "missing", "malformed" or "error". data of a ready
+ *     "npcs" is {"npcs": [{"id", "name"}], "total", "offset", "pageSize"}. data of a "pair" names
+ *     "source" and "target"; when ready it adds "stored", "exists" {"playthrough", "source",
+ *     "target"}, "relationDetail", "customInfo", "affinity" and "type", each null when the server's
+ *     value cannot be shown. The private notes of a relationship are never part of it.
  * A state of an earlier opening or read, and a result of another save, are ignored.
+ *
+ * A global setting with the control "connector" is a choice among "options" [{"value", "label"}],
+ * the connectors the server lists for it; "allowsNone" adds 0 for none.
  *
  * What a save is checked against: a global setting, an override, the favorite switch and a profile's
  * chat model slots carry the value the edit was made over, and the server refuses the save when that
@@ -35,7 +52,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 1;
+    window.chim4ConfigVersion = 2;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -43,6 +60,10 @@
     var MAX_TEXT_BYTES = 8000;
     var WEB_NOTE = 'Edit it in the CHIM web settings.';
     var READ_ONLY_NOTE = 'Read only: this plugin version cannot save settings.';
+    // The edit of a connector choice that removes the stored value, so the server's default applies.
+    var RESET = {reset: true};
+    // What the two connector choices are called; the full key stays in the tooltip.
+    var CONNECTOR_LABELS = {'stt.connector_id': 'Speech-to-text connector', 'player.tts_connector_id': 'Player text-to-speech connector'};
     // What is said for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
         conflict: 'It changed on the server meanwhile. Press Reload, check the value and save again.',
@@ -90,6 +111,11 @@
     var npcQuery = {offset: 0, search: '', profile: 0};
     var closeArmed = false;
     var searchTimer = 0;
+    // The Relationships tab of the NPC editor: the list to pick the other NPC from, the NPC picked,
+    // the direction and the pair read for them. receipts holds the number of the newest read of each
+    // kind in this opening; an answer with any other number is ignored.
+    var relation = newRelation();
+    var relationReceipts = {npcs: '', pair: ''};
 
     // Finds one element of the page by its ID.
     function byId(id) { return document.getElementById(id); }
@@ -155,6 +181,8 @@
     function requestRead(what, extra) {
         // The answer of a save belongs to the record on screen, so that record stays until it came.
         if (saving) { return; }
+        // The plugin forgets the relationship choices with every read of an NPC, and so does the page.
+        if (what === 'npc') { resetRelation(); }
         var command = extra || {};
         command.action = 'read';
         command.what = what;
@@ -226,6 +254,9 @@
         return record.texts[column] ? record.texts[column].value : undefined;
     }
 
+    // True for the edit that puts a connector choice back to the server's default.
+    function isReset(value) { return !!value && typeof value === 'object' && value.reset === true; }
+
     // After a read: compares each kept edit of the scope with what is stored now. An edit whose
     // stored value is unchanged stays as it is. One that now equals the stored value is no edit any
     // more. Any other is kept on screen but cannot be saved until it is changed again, so a value
@@ -235,6 +266,13 @@
         Object.keys(edits).forEach(function (field) {
             var now = storedOf(scope, field);
             var base = bucket(bases, scope)[field];
+            // A reset of a value that is no longer stored has nothing left to do.
+            if (scope === 'globals' && isReset(edits[field]) && now !== undefined && !now.present) {
+                delete edits[field];
+                delete bucket(bases, scope)[field];
+                delete bucket(moved, scope)[field];
+                return;
+            }
             var plain = now && typeof now === 'object' ? (now.present ? now.value : null) : now;
             var wanted = edits[field] && typeof edits[field] === 'object' ? (edits[field].present ? edits[field].value : null) : edits[field];
             var isSetting = field.indexOf('s:') === 0;
@@ -426,6 +464,31 @@
         return spec;
     }
 
+    // The control of a global connector choice: the connectors the server lists, "Off" where 0 means
+    // none, the value in use even when no listed connector has it, and, over a stored value, the way
+    // back to the server's default. A value outside the list is shown as it is, never replaced.
+    function connectorSpec(setting) {
+        function nameOf(id) {
+            if (id === 0 && setting.allowsNone) { return 'Off'; }
+            var match = setting.options.filter(function (option) { return option.value === id; })[0];
+            return match ? (match.label || 'Connector ' + id) : 'Connector ' + id + ' (not in the list)';
+        }
+        var options = [];
+        if (setting.present) {
+            options.push({value: RESET, label: 'Use the default' + (typeof setting.default === 'number' ? ': ' + nameOf(setting.default) : '')});
+        }
+        if (setting.allowsNone) { options.push({value: 0, label: 'Off'}); }
+        setting.options.forEach(function (option) { options.push({value: option.value, label: nameOf(option.value)}); });
+        var isListed = options.some(function (option) { return option.value === setting.value; });
+        if (!isListed) { options.push({value: setting.value, label: nameOf(setting.value)}); }
+        var spec = settingSpec(setting, (setting.present ? '' : 'Default in use. ') +
+            (isListed ? '' : 'The connector in use is not among the connectors the server lists.'));
+        spec.control = 'select';
+        spec.label = CONNECTOR_LABELS[setting.key] || spec.label;
+        spec.options = options;
+        return spec;
+    }
+
     // Values of a scope can be edited while saving is possible and no save or reload is pending.
     function editable(scope) { return canSave && !blocked[scope] && !saving; }
 
@@ -532,8 +595,9 @@
         Object.keys(edits).forEach(function (field) {
             var value = edits[field];
             if (scope === 'globals') {
-                changes.push({fields: [field], command: {kind: 'global', key: field, value: value,
-                    expected: {present: base[field].present, value: base[field].present ? base[field].value : null}}});
+                var before = {present: base[field].present, value: base[field].present ? base[field].value : null};
+                changes.push({fields: [field], command: isReset(value) ? {kind: 'globalReset', key: field, expected: before}
+                    : {kind: 'global', key: field, value: value, expected: before}});
             } else if (field === 'fav') {
                 changes.push({fields: [field], command: {kind: 'npcFavorite', id: id, favorite: value, expected: base[field]}});
             } else if (field.indexOf('s:') === 0) {
@@ -640,8 +704,9 @@
     function applySaved(scope, field, value) {
         if (scope === 'globals') {
             var setting = findSetting(store.globals.settings, field);
-            setting.value = value;
-            setting.present = true;
+            // After a reset nothing is stored and the default is the value in use.
+            setting.value = isReset(value) ? setting.default : value;
+            setting.present = !isReset(value);
             return;
         }
         var record = store[scope.split(':')[0]];
@@ -758,7 +823,7 @@
                 cards[name].appendChild(el('h2', '', name.charAt(0).toUpperCase() + name.slice(1)));
                 sections.appendChild(cards[name]);
             }
-            var spec = settingSpec(setting, setting.present ? '' : 'Default in use.');
+            var spec = setting.control === 'connector' ? connectorSpec(setting) : settingSpec(setting, setting.present ? '' : 'Default in use.');
             if (parts.length > 2) { spec.label = labelOf(parts.slice(1).join('.')); }
             cards[name].appendChild(fieldRow('globals', setting.key, spec, setting.value, editable('globals')));
         });
@@ -1002,7 +1067,210 @@
                 note: text.editable ? '' : 'Too long or not text: not editable here. ' + WEB_NOTE}, text.value, canEdit && text.editable));
         });
         if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
+        renderRelation(npc);
     }
+
+    // ---- Relationships -------------------------------------------------------------------------
+
+    // The Relationships tab before anything was listed or picked.
+    function newRelation() {
+        return {list: {status: 'idle', data: null, offset: 0, search: ''}, other: null, reversed: false, pair: {status: 'none', data: null}};
+    }
+
+    // Forgets the list, the NPC picked and the pair. Used when the editor closes or reads its NPC:
+    // an answer still on its way then finds nothing waiting for it.
+    function resetRelation() {
+        relation = newRelation();
+        byId('relation-search').value = '';
+    }
+
+    // Sends one read of the Relationships tab with the next number of its kind. It names the NPC
+    // read the editor shows, so the plugin can tell a read asked for an earlier NPC from this one.
+    function sendRelationRead(what, command) {
+        command.action = 'relation';
+        command.what = what;
+        command.read = request;
+        command.request = nextNumber(relationReceipts[what]);
+        relationReceipts[what] = command.request;
+        return sendCommand(command);
+    }
+
+    // Reads one page of NPCs to pick the other NPC from, with the current search text.
+    function readRelationNpcs() {
+        relation.list.status = sendRelationRead('npcs', {offset: relation.list.offset, search: relation.list.search}) ? 'loading' : 'error';
+        render();
+    }
+
+    // The pair on screen: the editor's NPC sees the other NPC, or the reverse after a switch.
+    function relationPair() {
+        return relation.reversed ? {source: relation.other.id, target: editorNpc} : {source: editorNpc, target: relation.other.id};
+    }
+
+    // Reads how the source of the pair on screen sees its target. What was shown before leaves the
+    // screen at once, so a value of another pair or direction is never read as this one.
+    function readRelationPair() {
+        if (!relation.other || !editorNpc) { return; }
+        relation.pair = {status: sendRelationRead('pair', relationPair()) ? 'loading' : 'error', data: null};
+        render();
+    }
+
+    // The first time the tab is shown for an NPC, its list of other NPCs is read.
+    function startRelation() {
+        var isShown = editorNpc && editorTab === 'relationships' && store.npc && store.npc.id === editorNpc && view.status === 'ready' && view.what === 'npc';
+        if (isShown && relation.list.status === 'idle') { readRelationNpcs(); }
+    }
+
+    // Shows one tab of the NPC editor.
+    function showEditorTab(name) {
+        editorTab = name;
+        render();
+        startRelation();
+    }
+
+    // Searches the NPC list from its first page with the text typed, bounded like the main search.
+    function searchRelationNpcs() {
+        var text = byId('relation-search').value.trim().slice(0, 64);
+        while (byteLength(text) > 64) { text = text.slice(0, -1); }
+        relation.list.search = text;
+        relation.list.offset = 0;
+        readRelationNpcs();
+    }
+
+    // One read-only value of a relationship. An empty value says "Not set"; a value the plugin could
+    // not pass on (null) says so instead of showing something else.
+    function relationField(label, value, rows) {
+        var wrapper = el('label', 'form-field');
+        wrapper.appendChild(el('span', '', label));
+        var box = el(rows ? 'textarea' : 'input');
+        if (rows) { box.rows = rows; }
+        box.readOnly = true;
+        box.value = value === null || value === undefined ? '' : String(value);
+        box.placeholder = value === null || value === undefined ? 'Cannot be shown' : 'Not set';
+        wrapper.appendChild(box);
+        if (value === null || value === undefined) {
+            wrapper.appendChild(el('small', 'field-note error', 'Malformed: the server\'s value for this field cannot be shown.'));
+        }
+        return wrapper;
+    }
+
+    // Draws the Relationships tab: the list to pick from, the direction line and the pair.
+    function renderRelation(npc) {
+        var name = npc.name || 'NPC ' + npc.id;
+        var list = relation.list;
+        var isListing = list.status === 'loading';
+        var holder = byId('relation-candidates');
+        clear(holder);
+        if (list.status === 'error') {
+            holder.appendChild(el('p', 'field-note error', 'The NPC list could not be read. Press Search to try again.'));
+        } else if (isListing || !list.data) {
+            holder.appendChild(el('p', 'field-note', isListing ? 'Loading NPCs...' : 'Press Search to list NPCs.'));
+        } else if (!list.data.npcs.length) {
+            holder.appendChild(el('p', 'field-note', 'No NPCs match.'));
+        } else {
+            list.data.npcs.forEach(function (candidate) {
+                var isSelf = candidate.id === npc.id;
+                var isChosen = !!relation.other && relation.other.id === candidate.id;
+                var label = candidate.name || 'NPC ' + candidate.id;
+                var button = el('button', 'relation-candidate' + (isChosen ? ' active' : ''), label + (isSelf ? ' (this NPC)' : ''));
+                button.type = 'button';
+                button.id = 'relation-npc-' + candidate.id;
+                button.title = label;
+                button.disabled = isSelf;
+                button.setAttribute('aria-pressed', isChosen ? 'true' : 'false');
+                button.addEventListener('click', function () {
+                    relation.other = {id: candidate.id, name: label};
+                    readRelationPair();
+                });
+                holder.appendChild(button);
+            });
+        }
+        var pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
+        var current = list.data ? Math.floor(list.data.offset / list.data.pageSize) + 1 : 1;
+        byId('relation-page-label').textContent = 'Page ' + current + ' of ' + pages;
+        byId('relation-previous').disabled = !list.data || isListing || current <= 1;
+        byId('relation-next').disabled = !list.data || isListing || current >= pages;
+        byId('relation-search-button').disabled = isListing;
+
+        var pair = relation.pair;
+        var from = relation.other && relation.reversed ? relation.other.name : name;
+        var to = relation.other && relation.reversed ? name : relation.other ? relation.other.name : '';
+        byId('relation-direction-label').textContent = relation.other ? 'How ' + from + ' sees ' + to
+            : 'Choose another NPC to see how ' + name + ' sees them.';
+        byId('relation-switch').disabled = !relation.other || pair.status === 'loading';
+        byId('relation-reload').disabled = !relation.other || pair.status === 'loading';
+        var box = byId('relation-view');
+        clear(box);
+        if (pair.status === 'loading') {
+            box.appendChild(el('p', 'loading-row', 'Loading relationship...'));
+        } else if (pair.status === 'error') {
+            box.appendChild(el('p', 'field-note error', 'The relationship could not be read. Press Read again to try again.'));
+        } else if (pair.status === 'missing') {
+            box.appendChild(el('p', 'field-note error', 'Missing: the CHIM server does not have this pair. The playthrough of this game or one of the two NPCs is not stored there.'));
+        } else if (pair.status === 'malformed') {
+            box.appendChild(el('p', 'field-note error', 'Malformed: the server\'s answer for this pair cannot be shown.'));
+        } else if (pair.status === 'ready') {
+            var data = pair.data;
+            var flags = el('div', 'relation-flags');
+            flags.appendChild(el('span', 'pill' + (data.stored ? ' good' : ''), data.stored ? 'Configured' : 'Not set'));
+            flags.appendChild(el('span', 'pill nearby', from + ' \u2192 ' + to));
+            box.appendChild(flags);
+            if (!data.stored) {
+                box.appendChild(el('p', 'field-note', 'Nothing is configured for this direction. The values below are the server\'s defaults.'));
+            }
+            var gone = [['playthrough', 'the playthrough'], ['source', from], ['target', to]].filter(function (part) {
+                return !data.exists[part[0]];
+            }).map(function (part) { return part[1]; });
+            if (gone.length) {
+                box.appendChild(el('p', 'field-note error', 'Kept on the server, but no longer stored there: ' + gone.join(', ') + '.'));
+            }
+            var grid = el('div', 'form-grid two-columns');
+            grid.appendChild(relationField('Type', data.type, 0));
+            grid.appendChild(relationField('Affinity (-100 to 100)', data.affinity, 0));
+            box.appendChild(grid);
+            box.appendChild(relationField('Relation Detail', data.relationDetail, 3));
+            box.appendChild(relationField('Custom Info', data.customInfo, 5));
+        }
+    }
+
+    // True when data has the parts the Relationships tab draws for an answer of the given kind.
+    function isValidRelation(what, data) {
+        if (!data || typeof data !== 'object') { return false; }
+        if (what === 'npcs') {
+            return Array.isArray(data.npcs) && typeof data.total === 'number' && typeof data.offset === 'number' && data.pageSize > 0
+                && data.npcs.every(function (npc) { return npc && typeof npc.id === 'number' && typeof npc.name === 'string'; });
+        }
+        var isText = function (value) { return value === null || typeof value === 'string'; };
+        return typeof data.stored === 'boolean' && !!data.exists && typeof data.exists.playthrough === 'boolean'
+            && typeof data.exists.source === 'boolean' && typeof data.exists.target === 'boolean'
+            && isText(data.relationDetail) && isText(data.customInfo) && isText(data.type)
+            && (data.affinity === null || typeof data.affinity === 'number');
+    }
+
+    // Takes the answer of a Relationships read. Only the newest read of its kind in this opening is
+    // waited for, and a pair answer must name the pair and direction still on screen.
+    window.chim4ConfigSetRelation = function (json) {
+        var answer;
+        try { answer = JSON.parse(json); } catch (error) { return; }
+        if (!answer || !active || retired || answer.opening !== opening || !editorNpc
+            || (answer.what !== 'npcs' && answer.what !== 'pair') || answer.request !== relationReceipts[answer.what]
+            || ['ready', 'missing', 'malformed', 'error'].indexOf(answer.status) < 0) {
+            return;
+        }
+        if (answer.what === 'npcs') {
+            if (relation.list.status !== 'loading') { return; }
+            var isList = answer.status === 'ready' && isValidRelation('npcs', answer.data);
+            relation.list.status = isList ? 'ready' : 'error';
+            relation.list.data = isList ? answer.data : null;
+        } else {
+            if (relation.pair.status !== 'loading' || !relation.other) { return; }
+            var wanted = relationPair();
+            var named = answer.data && typeof answer.data === 'object' ? answer.data : null;
+            if (named && (named.source !== wanted.source || named.target !== wanted.target)) { return; }
+            var status = answer.status === 'ready' && !(named && isValidRelation('pair', named)) ? 'malformed' : answer.status;
+            relation.pair = {status: status, data: status === 'ready' ? named : null};
+        }
+        render();
+    };
 
     // ---- Navigation ----------------------------------------------------------------------------
 
@@ -1052,6 +1320,7 @@
         if (saving) { return; }
         var id = editorNpc;
         editorNpc = 0;
+        resetRelation();
         if (editorSaved) {
             readNpcs();
         } else {
@@ -1105,6 +1374,8 @@
             editorNpc = 0;
             npcQuery = {offset: 0, search: '', profile: 0};
             closeArmed = false;
+            resetRelation();
+            relationReceipts = {npcs: '', pair: ''};
             byId('search-input').value = '';
             ['globals', 'profile:0', 'npc:0'].forEach(function (scope) { note(scope, '', ''); });
             byId('tab-globals').focus();
@@ -1139,6 +1410,8 @@
             review(scope);
         }
         render();
+        // An NPC read that ended while its Relationships tab is shown is followed by the list there.
+        startRelation();
         // The profile list is followed by the selected profile, so the editor never shows old values.
         if (view.status === 'ready' && view.what === 'profiles' && page === 'profiles' && selectedProfile) {
             var exists = store.profiles.profiles.some(function (profile) { return profile.id === selectedProfile; });
@@ -1157,7 +1430,13 @@
             return profile && typeof profile.id === 'number' && typeof profile.label === 'string';
         });
         if (what === 'globals') {
-            return hasSettings && data.settings.every(function (setting) { return typeof setting.group === 'string' && typeof setting.present === 'boolean'; });
+            // A connector choice needs a number in use and a list of numbered, named connectors.
+            return hasSettings && data.settings.every(function (setting) {
+                return typeof setting.group === 'string' && typeof setting.present === 'boolean' && (setting.control !== 'connector'
+                    || (typeof setting.value === 'number' && isList(setting.options) && setting.options.every(function (option) {
+                        return option && typeof option.value === 'number' && typeof option.label === 'string';
+                    })));
+            });
         }
         if (what === 'profiles') { return hasProfiles; }
         if (what === 'profile') {
@@ -1206,10 +1485,7 @@
         });
     }
     arrowKeys('.top-tab', function (tab) { showPage(tab.getAttribute('data-page')); });
-    arrowKeys('.editor-tab', function (tab) {
-        editorTab = tab.getAttribute('data-tab');
-        render();
-    });
+    arrowKeys('.editor-tab', function (tab) { showEditorTab(tab.getAttribute('data-tab')); });
     // A group tab is drawn again when chosen, so the keyboard moves to its new element.
     arrowKeys('.sub-tab', function (tab) {
         tab.click();
@@ -1217,11 +1493,31 @@
     });
 
     Array.prototype.forEach.call(document.querySelectorAll('.editor-tab'), function (tab) {
-        tab.addEventListener('click', function () {
-            editorTab = tab.getAttribute('data-tab');
-            render();
-        });
+        tab.addEventListener('click', function () { showEditorTab(tab.getAttribute('data-tab')); });
     });
+
+    // Relationships: search, paging, the direction switch and reading the pair again. Enter in the
+    // search box searches instead of submitting the NPC form around it.
+    byId('relation-search-button').addEventListener('click', searchRelationNpcs);
+    byId('relation-search').addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.keyCode === 13) {
+            event.preventDefault();
+            searchRelationNpcs();
+        }
+    });
+    byId('relation-previous').addEventListener('click', function () {
+        relation.list.offset = Math.max(0, relation.list.offset - relation.list.data.pageSize);
+        readRelationNpcs();
+    });
+    byId('relation-next').addEventListener('click', function () {
+        relation.list.offset += relation.list.data.pageSize;
+        readRelationNpcs();
+    });
+    byId('relation-switch').addEventListener('click', function () {
+        relation.reversed = !relation.reversed;
+        readRelationPair();
+    });
+    byId('relation-reload').addEventListener('click', readRelationPair);
 
     byId('reload-button').addEventListener('click', function () { if (!saving) { reload(); } });
     byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });
