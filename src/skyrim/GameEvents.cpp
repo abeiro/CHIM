@@ -479,9 +479,12 @@ namespace chim {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([activateKey](RE::InputEvent* const& argEvents) {
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    auto*       ui = RE::UI::GetSingleton();
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != activateKey ||
-                        (ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() ||
+                        button->GetIDCode() != activateKey || !ActorCondition::onMainThread()) {
+                        continue;
+                    }
+                    auto* ui = RE::UI::GetSingleton();
+                    if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
                         continue;
                     }
                     auto*      pick = RE::CrosshairPickData::GetSingleton();
