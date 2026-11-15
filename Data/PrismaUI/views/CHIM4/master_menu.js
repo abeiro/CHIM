@@ -20,7 +20,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 1;
+    window.chim4MasterMenuVersion = 2;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -32,6 +32,7 @@
     var closeButton = document.getElementById('menu-close');
     var chatButton = document.getElementById('chim-chat-button');
     var contextButton = document.getElementById('context-window-button');
+    var historyButton = document.getElementById('history-button');
     var contextState = document.getElementById('context-window-state');
     var contextHelp = document.getElementById('context-help');
     var toolsToggle = document.getElementById('tools-toggle');
@@ -152,6 +153,9 @@
     utilitiesButton.addEventListener('click', function () {
         handOver('utilities');
     });
+
+    // History is a read-only child, with the same one-handoff-per-opening rule as the other panels.
+    historyButton.addEventListener('click', function () { handOver('history'); });
 
     // The switch waits for the plugin's answer before it shows the new state.
     contextButton.addEventListener('click', function () {

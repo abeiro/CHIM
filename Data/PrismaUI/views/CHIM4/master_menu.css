@@ -30,6 +30,13 @@
     font-weight: 500;
 }
 
+/* Only one supported secondary panel is available; keep the donor's normal button size. */
+.secondary-actions-row {
+    width: 100%;
+    max-width: 260px;
+    display: grid;
+}
+
 @media (max-width: 640px) {
     .primary-actions-row {
         grid-template-columns: 1fr;

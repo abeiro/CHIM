@@ -6,6 +6,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "ui/ChatView.h"
+#include "ui/HistoryView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 
@@ -203,6 +204,8 @@ namespace chim {
             ChatView::openFromMenu();
         } else if (action == "utilities") {
             UtilitiesView::openFromMenu();
+        } else if (action == "history") {
+            HistoryView::openFromMenu();
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
