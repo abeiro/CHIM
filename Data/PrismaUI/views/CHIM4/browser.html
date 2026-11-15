@@ -1,0 +1,28 @@
+<!-- Local service-browser shell; remote pages never receive the native close listener. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM Server Browser</title>
+    <link rel="stylesheet" href="browser.css">
+    <script defer src="browser.js"></script>
+</head>
+<body>
+    <main id="browser-container" hidden aria-label="CHIM server browser">
+        <header>
+            <p>Server pages can show private text. Save changes before closing.<br>File exports and external links require a normal browser.</p>
+            <button id="close" type="button">× Close</button>
+        </header>
+        <p id="status" role="status">Opening server page…</p>
+        <div id="frame-slot"></div>
+        <div id="confirm" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+            <section>
+                <h2 id="confirm-title">Close server page?</h2>
+                <p id="confirm-text">Unsaved changes will be lost. Changes already sent to the server are not undone.</p>
+                <div><button id="cancel" type="button">Keep open</button><button id="discard" type="button">Close page</button></div>
+            </section>
+        </div>
+    </main>
+</body>
+</html>

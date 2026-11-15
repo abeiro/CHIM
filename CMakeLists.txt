@@ -148,6 +148,7 @@ add_commonlibsse_plugin(
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
 		src/ui/NpcView.cpp src/ui/NpcView.h
+		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/ViewSupport.h
 		src/ui/PrismaUI_API.h
 )

@@ -8,6 +8,7 @@
 #include "ui/ChatView.h"
 #include "ui/HistoryView.h"
 #include "ui/NpcView.h"
+#include "ui/BrowserView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 
@@ -209,6 +210,10 @@ namespace chim {
             HistoryView::openFromMenu();
         } else if (action == "npcView") {
             NpcView::toggleFromMenu();
+        } else if (action == "browserHome") {
+            BrowserView::openFromMenu(false);
+        } else if (action == "requestLogs") {
+            BrowserView::openFromMenu(true);
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());

@@ -1,0 +1,103 @@
+// A local close shell around existing server pages; never fetches, stores or forwards their contents.
+(() => {
+    'use strict';
+    const root = document.getElementById('browser-container');
+    const slot = document.getElementById('frame-slot');
+    const status = document.getElementById('status');
+    const confirm = document.getElementById('confirm');
+    const close = document.getElementById('close');
+    const cancel = document.getElementById('cancel');
+    const discard = document.getElementById('discard');
+    let opening = '0';
+    let retired = true;
+    let frame = null;
+    window.chim4BrowserVersion = 1;
+
+    // Compare native decimal counters without rounding a 64-bit value through a JS number.
+    function older(value) {
+        return value.length < opening.length || (value.length === opening.length && value < opening);
+    }
+
+    // Removing the document also removes its private DOM and prevents reuse on the next opening.
+    function clearFrame() {
+        if (frame) frame.remove();
+        frame = null;
+        slot.textContent = '';
+        confirm.hidden = true;
+        close.disabled = false;
+        discard.disabled = false;
+    }
+
+    // A page or receipt from an earlier opening cannot restore content after a close.
+    window.chim4BrowserSetState = raw => {
+        let state;
+        try { state = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (_) { return; }
+        if (!state || typeof state.opening !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(state.opening) ||
+            !['open', 'closed'].includes(state.status) || older(state.opening)) return;
+        if (state.status === 'open' && state.opening === opening) return;
+        opening = state.opening;
+        clearFrame();
+        retired = state.status === 'closed';
+        root.hidden = retired;
+        if (retired) return;
+        status.textContent = 'Opening server page… If it stays blank, check the server. Close remains available.';
+        close.focus();
+        let url;
+        try { url = new URL(state.url); } catch (_) { status.textContent = 'Server address is unavailable.'; return; }
+        if (url.protocol !== 'http:' || url.username || url.password || url.hash ||
+            !url.pathname.endsWith('/ui/') || !['', '?section=control&tab=requests'].includes(url.search)) {
+            status.textContent = 'Server address is unavailable.';
+            return;
+        }
+        const current = opening;
+        frame = document.createElement('iframe');
+        frame.title = url.search ? 'CHIM recorded request logs' : 'CHIM server home';
+        frame.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-modals');
+        frame.referrerPolicy = 'no-referrer';
+        frame.addEventListener('load', () => {
+            // A frame load does not prove HTTP success; error pages also fire this event.
+            if (!retired && current === opening) status.textContent = 'Use × Close to leave. Save changes in the server page first.';
+        });
+        frame.src = url.href;
+        slot.append(frame);
+    };
+
+    // The parent cannot inspect cross-origin drafts, so every user close asks before destroying them.
+    function askClose() {
+        if (retired || root.hidden) return;
+        discard.disabled = false;
+        confirm.hidden = false;
+        if (frame) frame.style.visibility = 'hidden';
+        cancel.focus();
+    }
+
+    // Cancelling keeps the exact frame alive, including any drafts and pending server operations.
+    function keepOpen() {
+        confirm.hidden = true;
+        if (frame) frame.style.visibility = '';
+        close.focus();
+    }
+    close.addEventListener('click', askClose);
+    cancel.addEventListener('click', keepOpen);
+    discard.addEventListener('click', () => {
+        // Only native acknowledgement clears the frame; an unavailable listener never silently discards it.
+        if (typeof window.chim4BrowserCommand !== 'function') {
+            status.textContent = 'The game close control is unavailable.';
+            keepOpen();
+            return;
+        }
+        discard.disabled = true;
+        window.chim4BrowserCommand(JSON.stringify({action: 'close', opening}));
+    });
+    document.addEventListener('keydown', event => {
+        // Events within the remote frame do not bubble here; the persistent Close button remains available.
+        if (root.hidden) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            if (confirm.hidden) askClose(); else keepOpen();
+        } else if (!confirm.hidden && event.key === 'Tab') {
+            event.preventDefault();
+            (document.activeElement === cancel && !discard.disabled ? discard : cancel).focus();
+        }
+    });
+})();
