@@ -35,6 +35,8 @@
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
+#include "ui/SettingsView.h"
+#include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 
@@ -298,6 +300,8 @@ namespace chim {
                 BrowserView::init();
                 StatusHudView::init();
                 ConfirmationView::init();
+                SettingsView::init();
+                ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
                     // Revert-only transitions follow the same path; queued work keeps its original epoch.
                     const auto epoch = LoadEpoch::current();
@@ -309,6 +313,8 @@ namespace chim {
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
+                            SettingsView::onGameEnding();
+                            ConfigManagerView::onGameEnding();
                             ChatView::clearContext();
                         }
                     });
@@ -473,9 +479,12 @@ namespace chim {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([activateKey](RE::InputEvent* const& argEvents) {
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    auto*       ui = RE::UI::GetSingleton();
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != activateKey ||
-                        (ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() ||
+                        button->GetIDCode() != activateKey || !ActorCondition::onMainThread()) {
+                        continue;
+                    }
+                    auto* ui = RE::UI::GetSingleton();
+                    if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
                         continue;
                     }
                     auto*      pick = RE::CrosshairPickData::GetSingleton();

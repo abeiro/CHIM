@@ -72,6 +72,10 @@ namespace chim {
         // before the worker takes it, it is withdrawn instead of sent (ApiResponse::withdrawn).
         bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr, std::uint64_t argOriginEpoch = 0, std::function<bool()> argCanSend = {});
 
+        // Queues a settings update with the same load and send admission checks as POST.
+        bool patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
+            std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
+
         // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
         // Same return value and argOriginEpoch as post().
         bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0);
@@ -103,12 +107,13 @@ namespace chim {
     private:
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
             std::stop_token argStop, const Headers& argHeaders) const;
+        enum class Method { GET, POST, PATCH };
+
         struct Request {
             std::string    path;
             nlohmann::json body;
             Callback       callback;
-            // GET when true (body unused), POST otherwise.
-            bool           isGet = false;
+            Method         method = Method::POST;
             // LoadEpoch the request belongs to; 0 for requests that are never withdrawn.
             std::uint64_t  originEpoch = 0;
             // Optional thread-safe check immediately before sending a request with a shorter lifetime.

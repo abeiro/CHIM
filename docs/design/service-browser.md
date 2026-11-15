@@ -40,8 +40,9 @@ unsaved drafts. This does not cancel or roll back server saves already submitted
 The server's own conflict and unknown-outcome rules still apply.
 
 The frame sandbox permits scripts, same-origin server API calls, forms and
-dialogs. Popups, top-level navigation and downloads are not enabled. File exports
-and external links require a normal browser; the shell states this explicitly.
+dialogs. Popups, top-level navigation and downloads are not enabled. A link can
+navigate the embedded frame to another origin. Use a normal browser for file
+exports or links that open a new window.
 This is a limited in-game access surface, not full web-browser parity.
 
 ## Required integration hooks

@@ -18,6 +18,9 @@
  *                                       Status Bar is shown or hidden
  *   {"action": "statusHud", "opening"}  the MiniHUD button: the menu closes and the passive MiniHUD
  *                                       is shown or hidden
+ *   {"action": "actions", "opening"}    the CHIM Actions button: the menu closes and CHIM Actions
+ *                                       opens
+ *   {"action": "settings", "opening"}   the Settings button: the menu closes and Settings opens
  *   {"action": "context", "opening"}   the Context Window switch: shows or hides the passive Recent
  *                                       Context viewer; the menu stays open
  *   {"action": "close", "opening"}      Esc or the close button
@@ -32,7 +35,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 5;
+    window.chim4MasterMenuVersion = 6;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -178,6 +181,9 @@
     // The Status Bar and MiniHUD are passive overlays, handed over once per opening like Terminator View.
     document.getElementById('overlay-button').addEventListener('click', function () { handOver('overlay'); });
     document.getElementById('status-hud-button').addEventListener('click', function () { handOver('statusHud'); });
+    // CHIM Actions and Settings are child windows, handed over once per opening like the panels above.
+    document.getElementById('actions-button').addEventListener('click', function () { handOver('actions'); });
+    document.getElementById('settings-button').addEventListener('click', function () { handOver('settings'); });
 
     // The switch waits for the plugin's answer before it shows the new state.
     contextButton.addEventListener('click', function () {

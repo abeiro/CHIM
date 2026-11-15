@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<!--
+    CHIM Actions, laid out like the original CHIM Actions menu (CHIM fc56996, settings_menu.html): the
+    same groups, buttons, order and footer help line. CHIM 4 backs two groups with real data: LLM
+    Profiles shows the active chat model mode, and Assign Profile shows the profile of the NPC under
+    the crosshair. Every other button is an action CHIM 4 does not offer; it stays visible, cannot be
+    used, and says why (data-reason). Behaviour is in settings_menu.js; data-help is the footer text.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM Actions</title>
+    <link rel="stylesheet" href="settings_menu.css">
+</head>
+<body>
+    <main id="settings-modal" class="modal-container" role="dialog" aria-modal="true" aria-labelledby="actions-title">
+        <header class="modal-header">
+            <h1 class="breadcrumb"><span id="actions-title">CHIM Actions</span></h1>
+            <button type="button" id="menu-close" class="close-btn" aria-label="Close menu" title="Close (Esc)"
+                    data-help="Close the menu (Esc)">&times;</button>
+        </header>
+
+        <div class="modal-content">
+            <section class="settings-group" aria-labelledby="group-general">
+                <h2 id="group-general" class="group-title">General</h2>
+                <div class="options-grid options-grid-half">
+                    <button type="button" class="setting-btn" data-help="Open AI Quest Manager"
+                            data-reason="CHIM 4 has no Quest Manager window yet.">AI Quest Manager</button>
+                    <button type="button" class="setting-btn" data-help="Manage Background Life NPCs, settings, history, and rumors"
+                            data-reason="CHIM 4 has no Background Life window yet.">Background Life</button>
+                </div>
+            </section>
+
+            <section class="settings-group" aria-labelledby="group-mode">
+                <h2 id="group-mode" class="group-title">Mode</h2>
+                <div class="options-grid" data-group-reason="CHIM 4 has one chat mode; the original's chat modes are not supported.">
+                    <button type="button" class="setting-btn" data-help="Normal conversation mode with roleplay and event injection support">Standard Chat</button>
+                    <button type="button" class="setting-btn" data-help="Project your voice farther. Doubles the spatial hearing distance for player speech.">Shout Chat</button>
+                    <button type="button" class="setting-btn" data-help="Private conversation mode - only nearby NPCs (4 meters) can hear and respond">Whisper Chat</button>
+                    <button type="button" class="setting-btn" data-help="Private narrator mode - only The Narrator hears the conversation">Narrator Mode</button>
+                    <button type="button" class="setting-btn" data-help="Give direct instructions to NPCs as game director">Director Mode</button>
+                    <button type="button" class="setting-btn" data-help="All input processed as cheat commands">Cheat Mode</button>
+                    <button type="button" class="setting-btn" data-help="Speaks for you using your Player Bio and Speech Style">Auto Chat</button>
+                </div>
+            </section>
+
+            <section class="settings-group" aria-labelledby="group-llm">
+                <h2 id="group-llm" class="group-title">LLM Profiles</h2>
+                <p id="llm-note" class="group-note" hidden></p>
+                <div class="options-grid" id="llm-options">
+                    <button type="button" class="setting-btn" data-mode="standard" aria-pressed="false"
+                            data-help="Balanced speed and quality for general conversations">Standard LLM</button>
+                    <button type="button" class="setting-btn" data-mode="fast" aria-pressed="false"
+                            data-help="Faster responses with lighter model">Fast LLM</button>
+                    <button type="button" class="setting-btn" data-mode="powerful" aria-pressed="false"
+                            data-help="Best quality responses with heavier model">Powerful LLM</button>
+                    <button type="button" class="setting-btn" data-mode="experimental" aria-pressed="false"
+                            data-help="Experimental features and cutting-edge models">Experimental LLM</button>
+                </div>
+            </section>
+
+            <!-- Shown only when an NPC was under the crosshair as the menu opened. -->
+            <section id="npc-settings" class="settings-group" aria-labelledby="group-assign" hidden>
+                <h2 id="group-assign" class="group-title">Assign Profile to <span id="npc-name" class="npc-highlight">NPC</span></h2>
+                <p id="assign-note" class="group-note" hidden></p>
+                <div class="options-grid" id="profile-options">
+                    <button type="button" class="setting-btn profile-btn" data-slot="1" aria-pressed="false" data-help="Assign Profile 1 to this NPC">
+                        <span class="profile-name">Profile 1</span>
+                    </button>
+                    <button type="button" class="setting-btn profile-btn" data-slot="2" aria-pressed="false" data-help="Assign Profile 2 to this NPC">
+                        <span class="profile-name">Profile 2</span>
+                    </button>
+                    <button type="button" class="setting-btn profile-btn" data-slot="3" aria-pressed="false" data-help="Assign Profile 3 to this NPC">
+                        <span class="profile-name">Profile 3</span>
+                    </button>
+                    <button type="button" class="setting-btn profile-btn" data-slot="4" aria-pressed="false" data-help="Assign Profile 4 to this NPC">
+                        <span class="profile-name">Profile 4</span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="settings-group" aria-labelledby="group-roleplay">
+                <h2 id="group-roleplay" class="group-title">Roleplay - Global</h2>
+                <div class="options-grid">
+                    <button type="button" class="setting-btn" data-help="Call all nearby AI friends to gather around you"
+                            data-reason="CHIM 4 has no gather command.">Gather Friends</button>
+                    <button type="button" class="setting-btn" data-help="Halt all AI actions for nearby NPCs"
+                            data-reason="CHIM 4 has no halt command; Cancel in the chat stops a reply.">Halt all AI Actions</button>
+                    <button type="button" class="setting-btn" data-help="Request nearby NPCs to write diary entries"
+                            data-reason="CHIM 4 has no diaries yet.">Nearby Write Diaries</button>
+                    <button type="button" class="setting-btn" data-help="Request The Narrator to write a diary entry"
+                            data-reason="CHIM 4 has no diaries yet.">Write Narrator Diary</button>
+                    <button type="button" class="setting-btn" data-help="Request the current player character to write a diary entry"
+                            data-reason="CHIM 4 has no diaries yet.">Write Player Diary</button>
+                    <button type="button" class="setting-btn" data-help="Request all nearby AI NPCs to refresh their dynamic profile fields"
+                            data-reason="CHIM 4 has no dynamic profile update.">Update Nearby NPC Dynamic Profiles</button>
+                    <button type="button" class="setting-btn" data-help="Request The Narrator to refresh its dynamic profile fields"
+                            data-reason="CHIM 4 has no dynamic profile update.">Update Narrator Dynamic Profile</button>
+                </div>
+            </section>
+
+            <!-- Shown only when an NPC was under the crosshair as the menu opened. -->
+            <section id="roleplay-npc-actions" class="settings-group" aria-labelledby="group-roleplay-npc" hidden>
+                <h2 id="group-roleplay-npc" class="group-title">Roleplay - <span id="roleplay-npc-name" class="npc-highlight">NPC</span></h2>
+                <div class="options-grid">
+                    <button type="button" class="setting-btn" data-help="Ask this NPC to write about recent events"
+                            data-reason="CHIM 4 has no diaries yet.">Write Diary</button>
+                    <button type="button" class="setting-btn" data-help="Refresh this NPC's personality and memories"
+                            data-reason="CHIM 4 has no dynamic profile update.">Update NPC Dynamic Profile</button>
+                    <button type="button" class="setting-btn" data-help="Command this NPC to wait here"
+                            data-reason="In CHIM 4, ask the NPC to wait in the chat or by voice.">Wait Here</button>
+                    <button type="button" class="setting-btn" data-help="Command this NPC to follow you"
+                            data-reason="In CHIM 4, ask the NPC to follow in the chat or by voice.">Follow Me</button>
+                    <button type="button" class="setting-btn" data-help="Ask this NPC to continue speaking naturally"
+                            data-reason="CHIM 4 continues a conversation by itself; there is no manual command.">Continue Speaking</button>
+                    <button type="button" class="setting-btn" data-help="Generate or refresh this NPC's CHIM profile from recent events"
+                            data-reason="CHIM 4 has no AI profile generation.">AI Generate Profile</button>
+                </div>
+            </section>
+
+            <section class="settings-group" aria-labelledby="group-soulgaze">
+                <h2 id="group-soulgaze" class="group-title">Soulgaze</h2>
+                <div class="options-grid">
+                    <button type="button" class="setting-btn" data-help="Full soulgaze scene description"
+                            data-reason="Use the Soulgaze key set in chim.ini; this menu cannot start it.">Soulgaze</button>
+                    <button type="button" class="setting-btn" data-help="Take close-up photo of NPCs for the CHIM NPC profile picture"
+                            data-reason="CHIM 4 has no NPC photos.">NPC Photo Zoom</button>
+                    <button type="button" class="setting-btn" data-help="Take standard photo of NPCs for the CHIM NPC profile picture"
+                            data-reason="CHIM 4 has no NPC photos.">NPC Photo</button>
+                    <button type="button" class="setting-btn" data-help="Upload current scene to the CHIM Soulgaze gallery"
+                            data-reason="CHIM 4 has no Soulgaze gallery.">Upload Image</button>
+                    <button type="button" class="setting-btn" data-help="Store the current scene context without NPC speech"
+                            data-reason="CHIM 4 has no silent scene capture.">Capture Context</button>
+                </div>
+            </section>
+        </div>
+
+        <footer class="menu-footer">
+            <div class="hint-text" id="hover-description" role="status" aria-live="polite" aria-atomic="true">Hover or focus any option to see details</div>
+        </footer>
+    </main>
+    <script src="settings_menu.js"></script>
+</body>
+</html>
