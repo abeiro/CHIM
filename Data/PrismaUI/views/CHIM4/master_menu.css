@@ -25,8 +25,9 @@
 
 .primary-panel-btn {
     min-height: 58px;
-    font-size: 1.04em;
-    font-weight: 600;
+    /* The donor's later .setting-btn rule overrides its primary button font values. */
+    font-size: 1em;
+    font-weight: 500;
 }
 
 @media (max-width: 640px) {
