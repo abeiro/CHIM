@@ -5,6 +5,7 @@
  * CHIM 4 does not have are left out. The last sections are CHIM 4 additions: the progress readback
  * under each tool, disabled buttons, keyboard focus rings and tighter spacing in short windows.
  * The page background stays transparent so the game shows around the panel.
+ * The CHIM menu page (master_menu.html) uses these rules for the same panel, header, foldout and footer.
  */
 
 /* Base styling */
@@ -372,6 +373,23 @@ body {
     border-radius: 4px;
 }
 
+/* The header title is a button that opens the CHIM menu. It keeps the title's icon, text and size. */
+.breadcrumb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+}
+
 /* "Export running" note on the Tools bar, so a running export shows while the foldout is closed. */
 .tools-activity {
     margin-left: auto;
@@ -457,6 +475,7 @@ body {
  * drops the rule and keeps the ring, so keyboard focus is never invisible.
  */
 .close-btn:focus,
+.breadcrumb-btn:focus,
 .setting-btn:focus,
 .layout-toggle-btn:focus,
 .layout-reset-btn:focus {
@@ -475,6 +494,7 @@ body {
 }
 
 .close-btn:focus:not(:focus-visible),
+.breadcrumb-btn:focus:not(:focus-visible),
 .setting-btn:focus:not(:focus-visible),
 .layout-toggle-btn:focus:not(:focus-visible),
 .layout-reset-btn:focus:not(:focus-visible) {

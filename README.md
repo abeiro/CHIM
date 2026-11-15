@@ -9,12 +9,16 @@ rebuilt from scratch. Source layout:
 | `src/core/` | Code shared by the whole plugin: settings (`chim.ini`), the log and `AgentRegistry` (known NPCs) |
 | `src/audio/` | Voice playback: `AudioManager` (XAudio2 on its own thread) and `WavData`; `Microphone` (WASAPI recording for push-to-talk) |
 | `src/net/` | Server communication: `ApiClient` (HTTP API) and `ServerSocket` (WebSocket) |
-| `src/ui/` | PrismaUI views: `ChatView` (the chat window), `UtilitiesView` (tools such as the voice export, [docs/design/voice-export.md](docs/design/voice-export.md), and the location export, [docs/design/location-export.md](docs/design/location-export.md)) and the PrismaUI SDK header |
+| `src/ui/` | PrismaUI views: `ChatView` (the chat window), `UtilitiesView` (tools such as the voice export, [docs/design/voice-export.md](docs/design/voice-export.md), and the location export, [docs/design/location-export.md](docs/design/location-export.md)), `MasterMenuView` (the CHIM menu, opened from the title of the chat or of the Utilities window) and the PrismaUI SDK header |
 | `src/skyrim/` | Game engine integration: `GameEvents` holds every event subscription, `Papyrus` the native functions offered to scripts (`papyrus/Source/CHIM_Functions.psc`) |
 | `src/features/` | One folder per feature, such as `references/ReferenceResolver` (plugin manifest and `rid`) , `npcs/NpcRegistration`, `saves/SaveState` , `context/ContextEvents`, `speech/SpeakerManager` (with `LipSync`) , `voices/VoiceExport` and `locations/LocationExport` |
 
 Threads: only `src/skyrim/` and the features it calls touch engine objects, on the game thread.
 Network work runs on the `ApiClient` and `ServerSocket` worker threads.
+
+Open the CHIM menu by selecting the title in Chat or Utilities (mouse or keyboard). It offers Chat,
+the passive Context Window switch and Tools → Utilities. Escape closes to gameplay. The configured
+Chat and Utilities shortcuts still open their original windows; no binding is changed.
 
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).

@@ -4,6 +4,8 @@
 #include "ui/UtilitiesView.h"
 
 #include "core/Text.h"
+#include "core/LoadEpoch.h"
+#include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
 #ifndef UNICODE
@@ -42,18 +44,8 @@ namespace chim {
             return;
         }
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
-            domReady = true;
-            // As for the chat, a page from another CHIM version is never focused: it could not be closed.
-            ViewSupport::onGameThread([]() {
-                api(prisma)->Invoke(view, PAGE_CHECK_SCRIPT, [](const char* argResult) {
-                    const std::string_view result = argResult ? argResult : "";
-                    pageCompatible = result == PAGE_VERSION || result == std::string("\"") + PAGE_VERSION + "\"";
-                    pageChecked = true;
-                    if (!pageCompatible) {
-                        spdlog::error("utilities_disabled reason=page_version_mismatch expected={} found={}", PAGE_VERSION, argResult ? argResult : "none");
-                    }
-                });
-            });
+            const auto generation = latestDomGeneration.fetch_add(1) + 1;
+            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("utilities_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -63,9 +55,41 @@ namespace chim {
         api(prisma)->Hide(view);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
-            ViewSupport::onGameThread([json = Text::from(argJson)]() { onCommand(json); });
+            const auto epoch = LoadEpoch::current();
+            const auto generation = latestDomGeneration.load();
+            ViewSupport::onGameThread([json = Text::from(argJson), epoch, generation]() { onCommand(json, epoch, generation); });
         });
         spdlog::info("utilities_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+    }
+
+    void UtilitiesView::onDomReady(std::uint64_t argGeneration) {
+        // A replaced page cannot approve itself or deliver a navigation command into a later opening.
+        if (argGeneration <= domGeneration || argGeneration != latestDomGeneration.load()) {
+            return;
+        }
+        close();
+        domGeneration = argGeneration;
+        domReady = true;
+        pageChecked = false;
+        pageCompatible = false;
+        const auto script = std::string(PAGE_CHECK_SCRIPT) + " + '/" + std::to_string(domGeneration) + "'";
+        api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
+            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+                auto answer = result;
+                if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
+                    answer = answer.substr(1, answer.size() - 2);
+                }
+                const auto suffix = "/" + std::to_string(domGeneration);
+                if (!answer.ends_with(suffix) || domGeneration != latestDomGeneration.load()) {
+                    return;
+                }
+                pageCompatible = answer.substr(0, answer.size() - suffix.size()) == PAGE_VERSION;
+                pageChecked = true;
+                if (!pageCompatible) {
+                    spdlog::error("utilities_disabled reason=page_version_mismatch expected={} found={}", PAGE_VERSION, result);
+                }
+            });
+        });
     }
 
     void UtilitiesView::setVoiceExport(const VoiceExportState& argState) {
@@ -110,11 +134,24 @@ namespace chim {
             close();
             return;
         }
+        // The CHIM menu pauses the game itself, so the key takes over from it before the pause check.
+        if (openFromMenu()) {
+            return;
+        }
         auto* ui = RE::UI::GetSingleton();
         if (ui && ui->GameIsPaused()) {
             return;
         }
         open();
+    }
+
+    bool UtilitiesView::openFromMenu() {
+        // The menu closes first. If this window then cannot open, the game simply goes on.
+        if (isOpen || !MasterMenuView::releaseFocus()) {
+            return false;
+        }
+        open();
+        return true;
     }
 
     void UtilitiesView::open() {
@@ -123,7 +160,7 @@ namespace chim {
             RE::DebugNotification("CHIM utilities need PrismaUI.", nullptr, false);
             return;
         }
-        if (!domReady || !pageChecked) {
+        if (!domReady || !pageChecked || domGeneration != latestDomGeneration.load()) {
             RE::DebugNotification("CHIM utilities are still loading.", nullptr, false);
             return;
         }
@@ -131,12 +168,17 @@ namespace chim {
             RE::DebugNotification("CHIM utilities files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
             return;
         }
-        if (api(prisma)->HasAnyActiveFocus()) {
+        auto* ui = RE::UI::GetSingleton();
+        if (ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
             return;
         }
+        ++openingSequence;
+        openEpoch = LoadEpoch::current();
+        const auto opening = nlohmann::json{{"opening", std::to_string(openingSequence)}}.dump();
+        api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, opening.c_str());
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {
-            api(prisma)->Hide(view);
+            close();
             spdlog::warn("utilities_open_failed reason=focus_refused");
             return;
         }
@@ -153,15 +195,31 @@ namespace chim {
             api(prisma)->Hide(view);
         }
         isOpen = false;
+        ++openingSequence;
     }
 
-    void UtilitiesView::onCommand(const std::string& argJson) {
+    void UtilitiesView::onCommand(const std::string& argJson, std::uint64_t argEpoch, std::uint64_t argGeneration) {
         // Commands are data from the page: malformed ones are logged and ignored.
         const auto command = nlohmann::json::parse(argJson, nullptr, false);
         const auto found = command.is_object() ? command.find("action") : command.end();
         const auto action = command.is_object() && found != command.end() && found->is_string() ? found->get<std::string>() : std::string();
+        if (action == "menu" || action == "close") {
+            const auto opening = command.find("opening");
+            if (!isOpen || argGeneration != domGeneration || argGeneration != latestDomGeneration.load() ||
+                opening == command.end() || !opening->is_string() || opening->get<std::string>() != std::to_string(openingSequence)) {
+                return;
+            }
+        }
         if (action == "close") {
             close();
+        } else if (action == "menu") {
+            // A late second click finds the window closed and does nothing, so the menu never opens
+            // over the game by itself.
+            if (argEpoch == openEpoch && LoadEpoch::current() == openEpoch && api(prisma)->HasFocus(view) &&
+                !ViewSupport::isGameMenuBlocking()) {
+                close();
+                MasterMenuView::openFromWindow();
+            }
         } else if (action == "export_voices") {
             if (onExportVoices) {
                 onExportVoices();

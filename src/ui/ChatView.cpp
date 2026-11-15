@@ -10,6 +10,7 @@
 #include "features/narrator/NarratorObject.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
+#include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
 // The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
@@ -470,7 +471,7 @@ namespace chim {
         // The page must be this plugin's chat.js: an older CHIM chat page (left in another mod or
         // folder) never answers our commands and would keep keyboard focus with no way to close it.
         // PrismaUI's callback cannot carry data, so the script echoes this page load's generation after
-        // the version ("6/3"); an answer for a page replaced since is ignored.
+        // the version ("13/3"); an answer for a page replaced since is ignored.
         const auto script = std::string(PAGE_CHECK_SCRIPT) + " + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
             ViewSupport::onGameThread([result = Text::from(argResult)]() {
@@ -495,6 +496,10 @@ namespace chim {
                     return;
                 }
                 domPageId = page;
+                // A reloaded page shows the viewer again by itself; the player's choice is repeated.
+                if (!contextVisible) {
+                    setContextVisible(false);
+                }
                 // The compatible page starts unfocused, showing only its passive Recent Context viewer. Only JavaScript toggles its panels.
                 api(prisma)->Show(view);
                 std::lock_guard lock(cuePage.mutex);
@@ -593,9 +598,24 @@ namespace chim {
     }
 
     void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind) {
-        // The log keeps lines even while the window is hidden, so they are there when it opens.
-        callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind}}
+        // The log keeps lines even while the window is hidden, so they are there when it opens. Each
+        // line carries the local epoch it is shown in, so the page can drop one of a game already ended.
+        callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
+                                        {"context", std::to_string(LoadEpoch::current())}}
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
+    void ChatView::clearContext() {
+        // Only the public lines and their New context marker go; the private narrator, the status line
+        // and a typed draft are left to their own rules. No page id is sent: it is unknown until the page
+        // was checked, and lines shown before that must be cleared too.
+        callPage(CLEAR_CONTEXT_FUNCTION, nlohmann::json{{"context", std::to_string(LoadEpoch::current())}}.dump());
+    }
+
+    void ChatView::setContextVisible(bool argVisible) {
+        // The page stays shown either way: the narrator cue and the focused chat live in it too.
+        contextVisible = argVisible;
+        callPage(SET_CONTEXT_VISIBLE_FUNCTION, nlohmann::json{{"page", domPageId}, {"visible", argVisible}}.dump());
     }
 
     void ChatView::setStatus(const std::string& argText) {
@@ -651,11 +671,25 @@ namespace chim {
             close();
             return;
         }
+        // The CHIM menu pauses the game itself, so the key takes over from it before the pause check.
+        if (openFromMenu()) {
+            return;
+        }
         auto* ui = RE::UI::GetSingleton();
         if (ui && ui->GameIsPaused()) {
             return;
         }
         open();
+    }
+
+    bool ChatView::openFromMenu() {
+        // The menu closes first, so two CHIM windows never hold the keyboard together. If the chat then
+        // cannot open, the game simply goes on: the menu is not brought back.
+        if (isOpen || !MasterMenuView::releaseFocus()) {
+            return false;
+        }
+        open();
+        return true;
     }
 
     void ChatView::open() {
@@ -673,7 +707,8 @@ namespace chim {
             RE::DebugNotification("CHIM chat files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
             return;
         }
-        if (api(prisma)->HasAnyActiveFocus()) {
+        auto* ui = RE::UI::GetSingleton();
+        if (ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
             return;
         }
         CueCall clear;
@@ -785,6 +820,14 @@ namespace chim {
         const auto token = LoadEpoch::parseToken(readText("token"));
         if (action == "close") {
             close();
+        } else if (action == "menu") {
+            if (!LoadEpoch::isReady(argOriginEpoch) || argOriginEpoch != objectEpoch ||
+                !api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
+                return;
+            }
+            // The chat closes first; a menu that cannot open leaves the game running.
+            close();
+            MasterMenuView::openFromWindow();
         } else if (action == "cancel") {
             if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
                 spdlog::info("chat_command_refused action=cancel reason=other_game");

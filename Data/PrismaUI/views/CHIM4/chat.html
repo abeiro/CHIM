@@ -5,7 +5,8 @@
     the chat shows the focused window, one modal dialog holding the Targets rail, the chat panel and,
     under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer keep their
     place but are disabled and never send anything. The private narrator editor is a CHIM 4 addition,
-    opened from the Current Target tile. Behaviour is in chat.js; the element IDs are part of its wiring.
+    opened from the Current Target tile. The window's title is a button that opens the CHIM menu, also
+    a CHIM 4 addition. Behaviour is in chat.js; the element IDs are part of its wiring.
 -->
 <html lang="en">
 <head>
@@ -52,7 +53,7 @@
                 </div>
                 <div class="focus-chatbox-panel">
                     <div class="focus-chatbox-header">
-                        <span id="chat-title">CHIM Chat</span>
+                        <button id="chat-menu" class="focus-chatbox-title" type="button" aria-label="CHIM Chat: open the CHIM menu" title="Open the CHIM menu"><span id="chat-title">CHIM Chat</span></button>
                         <button id="chat-close" class="focus-btn focus-btn-close" type="button" aria-label="Close chat" title="Close (Esc)">&times;</button>
                     </div>
                     <div class="focus-chatbox-main">

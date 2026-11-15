@@ -1,0 +1,58 @@
+/*
+ * CHIM 4 menu: the rules of the original CHIM master menu (master_menu.css) that utilities.css does
+ * not already hold. These are the Menu Select button row and its large buttons, with the original's
+ * values; the row has two columns because CHIM 4 offers two panels there. The last rules are CHIM 4
+ * additions: the On/Off mark of the Context Window switch.
+ */
+
+.prisma-panels-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    max-width: 1060px;
+    margin: 0 auto;
+}
+
+.primary-actions-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(220px, 260px));
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+}
+
+.primary-panel-btn {
+    min-height: 58px;
+    /* The donor's later .setting-btn rule overrides its primary button font values. */
+    font-size: 1em;
+    font-weight: 500;
+}
+
+@media (max-width: 640px) {
+    .primary-actions-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+/*
+ * CHIM 4 addition: the Context Window button is a switch that stays in the menu, so it says On or
+ * Off in words; the orange edge of the original's selected buttons marks On as well.
+ */
+.panel-state {
+    margin-left: 8px;
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: #999;
+}
+
+.setting-btn[aria-pressed="true"] {
+    border-color: rgb(242, 124, 17);
+}
+
+.setting-btn[aria-pressed="true"] .panel-state {
+    color: rgb(242, 124, 17);
+}

@@ -29,7 +29,9 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/MissingEvents.h"
 #include "ui/ChatView.h"
+#include "ui/MasterMenuView.h"
 #include "ui/UtilitiesView.h"
+#include "ui/ViewSupport.h"
 
 namespace chim {
     namespace {
@@ -280,6 +282,18 @@ namespace chim {
                         ConnectionNotice::get().checkNow();
                     });
                 initUtilities();
+                // Opened from the title of the chat or of the Utilities window, so it is created after both.
+                MasterMenuView::init();
+                SaveState::setEndingHandler([]() {
+                    // Revert-only transitions follow the same path; queued work keeps its original epoch.
+                    const auto epoch = LoadEpoch::current();
+                    ViewSupport::onGameThread([epoch]() {
+                        if (LoadEpoch::current() == epoch) {
+                            MasterMenuView::onGameEnding();
+                            ChatView::clearContext();
+                        }
+                    });
+                });
                 ReferenceResolver::sendPluginManifest();
                 // Runs once per session, on the game thread, after save/created or save/loaded was
                 // queued: the manifest first, so the server knows the load order before any rid, then the

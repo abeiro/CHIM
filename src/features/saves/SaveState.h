@@ -38,6 +38,9 @@ namespace chim {
         // manifest and NPC registration of the loaded game go out from here.
         static void setReadyHandler(std::function<void()> argHandler);
 
+        // Reports a newly invalidated load to the UI without making save serialization depend on a view.
+        static void setEndingHandler(std::function<void()> argHandler);
+
         // kPreLoadGame, kNewGame and onRevert: the game being played is about to be replaced.
         // Readiness and the session end at once and a new local epoch starts, so queued work of the
         // old game is withdrawn and late answers are dropped. Repeated calls before the next game
@@ -85,5 +88,6 @@ namespace chim {
         // Set once invalidate() reached TERMINAL_EPOCH; never cleared.
         static inline bool         epochExhausted = false;
         static inline std::function<void()> readyHandler;
+        static inline std::function<void()> endingHandler;
     };
 }
