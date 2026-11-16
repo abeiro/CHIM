@@ -75,7 +75,8 @@ At `kDataLoaded`, once, `OrderQuest::qualify()` requires:
   inputs the pinned SDK does not describe, so they are checked by the build only;
 - exactly two aliases, each a reference alias owned by the quest, with its exact ID and flags
   (their authored package lists are checked by the build only);
-- Skyrim SE 1.6.1170 whose executable file has the exact SHA-256 the helpers were checked on;
+- Skyrim SE 1.6.1170 (the rest of the executable file may differ, for example a copy unpacked
+  with Steamless for debugging; only the two helpers below are called and checked);
 - the alias fill and clear helpers at their known offsets, each matching its unwind entry,
   size and byte hash. No other runtime is supported by these qualified helpers.
 

@@ -1,13 +1,12 @@
 // The owned order quest. See OrderQuest.h. The qualified alias helpers that fill and clear aliases
-// have no version-independent address, so they are called only on the exact supported 1.6.1170
-// executable, after the whole file and each helper's bytes match the build they were checked against.
+// have no version-independent address, so they are called only on runtime 1.6.1170, after each
+// helper's own bytes match the build they were checked against. The rest of the executable may differ
+// (an unpacked Steamless copy for debugging, for example), since only these two functions are called.
 
 #include "features/orders/OrderQuest.h"
 
 #include <algorithm>
 #include <array>
-#include <filesystem>
-#include <fstream>
 #include <string_view>
 
 #include <Windows.h>
@@ -16,7 +15,6 @@
 namespace chim {
     namespace {
         constexpr REL::Version ORDER_RUNTIME{1, 6, 1170, 0};
-        constexpr std::string_view EXECUTABLE_SHA256 = "c434208894f07f604b852f29b8edc3a58c4de63de783373733e72b2b73f33be9";
         constexpr std::uintptr_t FILL_RVA = 0x3CDEE0;
         constexpr DWORD FILL_SIZE = 721;
         constexpr std::string_view FILL_SHA256 = "052aeb3be769eb68bd2eba007202ecbd2e62ab34818eb5e95570ec514b220f14";
@@ -89,27 +87,6 @@ namespace chim {
             HCRYPTHASH hash = 0;
             bool ready = false;
         };
-
-        // Hashes the file behind the running executable once, before any helper is trusted.
-        bool executableMatches() {
-            std::array<wchar_t, 32768> path{};
-            const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-            if (length == 0 || length >= path.size()) {
-                return false;
-            }
-            std::ifstream input(std::filesystem::path(path.data()), std::ios::binary);
-            Sha256 digest;
-            if (!input) {
-                return false;
-            }
-            std::array<char, 65536> buffer{};
-            while (input.read(buffer.data(), buffer.size()) || input.gcount() > 0) {
-                if (!digest.append(reinterpret_cast<const unsigned char*>(buffer.data()), static_cast<DWORD>(input.gcount()))) {
-                    return false;
-                }
-            }
-            return input.eof() && !input.bad() && digest.matches(EXECUTABLE_SHA256);
-        }
 
         // The helper must be one whole function of the executable image (its unwind entry starts at
         // argRva and is argSize long), in committed executable memory, with exactly the expected bytes.
@@ -255,15 +232,18 @@ namespace chim {
         actorAlias = foundActorAlias;
         markerAlias = foundMarkerAlias;
 
-        // Only now the native helpers, on the one executable they were checked on.
+        // Only now the native helpers, on the runtime they were checked on, each matching its bytes.
         const auto image = REL::Module::get().base();
         if (REL::Module::get().version() != ORDER_RUNTIME || image != reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr))) {
             spdlog::info("companion_orders_unavailable reason=unsupported_runtime version={}", REL::Module::get().version().string("."));
             return false;
         }
-        if (!executableMatches() || !helperMatches(image, FILL_RVA, FILL_SIZE, FILL_SHA256) ||
-            !helperMatches(image, CLEAR_RVA, CLEAR_SIZE, CLEAR_SHA256)) {
-            spdlog::warn("companion_orders_unavailable reason=executable_or_helper_fingerprint");
+        if (!helperMatches(image, FILL_RVA, FILL_SIZE, FILL_SHA256)) {
+            spdlog::warn("companion_orders_unavailable reason=helper_fingerprint helper=fill");
+            return false;
+        }
+        if (!helperMatches(image, CLEAR_RVA, CLEAR_SIZE, CLEAR_SHA256)) {
+            spdlog::warn("companion_orders_unavailable reason=helper_fingerprint helper=clear");
             return false;
         }
         clear = reinterpret_cast<Clear>(image + CLEAR_RVA);
