@@ -123,6 +123,9 @@ namespace chim {
         // CHIM's entry and the number of other quests' entries in argActor's alias list.
         AliasEntries entries(RE::Actor& argActor) const;
 
+        // Logs argActor's alias entries and their packages, and the packages CHIM expects.
+        void logEntries(RE::Actor& argActor) const;
+
         // True when argMarker holds alias 1 with no package, and no other alias.
         bool holdsMarkerAlias(RE::TESObjectREFR& argMarker) const;
 

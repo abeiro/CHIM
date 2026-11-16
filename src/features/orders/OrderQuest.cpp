@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
 #include <string_view>
 
 #include <Windows.h>
@@ -342,7 +343,16 @@ namespace chim {
         fill(quest, ACTOR_ALIAS, &argActor);
         // Recorded before the check: whatever the fill did is undone by release().
         boundActor = {referenceHandle(argActor), argActor.GetFormID()};
-        return binding(ACTOR_ALIAS) == boundActor.handle && entries(argActor).ownExact && !isShared(argActor);
+        const bool filled = binding(ACTOR_ALIAS) == boundActor.handle;
+        const bool exact = entries(argActor).ownExact;
+        const bool shared = isShared(argActor);
+        if (!filled || !exact || shared) {
+            spdlog::warn("companion_orders_bind_unconfirmed npc={:08X} filled={} own_exact={} shared={} teammate={}", argActor.GetFormID(), filled, exact,
+                shared, argActor.IsPlayerTeammate());
+            logEntries(argActor);
+            return false;
+        }
+        return true;
     }
 
     bool OrderQuest::follow(RE::Actor& argActor) {
@@ -475,6 +485,7 @@ namespace chim {
             if (bound) {
                 if (!before.ownExact) {
                     spdlog::warn("companion_orders_release_refused reason=alias_entry_not_owned");
+                    logEntries(*actor);
                     return Release::FAILED;
                 }
                 clear(quest, actorAlias);
@@ -541,6 +552,35 @@ namespace chim {
             found.own = true;
         }
         return found;
+    }
+
+    void OrderQuest::logEntries(RE::Actor& argActor) const {
+        // One line per alias entry, with every package it carries, for diagnosing a refused bind.
+        const auto expected = [](const RE::TESPackage* argPackage) { return argPackage ? argPackage->GetFormID() : 0u; };
+        spdlog::info("companion_orders_expected follow={:08X} wait={:08X} sit={:08X} quest={:08X}", expected(followPackage), expected(waitPackage),
+            expected(sitPackage), quest ? quest->GetFormID() : 0u);
+        auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
+        if (!extra) {
+            spdlog::info("companion_orders_entry npc={:08X} none", argActor.GetFormID());
+            return;
+        }
+        const RE::BSReadLockGuard lock(extra->lock);
+        for (const auto* entry : extra->aliases) {
+            if (!entry) {
+                spdlog::info("companion_orders_entry npc={:08X} null", argActor.GetFormID());
+                continue;
+            }
+            std::string packages;
+            if (entry->instancedPackages) {
+                for (const auto* package : *entry->instancedPackages) {
+                    packages += fmt::format("{}{:08X}/{:08X}", packages.empty() ? "" : ",", package ? package->GetFormID() : 0u,
+                        package && package->ownerQuest ? package->ownerQuest->GetFormID() : 0u);
+                }
+            }
+            spdlog::info("companion_orders_entry npc={:08X} quest={:08X} alias={} own={} packages=[{}]", argActor.GetFormID(),
+                entry->quest ? entry->quest->GetFormID() : 0u, entry->alias ? entry->alias->aliasID : 0u, entry->quest == quest && entry->alias == actorAlias,
+                packages);
+        }
     }
 
     bool OrderQuest::holdsMarkerAlias(RE::TESObjectREFR& argMarker) const {
