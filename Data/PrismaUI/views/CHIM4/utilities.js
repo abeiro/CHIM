@@ -43,8 +43,6 @@
     };
 
     var DEFAULT_HELP = 'Select a tool to run';
-    var DEFAULT_HELP_COLOR = '#999';
-    var ACTIVE_HELP_COLOR = '#e8e8e8';
 
     var modal = document.getElementById('utilities-modal');
     var closeButton = document.getElementById('tools-close');
@@ -129,7 +127,8 @@
 
     // Shows help for the given element in the footer, as the original menu does. An element without
     // help falls back to the control with keyboard focus, and only then to the resting line, so
-    // moving the mouse away never hides the help of the focused control.
+    // moving the mouse away never hides the help of the focused control. The state classes give the
+    // line its colour from the theme, which a theme pack can change.
     function showHelpFor(element) {
         var text = helpFor(element);
         if (text === '') {
@@ -141,7 +140,8 @@
             footerHelp.textContent = shown;
             helpFooter.scrollTop = 0;
         }
-        footerHelp.style.color = text !== '' ? ACTIVE_HELP_COLOR : DEFAULT_HELP_COLOR;
+        footerHelp.classList.toggle('is-help-active', text !== '');
+        footerHelp.classList.toggle('is-help-idle', text === '');
     }
 
     // Scrolls the footer help by whole lines and says whether there was anything to scroll.
