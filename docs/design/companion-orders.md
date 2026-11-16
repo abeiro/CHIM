@@ -39,6 +39,9 @@ Skyrim.esm always gives the same bytes; the script prints the SHA-256. Without P
 Skyrim.esm the plugin is not generated and orders stay unavailable. The player must enable
 `CHIM_CompanionOrders.esp` in the load order.
 
+Planned: these records will probably move into `CHIM.esp`, so CHIM ships a single plugin
+instead of two. For now they stay in the generated `CHIM_CompanionOrders.esp`.
+
 No record touches DialogueFollower, a faction, an actor base, another quest's alias or
 package, or any per-NPC data.
 
