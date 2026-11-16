@@ -40,8 +40,6 @@
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
     var DEFAULT_HELP = 'Select a panel to toggle';
-    var DEFAULT_HELP_COLOR = '#999';
-    var ACTIVE_HELP_COLOR = '#e8e8e8';
 
     var modal = document.getElementById('master-modal');
     var closeButton = document.getElementById('menu-close');
@@ -129,11 +127,13 @@
     }
 
     // Shows help for the given element in the footer, as the original menu does. An element without
-    // help falls back to the control with keyboard focus, and only then to the resting line.
+    // help falls back to the control with keyboard focus, and only then to the resting line. The
+    // state classes give the line its colour from the theme, which a theme pack can change.
     function showHelpFor(element) {
         var text = helpFor(element) || helpFor(focusedControl);
         footerHelp.textContent = text || DEFAULT_HELP;
-        footerHelp.style.color = text ? ACTIVE_HELP_COLOR : DEFAULT_HELP_COLOR;
+        footerHelp.classList.toggle('is-help-active', !!text);
+        footerHelp.classList.toggle('is-help-idle', !text);
     }
 
     // Takes the state the plugin sends. A newer opening starts the menu afresh: the panel buttons work

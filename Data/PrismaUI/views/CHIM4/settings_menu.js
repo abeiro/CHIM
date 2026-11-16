@@ -149,17 +149,21 @@
     }
 
     // Shows help for the element under the mouse, else for the focused control, else the resting line.
+    // The state classes give the line its colour from the theme, which a theme pack can change.
     function showHelpFor(element) {
         var text = helpFor(element) || helpFor(focusedControl);
         footer.textContent = text || DEFAULT_HELP;
-        footer.style.color = text ? '#e8e8e8' : '#999';
+        footer.classList.toggle('is-help-active', !!text);
+        footer.classList.toggle('is-help-idle', !text);
         footer.classList.remove('error');
     }
 
-    // Shows the outcome of a save, or why a click did nothing, in the announced footer line.
+    // Shows the outcome of a save, or why a click did nothing, in the announced footer line. An error
+    // takes the error state only; any other outcome is shown like help.
     function announce(text, isError) {
         footer.textContent = text;
-        footer.style.color = isError ? '' : '#e8e8e8';
+        footer.classList.toggle('is-help-active', !isError);
+        footer.classList.remove('is-help-idle');
         footer.classList.toggle('error', !!isError);
     }
 

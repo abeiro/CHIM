@@ -253,6 +253,15 @@ body {
     transition: color 0.2s;
 }
 
+/* CHIM 4: the footer help line's states, set by the menu script; theme/default.css colours them too. */
+.hint-text.is-help-idle {
+    color: #999;
+}
+
+.hint-text.is-help-active {
+    color: #e8e8e8;
+}
+
 /* Loading State */
 .loading {
     text-align: center;

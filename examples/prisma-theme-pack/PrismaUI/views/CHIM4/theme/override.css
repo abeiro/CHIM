@@ -1,8 +1,10 @@
 /*
- * Example CHIM 4 theme pack: a warm bronze accent over the default dark surfaces. It replaces only
- * theme/override.css and sets tokens of theme/default.css: plain borders, fills and text follow.
- * The kit frame art, fixed tints and the white focus ring are kept; red, green and blue states keep their
- * meaning. See docs/design/prisma-themes.md for the package path, the tokens and the load order.
+ * Example CHIM 4 theme pack: a warm bronze accent over the default dark surfaces, with its own frame,
+ * divider and CHIM icon. It replaces only theme/override.css and adds three images beside it, named
+ * example-bronze-* so they never replace a file of CHIM or of another pack. It sets tokens of
+ * theme/default.css only: plain borders, fills, text and the footer help line follow. The white focus
+ * ring is kept, and red, green and blue states keep their meaning. A missing image falls back to the
+ * plain --chim-frame border (or no ornament). See docs/design/prisma-themes.md and README.md.
  */
 :root {
     --chim-frame: rgba(186, 142, 92, 0.6);
@@ -22,4 +24,24 @@
     --chim-toggle-on-fill: linear-gradient(180deg, rgba(118, 86, 52, 0.92), rgba(70, 50, 30, 0.92));
     --chim-toggle-on-fill-hover: linear-gradient(180deg, rgba(134, 98, 60, 0.95), rgba(80, 58, 34, 0.95));
     --chim-progress-fill: linear-gradient(90deg, rgba(160, 118, 74, 0.9), #e2b97f);
+
+    /* Chat's own buttons and the small washes, warmed to match. */
+    --chim-chat-button-fill: linear-gradient(180deg, rgba(58, 45, 32, 0.9), rgba(24, 19, 14, 0.9));
+    --chim-chat-button-fill-hover: linear-gradient(180deg, rgba(88, 66, 44, 0.92), rgba(40, 30, 20, 0.92));
+    --chim-wash: rgba(226, 185, 127, 0.1);
+    --chim-wash-ring: rgba(226, 185, 127, 0.22);
+
+    /* The footer help line: a warm resting tone and a light active tone, both readable on the dark band. */
+    --chim-help-idle: #b3a48f;
+    --chim-help-active: #f3dcb4;
+
+    /*
+     * The pack's own art, beside this file. The frame is 96 x 96 and sliced 24 px from each edge: its
+     * corners hold a diamond and its straight edges stretch. The divider is 228 x 44, drawn at
+     * 114 x 22. The icon is 64 x 64, shown in a 32 px box.
+     */
+    --chim-frame-image: url('example-bronze-frame.png');
+    --chim-frame-slice: 24;
+    --chim-divider-image: url('example-bronze-divider.png');
+    --chim-icon-image: url('example-bronze-icon.png');
 }

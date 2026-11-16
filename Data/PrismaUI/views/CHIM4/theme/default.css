@@ -11,7 +11,8 @@
  * falls back to the plain border colour underneath.
  *
  * The condensed display face is used for headings and small labels only; buttons and the mini HUD
- * badges keep each page's body font, which stays readable at their sizes and keeps their text widths.
+ * badges keep each page's own faces, which stay readable at their sizes and keep their text widths,
+ * until a pack sets the body, control or HUD font tokens.
  *
  * All eleven CHIM pages link this file. The browser page themes only its own local frame, buttons and
  * close question: the server page inside its frame is remote content and keeps its own look.
@@ -19,8 +20,9 @@
 
 /*
  * ===== Tokens: a theme pack overrides these in theme/override.css =====
- * A few approved prototype tints stay fixed values to keep its pixels: Chat's neutral and Stop hover
- * buttons, small silver washes, the status card fill, Settings' --panel-soft, and the edited/error marks.
+ * The approved prototype's own tints (Chat's neutral and Stop hover buttons, small silver washes, the
+ * mini HUD fills, Settings' soft panel and its edited and error marks) are tokens too, set to the
+ * prototype's exact values, so the default look keeps its pixels.
  */
 :root {
     --chim-surface: rgba(7, 8, 10, 0.86);
@@ -76,6 +78,41 @@
     --chim-progress-fill: linear-gradient(90deg, rgba(150, 154, 160, 0.9), #e4e6e9);
     --chim-option-fill: #15161a;
 
+    /* Chat's neutral buttons and Stop hover edge, and the small silver washes behind badges and marks. */
+    --chim-chat-button-fill: linear-gradient(180deg, rgba(48, 51, 55, 0.9), rgba(20, 21, 24, 0.9));
+    --chim-chat-button-fill-hover: linear-gradient(180deg, rgba(74, 78, 84, 0.92), rgba(34, 36, 40, 0.92));
+    --chim-stop-border-hover: rgba(236, 120, 106, 0.85);
+    --chim-wash-faint: rgba(212, 215, 219, 0.05);
+    --chim-wash: rgba(212, 215, 219, 0.1);
+    --chim-wash-ring: rgba(212, 215, 219, 0.18);
+    --chim-paused-fill: rgba(150, 154, 160, 0.12);
+    --chim-input-focus-ring: rgba(255, 255, 255, 0.7);
+
+    /* The mini HUD: its panel, its connection and speech squares, and its resting badge. */
+    --chim-hud-surface: rgba(6, 7, 9, 0.74);
+    --chim-hud-good-fill: rgba(74, 170, 104, 0.16);
+    --chim-hud-bad-fill: rgba(170, 48, 40, 0.22);
+    --chim-badge-fill: rgba(150, 154, 160, 0.2);
+
+    /* CHIM Settings: the soft panel and the edited and error marks on its fields. */
+    --chim-panel-soft: rgba(20, 21, 24, 0.72);
+    --chim-mark-edited: #407c58;
+    --chim-mark-error: #c94e58;
+
+    /*
+     * The footer help line of the CHIM menu, Utilities and CHIM Actions. Before a menu first opens the
+     * line uses --chim-text-muted. The error tone matches what CHIM Actions has shown so far.
+     */
+    --chim-help-idle: #999;
+    --chim-help-active: #e8e8e8;
+    --chim-help-error: var(--chim-text-muted);
+
+    /*
+     * Type. --chim-font-display is for headings and small labels. --chim-font-body (panel text),
+     * --chim-font-control (buttons, lists and text boxes) and --chim-font-hud (the mini HUD and the
+     * status card) are not set here: while they are unset every page keeps the face it was built with.
+     * Only faces change; sizes stay with the pages.
+     */
     --chim-font-display: 'Futura PT Cond', 'Futura Condensed', 'Bahnschrift SemiCondensed', 'Bahnschrift',
         'Arial Narrow', 'Segoe UI', sans-serif;
 
@@ -85,6 +122,98 @@
     --chim-close-image: url('../images/close.png');
     --chim-close-hover-image: url('../images/close-hover.png');
     --chim-divider-image: url('../images/divider.png');
+    --chim-icon-image: url('../images/chim-icon.png');
+}
+
+/*
+ * ===== Shared type =====
+ * Each page root takes --chim-font-body, falling back to the face that page's own stylesheet sets on
+ * body, so nothing changes until a pack sets the token. Controls take --chim-font-control, then
+ * --chim-font-body. Where a page leaves a control on the engine's own control face, the last fallback
+ * is revert, which keeps that face; where the page lets a control follow its text, the fallback is
+ * inherit. Close and refresh glyph buttons keep their faces, so their symbols stay centred.
+ */
+#focus-chatbox-shell,
+#chim-chatbox,
+#narrator-cue {
+    font-family: var(--chim-font-body, 'Segoe UI', 'Roboto', 'Arial', sans-serif);
+}
+
+#master-modal,
+#utilities-modal,
+#settings-modal {
+    font-family: var(--chim-font-body, 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif);
+}
+
+#chim-confirmation {
+    font-family: var(--chim-font-body, Arial, Helvetica, sans-serif);
+}
+
+#chim-history-panel,
+#npc-view {
+    font-family: var(--chim-font-body, 'Segoe UI', sans-serif);
+}
+
+#settings-shell,
+#editor-backdrop {
+    font-family: var(--chim-font-body, "Trebuchet MS", "Segoe UI", sans-serif);
+}
+
+#browser-container {
+    font-family: var(--chim-font-body, Arial, sans-serif);
+}
+
+#chim-status-hud {
+    font-family: var(--chim-font-hud, var(--chim-font-body, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif));
+}
+
+#chim-overlay {
+    font-family: var(--chim-font-hud, var(--chim-font-body, 'Segoe UI', 'Roboto', 'Arial', sans-serif));
+}
+
+/* Controls the pages leave on the engine's control face. */
+#focus-chatbox-shell .focus-btn:not(.focus-btn-close),
+#focus-chatbox-shell .focus-chatbox-position-btn,
+#focus-chatbox-shell .chatbox-tile-trigger,
+#focus-chatbox-shell .chatbox-profile-menu-toggle,
+#focus-chatbox-shell .focus-chatbox-input,
+#chim-chatbox .focus-chatbox-context-toggle,
+#chim-chatbox .focus-chatbox-story-new,
+#narrator-panel .profile-menu-select,
+#master-modal .setting-btn,
+#utilities-modal .setting-btn,
+#settings-modal .setting-btn,
+#master-modal .layout-toggle-btn,
+#utilities-modal .layout-toggle-btn,
+#utilities-modal .layout-reset-btn {
+    font-family: var(--chim-font-control, var(--chim-font-body, revert));
+}
+
+/* Controls the pages let follow their text. */
+#focus-chatbox-shell .focus-chatbox-title,
+#narrator-panel .narrator-form input,
+#narrator-panel .narrator-form textarea,
+#utilities-modal .breadcrumb-btn,
+#chim-confirmation .confirmation-button,
+#settings-shell button:not(.icon-button),
+#settings-shell input,
+#settings-shell select,
+#settings-shell textarea,
+#editor-modal button:not(.icon-button),
+#editor-modal input,
+#editor-modal select,
+#editor-modal textarea {
+    font-family: var(--chim-font-control, inherit);
+}
+
+/* Settings' raw metadata box keeps its fixed-width face. */
+#settings-shell .advanced-metadata textarea {
+    font-family: Consolas, monospace;
+}
+
+/* The server browser's buttons name their own face in browser.css. */
+#browser-container button {
+    font-family: var(--chim-font-control, var(--chim-font-body, Arial, sans-serif));
 }
 
 /* ===== Shared panel frame (applied to each page's panels below) ===== */
@@ -219,7 +348,7 @@
 
 #focus-chatbox-shell .chatbox-target-item.active {
     border-color: var(--chim-frame-bright);
-    box-shadow: inset 0 0 0 1px rgba(212, 215, 219, 0.18);
+    box-shadow: inset 0 0 0 1px var(--chim-wash-ring);
 }
 
 #focus-chatbox-shell .chatbox-target-name {
@@ -228,7 +357,7 @@
 
 #focus-chatbox-shell .chatbox-target-distance {
     color: var(--chim-text);
-    background: rgba(212, 215, 219, 0.1);
+    background: var(--chim-wash);
     border-color: var(--chim-frame);
 }
 
@@ -296,7 +425,7 @@
 }
 
 #focus-chatbox-shell .mode-badge.paused {
-    background: rgba(150, 154, 160, 0.12);
+    background: var(--chim-paused-fill);
     color: var(--chim-text-muted);
     border-color: var(--chim-frame-dim);
     border-radius: 3px;
@@ -333,17 +462,17 @@
     border-color: var(--chim-frame-bright);
 }
 
-/* Fixed prototype gradients (near --chim-button-fill); a pack's button tokens do not reach these. */
+/* Chat's own neutral fills, a little brighter than --chim-button-fill; set them apart from the menus' buttons. */
 #focus-chatbox-shell .focus-btn {
     border-radius: 3px;
     border-color: var(--chim-frame);
-    background: linear-gradient(180deg, rgba(48, 51, 55, 0.9), rgba(20, 21, 24, 0.9));
+    background: var(--chim-chat-button-fill);
     color: var(--chim-text-strong);
 }
 
 #focus-chatbox-shell .focus-btn:hover:enabled {
     border-color: var(--chim-frame-bright);
-    background: linear-gradient(180deg, rgba(74, 78, 84, 0.92), rgba(34, 36, 40, 0.92));
+    background: var(--chim-chat-button-fill-hover);
 }
 
 #focus-chatbox-shell .focus-btn-primary {
@@ -374,7 +503,7 @@
 }
 
 #focus-chatbox-shell .focus-btn-stop:hover:enabled {
-    border-color: rgba(236, 120, 106, 0.85);
+    border-color: var(--chim-stop-border-hover);
     background: var(--chim-stop-fill-hover);
 }
 
@@ -505,7 +634,7 @@
 
 /* The message box holds focus whenever the chat is open, so its ring is a quieter 1px inset line. */
 #focus-chatbox-shell .focus-chatbox-input:focus {
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+    box-shadow: inset 0 0 0 1px var(--chim-input-focus-ring);
 }
 
 /* ===== Menu family: CHIM menu, Utilities and CHIM Actions share the original menu classes ===== */
@@ -536,6 +665,15 @@
 #utilities-modal .breadcrumb,
 #settings-modal .breadcrumb {
     color: var(--chim-heading);
+}
+
+/*
+ * The CHIM icon beside the menu titles. content replaces the picture the page names, inside the same
+ * 32px box, so a pack needs no page change. An engine without this feature keeps the page's picture.
+ */
+#master-modal .master-menu-icon,
+#utilities-modal .master-menu-icon {
+    content: var(--chim-icon-image);
 }
 
 #master-modal .close-btn,
@@ -664,6 +802,27 @@
 #utilities-modal .hint-text,
 #settings-modal .hint-text {
     color: var(--chim-text-muted);
+}
+
+/*
+ * The footer help line's states, set by the menus' scripts: is-help-idle while it shows the resting
+ * line, is-help-active while it shows help or a status, and error (CHIM Actions only) for a refused
+ * action or save. The words change with the state, so the colour is never the only sign.
+ */
+#master-modal .hint-text.is-help-idle,
+#utilities-modal .hint-text.is-help-idle,
+#settings-modal .hint-text.is-help-idle {
+    color: var(--chim-help-idle);
+}
+
+#master-modal .hint-text.is-help-active,
+#utilities-modal .hint-text.is-help-active,
+#settings-modal .hint-text.is-help-active {
+    color: var(--chim-help-active);
+}
+
+#settings-modal .hint-text.error {
+    color: var(--chim-help-error);
 }
 
 /* Keyboard focus: the same white ring and halo. Mouse focus hides it, as utilities.css does. */
@@ -846,7 +1005,7 @@
 
 /* ===== Mini HUD (status_hud.html): passive, so no hover or focus states ===== */
 #chim-status-hud {
-    background: rgba(6, 7, 9, 0.74);
+    background: var(--chim-hud-surface);
     border-color: var(--chim-frame);
     border-radius: 3px;
     border-image-source: var(--chim-frame-image);
@@ -859,23 +1018,23 @@
 #chim-status-hud .status-icon {
     border: 1px solid var(--chim-frame-dim);
     border-radius: 3px;
-    background: rgba(212, 215, 219, 0.05);
+    background: var(--chim-wash-faint);
 }
 
 #chim-status-hud .status-icon.active {
     border-color: var(--chim-good-border);
-    background: rgba(74, 170, 104, 0.16);
+    background: var(--chim-hud-good-fill);
 }
 
 #chim-status-hud .status-icon.offline {
     border-color: var(--chim-bad-border);
-    background: rgba(170, 48, 40, 0.22);
+    background: var(--chim-hud-bad-fill);
 }
 
 /* Badges keep the page's body face and letter spacing: at 9px uppercase the condensed face was hard to read. */
 #chim-status-hud .badge {
     border-radius: 3px;
-    background: rgba(150, 154, 160, 0.2);
+    background: var(--chim-badge-fill);
     color: var(--chim-text-muted);
 }
 
@@ -932,7 +1091,7 @@
 
 #chim-overlay .target-section {
     border-color: var(--chim-frame-dim);
-    background: rgba(212, 215, 219, 0.05);
+    background: var(--chim-wash-faint);
 }
 
 #chim-overlay .info-label,
@@ -1112,7 +1271,7 @@
 #settings-shell,
 #editor-backdrop {
     --panel: var(--chim-surface-strong);
-    --panel-soft: rgba(20, 21, 24, 0.72);
+    --panel-soft: var(--chim-panel-soft);
     --panel-raised: var(--chim-surface-raised);
     --card: var(--chim-surface-raised);
     --line: var(--chim-frame-dim);
@@ -1232,14 +1391,14 @@
 #settings-shell .is-dirty select:hover:not(:disabled),
 #editor-modal .is-dirty select,
 #editor-modal .is-dirty select:hover:not(:disabled) {
-    border-color: #407c58;
+    border-color: var(--chim-mark-edited);
 }
 
 #settings-shell .has-error select,
 #settings-shell .has-error select:hover:not(:disabled),
 #editor-modal .has-error select,
 #editor-modal .has-error select:hover:not(:disabled) {
-    border-color: #c94e58;
+    border-color: var(--chim-mark-error);
 }
 
 #settings-shell select option,
