@@ -480,9 +480,9 @@ namespace chim {
                 const auto speakerId = argLine.speakerId;
                 const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
-                tasks->AddTask([began, speakerId, listenerId, originEpoch]() {
+                tasks->AddTask([began, speakerId, listenerId, originEpoch, handle = argLine.commentSpeaker]() {
                     releaseVanillaVoices(speakerId, listenerId);
-                    if (*began && ownsActor(originEpoch)) {
+                    if (*began && ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
                         clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
                     }
                 });
