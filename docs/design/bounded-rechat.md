@@ -8,8 +8,39 @@ After a typed or push-to-talk line, additional NPC turns can follow the first re
 
 The plugin checks registered actor handles on the guarded engine input poll. It records who can hear each NPC segment just before the segment starts and keeps sampling the actors while it plays. It checks the candidate again before submission and the child before playback. If input polling is unavailable, late or off the engine main thread, continuation stops.
 
-Each segment's spoken receipt is sent as the segment starts, so the server chooses and generates the next turn while the last segment still plays. This works with or without TTS: a line without audio plays as timed subtitles with mouth movement, like any other line. The follow-up line waits in the speech queue until the current line ends. New input, cancellation, load, disconnect, an interrupted segment and departure invalidate the exchange.
+Each segment's spoken receipt is sent as the segment starts playing, so the server can choose and generate the next turn while the final segment is playing. This works with or without TTS: a line without audio plays as timed subtitles with mouth movement, like any other line. The follow-up line waits in the speech queue until the current line ends. New input, cancellation, load, disconnect, an interrupted segment and departure invalidate the exchange.
 
 A follow-up belongs to the same conversation as its root line: the server copies the root request's stored `conversation_id` to every follow-up and its context events, and ignores any value the client sends with `dialogue.rechat` (see "Conversation continuity" in the README). The Rechat choice, `RechatMaxTurns` and the turn rules above are unchanged.
+
+## Streamed reply lines
+
+A root request that carries `rechat_mode` also carries `rechat_streaming: true`, a JSON boolean. It tells the server this plugin can play a reply's lines before the server knows how many there will be. The flag is sent only on the root request. The server applies it to every follow-up of the exchange, and `dialogue.rechat` does not repeat it. A root request without Rechat fields (Rechat off, the player sneaking, too small an audience) carries no flag. An older server ignores it.
+
+Two line shapes are accepted:
+
+- Negotiated streaming: when the root request carried the flag and the server streams the reply, lines published during generation have `segment.count: null`. The final line carries the real count and has `segment.index == count - 1`.
+- Counted fallback: an older server, a root request without the flag, or a reply the server does not stream sends every line with its index and the real count, as before.
+
+Each Rechat line's `segment` decides whether it is the last line of its reply. Only when `segment.count` is a positive whole number and `segment.index` equals `count - 1` is the line the last. A missing `segment`, a missing, null or non-integer `count`, or a missing, null, negative or out-of-range `index` means the line is not the last. Values above the signed 64-bit range are also read as not last.
+
+Next turn: the reply's set of lines is sealed once its counted final is known. Only the spoken receipt that completes the full sealed set (the server has a receipt for every index from 0 to `count - 1`) can return `rechat_next`. Receipts are separate requests and can arrive out of order, so the completing receipt may be an earlier index than the final, for example index 1 arriving after index 3 of a four-line reply. The plugin accepts `rechat_next` from the receipt of any line of the current turn. Every line of a reply shares its request and speaker, so whichever line carries it becomes the parent of the follow-up.
+
+Playback start and output completion are separate events:
+
+- Playback start sends the line's spoken receipt (`status: "spoken"`), with or without audio. It records that the line began.
+- Output completion is the line's end. The exchange closes after the last turn only when the known last line of that turn has ended as played. A line that ends interrupted or skipped after its receipt closes the server's Rechat and ends the exchange. The relationship output report is sent only when audio output completes.
+
+Effects:
+
+- If the last turn's counted final never arrives, the exchange is not closed by playback. The next player line, cancellation, load or disconnect clears the idle exchange.
+- With the counted fallback, the last line is still recognised and nothing changes.
+- Root (ordinal 0) and follow-up lines are read the same way.
+- The load epoch, session, chain and ordinal checks, and the cancel and interruption paths, are unchanged: a line from a replaced game or a stopped exchange is still dropped or skipped.
+
+Rollout: either side can be deployed first. With a new server and an older plugin, the flag is absent and the server must use the counted fallback, since an older plugin treats a line without a count as the last. Any deployed pair of versions is compatible for exchanges started after deployment.
+
+After a plugin rollback, the old plugin stops sending the flag and receives counted lines. An older server cannot seal an in-flight reply with buffered `count: null` lines. Let in-flight streamed replies drain before the rollback, or start a fresh exchange (a new player line) after it. An old server ignores the flag and sends counted lines, which this plugin reads correctly.
+
+The off-game probe checks the last-line rule against these JSON shapes. Audible playback, start timing and output completion require native acceptance.
 
 Requires the paired chevo Rechat server change. The Skyrim input-poll cadence, live NPC hearing, lip sync and configured provider behavior require native acceptance.

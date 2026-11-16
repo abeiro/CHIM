@@ -149,8 +149,9 @@ namespace chim {
             nlohmann::json receipt;
             // Set once the start receipt was sent to the server.
             bool reported = false;
-            // False for the earlier lines of a reply split into several; the exchange ends only after the last.
-            bool lastSegment = true;
+            // True only for the known last line of a reply split into several; the exchange ends only after it.
+            // A streamed reply's lines arrive before the count is known, so they start as not last.
+            bool lastSegment = false;
         };
 
         struct RechatExchange {
@@ -444,6 +445,9 @@ namespace chim {
             argRequest["rechat_mode"] = mode;
             argRequest["rechat_audience"] = std::move(audience);
             argRequest["rechat_max_turns"] = fresh.maxTurns;
+            // This plugin accepts reply lines before their count is known. The server applies it to the
+            // follow-ups too; an older server ignores it and still sends counted lines.
+            argRequest["rechat_streaming"] = true;
             exchange = std::move(fresh);
         }
     }
@@ -663,8 +667,11 @@ namespace chim {
                     const auto segment = result.value("segment", nlohmann::json::object());
                     const auto position = segment.find("index");
                     const auto count = segment.find("count");
-                    if (position != segment.end() && count != segment.end() && position->is_number_integer() && count->is_number_integer()) {
-                        playback->lastSegment = position->get<std::int64_t>() + 1 >= count->get<std::int64_t>();
+                    // Only a positive whole count, with this line's index the last below it, marks the last line.
+                    // A missing, null or malformed count or index leaves the line as not last.
+                    if (position != segment.end() && count != segment.end() && position->is_number_integer() && count->is_number_integer() &&
+                        *position >= 0 && *count > 0) {
+                        playback->lastSegment = position->get<std::uint64_t>() == count->get<std::uint64_t>() - 1;
                     }
                 } else if (index > 0) {
                     line->onEnded(SpeechOutcome::SKIPPED);
