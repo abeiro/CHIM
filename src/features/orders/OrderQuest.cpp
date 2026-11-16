@@ -292,15 +292,14 @@ namespace chim {
     }
 
     const char* OrderQuest::ineligibility(RE::Actor& argActor, bool argOwned) const {
-        // Anything another system may control, or that CHIM cannot read, refuses the order.
+        // Anything another system may control, or that CHIM cannot read, refuses the order. A player
+        // teammate is the exception: its follower framework's aliases are allowed, because CHIM's
+        // quest outranks them and the follower package comes back when CHIM's alias is cleared.
         if (!isQualified()) {
             return "not_qualified";
         }
         if (argActor.IsPlayerRef() || argActor.IsDeleted() || argActor.IsDisabled() || argActor.IsDead()) {
             return "actor_unavailable";
-        }
-        if (argActor.IsPlayerTeammate()) {
-            return "player_teammate";
         }
         if (argActor.IsCommandedActor()) {
             return "commanded";
@@ -315,13 +314,14 @@ namespace chim {
             return "no_ai_process";
         }
         const auto found = entries(argActor);
+        const bool foreignRefused = found.foreign != 0 && !argActor.IsPlayerTeammate();
         if (argOwned) {
-            return !holdsOrder(argActor) ? "order_alias_changed" : (found.foreign != 0 ? "in_other_quest_alias" : nullptr);
+            return !holdsOrder(argActor) ? "order_alias_changed" : (foreignRefused ? "in_other_quest_alias" : nullptr);
         }
         if (found.own) {
             return "order_alias_left";
         }
-        if (found.foreign != 0) {
+        if (foreignRefused) {
             return "in_other_quest_alias";
         }
         return runsOwnPackage(argActor) ? "runs_order_package" : nullptr;
@@ -342,8 +342,7 @@ namespace chim {
         fill(quest, ACTOR_ALIAS, &argActor);
         // Recorded before the check: whatever the fill did is undone by release().
         boundActor = {referenceHandle(argActor), argActor.GetFormID()};
-        const auto found = entries(argActor);
-        return binding(ACTOR_ALIAS) == boundActor.handle && found.ownExact && found.foreign == 0;
+        return binding(ACTOR_ALIAS) == boundActor.handle && entries(argActor).ownExact && !isShared(argActor);
     }
 
     bool OrderQuest::follow(RE::Actor& argActor) {

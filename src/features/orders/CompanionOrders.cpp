@@ -485,9 +485,10 @@ namespace chim {
             quarantine("alias_changed");
             return;
         }
-        // Combat, a scene, another quest or the follower system now has the NPC: CHIM's order ends (mode
-        // off first), and only CHIM's own alias is removed.
-        if (actor->IsDead() || actor->IsPlayerTeammate() || actor->IsCommandedActor() || actor->IsInCombat() || actor->GetCurrentScene() ||
+        // Combat, a scene or another quest now has the NPC: CHIM's order ends (mode off first), and only
+        // CHIM's own alias is removed. Becoming or being a player teammate does not end it: CHIM's
+        // packages outrank the follower system's, which takes over again after the release.
+        if (actor->IsDead() || actor->IsCommandedActor() || actor->IsInCombat() || actor->GetCurrentScene() ||
             orderQuest.isShared(*actor)) {
             endOrder("actor_taken_over");
             return;

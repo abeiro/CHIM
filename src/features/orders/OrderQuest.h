@@ -46,7 +46,8 @@ namespace chim {
         bool isClean() const;
 
         // True when argActor may take a new order now: loaded, enabled, alive, in no combat or scene,
-        // not a teammate or commanded, with an AI process, in no quest alias and running no CHIM package.
+        // not commanded, with an AI process, in no other quest's alias (unless it is a player teammate,
+        // whose follower framework holds one) and running no CHIM package.
         // With argOwned, the actor must instead be the ledger's actor holding exactly CHIM's alias.
         bool isEligible(RE::Actor& argActor, bool argOwned) const;
 
@@ -57,8 +58,9 @@ namespace chim {
         // quests' entries allowed.
         bool holdsOrder(RE::Actor& argActor) const;
 
-        // True when argActor is also in an alias of another quest.
-        bool isShared(RE::Actor& argActor) const { return isQualified() && entries(argActor).foreign > 0; }
+        // True when argActor is also in an alias of another quest that is not its follower framework:
+        // a player teammate's other aliases are taken as the follower system's and do not count.
+        bool isShared(RE::Actor& argActor) const { return isQualified() && !argActor.IsPlayerTeammate() && entries(argActor).foreign > 0; }
 
         // Fills alias 0 with argActor, checks the result and records it in the ledger. Needs a clean
         // quest and the mode off.

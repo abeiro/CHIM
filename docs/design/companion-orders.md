@@ -97,9 +97,13 @@ companion comment and game call polling still run only when push-to-talk started
    registered NPC within listening range, and either the quest is clean and the NPC is
    eligible, or this NPC already holds CHIM's order. The offer is published only if no
    cancellation or disconnect raised the ticket meanwhile; no lock is held during game calls.
-2. Eligible means: loaded with an AI process, enabled, not deleted or dead, not a teammate or
-   commanded actor, not in combat or a scene, in no quest alias at all, and running no CHIM
-   package. A vanilla follower, or any NPC another quest holds, is never offered orders.
+2. Eligible means: loaded with an AI process, enabled, not deleted or dead, not a commanded
+   actor, not in combat or a scene, in no other quest's alias, and running no CHIM package.
+   A player teammate (a follower) is the exception to the alias rule: its follower framework
+   (DialogueFollower or a mod's own quest) holds an alias, and that is allowed. CHIM_OrderQuest
+   has priority 100, above the follower quests, so CHIM's package wins while the order lasts;
+   when the order is released the mode is 0 and the follower package runs again. Any other
+   NPC another quest holds is never offered orders.
 3. The server returns at most one `companion_order` (`follow`, `wait` or `release`) on the
    first line of the NPC's reply, with the line's `chain_id`, the NPC's rid and character ID.
    The server binds the offer to the exact original line text, so an extension that rewrites
@@ -221,8 +225,8 @@ cleanup.
   NPC behind or takes a load door before the NPC is checked again. Until then, no order is
   offered to anyone; an NPC that is never loaded again keeps orders unavailable for the rest
   of that world.
-- The NPC dies, enters combat or a scene, becomes a teammate or commanded actor, or another
-  quest puts it in an alias: CHIM's order ends with the mode set to 0 first, and only CHIM's
+- The NPC dies, enters combat or a scene, becomes a commanded actor, or another quest puts a
+  non-teammate in an alias (a teammate's aliases are taken as its follower framework's): CHIM's order ends with the mode set to 0 first, and only CHIM's
   own alias is removed. This covers only these known states; CHIM does not detect other
   packages a foreign framework may give the NPC.
 - The server link drops: the order applied before the drop is released, and a pending

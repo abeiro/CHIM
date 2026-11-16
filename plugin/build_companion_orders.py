@@ -56,6 +56,10 @@ FOLLOW_KIND, WAIT_KIND, SIT_KIND = 1, 2, 3
 # Package target types (PTDA): a specific reference, or a reference alias of the owning quest.
 TARGET_REFERENCE = 0
 TARGET_ALIAS = 4
+# Alias packages of higher-priority quests are evaluated first. 100 puts CHIM's order packages above
+# the vanilla follower quest (DialogueFollower) and the usual follower frameworks, so a follower obeys
+# an order while it lasts; with the mode at 0 none of them runs and the follower package takes over.
+QUEST_PRIORITY = 100
 HOLD_RADIUS = 64
 FOLLOW_DISTANCES = (96.0, 192.0)
 # Condition functions: GetGlobalValue, IsInCombat and IsInScene.
@@ -193,7 +197,7 @@ def build(master):
     packages = (record(b"PACK", FOLLOW, package(stock[FOLLOW_TEMPLATE], "CHIM_OrderFollow", FOLLOW_KIND))
                 + record(b"PACK", WAIT, package(stock[WAIT_TEMPLATE], "CHIM_OrderWait", WAIT_KIND))
                 + record(b"PACK", SIT, package(stock[SIT_TEMPLATE], "CHIM_OrderSit", SIT_KIND)))
-    quest = (text(b"EDID", "CHIM_OrderQuest") + field(b"DNAM", struct.pack("<HBBII", 8, 10, 0, 0, 0))
+    quest = (text(b"EDID", "CHIM_OrderQuest") + field(b"DNAM", struct.pack("<HBBII", 8, QUEST_PRIORITY, 0, 0, 0))
              + field(b"NEXT", b"") + field(b"ANAM", struct.pack("<I", 2))
              + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, FOLLOW, WAIT, SIT)
              + alias(1, "WaitPoint", MARKER_ALIAS_FLAGS))
@@ -279,6 +283,8 @@ def verify(plugin):
     verify_package(found[WAIT][1], WAIT_KIND)
     verify_package(found[SIT][1], SIT_KIND)
     quest = found[QUEST][1]
+    if only(quest, b"DNAM")[2] != QUEST_PRIORITY:
+        raise ValueError("The quest priority differs")
     if b"VMAD" in {tag for tag, _ in quest} or only(quest, b"ANAM") != struct.pack("<I", 2):
         raise ValueError("The quest has a script or other aliases")
     aliases = []
