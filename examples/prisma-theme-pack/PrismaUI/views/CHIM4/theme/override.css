@@ -1,0 +1,25 @@
+/*
+ * Example CHIM 4 theme pack: a warm bronze accent over the default dark surfaces. It replaces only
+ * theme/override.css and sets tokens of theme/default.css: plain borders, fills and text follow.
+ * The kit frame art, fixed tints and the white focus ring are kept; red, green and blue states keep their
+ * meaning. See docs/design/prisma-themes.md for the package path, the tokens and the load order.
+ */
+:root {
+    --chim-frame: rgba(186, 142, 92, 0.6);
+    --chim-frame-dim: rgba(160, 118, 74, 0.32);
+    --chim-frame-bright: #e2b97f;
+
+    --chim-heading: #f3dcb4;
+    --chim-speaker-player: #f0c98c;
+    --chim-speaker-npc: #d8c8b0;
+
+    --chim-surface-raised: rgba(44, 34, 24, 0.88);
+    --chim-surface-raised-hover: rgba(78, 58, 38, 0.9);
+    --chim-primary-fill: rgba(196, 140, 74, 0.26);
+    --chim-primary-fill-hover: rgba(214, 156, 88, 0.4);
+
+    --chim-toggle-on-border: rgba(214, 170, 112, 0.75);
+    --chim-toggle-on-fill: linear-gradient(180deg, rgba(118, 86, 52, 0.92), rgba(70, 50, 30, 0.92));
+    --chim-toggle-on-fill-hover: linear-gradient(180deg, rgba(134, 98, 60, 0.95), rgba(80, 58, 34, 0.95));
+    --chim-progress-fill: linear-gradient(90deg, rgba(160, 118, 74, 0.9), #e2b97f);
+}
