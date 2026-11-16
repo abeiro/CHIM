@@ -23,7 +23,7 @@ Chat and Utilities shortcuts still open their original windows; no binding is ch
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).
 - [Post-combat companion comments](docs/design/companion-comments.md).
-- Follow, Wait and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
+- Follow, Wait, Sit and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
 - Buying one item from the NPC the player speaks to, after a Yes/Cancel box: [docs/design/confirmed-trading.md](docs/design/confirmed-trading.md).
 - CHIM status displays and the purchase dialog: [docs/design/prisma-overlays.md](docs/design/prisma-overlays.md).
 - The shared look of the CHIM pages and how to make a theme pack: [docs/design/prisma-themes.md](docs/design/prisma-themes.md).

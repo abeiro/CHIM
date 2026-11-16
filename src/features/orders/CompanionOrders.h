@@ -1,5 +1,5 @@
-// Follow, Wait and Release orders the player gives, in a typed or spoken line, to the NPC answering
-// that line. A request offers orders only while that NPC may take one (companion_orders: 1), and the
+// Follow, Wait, Sit and Release orders the player gives, in a typed or spoken line, to the NPC
+// answering that line. A request offers orders only while that NPC may take one (companion_orders: 1), and the
 // server may then return one allowlisted verb with the reply. The order is bound to that exact line
 // (chain_id), session, NPC and character, taken at most once, and applied on the player update
 // through OrderQuest. One order exists at a time; nothing of it is saved or restored by CHIM.
@@ -8,6 +8,7 @@
 
 #include "core/LoadEpoch.h"
 #include "features/orders/OrderQuest.h"
+#include "features/orders/SeatOrder.h"
 
 #include <nlohmann/json.hpp>
 
@@ -23,7 +24,7 @@ namespace chim {
 
     // The order a reply carried, already matched to its offer; see CompanionOrders::takeReplyOrder().
     struct CompanionOrderCommand {
-        enum class Verb : std::uint8_t { FOLLOW, WAIT, RELEASE };
+        enum class Verb : std::uint8_t { FOLLOW, WAIT, RELEASE, SIT };
 
         Verb verb = Verb::RELEASE;
         LoadSession session;
@@ -41,6 +42,8 @@ namespace chim {
         // The dialogue.request flag and the dialogue.result field.
         static constexpr auto CAPABILITY = "companion_orders";
         static constexpr auto RESULT_FIELD = "companion_order";
+        // Sent next to CAPABILITY: this game also carries out the "sit" verb.
+        static constexpr auto SEAT_CAPABILITY = "seat_orders";
         // How long an offer waits for its reply.
         static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
 
@@ -121,6 +124,8 @@ namespace chim {
             RE::FormID formId = 0;
             OrderQuest::Mode mode = OrderQuest::Mode::NONE;
             std::uint64_t generation = 0;
+            // A Sit order, also while it waits in place as its last fallback; SeatOrder watches it.
+            bool seat = false;
         };
 
         // A change of order whose old order is still being released; game thread only.
@@ -147,7 +152,17 @@ namespace chim {
         // Cleanup of a load, an unloaded NPC or an unfinished release, then checks of the active order.
         void supervise(RE::PlayerCharacter& argPlayer);
 
+        // Sends the bound argActor to its next place to sit, in order: the nearest free seat to the
+        // player not tried yet (up to [Seat] MaxAttempts), a ground seat where it stands, then waiting
+        // there. Alias 1 must be empty. False when OrderQuest refused every step it tried.
+        bool seatNext(RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
+
+        // One check of an active Sit order: keeps it, moves the NPC to its next seat, or ends it (and
+        // goes back to Follow when the NPC was following before it sat down).
+        void superviseSeat(RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
+
         OrderQuest orderQuest;
+        SeatOrder seatOrder;
         std::atomic_bool available{false};
 
         // Offer and taken order, shared by the game thread, the API worker and the socket thread.
@@ -170,6 +185,8 @@ namespace chim {
         std::uint64_t lastGeneration = 0;
         bool cleanup = false;
         bool blocked = false;
+        // The Sit order being applied replaces a Follow order, so the NPC follows again when it stands up.
+        bool sitResumesFollow = false;
         Clock::time_point nextCheck;
     };
 }
