@@ -50,6 +50,9 @@ namespace chim {
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;
+        // [Chat] ShowRecentContext: whether the passive Recent Context viewer is shown when the game starts.
+        // The CHIM menu switch still shows or hides it until the game is closed.
+        bool chatShowRecentContext = true;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
@@ -90,6 +93,21 @@ namespace chim {
             // recording device, looked up again for every take.
             std::string microphoneDeviceId;
         } voice;
+
+        // [Seat]: the Sit companion order. Distances are game units (about 70 per metre).
+        struct Seat {
+            float searchRadius = 1500.0f;        // SearchRadius: seats farther than this from the player are not considered
+            float maxHeightDifference = 256.0f;  // MaxHeightDifference: seats this much above or below the player are skipped (other floors)
+            float durationSeconds = 300.0f;      // DurationSeconds: real seconds the NPC stays seated before it stands up
+            float leaveDistance = 3000.0f;       // LeaveDistance: the NPC stands up when the player goes farther than this
+            float maxAttempts = 3.0f;            // MaxAttempts: seats tried before sitting on the ground
+            float noProgressSeconds = 5.0f;      // NoProgressSeconds: a walk that gets no closer for this long tries another seat
+            float maxWalkSeconds = 30.0f;        // MaxWalkSeconds: longest walk to one seat
+            bool  groundFallback = true;         // GroundFallback: sit on the ground when no seat works; 0 waits instead
+            bool  respectOwnership = false;      // RespectOwnership: skip furniture the NPC does not own
+            // ExcludeKeywords: editor IDs of keywords whose furniture is never used as a seat, comma-separated.
+            std::vector<std::string> excludeKeywords;
+        } seat;
 
         // [LipSync]: mouth animation while a line plays.
         struct LipSync {

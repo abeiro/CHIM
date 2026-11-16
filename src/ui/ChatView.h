@@ -71,7 +71,8 @@ namespace chim {
             return !isOpen && argOpening == openingSequence && isCurrentPage(argGeneration);
         }
 
-        // Whether the passive Recent Context viewer is shown. Kept in memory only, never saved.
+        // Whether the passive Recent Context viewer is shown. Starts from [Chat] ShowRecentContext; the
+        // CHIM menu switch changes it in memory only, never saved.
         static bool isContextVisible() { return contextVisible; }
         // Shows or hides the passive viewer only; the focused chat always includes its Recent Context.
         static void setContextVisible(bool argVisible);

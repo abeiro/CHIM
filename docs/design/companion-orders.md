@@ -1,56 +1,169 @@
-# Companion orders: Follow, Wait and Release
+# Companion orders: Follow, Wait, Sit and Release
 
 The player asks the NPC answering a typed or spoken line to follow them, to wait at the spot
-where it stands when the order is carried out, or to end CHIM's order. The NPC still answers
+where it stands when the order is carried out, to sit down (see [Sit](#sit)), or to end CHIM's order. The NPC still answers
 in its own words; the order is applied by the game, never by the server.
 
 Code: `src/features/orders/CompanionOrders` (offer, binding, lifecycle) and
 `src/features/orders/OrderQuest` (the only code that changes the order quest).
-Records: `CHIM_CompanionOrders.esp`, generated at build time by
-`plugin/build_companion_orders.py`. Server side: chevo `managers/ActionsManager/README.md`.
+Records: inside `CHIM.esp`, generated at build time by `plugin/build_companion_orders.py`
+(earlier builds shipped them as the separate `CHIM_CompanionOrders.esp`, which existing installs
+keep; see [Record sets and upgrades](#record-sets-and-upgrades)). Server side: chevo
+`managers/ActionsManager/README.md`.
 
 ## Records
 
-`CHIM_CompanionOrders.esp` holds four new records and overrides nothing:
+Five new records, overriding nothing. The same records exist in two record sets with different
+local IDs:
 
-| Record | Local ID | Purpose |
-| --- | --- | --- |
-| `CHIM_OrderMode` (GLOB) | 0x800 | 0 no order, 1 follow, 2 wait |
-| `CHIM_OrderFollow` (PACK) | 0x801 | Follow the player while the mode is 1 |
-| `CHIM_OrderWait` (PACK) | 0x802 | Stay within 64 units of alias 1 while the mode is 2 |
-| `CHIM_OrderQuest` (QUST) | 0x803 | Alias 0 `OrderedActor` carries both packages; alias 1 `WaitPoint` holds the marker, with no package |
+| Record | CHIM.esp | CHIM_CompanionOrders.esp (legacy) | Purpose |
+| --- | --- | --- | --- |
+| `CHIM_OrderMode` (GLOB) | 0x802 | 0x800 | 0 no order, 1 follow, 2 wait, 3 sit |
+| `CHIM_OrderFollow` (PACK) | 0x803 | 0x801 | Follow the player while the mode is 1 |
+| `CHIM_OrderWait` (PACK) | 0x804 | 0x802 | Stay within 64 units of alias 1 while the mode is 2 |
+| `CHIM_OrderQuest` (QUST) | 0x805 | 0x803 | Alias 0 `OrderedActor` carries the three packages; alias 1 `WaitPoint` holds the Wait marker or the seat, with no package |
+| `CHIM_OrderSit` (PACK) | 0x806 | 0x804 | Sit on the furniture in alias 1 while the mode is 3 |
 
-Both packages also need the actor out of combat and out of a scene. Their procedure trees are
-copied from two Skyrim.esm packages (`HowlSummonedWolfFollowPlayer`,
-`DefaultHoldPositionCurrentLoc64`), so the build reads the user's own Skyrim.esm and the
+`CHIM.esp` keeps its own records unchanged: `CHIM_MCMQuest` (QUST 0x800) and
+`CHIM_SilentVoiceType` (VTYP 0x801). It stays a light (ESL-flagged) plugin with Skyrim.esm as
+its only master; the order records take the next free light IDs, 0x802 to 0x806, and the header's
+next object ID becomes 0x807. A light plugin's own records must use 0x800 to 0xFFF, so 0x807 to
+0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
+must not use 0x802 to 0x806: the build refuses a base that already uses them or whose next
+object ID is above 0x802, and the IDs cannot move later without breaking saves.
+
+The Sit package was added after the other four records, so in each set it takes the next free ID
+and none of the earlier IDs move. Plugins built before it hold the four records only: the
+original `CHIM_CompanionOrders.esp` (header count 7, next object ID 0x804) and a `CHIM.esp`
+generated before Sit (next object ID 0x806). chim.dll still runs Follow, Wait and Release from
+them and only leaves Sit out; see [Record sets and upgrades](#record-sets-and-upgrades).
+
+`CHIM_OrderQuest` has priority 100 in both sets (the build checks it), above DialogueFollower and
+the usual follower frameworks, so CHIM's alias packages are evaluated before a follower's while an
+order lasts. Every plugin written before this change keeps the quest at its earlier priority, 10:
+the original four-record `CHIM_CompanionOrders.esp`, a `CHIM.esp` generated before Sit, and
+five-record copies of either set generated before the change. chim.dll reads the selected
+quest's priority (`TESQuest::data.priority`, DNAM) at `kDataLoaded` and never writes it. Such a
+plugin still qualifies: Follow, Wait and Release (and Sit, when the set has it) keep working for
+an NPC in no other quest's alias. The player teammate exception (below) applies only at priority
+100 or more; under priority 10 no player teammate is offered orders, whether or not a follower
+quest's alias holds it, and an order ends if its NPC becomes a player teammate or enters another
+quest's alias, because a follower
+quest above priority 10 could keep its own package running instead of CHIM's. The log shows
+`companion_orders_teammates_unavailable reason=quest_priority` and `teammates=0` on the
+qualified line. Only regenerating the plugin raises the priority; see
+[Record sets and upgrades](#record-sets-and-upgrades).
+
+Every package also needs the actor out of combat and out of a scene. Their procedure trees are
+copied from three Skyrim.esm packages (`HowlSummonedWolfFollowPlayer`,
+`DefaultHoldPositionCurrentLoc64`, and `CWFinaleEnemyLeaderSitThrone` for its SitTarget template,
+with the target changed to alias 1), so the build reads the user's own Skyrim.esm and the
 generated plugin is not committed. Each template must match a known SHA-256 of its record
 data; any other Skyrim.esm stops the build. Before writing, the script parses the finished
-plugin again and refuses it unless it holds exactly the four records and every
+plugin again and refuses it unless it holds exactly the expected records and every
 safety-bearing field is as expected: neutral general and interrupt flags, the "any time"
 schedule, the owner quest, exactly the three conditions, the template and input count
 (PKCU), the player as Follow target with distances 96 and 192, alias 1 with radius 64 as the
 Wait location, no idle or topic, no script, and the alias flags and packages of both aliases.
 
-`cmake --build <dir> --target deploy` (or the `companion_orders_plugin` target) writes the
-plugin to `<build>/plugin` and copies it next to `CHIM.esp`, which stays unchanged. The same
-Skyrim.esm always gives the same bytes; the script prints the SHA-256. Without Python 3 or
-Skyrim.esm the plugin is not generated and orders stay unavailable. The player must enable
-`CHIM_CompanionOrders.esp` in the load order.
+For `CHIM.esp` (`--base`) it also refuses the result unless:
+
+- the base is a light plugin whose header count matches its records and groups, has no GLOB or
+  PACK group yet, and uses none of 0x802 to 0x806 (next object ID at most 0x802);
+- every base record is present byte for byte, in its original group and order, and every base
+  group keeps its header apart from its size;
+- the header differs from the base only in the HEDR record count (+7: five records and the new
+  GLOB and PACK groups) and next object ID (0x807);
+- the added records are exactly the bytes the script generates for the CHIM.esp IDs. The order
+  quest goes into the existing QUST group; groups are GLOB, QUST, PACK, VTYP, the game's order.
+  The packages are Follow, Wait, Sit in the PACK group and in alias 0.
+
+Against a `CHIM.esp` generated before Sit, the MCM quest, voice type, mode global and Follow and
+Wait packages are byte for byte the same; the quest differs by the Sit package added to alias 0
+and by its priority (100 instead of 10).
+
+The base file is only read; the script refuses to write over it. `--legacy` writes
+`CHIM_CompanionOrders.esp` with the legacy IDs and the Sit package at 0x804: five records, header
+count 8 (five records and three groups) and next object ID 0x805. Its mode global and Follow and
+Wait packages are byte for byte those of the original four-record plugin from the same
+Skyrim.esm, and its quest differs by the Sit package added to alias 0 and by its priority (100
+instead of 10). The build and deploy do not use it.
+
+`cmake --build <dir> --target deploy` (or the `companion_orders_plugin` target) writes
+`<build>/plugin/CHIM.esp` from the base the deploy step would otherwise ship (`Data/`, which is
+copied last and so wins, then the repository root, then `plugin/`) and packages it as `CHIM.esp`. The same inputs always give the same
+bytes; the script prints the SHA-256. When this configure can generate it, a missing generated
+file, or one without `CHIM_OrderQuest` or `CHIM_OrderSit`, stops the deploy; the base `CHIM.esp` is never shipped in
+its place. These checks run before the deploy clears, creates or copies anything, so a stopped
+deploy leaves the destination (including the build-tree deploy folder) unchanged.
+
+Fallback without Python 3, Skyrim.esm or a base `CHIM.esp`: configure and deploy print a CMake
+warning and the deploy ships the base `CHIM.esp` (MCM quest and voice type only). Orders are then
+unavailable (`companion_orders_unavailable reason=records_missing`) unless the legacy plugin is
+installed. The fallback is only for folders that do not already have the order records: when the
+destination `CHIM.esp` contains `CHIM_OrderQuest` or `CHIM_OrderSit` and the base would not, the
+deploy stops before changing anything, because the base copy would remove 0x802 to 0x806 from
+saves that use them. The generated file always has the Sit package, so no deploy replaces a
+`CHIM.esp` that has it with one that does not. No
+file there is replaced or removed, including `CHIM_CompanionOrders.esp`. Configure with Python 3
+and Skyrim.esm so `CHIM.esp` is generated, or deploy to another folder.
 
 No record touches DialogueFollower, a faction, an actor base, another quest's alias or
 package, or any per-NPC data.
 
+### Record sets and upgrades
+
+`OrderQuest::qualify()` selects exactly one record set before reading any record:
+
+- `CHIM_CompanionOrders.esp` loaded (as a full or light plugin): the legacy set, 0x800 to 0x804
+  in that plugin (0x804, the Sit package, is absent from the original four-record copy). The order
+  records inside `CHIM.esp` stay dormant: never started, read or written; their mode global
+  stays 0, so their packages cannot run.
+- Otherwise: the set in `CHIM.esp`, 0x802 to 0x806 (0x806 absent from a copy generated
+  before Sit).
+
+A selected set that is missing or fails any check leaves orders unavailable for the session. It
+never falls through to the other set, so a broken legacy install is not silently replaced by
+records with different ownership. The log line names the set: `record_set=legacy` or
+`record_set=consolidated`, and `sit=true` or `sit=false`. Every later check (onlyFrom, package
+shape, aliases, runtime version and helper fingerprints, the alias entries after each fill, the
+save/load scrub and release) is the same for both sets and reads only the selected records.
+
+A selected set without the Sit package (no record at its Sit ID) still offers Follow, Wait and
+Release. Its requests carry `companion_orders` but not `seat_orders`, a reply with the verb `sit`
+is refused (`companion_order_rejected reason=sit_unsupported`), and no Sit, seat search, ground
+seat or Sit fallback runs. Its alias entries must then hold exactly Follow and Wait. A record of
+any kind at the Sit ID that is not the exact Sit package refuses the whole set; it is never
+treated as absent.
+
+Upgrading an existing install:
+
+1. Keep `CHIM_CompanionOrders.esp` installed and enabled. Saves made with it name its records,
+   including any quest alias fill, mode value and Wait marker; CHIM never remaps those saves.
+2. Install the new `CHIM.esp` over the old one. Its own records keep their IDs, so saves that
+   use the MCM quest or the silent voice type are unaffected. Deploying into an existing mod
+   folder replaces `CHIM.esp` by content and never removes `CHIM_CompanionOrders.esp`.
+3. While both are loaded, chim.dll uses only the legacy set. An original four-record legacy
+   plugin keeps Follow, Wait and Release without Sit. To add Sit there, replace it with the
+   `--legacy` output: the four earlier records keep their IDs and Follow, Wait and the mode
+   global keep their bytes. Replacing it is also the only way to give the legacy quest priority
+   100; a kept original plugin stays at priority 10, so it serves non-teammates only (see
+   [Records](#records)).
+
+New installs get `CHIM.esp` only and use the set in it. Do not add the legacy plugin to an
+install that never had it, and do not remove it from one that has it.
+
 ### Trust boundary
 
-The generated `CHIM_CompanionOrders.esp` is required unchanged; only the build checks it
-completely. The split is:
+The generated plugin is required unchanged; only the build checks it completely. The split is:
 
-- Build: the two Skyrim.esm templates must match their known SHA-256, and the finished
-  plugin is parsed again and refused unless it has exactly the four records and the schema
-  listed above, including the Follow target and distances, the Wait location and radius and
-  both aliases' authored packages.
-- Runtime (`OrderQuest::qualify()`): refuses any other plugin's override of the four records
-  and checks only the fields the pinned SDK describes (listed below). It does not read the
+- Build: the three Skyrim.esm templates must match their known SHA-256, and the finished
+  plugin is parsed again and refused unless it has exactly the five order records (plus the
+  preserved base records, for `CHIM.esp`) and the schema listed above, including the Follow
+  target and distances, the Wait location and radius, the Sit target and the alias packages.
+- Runtime (`OrderQuest::qualify()`): refuses any other plugin's override of the order records
+  and checks only the fields the pinned SDK describes (listed below). The quest priority is
+  read only to decide the teammate exception, never to refuse the set. It does not read the
   package data inputs (Follow target, distances, Wait location, radius) or the aliases'
   authored package lists: the pinned SDK exposes neither, and CHIM does not guess their
   offsets. The packages an alias really gives an actor are instead checked after each fill,
@@ -64,22 +177,27 @@ refuse orders; edits to the fields only the build checks are not detected in gam
 
 At `kDataLoaded`, once, `OrderQuest::qualify()` requires:
 
-- the plugin, and each of its four records coming from that plugin alone (another plugin's
-  override of any of them refuses orders);
-- both packages in the exact generated shape the runtime exposes: owner quest, package type,
+- the plugin of the selected record set, and each of its order records coming from that plugin
+  alone (another plugin's override of any of them refuses orders). The Sit ID may hold no record
+  at all (a set built before Sit: Follow, Wait and Release only); any record there must be the
+  exact Sit package, or the whole set is refused (`reason=sit_record_differs`);
+- the Follow and Wait packages, and the Sit package when the set has it, in the exact generated
+  shape the runtime exposes: owner quest, package type,
   zero general and interrupt flags, "any time" schedule, Skyrim.esm template and input count,
-  and exactly the conditions "mode is 1 (or 2)", "not in combat", "not in a scene", in that
-  order. The Follow target, distances, Wait location and radius are data inputs the pinned SDK
-  does not describe, so they are checked by the build only;
+  and exactly the conditions "mode is 1 (2, 3)", "not in combat", "not in a scene", in that
+  order. The Follow target, distances, Wait location and radius and the Sit target are data
+  inputs the pinned SDK does not describe, so they are checked by the build only;
 - exactly two aliases, each a reference alias owned by the quest, with its exact ID and flags
   (their authored package lists are checked by the build only);
-- Skyrim SE 1.6.1170 whose executable file has the exact SHA-256 the helpers were checked on;
+- Skyrim SE 1.6.1170 (the rest of the executable file may differ, for example a copy unpacked
+  with Steamless for debugging; only the two helpers below are called and checked);
 - the alias fill and clear helpers at their known offsets, each matching its unwind entry,
   size and byte hash. No other runtime is supported by these qualified helpers.
 
 The alias packages are checked where they are used: after each fill, CHIM's entry in the
-actor's alias list must hold exactly two packages, one with the Follow package's FormID and
-one with the Wait package's, both owned by the quest; the marker's entry must hold none.
+actor's alias list must hold exactly the selected set's packages, the Follow, Wait and Sit
+packages' FormIDs (Follow and Wait for a set without Sit) once each, all owned by the quest; the
+marker's (or seat's) entry must hold none.
 
 The player update hook (the qualified 1.6.1170 `PlayerCharacter::Update` slot) must
 also install. It is now installed when push-to-talk or orders need it; push-to-talk, journal,
@@ -94,9 +212,18 @@ companion comment and game call polling still run only when push-to-talk started
    registered NPC within listening range, and either the quest is clean and the NPC is
    eligible, or this NPC already holds CHIM's order. The offer is published only if no
    cancellation or disconnect raised the ticket meanwhile; no lock is held during game calls.
-2. Eligible means: loaded with an AI process, enabled, not deleted or dead, not a teammate or
-   commanded actor, not in combat or a scene, in no quest alias at all, and running no CHIM
-   package. A vanilla follower, or any NPC another quest holds, is never offered orders.
+2. Eligible means: loaded with an AI process, enabled, not deleted or dead, not a commanded
+   actor, not in combat or a scene, in no other quest's alias, and running no CHIM package.
+   A player teammate (a follower) is the exception to the alias rule only when the selected
+   quest has priority 100 or more: its follower framework (DialogueFollower or a mod's own
+   quest) holds an alias, and that is allowed. At priority 100 CHIM_OrderQuest is above
+   DialogueFollower and the usual follower quests, so CHIM's package is expected to win while
+   the order lasts (not verified in game); when the order is released the mode is 0 and the
+   follower package runs again. A follower quest of priority above 100 is not detected and may
+   still outrank CHIM. A plugin generated before this change keeps priority 10 and gets no
+   teammate exception: every player teammate is refused there, with or without another quest's
+   alias (see [Records](#records)). Any other NPC another quest holds is never
+   offered orders.
 3. The server returns at most one `companion_order` (`follow`, `wait` or `release`) on the
    first line of the NPC's reply, with the line's `chain_id`, the NPC's rid and character ID.
    The server binds the offer to the exact original line text, so an extension that rewrites
@@ -123,12 +250,13 @@ most every 250 ms; no file, hash or network work happens on the update.
 
 ## What each verb does
 
-| Order now | follow | wait | release |
-| --- | --- | --- | --- |
-| none | fill alias 0, mode 1 | fill alias 0, new marker in alias 1, mode 2 | nothing |
-| follow (this NPC) | nothing | release, then fill alias 0, new marker, mode 2 | release |
-| wait (this NPC) | release, then fill alias 0, mode 1 | release, then fill alias 0, new marker, mode 2 | release |
-| another NPC's | refused | refused | refused |
+| Order now | follow | wait | sit | release |
+| --- | --- | --- | --- | --- |
+| none | fill alias 0, mode 1 | fill alias 0, new marker in alias 1, mode 2 | fill alias 0, seat in alias 1, mode 3 | nothing |
+| follow (this NPC) | nothing | release, then fill alias 0, new marker, mode 2 | release, then sit; follows again when it stands up | release |
+| wait (this NPC) | release, then fill alias 0, mode 1 | release, then fill alias 0, new marker, mode 2 | release, then sit | release |
+| sit (this NPC) | release, then fill alias 0, mode 1 | release, then fill alias 0, new marker, mode 2 | nothing | release |
+| another NPC's | refused | refused | refused | refused |
 
 A change of order is never made in place. The old order is released completely (below) and
 the same NPC is bound again for the new one. When the release needs later frames (the AI has
@@ -149,6 +277,51 @@ recorded when CHIM filled it (FormID too), loaded, with exactly CHIM's entry, ot
 entries left as they are; let the AI choose again; wait until the selected, current and
 run-once package slots hold no CHIM package; clear alias 1; then disable and delete the
 marker. An applied order is not undone by Cancel reply.
+
+## Sit
+
+A line offers Sit with `"seat_orders": 1` next to `"companion_orders": 1`, and the server answers
+with the verb `sit`. The model never names a seat: on the player update that applies the order,
+`SeatFinder` (`src/skyrim/SeatFinder`) looks for one and `SeatOrder`
+(`src/features/orders/SeatOrder`) watches the order from then on.
+
+**Finding a seat.** The loaded references within `[Seat] SearchRadius` of the player are visited
+(bounded to 4096 references and 4 ms). A reference is a seat when its base is furniture, it is
+enabled, loaded, in the player's worldspace (or interior cell), not a workbench, without an
+excluded keyword (Skyrim's mining and wounded floor markers, plus `[Seat] ExcludeKeywords`), in no
+quest alias, within `MaxHeightDifference` of the player's height, and its loaded model
+(`BSFurnitureMarkerNode`) has at least one marker of animation type Sit enabled in the furniture
+record. Recognising seats by their model is what makes furniture from other mods, such as
+Campfire's camp seats, count. Each sitting marker is free unless another actor (the player
+included) occupies it or holds a reservation on it (`ExtraReservedMarkers`); an occupant whose
+marker is unknown takes one marker away. Seats with a free marker are sorted by their distance to
+the player plus their height difference; the first five are kept. Every search is logged as
+`seat_scan` (with a count for each refusal) and one `seat_candidate` line per seat.
+
+**The walk.** `OrderQuest::sit()` puts the seat in alias 1 and sets the mode to 3; the Sit package
+does the rest. Every 250 ms `SeatOrder` checks the walk:
+
+- the seat was disabled, deleted or unloaded: `seat_gone`;
+- no free marker is left for the NPC (someone sat down or reserved it): `seat_taken`;
+- the NPC got no closer by 64 units in `NoProgressSeconds`: `no_progress`;
+- the NPC stands within 128 units and has not sat down after 5 seconds: `not_seated`;
+- the walk took longer than `MaxWalkSeconds`: `walk_timeout`.
+
+Each of these (`seat_retry`) clears alias 1 (`OrderQuest::clearPoint()`, mode 0 first) and sends
+the NPC to the next seat; alias 0 keeps the NPC. A seat the NPC could not reach is skipped by later
+searches for 10 minutes. After `MaxAttempts` seats, or when none is left, the NPC sits on the
+ground where it stands: CHIM places Skyrim's `SitCrossLeggedMarker` there, owns and deletes it like
+the Wait marker (`seat_fallback_ground`). If that fails too, or `GroundFallback=0`, the NPC waits
+where it stands (`seat_fallback_wait`). The NPC is never moved by teleport.
+
+**Standing up.** Whatever happens first ends the order (`seat_end`): `DurationSeconds` (300 real
+seconds) since the order was applied, the player farther than `LeaveDistance` or in another cell
+while either is indoors, another order, combat, a scene, or a load. When the NPC was following
+before it sat down, it follows again (alias 1 cleared, mode 1); otherwise the order is released as
+usual. Once seated, the NPC may stand for a moment to talk; its package seats it again and the
+order is not considered failed.
+
+One NPC can hold an order at a time, so only one NPC sits through CHIM at a time.
 
 ## Ownership ledger
 
@@ -172,10 +345,15 @@ cleanup.
   NPC behind or takes a load door before the NPC is checked again. Until then, no order is
   offered to anyone; an NPC that is never loaded again keeps orders unavailable for the rest
   of that world.
-- The NPC dies, enters combat or a scene, becomes a teammate or commanded actor, or another
-  quest puts it in an alias: CHIM's order ends with the mode set to 0 first, and only CHIM's
-  own alias is removed. This covers only these known states; CHIM does not detect other
-  packages a foreign framework may give the NPC.
+- The NPC dies, enters combat or a scene, becomes a commanded actor, or another quest puts it
+  in an alias: CHIM's order ends with the mode set to 0 first, and only CHIM's own alias is
+  removed. Under a priority-100 quest a player teammate's other aliases are taken as its follower
+  framework's, so becoming or being a teammate does not end it; under a priority-10 set
+  becoming a player teammate ends it even with no other quest's alias, and other aliases count
+  like any other quest's, so an NPC recruited during an order ends it. The same rule is
+  applied when the order is offered, bound and supervised. This covers only these known states;
+  CHIM does not detect other packages a foreign framework may give the NPC, or a follower quest
+  whose priority is above CHIM's.
 - The server link drops: the order applied before the drop is released, and a pending
   transition does not go on; an order applied later is kept.
 - Any failed or unconfirmed step turns the mode off and leaves the rest to the cleanup. A step
@@ -211,7 +389,16 @@ Known gaps:
 - If the saved actor or marker never loads again, or no longer exists, the scrub waits and
   orders stay unavailable for that save.
 - Removing the plugin from a save that has an order leaves the engine's own handling of the
-  missing records.
+  missing records. This includes removing `CHIM_CompanionOrders.esp` after the upgrade.
+- A save made with a four-record plugin during an order, loaded after that plugin was replaced
+  by the five-record one, may hold CHIM's alias 0 entry with Follow and Wait only. The scrub
+  after the load also accepts that exact entry (CHIM's own quest and alias, Follow and Wait once
+  each, nothing else) and clears it; any other entry fails closed and orders stay unavailable
+  for that save. Going back from five records to four with a saved order whose entry names the
+  Sit package also fails closed the same way. Other quests' aliases are never cleared.
+- The record set not selected is never touched. A save made with CHIM.esp's set active and then
+  loaded with the legacy plugin added keeps any saved order of CHIM.esp's set as the engine
+  stored it; chim.dll neither turns its mode off nor scrubs its aliases.
 
 ## Not proven
 
@@ -232,7 +419,18 @@ in game:
   load on another runtime;
 - the generated plugin loading in game, other load orders, and other mods or follower
   frameworks using these NPCs;
+- orders given to a player teammate: whether priority 100 puts CHIM's packages ahead of
+  DialogueFollower and each follower framework, whether the follower package resumes after the
+  release, and that every player teammate is refused (and a recruited NPC's order
+  ends) under a plugin generated before the change (priority 10);
+- the consolidated `CHIM.esp` loading in game (light-plugin IDs 0x802 to 0x806), the record-set
+  selection with the legacy plugin present, absent or both loaded, a selected set with or
+  without the Sit package, the scrub of a saved Follow and Wait entry, and any existing save
+  after the upgrade. Native and in-game checks were not run for this change;
 - the model choosing the right action.
+
+The Sit order (seat search, walk supervision, retries, the ground seat and the return to Follow)
+has not been run in game either, and neither has the generated Sit package.
 
 The logged `companion_order_applied` and `companion_orders_cleanup outcome=done` describe the
 alias and mode state CHIM checked, not that the NPC physically follows or waits, and not that

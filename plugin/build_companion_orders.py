@@ -1,50 +1,92 @@
-"""Builds CHIM_CompanionOrders.esp, the records behind the Follow and Wait companion orders.
+"""Builds the records behind the Follow, Wait and Sit companion orders, in one of two plugins.
 
-The plugin holds only new records, owned by CHIM. It overrides no Skyrim.esm record, adds no
-script, faction, actor or dialogue, and changes nothing until chim.dll fills its quest alias:
+Consolidated mode (--base) writes CHIM.esp: the repository's CHIM.esp, with every one of its own
+records kept byte for byte, plus the five order records at free light-plugin IDs. Legacy mode
+(--legacy) writes CHIM_CompanionOrders.esp with the IDs earlier builds gave it, so saves made with
+it keep their records. chim.dll uses the legacy set while CHIM_CompanionOrders.esp is loaded, and
+the consolidated set otherwise.
 
-  CHIM_OrderMode    GLOB 0x800  0 = no order, 1 = follow, 2 = wait. chim.dll sets it.
-  CHIM_OrderFollow  PACK 0x801  Follow the player. Runs only while CHIM_OrderMode is 1.
-  CHIM_OrderWait    PACK 0x802  Stay within 64 units of the Wait point. Runs only while CHIM_OrderMode is 2.
-  CHIM_OrderQuest   QUST 0x803  Alias 0 "OrderedActor" (optional, actors only) carries both packages.
-                                Alias 1 "WaitPoint" (optional) holds the marker the Wait package uses.
+The order records are new and owned by CHIM. They override no Skyrim.esm record, add no script,
+faction, actor or dialogue, and change nothing until chim.dll fills the quest alias:
 
-Both packages also require that the actor is not in combat and not in a scene. Their procedure
-trees are copied from two stock Skyrim.esm packages, so the user's own Skyrim.esm is read at build
-time and the generated plugin is not kept in the repository:
+  Record            Type  Legacy  CHIM.esp
+  CHIM_OrderMode    GLOB  0x800   0x802   0 = no order, 1 = follow, 2 = wait, 3 = sit. chim.dll sets it.
+  CHIM_OrderFollow  PACK  0x801   0x803   Follow the player. Runs only while CHIM_OrderMode is 1.
+  CHIM_OrderWait    PACK  0x802   0x804   Stay within 64 units of the Wait point. Runs only while CHIM_OrderMode is 2.
+  CHIM_OrderQuest   QUST  0x803   0x805   Alias 0 "OrderedActor" (optional, actors only) carries the three packages.
+                                          Alias 1 "WaitPoint" (optional) holds the Wait marker or the seat.
+  CHIM_OrderSit     PACK  0x804   0x806   Sit on the furniture in alias 1. Runs only while CHIM_OrderMode is 3.
+
+The Sit package was added after the other four records, so it takes the next free ID in each
+plugin and none of the earlier IDs move. Earlier builds wrote the same four records without it;
+chim.dll still runs Follow and Wait from such a plugin and only leaves Sit out.
+
+CHIM_OrderQuest has priority 100 in both sets, above the follower quests, so a player teammate's
+follower package is expected to yield to CHIM's while an order lasts. Plugins written before that
+change, the original four-record plugin included, keep the quest at priority 10. chim.dll reads the
+quest priority (never writes it) and still uses such a plugin for non-teammates, but offers and
+keeps orders for a player teammate in another quest's alias only when the priority is at least 100.
+
+Every package also requires that the actor is not in combat and not in a scene. Their procedure
+trees are copied from three stock Skyrim.esm packages, so the user's own Skyrim.esm is read at
+build time and the generated plugin is not kept in the repository:
 
   HowlSummonedWolfFollowPlayer    (0010ACD1) for Follow, with follow distances 96 and 192 units.
   DefaultHoldPositionCurrentLoc64 (000A6854) for Wait, with its location changed to alias 1.
+  CWFinaleEnemyLeaderSitThrone    (000659E6) for Sit (SitTarget template), with its target changed
+                                             to alias 1.
 
 Each template must have exactly the known payload (SHA-256 below); any other Skyrim.esm stops the
 build. The template's general and interrupt flags are cleared, its schedule becomes "any time",
-and the copied package is owned by CHIM_OrderQuest. Before the plugin is written, verify() parses
-it again and checks every record and every safety-bearing field; any difference stops the build.
-The same Skyrim.esm always gives the same bytes.
+its own owner quest and conditions are replaced, and the copied package is owned by
+CHIM_OrderQuest. Before the plugin is written, it is parsed again and every record and every
+safety-bearing field is checked; in consolidated mode every record of the base CHIM.esp must also
+be present unchanged, and only the HEDR record count and next object ID of the header may differ.
+Any difference stops the build. The same inputs always give the same bytes. The base file is only
+read, never written.
 
-Usage: python build_companion_orders.py <Skyrim.esm> <output .esp>
+Usage: python build_companion_orders.py <Skyrim.esm> <output .esp> (--base <CHIM.esp> | --legacy)
 """
 import argparse
 import hashlib
 import mmap
 from pathlib import Path
 import struct
+from typing import NamedTuple
 import zlib
 
-PLUGIN_NAME = "CHIM_CompanionOrders.esp"
-# Local FormIDs with the plugin's master index (01: the only master is Skyrim.esm).
-MODE = 0x01000800
-FOLLOW = 0x01000801
-WAIT = 0x01000802
-QUEST = 0x01000803
-NEXT_OBJECT_ID = 0x804
+
+class RecordSet(NamedTuple):
+    # The FormIDs of the five order records in one plugin (master index 01: Skyrim.esm only).
+    plugin: str
+    mode: int
+    follow: int
+    wait: int
+    quest: int
+    sit: int
+
+
+LEGACY = RecordSet("CHIM_CompanionOrders.esp", 0x01000800, 0x01000801, 0x01000802, 0x01000803, 0x01000804)
+CONSOLIDATED = RecordSet("CHIM.esp", 0x01000802, 0x01000803, 0x01000804, 0x01000805, 0x01000806)
+LEGACY_NEXT_OBJECT_ID = 0x805
 FOLLOW_TEMPLATE = 0x0010ACD1
 WAIT_TEMPLATE = 0x000A6854
+SIT_TEMPLATE = 0x000659E6
 # SHA-256 of each template's uncompressed record data, as the Skyrim.esm of Skyrim SE 1.6 has it.
 TEMPLATE_SHA256 = {
     FOLLOW_TEMPLATE: "783b5b4ee0cfdfa494aa77a106fce586ee4424157f8cae6d13336c3e8dcbcaf4",
     WAIT_TEMPLATE: "e3436a17452b56dc86ad47a9e1405b8cf55e3d74715903ea36c8420d86c2119c",
+    SIT_TEMPLATE: "424018c9d742c8287ee58c15059cb2393ec3b5db72f96fe21003722d62e27cfd",
 }
+# The package kinds the generator writes, and the order mode each one runs in.
+FOLLOW_KIND, WAIT_KIND, SIT_KIND = 1, 2, 3
+# Package target types (PTDA): a specific reference, or a reference alias of the owning quest.
+TARGET_REFERENCE = 0
+TARGET_ALIAS = 4
+# Alias packages of higher-priority quests are evaluated first. 100 puts CHIM's order packages above
+# the vanilla follower quest (DialogueFollower) and the usual follower frameworks, so a follower obeys
+# an order while it lasts; with the mode at 0 none of them runs and the follower package takes over.
+QUEST_PRIORITY = 100
 HOLD_RADIUS = 64
 FOLLOW_DISTANCES = (96.0, 192.0)
 # Condition functions: GetGlobalValue, IsInCombat and IsInScene.
@@ -55,6 +97,9 @@ IS_IN_SCENE = 590
 ACTOR_ALIAS_FLAGS = 0x00040002
 MARKER_ALIAS_FLAGS = 0x00000002
 COMPRESSED = 0x00040000
+# The header flag of a light plugin, whose own records must use local IDs 0x800 to 0xFFF.
+LIGHT_PLUGIN = 0x00000200
+LIGHT_ID_LIMIT = 0x1000
 ANY_TIME = bytes.fromhex("ffff00ffff00000000000000")
 # The fields a generated package may hold; anything else (scripts, idles, combat style) is refused.
 PACKAGE_FIELDS = {b"EDID", b"PKDT", b"PSDT", b"CTDA", b"QNAM", b"PKCU", b"ANAM", b"PTDA", b"PLDT", b"CNAM",
@@ -94,7 +139,7 @@ def fields(data):
 
 
 def stock_packages(master):
-    # Reads the two template packages from the top-level PACK group of Skyrim.esm.
+    # Reads the three template packages from the top-level PACK group of Skyrim.esm.
     wanted = set(TEMPLATE_SHA256)
     packages = {}
     with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -121,7 +166,7 @@ def stock_packages(master):
                 break
             offset += size if tag == b"GRUP" else size + 24
     if set(packages) != wanted:
-        raise ValueError("The stock Follow or Hold package is missing from Skyrim.esm")
+        raise ValueError("The stock Follow, Hold or Sit package is missing from Skyrim.esm")
     return packages
 
 
@@ -130,16 +175,19 @@ def condition(function, param=0, comparison=0.0):
     return field(b"CTDA", struct.pack("<If6I", 0, comparison, function, param, 0, 0, 0, 0xFFFFFFFF))
 
 
-def gates(mode):
+def gates(ids, mode):
     # The three conditions every generated package has, in this order.
-    return [condition(GET_GLOBAL_VALUE, MODE, float(mode))[6:], condition(IS_IN_COMBAT)[6:], condition(IS_IN_SCENE)[6:]]
+    return [condition(GET_GLOBAL_VALUE, ids.mode, float(mode))[6:], condition(IS_IN_COMBAT)[6:], condition(IS_IN_SCENE)[6:]]
 
 
-def package(stock, name, mode, wait):
-    # A copy of a stock package owned by the order quest and gated on the order mode.
+def package(stock, ids, name, kind):
+    # A copy of a stock package owned by the order quest and gated on the order mode (its kind).
     output = text(b"EDID", name)
     follow_distance = iter(FOLLOW_DISTANCES)
     for tag, value in stock[1:]:
+        if tag in (b"QNAM", b"CTDA"):
+            # The template's own owner quest and conditions are replaced by CHIM's below.
+            continue
         if tag == b"PKDT":
             neutral = bytearray(value)
             neutral[0:4] = bytes(4)
@@ -147,14 +195,16 @@ def package(stock, name, mode, wait):
             value = bytes(neutral)
         elif tag == b"PSDT":
             value = ANY_TIME
-        elif tag == b"PLDT" and wait:
+        elif tag == b"PLDT" and kind == WAIT_KIND:
             value = struct.pack("<III", 8, 1, HOLD_RADIUS)
-        elif tag == b"CNAM" and not wait and len(value) == 4:
+        elif tag == b"CNAM" and kind == FOLLOW_KIND and len(value) == 4:
             value = struct.pack("<f", next(follow_distance))
+        elif tag == b"PTDA" and kind == SIT_KIND:
+            value = struct.pack("<III", TARGET_ALIAS, 1, 0)
         output += field(tag, value)
         if tag == b"PSDT":
-            output += b"".join(field(b"CTDA", gate) for gate in gates(mode))
-            output += field(b"QNAM", struct.pack("<I", QUEST))
+            output += b"".join(field(b"CTDA", gate) for gate in gates(ids, kind))
+            output += field(b"QNAM", struct.pack("<I", ids.quest))
     return output
 
 
@@ -166,49 +216,154 @@ def alias(number, name, flags, *packages):
             + field(b"VTCK", bytes(4)) + field(b"ALED", b""))
 
 
-def build(master):
-    # Assembles the whole plugin; every record is new and every value is fixed.
-    stock = stock_packages(master)
-    header = field(b"HEDR", struct.pack("<fII", 1.7, 7, NEXT_OBJECT_ID))
-    header += text(b"CNAM", "Dwemer Dynamics")
-    header += text(b"SNAM", "CHIM companion orders: owned Follow and Wait packages.")
-    header += text(b"MAST", "Skyrim.esm") + field(b"DATA", bytes(8))
+def order_records(stock, ids):
+    # The five order records with the FormIDs of ids, as whole records keyed by group label. The
+    # packages keep the order Follow, Wait, Sit in their group and in alias 0.
     mode = text(b"EDID", "CHIM_OrderMode") + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
-    packages = (record(b"PACK", FOLLOW, package(stock[FOLLOW_TEMPLATE], "CHIM_OrderFollow", 1, wait=False))
-                + record(b"PACK", WAIT, package(stock[WAIT_TEMPLATE], "CHIM_OrderWait", 2, wait=True)))
-    quest = (text(b"EDID", "CHIM_OrderQuest") + field(b"DNAM", struct.pack("<HBBII", 8, 10, 0, 0, 0))
+    quest = (text(b"EDID", "CHIM_OrderQuest") + field(b"DNAM", struct.pack("<HBBII", 8, QUEST_PRIORITY, 0, 0, 0))
              + field(b"NEXT", b"") + field(b"ANAM", struct.pack("<I", 2))
-             + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, FOLLOW, WAIT)
+             + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, ids.follow, ids.wait, ids.sit)
              + alias(1, "WaitPoint", MARKER_ALIAS_FLAGS))
-    return (record(b"TES4", 0, header) + group(b"GLOB", record(b"GLOB", MODE, mode))
-            + group(b"PACK", packages) + group(b"QUST", record(b"QUST", QUEST, quest)))
+    return {
+        b"GLOB": record(b"GLOB", ids.mode, mode),
+        b"PACK": (record(b"PACK", ids.follow, package(stock[FOLLOW_TEMPLATE], ids, "CHIM_OrderFollow", FOLLOW_KIND))
+                  + record(b"PACK", ids.wait, package(stock[WAIT_TEMPLATE], ids, "CHIM_OrderWait", WAIT_KIND))
+                  + record(b"PACK", ids.sit, package(stock[SIT_TEMPLATE], ids, "CHIM_OrderSit", SIT_KIND))),
+        b"QUST": record(b"QUST", ids.quest, quest),
+    }
 
 
-def records(plugin):
-    # Parses the plugin back into {FormID: (type, fields)}; it must hold exactly the four records.
+def build_legacy(stock):
+    # CHIM_CompanionOrders.esp with the earlier IDs and the Sit package; every value is fixed. The
+    # header counts its five records and three groups.
+    header = field(b"HEDR", struct.pack("<fII", 1.7, 5 + 3, LEGACY_NEXT_OBJECT_ID))
+    header += text(b"CNAM", "Dwemer Dynamics")
+    header += text(b"SNAM", "CHIM companion orders: owned Follow, Wait and Sit packages.")
+    header += text(b"MAST", "Skyrim.esm") + field(b"DATA", bytes(8))
+    owned = order_records(stock, LEGACY)
+    return (record(b"TES4", 0, header) + group(b"GLOB", owned[b"GLOB"])
+            + group(b"PACK", owned[b"PACK"]) + group(b"QUST", owned[b"QUST"]))
+
+
+def parse(plugin):
+    # Splits a plugin into its header record and its top-level groups. Each group is
+    # (label, the raw 24-byte group header, [(type, FormID, raw record bytes, fields)]).
     def take(offset):
         tag, size, flags, form_id = struct.unpack_from("<4sIII", plugin, offset)
-        if flags & COMPRESSED:
-            raise ValueError("Unexpected compressed record")
-        return tag, form_id, list(fields(plugin[offset + 24:offset + 24 + size])), offset + 24 + size
+        end = offset + 24 + size
+        if flags & COMPRESSED or end > len(plugin):
+            raise ValueError("Unexpected compressed or truncated record")
+        return (tag, form_id, plugin[offset:end], list(fields(plugin[offset + 24:end]))), end
 
-    tag, _, header, offset = take(0)
-    if tag != b"TES4" or [value for name, value in header if name == b"MAST"] != [b"Skyrim.esm\0"]:
+    header, offset = take(0)
+    if header[0] != b"TES4" or [value for name, value in header[3] if name == b"MAST"] != [b"Skyrim.esm\0"]:
         raise ValueError("The plugin header differs")
-    found = {}
+    groups = []
     while offset < len(plugin):
-        kind, size, label = struct.unpack_from("<4sI4s", plugin, offset)
-        end, offset = offset + size, offset + 24
-        if kind != b"GRUP" or end > len(plugin):
+        kind, size, label, group_type = struct.unpack_from("<4sI4sI", plugin, offset)
+        end = offset + size
+        if kind != b"GRUP" or group_type != 0 or end > len(plugin) or label in [name for name, _, _ in groups]:
             raise ValueError("Unexpected top-level layout")
+        entries, group_header, offset = [], plugin[offset:offset + 24], offset + 24
         while offset < end:
-            tag, form_id, values, offset = take(offset)
-            if tag != label or form_id in found:
+            entry, offset = take(offset)
+            if entry[0] != label:
                 raise ValueError("Unexpected record layout")
+            entries.append(entry)
+        if offset != end:
+            raise ValueError("A group overruns its size")
+        groups.append((label, group_header, entries))
+    return header, groups
+
+
+def records(plugin, ids, extra=None):
+    # Parses the plugin into {FormID: (type, fields)}; it must hold exactly the five order records
+    # of ids and the records of extra ({FormID: type}), each once.
+    _, groups = parse(plugin)
+    found = {}
+    for _, _, entries in groups:
+        for tag, form_id, _, values in entries:
+            if form_id in found:
+                raise ValueError(f"FormID {form_id:08X} appears twice")
             found[form_id] = (tag, values)
-    if {form_id: tag for form_id, (tag, _) in found.items()} != {MODE: b"GLOB", FOLLOW: b"PACK", WAIT: b"PACK", QUEST: b"QUST"}:
-        raise ValueError("The plugin must hold exactly the four CHIM records")
+    expected = dict(extra or {})
+    expected.update({ids.mode: b"GLOB", ids.follow: b"PACK", ids.wait: b"PACK", ids.quest: b"QUST", ids.sit: b"PACK"})
+    if {form_id: tag for form_id, (tag, _) in found.items()} != expected:
+        raise ValueError(f"{ids.plugin} must hold exactly the expected records")
     return found
+
+
+def header_counts(header):
+    # The HEDR values (version, number of records and groups, next object ID) and their offset.
+    raw = header[2]
+    offset = raw.index(b"HEDR\x0c\x00", 24)
+    if [value for name, value in header[3] if name == b"HEDR"] != [raw[offset + 6:offset + 18]]:
+        raise ValueError("The plugin header has no single HEDR")
+    return struct.unpack_from("<fII", raw, offset + 6), offset + 6
+
+
+def build_consolidated(stock, base):
+    # CHIM.esp: the base plugin's records unchanged, the order records added to the matching
+    # groups (GLOB first, PACK right after QUST, as the game's group order has them).
+    header, groups = parse(base)
+    (_, count, next_id), hedr = header_counts(header)
+    base_ids = {form_id for _, _, entries in groups for _, form_id, _, _ in entries}
+    labels = [label for label, _, _ in groups]
+    if not struct.unpack_from("<I", header[2], 8)[0] & LIGHT_PLUGIN:
+        raise ValueError("The base CHIM.esp is no longer a light plugin")
+    if count != len(groups) + len(base_ids):
+        raise ValueError("The base CHIM.esp header count does not match its records")
+    owned = [CONSOLIDATED.mode, CONSOLIDATED.follow, CONSOLIDATED.wait, CONSOLIDATED.quest, CONSOLIDATED.sit]
+    if base_ids & set(owned) or next_id > min(owned) & 0xFFFFFF or max(owned) & 0xFFFFFF >= LIGHT_ID_LIMIT:
+        raise ValueError("The order FormIDs are not free in the base CHIM.esp")
+    if b"QUST" not in labels or b"GLOB" in labels or b"PACK" in labels:
+        raise ValueError("The base CHIM.esp groups differ from the ones this script can extend")
+    added = order_records(stock, CONSOLIDATED)
+    body = group(b"GLOB", added[b"GLOB"])
+    for label, group_header, entries in groups:
+        payload = b"".join(raw for _, _, raw, _ in entries)
+        if label == b"QUST":
+            payload += added[b"QUST"]
+        # The base group's header is kept; only its size follows the new contents.
+        body += group_header[:4] + struct.pack("<I", 24 + len(payload)) + group_header[8:] + payload
+        if label == b"QUST":
+            body += group(b"PACK", added[b"PACK"])
+    new_header = bytearray(header[2])
+    struct.pack_into("<II", new_header, hedr + 4, count + len(owned) + 2, max(owned) + 1 & 0xFFFFFF)
+    return bytes(new_header) + body
+
+
+def verify_package(values, ids, kind):
+    # Every safety-bearing field of one generated package, as chim.dll expects it. kind is also the
+    # order mode the package runs in.
+    if not {tag for tag, _ in values} <= PACKAGE_FIELDS:
+        raise ValueError("A generated package holds an unexpected field")
+    pkdt = only(values, b"PKDT")
+    if len(pkdt) != 12 or struct.unpack_from("<I", pkdt)[0] != 0 or pkdt[4] != 0x12 or struct.unpack_from("<H", pkdt, 8)[0] != 0:
+        raise ValueError("Package flags are not neutral")
+    if only(values, b"PSDT") != ANY_TIME or only(values, b"QNAM") != struct.pack("<I", ids.quest):
+        raise ValueError("Package schedule or owner differs")
+    if [value for tag, value in values if tag == b"CTDA"] != gates(ids, kind):
+        raise ValueError("Package conditions differ")
+    if any(value != bytes(len(value)) for tag, value in values if tag in (b"INAM", b"PDTO")):
+        raise ValueError("A package runs an idle or a topic")
+    if kind == WAIT_KIND:
+        if only(values, b"PKCU") != struct.pack("<III", 1, 0x000503D0, 5) or only(values, b"PLDT") != struct.pack("<III", 8, 1, HOLD_RADIUS):
+            raise ValueError("The Wait template or location differs")
+        if any(tag in (b"PTDA", b"CNAM") for tag, _ in values):
+            raise ValueError("The Wait package has an unexpected input")
+    elif kind == SIT_KIND:
+        # SitTarget (000A9277): the seat is alias 1; its float and bool inputs keep the template's values.
+        if only(values, b"PKCU") != struct.pack("<III", 3, 0x000A9277, 2) or only(values, b"PTDA") != struct.pack("<III", TARGET_ALIAS, 1, 0):
+            raise ValueError("The Sit template or target differs")
+        if b"PLDT" in {tag for tag, _ in values} or [value for tag, value in values if tag == b"CNAM"] != [bytes(4), bytes(1)]:
+            raise ValueError("The Sit package has an unexpected input")
+    else:
+        if only(values, b"PKCU") != struct.pack("<III", 6, 0x00019B2C, 4) or only(values, b"PTDA") != struct.pack("<III", TARGET_REFERENCE, 0x14, 0):
+            raise ValueError("The Follow template or target differs")
+        distances = [struct.unpack("<f", value)[0] for tag, value in values if tag == b"CNAM" and len(value) == 4]
+        if distances != list(FOLLOW_DISTANCES) or b"PLDT" in {tag for tag, _ in values}:
+            raise ValueError("The Follow distances differ")
 
 
 def only(values, tag):
@@ -219,41 +374,18 @@ def only(values, tag):
     return found[0]
 
 
-def verify_package(values, mode, wait):
-    # Every safety-bearing field of one generated package, as chim.dll expects it.
-    if not {tag for tag, _ in values} <= PACKAGE_FIELDS:
-        raise ValueError("A generated package holds an unexpected field")
-    pkdt = only(values, b"PKDT")
-    if len(pkdt) != 12 or struct.unpack_from("<I", pkdt)[0] != 0 or pkdt[4] != 0x12 or struct.unpack_from("<H", pkdt, 8)[0] != 0:
-        raise ValueError("Package flags are not neutral")
-    if only(values, b"PSDT") != ANY_TIME or only(values, b"QNAM") != struct.pack("<I", QUEST):
-        raise ValueError("Package schedule or owner differs")
-    if [value for tag, value in values if tag == b"CTDA"] != gates(mode):
-        raise ValueError("Package conditions differ")
-    if any(value != bytes(len(value)) for tag, value in values if tag in (b"INAM", b"PDTO")):
-        raise ValueError("A package runs an idle or a topic")
-    if wait:
-        if only(values, b"PKCU") != struct.pack("<III", 1, 0x000503D0, 5) or only(values, b"PLDT") != struct.pack("<III", 8, 1, HOLD_RADIUS):
-            raise ValueError("The Wait template or location differs")
-        if any(tag in (b"PTDA", b"CNAM") for tag, _ in values):
-            raise ValueError("The Wait package has an unexpected input")
-    else:
-        if only(values, b"PKCU") != struct.pack("<III", 6, 0x00019B2C, 4) or only(values, b"PTDA") != struct.pack("<III", 0, 0x14, 0):
-            raise ValueError("The Follow template or target differs")
-        distances = [struct.unpack("<f", value)[0] for tag, value in values if tag == b"CNAM" and len(value) == 4]
-        if distances != list(FOLLOW_DISTANCES) or b"PLDT" in {tag for tag, _ in values}:
-            raise ValueError("The Follow distances differ")
-
-
-def verify(plugin):
-    # Parses the finished plugin and checks it before it is written.
-    found = records(plugin)
-    mode = found[MODE][1]
+def verify(plugin, ids, extra=None):
+    # Parses the finished plugin and checks the five order records before it is written.
+    found = records(plugin, ids, extra)
+    mode = found[ids.mode][1]
     if only(mode, b"FNAM") != b"f" or only(mode, b"FLTV") != bytes(4):
         raise ValueError("The mode global differs")
-    verify_package(found[FOLLOW][1], 1, wait=False)
-    verify_package(found[WAIT][1], 2, wait=True)
-    quest = found[QUEST][1]
+    verify_package(found[ids.follow][1], ids, FOLLOW_KIND)
+    verify_package(found[ids.wait][1], ids, WAIT_KIND)
+    verify_package(found[ids.sit][1], ids, SIT_KIND)
+    quest = found[ids.quest][1]
+    if only(quest, b"DNAM")[2] != QUEST_PRIORITY:
+        raise ValueError("The quest priority differs")
     if b"VMAD" in {tag for tag, _ in quest} or only(quest, b"ANAM") != struct.pack("<I", 2):
         raise ValueError("The quest has a script or other aliases")
     aliases = []
@@ -265,20 +397,78 @@ def verify(plugin):
         elif aliases and tag == b"ALPC":
             aliases[-1]["ALPC"].append(value)
     expected = [
-        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", FOLLOW), struct.pack("<I", WAIT)], "flags": struct.pack("<I", ACTOR_ALIAS_FLAGS)},
+        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", ids.follow), struct.pack("<I", ids.wait), struct.pack("<I", ids.sit)],
+         "flags": struct.pack("<I", ACTOR_ALIAS_FLAGS)},
         {"id": struct.pack("<I", 1), "ALPC": [], "flags": struct.pack("<I", MARKER_ALIAS_FLAGS)},
     ]
     if aliases != expected:
         raise ValueError("The quest aliases differ")
 
 
+def verify_legacy(plugin):
+    # CHIM_CompanionOrders.esp must hold the five order records and count them and its groups.
+    verify(plugin, LEGACY)
+    header, groups = parse(plugin)
+    (_, count, next_id), _ = header_counts(header)
+    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or next_id != LEGACY_NEXT_OBJECT_ID:
+        raise ValueError("The CHIM_CompanionOrders.esp header counts are wrong")
+
+
+def verify_consolidated(plugin, base, stock):
+    # CHIM.esp must keep the base header and every base record byte for byte, hold the order
+    # records nowhere but in their own groups, and count its records and groups correctly.
+    base_header, base_groups = parse(base)
+    header, groups = parse(plugin)
+    base_records = {form_id: (tag, raw) for _, _, entries in base_groups for tag, form_id, raw, _ in entries}
+    verify(plugin, CONSOLIDATED, {form_id: tag for form_id, (tag, _) in base_records.items()})
+    (base_version, base_count, _), base_hedr = header_counts(base_header)
+    (version, count, next_id), hedr = header_counts(header)
+    changed = [index for index in range(len(header[2])) if index >= len(base_header[2]) or header[2][index] != base_header[2][index]]
+    if len(header[2]) != len(base_header[2]) or hedr != base_hedr or version != base_version or any(index < hedr + 4 or index >= hedr + 12 for index in changed):
+        raise ValueError("The CHIM.esp header differs from the base beyond its counts")
+    # Five order records and the two new groups (GLOB and PACK).
+    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 7:
+        raise ValueError("The CHIM.esp header count is wrong")
+    if next_id != (CONSOLIDATED.sit & 0xFFFFFF) + 1:
+        raise ValueError("The CHIM.esp next object ID is wrong")
+    kept = {form_id: (tag, raw) for _, _, entries in groups for tag, form_id, raw, _ in entries if form_id in base_records}
+    if kept != base_records:
+        raise ValueError("A base CHIM.esp record changed")
+    # The base groups keep their order and their records' order; the order records follow them.
+    order = [label for label, _, _ in groups]
+    if [label for label, _, _ in base_groups] != [label for label in order if label not in (b"GLOB", b"PACK")]:
+        raise ValueError("The base CHIM.esp groups changed order")
+    for (label, group_header, entries), (_, base_group_header, base_entries) in zip(
+            [entry for entry in groups if entry[0] not in (b"GLOB", b"PACK")], base_groups):
+        if group_header[8:] != base_group_header[8:] or [raw for _, _, raw, _ in entries[:len(base_entries)]] != [raw for _, _, raw, _ in base_entries]:
+            raise ValueError("A base CHIM.esp group changed")
+    # The order records are exactly the bytes this script generates for the CHIM.esp FormIDs.
+    added = order_records(stock, CONSOLIDATED)
+    for label, _, entries in groups:
+        new = b"".join(raw for _, form_id, raw, _ in entries if form_id not in base_records)
+        if new != added.get(label, b""):
+            raise ValueError(f"The {label.decode()} order records differ")
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Build " + PLUGIN_NAME + " from the stock Skyrim.esm templates.")
+    parser = argparse.ArgumentParser(description="Build the companion order records from the stock Skyrim.esm templates.")
     parser.add_argument("skyrim_esm", type=Path)
     parser.add_argument("output", type=Path)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--base", type=Path, help="the repository's CHIM.esp; writes CHIM.esp with the order records added")
+    target.add_argument("--legacy", action="store_true", help="writes CHIM_CompanionOrders.esp with the earlier IDs")
     args = parser.parse_args()
-    plugin = build(args.skyrim_esm)
-    verify(plugin)
+    stock = stock_packages(args.skyrim_esm)
+    if args.legacy:
+        plugin = build_legacy(stock)
+        verify_legacy(plugin)
+    else:
+        # The base is only read; writing over it would lose the repository's CHIM.esp.
+        if args.output.resolve() == args.base.resolve():
+            parser.error("the output must not be the base CHIM.esp")
+        base = args.base.read_bytes()
+        plugin = build_consolidated(stock, base)
+        verify_consolidated(plugin, base, stock)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(plugin)
     print(f"{args.output.name}: {len(plugin)} bytes SHA256 {hashlib.sha256(plugin).hexdigest()} verified")

@@ -346,6 +346,8 @@ namespace chim {
     void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
         // The key sink is registered even without PrismaUI, so the key can say why nothing opens.
         toggleKey = argToggleKey;
+        // The first page check applies a hidden viewer, so the setting needs no page call here.
+        contextVisible = Config::get().chatShowRecentContext;
         onSubmit = std::move(argOnSubmit);
         describeTarget = std::move(argDescribeTarget);
         onCancel = std::move(argOnCancel);
