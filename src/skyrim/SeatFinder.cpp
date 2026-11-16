@@ -10,6 +10,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <unordered_map>
 
 namespace chim {
@@ -19,6 +20,11 @@ namespace chim {
         // Furniture kept for the detailed checks after the visit.
         constexpr std::size_t MAX_FURNITURE = 256;
         constexpr auto MAX_SEARCH_TIME = std::chrono::milliseconds(4);
+        // Side of an exterior grid cell in game units.
+        constexpr float EXTERIOR_CELL_SIZE = 4096.0f;
+        // Largest radius the cell lookup honours, the configured SearchRadius maximum; at most 5 x 5
+        // exterior cells are looked up.
+        constexpr float MAX_CELL_SEARCH_RADIUS = 8192.0f;
         // Skyrim.esm keywords of furniture that has a sitting marker but is not a seat: the mining
         // pickaxe marker and the three wounded floor markers.
         constexpr std::array<RE::FormID, 4> BUILT_IN_EXCLUDED_KEYWORDS = {0x0613A8, 0x0D873F, 0x0D8740, 0x0D8741};
@@ -132,12 +138,22 @@ namespace chim {
                 cells.push_back(parent);
                 return cells;
             }
+            // Every exterior grid cell the square overlaps is looked up once, at its centre, so the lookup
+            // never lands on a cell boundary and no cell between the square's edges is skipped.
             const auto origin = argPlayer.GetPosition();
-            for (const float dx : {-argRadius, 0.0f, argRadius}) {
-                for (const float dy : {-argRadius, 0.0f, argRadius}) {
-                    auto* cell = argTes.GetCell(RE::NiPoint3{origin.x + dx, origin.y + dy, origin.z});
-                    if (cell && cell->IsAttached() && !cell->IsInteriorCell() && std::find(cells.begin(), cells.end(), cell) == cells.end()) {
-                        cells.push_back(cell);
+            const float radius = std::isfinite(argRadius) ? std::clamp(argRadius, 0.0f, MAX_CELL_SEARCH_RADIUS) : 0.0f;
+            if (std::isfinite(origin.x) && std::isfinite(origin.y)) {
+                const auto firstX = static_cast<std::int32_t>(std::floor((origin.x - radius) / EXTERIOR_CELL_SIZE));
+                const auto lastX = static_cast<std::int32_t>(std::floor((origin.x + radius) / EXTERIOR_CELL_SIZE));
+                const auto firstY = static_cast<std::int32_t>(std::floor((origin.y - radius) / EXTERIOR_CELL_SIZE));
+                const auto lastY = static_cast<std::int32_t>(std::floor((origin.y + radius) / EXTERIOR_CELL_SIZE));
+                for (auto cellX = firstX; cellX <= lastX; ++cellX) {
+                    for (auto cellY = firstY; cellY <= lastY; ++cellY) {
+                        const RE::NiPoint3 centre{(static_cast<float>(cellX) + 0.5f) * EXTERIOR_CELL_SIZE, (static_cast<float>(cellY) + 0.5f) * EXTERIOR_CELL_SIZE, origin.z};
+                        auto* cell = argTes.GetCell(centre);
+                        if (cell && cell->IsAttached() && !cell->IsInteriorCell() && std::find(cells.begin(), cells.end(), cell) == cells.end()) {
+                            cells.push_back(cell);
+                        }
                     }
                 }
             }

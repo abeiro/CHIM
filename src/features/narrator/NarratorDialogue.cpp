@@ -230,8 +230,7 @@ namespace chim {
                 return;
             }
             const auto wav = parseAudio(argResponse.body);
-            if (!wav || !NarratorCheckpoint::current(operation)) {
-                setStatus(operation, "The narrator audio is unavailable.");
+            if (!NarratorCheckpoint::current(operation)) {
                 return;
             }
             SpeechLine line;
@@ -244,7 +243,7 @@ namespace chim {
                     return NarratorCheckpoint::current(operation) && ChatView::narratorAdmissionCurrent(admission);
                 }};
             line.onEnded = [operation, admission = argReply.admission, child = std::move(*child)](SpeechOutcome argOutcome) {
-                if (argOutcome == SpeechOutcome::OUTPUT_COMPLETED) {
+                if (argOutcome == SpeechOutcome::OUTPUT_COMPLETED || argOutcome == SpeechOutcome::TEXT_COMPLETED) {
                     ChatView::withNarratorAdmission(admission, false, [&]() { return NarratorCheckpoint::apply(operation, child); });
                 } else {
                     setStatus(operation, "The narrator reply could not be played.");

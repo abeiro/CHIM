@@ -54,8 +54,16 @@ namespace chim {
         // can work; they are offered only after enable(), once the player update hook is installed.
         bool install();
 
-        // kDataLoaded, after the player update hook was installed: orders may be offered from now on.
-        void enable() { available = orderQuest.isQualified(); }
+        // kDataLoaded, after the player update hook was installed: orders may be offered from now on,
+        // and Sit too when the selected record set has its package.
+        void enable() {
+            sitAvailable = orderQuest.hasSit();
+            available = orderQuest.isQualified();
+        }
+
+        // Any thread: true when a request that carries CAPABILITY may also carry SEAT_CAPABILITY, because
+        // the selected record set has the Sit package.
+        bool supportsSit() const { return sitAvailable.load(); }
 
         // Game thread, for each typed or spoken line to argListener. Replaces any earlier offer and drops
         // an order not yet applied. Returns true when the request may carry CAPABILITY.
@@ -164,6 +172,8 @@ namespace chim {
         OrderQuest orderQuest;
         SeatOrder seatOrder;
         std::atomic_bool available{false};
+        // Set with available; a "sit" verb is refused while it is false.
+        std::atomic_bool sitAvailable{false};
 
         // Offer and taken order, shared by the game thread, the API worker and the socket thread.
         std::mutex mutex;

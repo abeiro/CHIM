@@ -220,27 +220,36 @@ else()
 	add_custom_target(papyrus)
 endif()
 
-# CHIM_CompanionOrders.esp, the companion order records, is generated from the stock package
-# templates in the user's Skyrim.esm by plugin/build_companion_orders.py (see
-# docs/design/companion-orders.md), so no generated plugin is kept in the repository. Without
-# Python 3 or Skyrim.esm the plugin is not built (a message says so) and orders stay unavailable.
+# CHIM.esp with the companion order records. plugin/build_companion_orders.py reads the repository's
+# CHIM.esp, keeps its records byte for byte, and adds the order records copied from the stock package
+# templates in the user's Skyrim.esm (see docs/design/companion-orders.md), so the generated plugin is
+# not kept in the repository. The base is the CHIM.esp the deploy step would otherwise ship: Data/
+# (copied last, so it wins), then the repository root, then plugin/. Without Python 3 or Skyrim.esm
+# the deploy step ships the base CHIM.esp without order records and warns, except into a folder whose
+# CHIM.esp already has them: that deploy stops before changing anything (cmake/Deploy.cmake).
 set(CHIM_SKYRIM_ESM "${CHIM_SKYRIM_DIR}/Data/Skyrim.esm" CACHE FILEPATH "Skyrim.esm, read for the companion order package templates.")
-# companionOrdersPlugin names the file for the deploy step only when this configure can generate it,
+set(chimBasePlugin "")
+foreach(baseCandidate "${PROJECT_SOURCE_DIR}/Data/CHIM.esp" "${PROJECT_SOURCE_DIR}/CHIM.esp" "${PROJECT_SOURCE_DIR}/plugin/CHIM.esp")
+	if(NOT chimBasePlugin AND EXISTS "${baseCandidate}")
+		set(chimBasePlugin "${baseCandidate}")
+	endif()
+endforeach()
+# consolidatedPlugin names the file for the deploy step only when this configure can generate it,
 # so a plugin left in the build folder by an earlier configure is never packaged.
-set(companionOrdersPlugin "")
+set(consolidatedPlugin "")
 find_package(Python3 COMPONENTS Interpreter QUIET)
-if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}")
-	set(companionOrdersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM_CompanionOrders.esp")
+if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
+	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
 	add_custom_command(
-		OUTPUT "${companionOrdersPlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${companionOrdersPlugin}"
-		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}"
-		COMMENT "Generating CHIM_CompanionOrders.esp from the Skyrim.esm package templates"
+		OUTPUT "${consolidatedPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --base "${chimBasePlugin}"
+		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
+		COMMENT "Generating CHIM.esp with the companion order records from ${chimBasePlugin} and the Skyrim.esm package templates"
 		VERBATIM
 	)
-	add_custom_target(companion_orders_plugin DEPENDS "${companionOrdersPlugin}")
+	add_custom_target(companion_orders_plugin DEPENDS "${consolidatedPlugin}")
 else()
-	message(STATUS "Python 3 or ${CHIM_SKYRIM_ESM} not found: CHIM_CompanionOrders.esp is not generated, so companion orders stay unavailable.")
+	message(WARNING "Python 3, ${CHIM_SKYRIM_ESM} or a base CHIM.esp is missing: deploy ships CHIM.esp without the companion order records, so orders stay unavailable unless CHIM_CompanionOrders.esp is installed. Deploying over a CHIM.esp that already has them is refused.")
 	add_custom_target(companion_orders_plugin)
 endif()
 
@@ -262,7 +271,7 @@ add_custom_target(
 		"-DCHIM_DEPLOY_DIR=${CHIM_DEPLOY_DIR}"
 		"-DCHIM_PLUGIN_FILE=$<TARGET_FILE:chim>"
 		"-DCHIM_PAPYRUS_OUTPUT_DIR=${CHIM_PAPYRUS_OUTPUT_DIR}"
-		"-DCHIM_COMPANION_ORDERS_PLUGIN=${companionOrdersPlugin}"
+		"-DCHIM_CONSOLIDATED_PLUGIN=${consolidatedPlugin}"
 		-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
 	COMMENT "Assembling the CHIM mod folder in ${CHIM_DEPLOY_DIR}"
 	VERBATIM

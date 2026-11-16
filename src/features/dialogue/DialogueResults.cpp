@@ -871,7 +871,8 @@ namespace chim {
         }
         line.listenerId = formId(listenerRid);
         line.audioPath = audioFile(*result);
-        line.requireAudio = result->value("requires_audio", nlohmann::json(false)) == true;
+        // Legacy wire name identifies book passages; it no longer makes audio mandatory.
+        line.readingPassage = result->value("requires_audio", nlohmann::json(false)) == true;
         line.expression = expressionFor(text(speech, "mood"));
         line.requestId = text(argPayload, "origin_request_id");
         line.chainId = text(argPayload, "chain_id");

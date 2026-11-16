@@ -22,11 +22,6 @@ namespace chim {
         constexpr std::uintptr_t CLEAR_RVA = 0x3CDB00;
         constexpr DWORD CLEAR_SIZE = 982;
         constexpr std::string_view CLEAR_SHA256 = "d800584ed021aa75b45648461ea2460b7612b112c31fa7def5ca6a730ea2b7c7";
-        constexpr RE::FormID MODE_ID = 0x800;
-        constexpr RE::FormID FOLLOW_ID = 0x801;
-        constexpr RE::FormID WAIT_ID = 0x802;
-        constexpr RE::FormID QUEST_ID = 0x803;
-        constexpr RE::FormID SIT_ID = 0x804;
         constexpr RE::FormID XMARKER_ID = 0x3B;
         // Skyrim.esm SitCrossLeggedMarker: the ground seat placed when no furniture can be used.
         constexpr RE::FormID GROUND_SEAT_ID = 0xC4EFD;
@@ -40,6 +35,9 @@ namespace chim {
         constexpr std::uint16_t FOLLOW_INPUTS = 6;
         constexpr std::uint16_t WAIT_INPUTS = 1;
         constexpr std::uint16_t SIT_INPUTS = 3;
+        // The quest priority (DNAM) the generator now writes. Earlier plugins carry 10, below the
+        // follower quests, so their packages cannot be trusted to outrank a teammate's follower package.
+        constexpr std::int8_t TEAMMATE_QUEST_PRIORITY = 100;
 
         // SHA-256 through the Windows CryptoAPI; the handles are released when it goes out of scope.
         class Sha256 {
@@ -138,6 +136,15 @@ namespace chim {
             return argActor.Is3DLoaded() && process && process->middleHigh;
         }
 
+        // The loaded plugin named argName, as a full or a light plugin, or nullptr when it is not in
+        // the load order. Both lists are read so an ESL-flagged copy of either plugin is still found.
+        const RE::TESFile* loadedFile(RE::TESDataHandler& argData, std::string_view argName) {
+            if (const auto* file = argData.LookupLoadedModByName(argName)) {
+                return file;
+            }
+            return argData.LookupLoadedLightModByName(argName);
+        }
+
         // True when argForm comes from argFile alone, so no other plugin overrides CHIM's record.
         bool onlyFrom(const RE::TESForm& argForm, const RE::TESFile* argFile) {
             const auto* files = argForm.sourceFiles.array;
@@ -190,29 +197,54 @@ namespace chim {
     }
 
     bool OrderQuest::qualify() {
-        // The mode global comes first: it is CHIM's own and disableMode() may use it on any runtime.
+        // One record set is selected before anything is read: the legacy plugin whenever it is loaded,
+        // because existing saves name its records, otherwise CHIM.esp. If the selected set fails a
+        // check, orders stay unavailable; the other set is never tried and never written.
         auto* data = RE::TESDataHandler::GetSingleton();
-        const auto* file = data ? data->LookupLoadedModByName(PLUGIN_NAME) : nullptr;
+        const auto* legacyFile = data ? loadedFile(*data, LEGACY_RECORDS.pluginName) : nullptr;
+        const auto& records = legacyFile ? LEGACY_RECORDS : CONSOLIDATED_RECORDS;
+        const auto* recordSetName = legacyFile ? "legacy" : "consolidated";
+        const RE::TESFile* file = legacyFile;
+        if (!file && data) {
+            file = loadedFile(*data, records.pluginName);
+        }
         if (!file) {
-            spdlog::info("companion_orders_unavailable reason=plugin_not_loaded plugin={}", PLUGIN_NAME);
+            spdlog::info("companion_orders_unavailable reason=plugin_not_loaded plugin={} record_set={}", records.pluginName, recordSetName);
             return false;
         }
-        auto* foundMode = data->LookupForm<RE::TESGlobal>(MODE_ID, PLUGIN_NAME);
-        if (!foundMode || !onlyFrom(*foundMode, file)) {
-            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={}", PLUGIN_NAME);
+
+        // The mode global comes first: it is CHIM's own and disableMode() may use it on any runtime.
+        auto* foundMode = data->LookupForm<RE::TESGlobal>(records.modeId, records.pluginName);
+        if (!foundMode) {
+            // No global at that ID: a CHIM.esp built without the order records (no Skyrim.esm at
+            // build time) ends here, as does any plugin whose record there is not a global.
+            spdlog::warn("companion_orders_unavailable reason=records_missing plugin={} record_set={}", records.pluginName, recordSetName);
+            return false;
+        }
+        if (!onlyFrom(*foundMode, file)) {
+            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={}", records.pluginName, recordSetName);
             return false;
         }
         mode = foundMode;
-        auto* foundQuest = data->LookupForm<RE::TESQuest>(QUEST_ID, PLUGIN_NAME);
-        auto* foundFollow = data->LookupForm<RE::TESPackage>(FOLLOW_ID, PLUGIN_NAME);
-        auto* foundWait = data->LookupForm<RE::TESPackage>(WAIT_ID, PLUGIN_NAME);
-        auto* foundSit = data->LookupForm<RE::TESPackage>(SIT_ID, PLUGIN_NAME);
+        auto* foundQuest = data->LookupForm<RE::TESQuest>(records.questId, records.pluginName);
+        auto* foundFollow = data->LookupForm<RE::TESPackage>(records.followId, records.pluginName);
+        auto* foundWait = data->LookupForm<RE::TESPackage>(records.waitId, records.pluginName);
         if (!foundQuest || !onlyFrom(*foundQuest, file) ||
             !packageMatches(foundFollow, file, foundQuest, foundMode, Mode::FOLLOW, FOLLOW_TEMPLATE_ID, FOLLOW_INPUTS) ||
-            !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS) ||
-            !packageMatches(foundSit, file, foundQuest, foundMode, Mode::SIT, SIT_TEMPLATE_ID, SIT_INPUTS)) {
-            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={}", PLUGIN_NAME);
+            !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS)) {
+            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={}", records.pluginName, recordSetName);
             return false;
+        }
+        // The Sit package is the one record a set may lack: a plugin built before it was added has no
+        // record at its ID and keeps Follow and Wait. Any record there, of any type, must be the exact
+        // generated package, or the whole set is refused.
+        RE::TESPackage* foundSit = nullptr;
+        if (auto* sitRecord = data->LookupForm(records.sitId, records.pluginName)) {
+            foundSit = sitRecord->As<RE::TESPackage>();
+            if (!packageMatches(foundSit, file, foundQuest, foundMode, Mode::SIT, SIT_TEMPLATE_ID, SIT_INPUTS)) {
+                spdlog::warn("companion_orders_unavailable reason=sit_record_differs plugin={} record_set={}", records.pluginName, recordSetName);
+                return false;
+            }
         }
         auto* foundActorAlias = foundQuest->aliases.size() == 2 ? ownAlias(*foundQuest, ACTOR_ALIAS, ACTOR_ALIAS_FLAGS) : nullptr;
         auto* foundMarkerAlias = foundActorAlias ? ownAlias(*foundQuest, MARKER_ALIAS, MARKER_ALIAS_FLAGS) : nullptr;
@@ -222,9 +254,17 @@ namespace chim {
             return false;
         }
         // The ground seat is optional: without it a Sit order falls back to Wait directly.
-        groundSeatBase = RE::TESForm::LookupByID<RE::TESFurniture>(GROUND_SEAT_ID);
-        if (!groundSeatBase) {
+        groundSeatBase = foundSit ? RE::TESForm::LookupByID<RE::TESFurniture>(GROUND_SEAT_ID) : nullptr;
+        if (foundSit && !groundSeatBase) {
             spdlog::info("companion_orders_ground_seat_unavailable form={:08X}", GROUND_SEAT_ID);
+        }
+        // Read only: an earlier set keeps priority 10 and still serves non-teammates, so the record is
+        // never raised at runtime; regenerating the plugin is the only way to raise it.
+        const auto priority = foundQuest->data.priority;
+        teammatePriority = priority >= TEAMMATE_QUEST_PRIORITY;
+        if (!teammatePriority) {
+            spdlog::info("companion_orders_teammates_unavailable reason=quest_priority priority={} required={}", static_cast<int>(priority),
+                static_cast<int>(TEAMMATE_QUEST_PRIORITY));
         }
         quest = foundQuest;
         followPackage = foundFollow;
@@ -249,7 +289,8 @@ namespace chim {
         }
         clear = reinterpret_cast<Clear>(image + CLEAR_RVA);
         fill = reinterpret_cast<Fill>(image + FILL_RVA);
-        spdlog::info("companion_orders_qualified plugin={} runtime=1.6.1170", PLUGIN_NAME);
+        spdlog::info("companion_orders_qualified plugin={} record_set={} sit={} teammates={} runtime=1.6.1170", records.pluginName,
+            recordSetName, sitPackage != nullptr, teammatePriority);
         return true;
     }
 
@@ -294,8 +335,11 @@ namespace chim {
 
     const char* OrderQuest::ineligibility(RE::Actor& argActor, bool argOwned) const {
         // Anything another system may control, or that CHIM cannot read, refuses the order. A player
-        // teammate is the exception: its follower framework's aliases are allowed, because CHIM's
-        // quest outranks them and the follower package comes back when CHIM's alias is cleared.
+        // teammate is the exception only under a priority-100 quest (admitsTeammate()): its follower
+        // framework's aliases are allowed there, because CHIM's quest outranks them and the follower
+        // package comes back when CHIM's alias is cleared. Under an earlier priority-10 set every
+        // player teammate is refused, whether or not another quest's alias holds it, because the
+        // follower packages may outrank CHIM's.
         if (!isQualified()) {
             return "not_qualified";
         }
@@ -315,12 +359,19 @@ namespace chim {
             return "no_ai_process";
         }
         const auto found = entries(argActor);
-        const bool foreignRefused = found.foreign != 0 && !argActor.IsPlayerTeammate();
+        const bool teammateRefused = argActor.IsPlayerTeammate() && !admitsTeammate(argActor);
+        const bool foreignRefused = found.foreign != 0 && !admitsTeammate(argActor);
         if (argOwned) {
-            return !holdsOrder(argActor) ? "order_alias_changed" : (foreignRefused ? "in_other_quest_alias" : nullptr);
+            if (!holdsOrder(argActor)) {
+                return "order_alias_changed";
+            }
+            return teammateRefused ? "teammate_low_priority" : (foreignRefused ? "in_other_quest_alias" : nullptr);
         }
         if (found.own) {
             return "order_alias_left";
+        }
+        if (teammateRefused) {
+            return "teammate_low_priority";
         }
         if (foreignRefused) {
             return "in_other_quest_alias";
@@ -376,7 +427,7 @@ namespace chim {
 
     bool OrderQuest::sit(RE::Actor& argActor, RE::TESObjectREFR& argSeat) {
         // The seat is someone else's furniture: it is only put in alias 1, never created or deleted.
-        if (!holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker || argSeat.IsDisabled() || argSeat.IsDeleted()) {
+        if (!hasSit() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker || argSeat.IsDisabled() || argSeat.IsDeleted()) {
             return false;
         }
         return fillPoint(argActor, argSeat, Mode::SIT, "seat");
@@ -384,7 +435,7 @@ namespace chim {
 
     bool OrderQuest::sitOnGround(RE::Actor& argActor) {
         // The ground seat is CHIM's own, like the Wait marker, and is deleted when the order ends.
-        if (!groundSeatBase || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
+        if (!hasGroundSeat() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
             return false;
         }
         auto* seat = placePoint(argActor, groundSeatBase, "ground_seat");
@@ -483,7 +534,8 @@ namespace chim {
             }
             const auto before = entries(*actor);
             if (bound) {
-                if (!before.ownExact) {
+                // A scrub may also clear the Follow and Wait entry of a save made before the Sit package.
+                if (!before.ownExact && !(scrub && !boundActor && before.ownEarlier)) {
                     spdlog::warn("companion_orders_release_refused reason=alias_entry_not_owned");
                     logEntries(*actor);
                     return Release::FAILED;
@@ -527,8 +579,9 @@ namespace chim {
     }
 
     OrderQuest::AliasEntries OrderQuest::entries(RE::Actor& argActor) const {
-        // Reads the actor's alias list under its lock. CHIM's entry must carry exactly its Follow, Wait
-        // and Sit packages, once each; their order in the list is not relied on.
+        // Reads the actor's alias list under its lock. CHIM's entry must carry exactly the selected
+        // set's Follow, Wait and (when the set has it) Sit packages, once each; their order in the list
+        // is not relied on. Only CHIM's own quest and alias count as CHIM's entry.
         AliasEntries found;
         auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
         if (!extra) {
@@ -547,8 +600,13 @@ namespace chim {
             const auto count = [packages, &same](const RE::TESPackage* argExpected) {
                 return std::count_if(packages->begin(), packages->end(), [&](const RE::TESPackage* argPackage) { return same(argPackage, argExpected); });
             };
-            found.ownExact = !found.own && packages && packages->size() == 3 && count(followPackage) == 1 && count(waitPackage) == 1 &&
-                             count(sitPackage) == 1;
+            const bool followAndWait = !found.own && packages && count(followPackage) == 1 && count(waitPackage) == 1;
+            if (sitPackage) {
+                found.ownExact = followAndWait && packages->size() == 3 && count(sitPackage) == 1;
+                found.ownEarlier = followAndWait && packages->size() == 2;
+            } else {
+                found.ownExact = followAndWait && packages->size() == 2;
+            }
             found.own = true;
         }
         return found;

@@ -21,7 +21,7 @@
 
 namespace chim {
     // How a line ended, reported to SpeechLine::onEnded.
-    enum class SpeechOutcome { SPOKEN, OUTPUT_COMPLETED, INTERRUPTED, SKIPPED };
+    enum class SpeechOutcome { SPOKEN, OUTPUT_COMPLETED, TEXT_COMPLETED, INTERRUPTED, SKIPPED };
 
     struct NarratorPresentation {
         std::string name;
@@ -42,11 +42,11 @@ namespace chim {
         std::string phonetic;
         // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.
         std::string audioPath;
-        // A reading passage must have played audio to advance its server cursor.
-        bool requireAudio = false;
+        // A reading passage keeps its own chain/epoch checks, including when delivered as text.
+        bool readingPassage = false;
         std::function<bool()> journalCurrent;
         std::function<bool()> journalActorsCurrent;
-        // A companion comment has an independent encounter witness and needs actual audio.
+        // A companion comment keeps an independent encounter witness for audio or text delivery.
         RE::ActorHandle commentSpeaker;
         std::function<bool()> commentCurrent;
         std::function<bool()> commentActorsCurrent;
@@ -189,7 +189,7 @@ namespace chim {
 
         // Game thread: shows the subtitle and applies the expression. Returns false when the speaker is
         // not loaded or is dead, so the line is skipped.
-        static bool beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched, bool argCommentAudible = false);
+        static bool beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched);
 
         // Game thread: writes argFrame to the speaker's face (when argMoveMouth) and reads a snapshot.
         static Snapshot tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame);

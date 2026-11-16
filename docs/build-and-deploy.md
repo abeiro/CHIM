@@ -38,7 +38,10 @@ cmake --build ..\build --config Release --target deploy
 This builds `chim.dll` if needed and fills `..\build\deploy` with the mod layout. The folder mirrors Skyrim's `Data` folder, as an MO2 mod does, so it has no `Data` folder of its own:
 
 ```
-CHIM.esp                    from plugin/ unless provided at the root or in Data/
+CHIM.esp                    generated with the companion order records from the base CHIM.esp
+                            (Data/, then the root, then plugin/); without Python 3 or Skyrim.esm
+                            the base copy, with a warning, and refused over a CHIM.esp that
+                            already has the order records (docs/design/companion-orders.md)
 LICENSE                     from the repository root
 ...                         anything in the repository's Data folder
 SKSE/
@@ -54,6 +57,7 @@ Source/
 - The contents of the repository's `Data` folder, when it exists, are copied as is to the top of the deploy folder. New game files such as ESPs, Prisma UI views, `SKSE/Plugins/chim.ini` or compiled Papyrus scripts only need to be placed there.
 - Files kept in the repository root are listed in `CHIM_DEPLOY_ROOT_FILES` at the top of `cmake/Deploy.cmake`. Missing ones are skipped with a message, so the list can name files that do not exist yet.
 - The default deploy folder is cleared before every run, so files removed from the repository do not linger.
+- The deploy checks its inputs before it clears, creates or copies anything. A missing generated `CHIM.esp`, one without the companion order records, or a fallback that would replace a destination `CHIM.esp` that already has them stops the deploy and leaves the destination exactly as it was (see `docs/design/companion-orders.md`).
 
 To refresh the mod folder on every normal build instead, configure with `-DCHIM_DEPLOY_ON_BUILD=ON`. The `x64-Debug-Deploy` and `x64-RelWithDebInfo-Deploy` configurations in `CMakeSettings.json` do this for Visual Studio; their mod folder is `build-vs\<configuration>\deploy`.
 

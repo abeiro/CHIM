@@ -129,3 +129,12 @@ observation stays unknown. The original player entry remains the only chat
 row for the marked rendering. This does not change ordinary NPC or legacy
 player playback reporting. Server settings control whether a rewrite is
 requested, and Player TTS remains independent.
+
+### Optional dialogue audio
+
+Voice is optional for NPC replies, Rechat, companion comments, book reading, narrators
+and talking objects. Missing or failed audio uses timed text while preserving the same
+input, actor, reading-chain, session and load cancellation checks. Long private replies
+use successive bounded HUD text pages. Text completion is distinct from confirmed audio
+output; it does not create voice-sample or relationship audio evidence. The matching server
+must also support text fallback for companion comments, books and private replies.

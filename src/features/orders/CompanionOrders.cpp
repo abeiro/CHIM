@@ -12,8 +12,9 @@
 
 namespace chim {
     namespace {
-        // The verb of a dialogue.result order, or nothing for any other value or type.
-        std::optional<CompanionOrderCommand::Verb> verbOf(const nlohmann::json& argOrder) {
+        // The verb of a dialogue.result order, or nothing for any other value or type. "sit" counts only
+        // with argSitSupported, so a Sit order is never taken from a plugin without the Sit package.
+        std::optional<CompanionOrderCommand::Verb> verbOf(const nlohmann::json& argOrder, bool argSitSupported) {
             const auto value = argOrder.find("verb");
             if (value == argOrder.end() || !value->is_string()) {
                 return std::nullopt;
@@ -29,6 +30,10 @@ namespace chim {
                 return CompanionOrderCommand::Verb::RELEASE;
             }
             if (verb == "sit") {
+                if (!argSitSupported) {
+                    spdlog::info("companion_order_rejected reason=sit_unsupported");
+                    return std::nullopt;
+                }
                 return CompanionOrderCommand::Verb::SIT;
             }
             return std::nullopt;
@@ -163,7 +168,7 @@ namespace chim {
         }
         const auto offered = std::move(*openOffer);
         openOffer.reset();
-        const auto verb = verbOf(*order);
+        const auto verb = verbOf(*order, sitAvailable.load());
         // Every NPC reply line carries its segment; the order belongs to the first one only.
         const auto segment = argResult.find("segment");
         const bool firstSegment = segment != argResult.end() && segment->is_object() && hasInteger(*segment, "index", 0);
@@ -192,7 +197,7 @@ namespace chim {
         }
         const auto offered = std::move(*openOffer);
         openOffer.reset();
-        const auto verb = verbOf(*order);
+        const auto verb = verbOf(*order, sitAvailable.load());
         if (!verb || !hasText(*order, "owner_rid", offered.rid) || !hasText(argResult, "owner_rid", offered.rid) ||
             !hasInteger(*order, "character_id", offered.characterId) || !hasInteger(argResult, "character_id", offered.characterId) ||
             argSessionId != offered.session.sessionId || !LoadEpoch::matches(offered.session) || Clock::now() >= offered.expires) {
@@ -314,6 +319,8 @@ namespace chim {
             refusal = "actor_unavailable";
         } else if (active && (active->actor != argCommand.actor || active->formId != argCommand.formId)) {
             refusal = "another_actor_holds_order";
+        } else if (argCommand.verb == CompanionOrderCommand::Verb::SIT && !orderQuest.hasSit()) {
+            refusal = "sit_unsupported";
         } else if (argCommand.verb != CompanionOrderCommand::Verb::RELEASE && !orderQuest.isEligible(*actor, active.has_value())) {
             refusal = "actor_not_eligible";
         }
@@ -486,10 +493,12 @@ namespace chim {
             return;
         }
         // Combat, a scene or another quest now has the NPC: CHIM's order ends (mode off first), and only
-        // CHIM's own alias is removed. Becoming or being a player teammate does not end it: CHIM's
-        // packages outrank the follower system's, which takes over again after the release.
+        // CHIM's own alias is removed. Under a priority-100 quest, becoming or being a player teammate
+        // does not end it: CHIM's packages outrank the follower system's, which takes over again after
+        // the release. Under an earlier priority-10 set, becoming a player teammate ends it even with
+        // no other quest's alias, and any other quest's alias ends it.
         if (actor->IsDead() || actor->IsCommandedActor() || actor->IsInCombat() || actor->GetCurrentScene() ||
-            orderQuest.isShared(*actor)) {
+            (actor->IsPlayerTeammate() && !orderQuest.admitsTeammate(*actor)) || orderQuest.isShared(*actor)) {
             endOrder("actor_taken_over");
             return;
         }
