@@ -22,10 +22,6 @@ namespace chim {
         constexpr std::uintptr_t CLEAR_RVA = 0x3CDB00;
         constexpr DWORD CLEAR_SIZE = 982;
         constexpr std::string_view CLEAR_SHA256 = "d800584ed021aa75b45648461ea2460b7612b112c31fa7def5ca6a730ea2b7c7";
-        constexpr RE::FormID MODE_ID = 0x800;
-        constexpr RE::FormID FOLLOW_ID = 0x801;
-        constexpr RE::FormID WAIT_ID = 0x802;
-        constexpr RE::FormID QUEST_ID = 0x803;
         constexpr RE::FormID XMARKER_ID = 0x3B;
         constexpr std::uint32_t ACTOR_ALIAS = 0;
         constexpr std::uint32_t MARKER_ALIAS = 1;
@@ -155,6 +151,15 @@ namespace chim {
             return argActor.Is3DLoaded() && process && process->middleHigh;
         }
 
+        // The loaded plugin named argName, as a full or a light plugin, or nullptr when it is not in
+        // the load order. Both lists are read so an ESL-flagged copy of either plugin is still found.
+        const RE::TESFile* loadedFile(RE::TESDataHandler& argData, std::string_view argName) {
+            if (const auto* file = argData.LookupLoadedModByName(argName)) {
+                return file;
+            }
+            return argData.LookupLoadedLightModByName(argName);
+        }
+
         // True when argForm comes from argFile alone, so no other plugin overrides CHIM's record.
         bool onlyFrom(const RE::TESForm& argForm, const RE::TESFile* argFile) {
             const auto* files = argForm.sourceFiles.array;
@@ -207,26 +212,42 @@ namespace chim {
     }
 
     bool OrderQuest::qualify() {
-        // The mode global comes first: it is CHIM's own and disableMode() may use it on any runtime.
+        // One record set is selected before anything is read: the legacy plugin whenever it is loaded,
+        // because existing saves name its records, otherwise CHIM.esp. If the selected set fails a
+        // check, orders stay unavailable; the other set is never tried and never written.
         auto* data = RE::TESDataHandler::GetSingleton();
-        const auto* file = data ? data->LookupLoadedModByName(PLUGIN_NAME) : nullptr;
+        const auto* legacyFile = data ? loadedFile(*data, LEGACY_RECORDS.pluginName) : nullptr;
+        const auto& records = legacyFile ? LEGACY_RECORDS : CONSOLIDATED_RECORDS;
+        const auto* recordSetName = legacyFile ? "legacy" : "consolidated";
+        const RE::TESFile* file = legacyFile;
+        if (!file && data) {
+            file = loadedFile(*data, records.pluginName);
+        }
         if (!file) {
-            spdlog::info("companion_orders_unavailable reason=plugin_not_loaded plugin={}", PLUGIN_NAME);
+            spdlog::info("companion_orders_unavailable reason=plugin_not_loaded plugin={} record_set={}", records.pluginName, recordSetName);
             return false;
         }
-        auto* foundMode = data->LookupForm<RE::TESGlobal>(MODE_ID, PLUGIN_NAME);
-        if (!foundMode || !onlyFrom(*foundMode, file)) {
-            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={}", PLUGIN_NAME);
+
+        // The mode global comes first: it is CHIM's own and disableMode() may use it on any runtime.
+        auto* foundMode = data->LookupForm<RE::TESGlobal>(records.modeId, records.pluginName);
+        if (!foundMode) {
+            // No global at that ID: a CHIM.esp built without the order records (no Skyrim.esm at
+            // build time) ends here, as does any plugin whose record there is not a global.
+            spdlog::warn("companion_orders_unavailable reason=records_missing plugin={} record_set={}", records.pluginName, recordSetName);
+            return false;
+        }
+        if (!onlyFrom(*foundMode, file)) {
+            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={}", records.pluginName, recordSetName);
             return false;
         }
         mode = foundMode;
-        auto* foundQuest = data->LookupForm<RE::TESQuest>(QUEST_ID, PLUGIN_NAME);
-        auto* foundFollow = data->LookupForm<RE::TESPackage>(FOLLOW_ID, PLUGIN_NAME);
-        auto* foundWait = data->LookupForm<RE::TESPackage>(WAIT_ID, PLUGIN_NAME);
+        auto* foundQuest = data->LookupForm<RE::TESQuest>(records.questId, records.pluginName);
+        auto* foundFollow = data->LookupForm<RE::TESPackage>(records.followId, records.pluginName);
+        auto* foundWait = data->LookupForm<RE::TESPackage>(records.waitId, records.pluginName);
         if (!foundQuest || !onlyFrom(*foundQuest, file) ||
             !packageMatches(foundFollow, file, foundQuest, foundMode, Mode::FOLLOW, FOLLOW_TEMPLATE_ID, FOLLOW_INPUTS) ||
             !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS)) {
-            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={}", PLUGIN_NAME);
+            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={}", records.pluginName, recordSetName);
             return false;
         }
         auto* foundActorAlias = foundQuest->aliases.size() == 2 ? ownAlias(*foundQuest, ACTOR_ALIAS, ACTOR_ALIAS_FLAGS) : nullptr;
@@ -255,7 +276,7 @@ namespace chim {
         }
         clear = reinterpret_cast<Clear>(image + CLEAR_RVA);
         fill = reinterpret_cast<Fill>(image + FILL_RVA);
-        spdlog::info("companion_orders_qualified plugin={} runtime=1.6.1170", PLUGIN_NAME);
+        spdlog::info("companion_orders_qualified plugin={} record_set={} runtime=1.6.1170", records.pluginName, recordSetName);
         return true;
     }
 

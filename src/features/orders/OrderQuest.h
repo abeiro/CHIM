@@ -1,8 +1,11 @@
-// The quest records of CHIM_CompanionOrders.esp and the only code that changes them: it fills and
-// clears the quest's two aliases, sets the order mode global and creates and deletes the Wait
-// marker. Every method except qualify() and disableMode() runs on the canonical player update, from
-// CompanionOrders. Nothing here touches another quest, alias, package, faction or an actor's base
-// record. It keeps a ledger of what it wrote in the current world, and clears or deletes only that.
+// The companion order records and the only code that changes them: it fills and clears the
+// quest's two aliases, sets the order mode global and creates and deletes the Wait marker. The
+// records come from exactly one set: CHIM_CompanionOrders.esp while that earlier plugin is loaded
+// (saves made with it keep working), otherwise the order records inside CHIM.esp. Every method
+// except qualify() and disableMode() runs on the canonical player update, from CompanionOrders.
+// Nothing here touches another quest, alias, package, faction or an actor's base record, or the
+// record set that was not selected. It keeps a ledger of what it wrote in the current world, and
+// clears or deletes only that.
 
 #pragma once
 
@@ -12,7 +15,20 @@ namespace chim {
     // Owns CHIM_OrderQuest and its two aliases: "OrderedActor" (alias 0) and "WaitPoint" (alias 1).
     class OrderQuest {
     public:
-        static constexpr auto PLUGIN_NAME = "CHIM_CompanionOrders.esp";
+        // One complete set of order records: the plugin that holds them and their local FormIDs.
+        struct RecordSet {
+            const char* pluginName;
+            RE::FormID modeId;
+            RE::FormID followId;
+            RE::FormID waitId;
+            RE::FormID questId;
+        };
+
+        // The earlier separate plugin. Used whenever it is loaded, so existing saves keep their records.
+        static constexpr RecordSet LEGACY_RECORDS{"CHIM_CompanionOrders.esp", 0x800, 0x801, 0x802, 0x803};
+
+        // The order records built into CHIM.esp, next to its MCM quest (0x800) and voice type (0x801).
+        static constexpr RecordSet CONSOLIDATED_RECORDS{"CHIM.esp", 0x802, 0x803, 0x804, 0x805};
 
         // The value of CHIM_OrderMode, which selects the alias package that may run.
         enum class Mode : std::uint8_t { NONE = 0, FOLLOW = 1, WAIT = 2 };
@@ -21,8 +37,10 @@ namespace chim {
         // marker to be loaded, or the owned state is no longer what CHIM wrote and is left alone.
         enum class Release : std::uint8_t { DONE, PENDING, FAILED };
 
-        // kDataLoaded, once: checks the exact executable, the two native alias helpers and the exact
-        // shape of the plugin records. Orders stay unavailable when any check fails.
+        // kDataLoaded, once: selects the record set (the legacy plugin when it is loaded, otherwise
+        // CHIM.esp), then checks the exact executable, the two native alias helpers and the exact
+        // shape of the selected records. Orders stay unavailable when any check fails; a selected
+        // set that fails is never replaced by the other one.
         bool qualify();
 
         // True once qualify() passed.

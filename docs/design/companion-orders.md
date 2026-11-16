@@ -6,49 +6,112 @@ in its own words; the order is applied by the game, never by the server.
 
 Code: `src/features/orders/CompanionOrders` (offer, binding, lifecycle) and
 `src/features/orders/OrderQuest` (the only code that changes the order quest).
-Records: `CHIM_CompanionOrders.esp`, generated at build time by
-`plugin/build_companion_orders.py`. Server side: chevo `managers/ActionsManager/README.md`.
+Records: inside `CHIM.esp`, generated at build time by `plugin/build_companion_orders.py`
+(earlier builds shipped them as the separate `CHIM_CompanionOrders.esp`, which existing installs
+keep; see [Record sets and upgrades](#record-sets-and-upgrades)). Server side: chevo
+`managers/ActionsManager/README.md`.
 
 ## Records
 
-`CHIM_CompanionOrders.esp` holds four new records and overrides nothing:
+Four new records, overriding nothing. The same records exist in two record sets with different
+local IDs:
 
-| Record | Local ID | Purpose |
-| --- | --- | --- |
-| `CHIM_OrderMode` (GLOB) | 0x800 | 0 no order, 1 follow, 2 wait |
-| `CHIM_OrderFollow` (PACK) | 0x801 | Follow the player while the mode is 1 |
-| `CHIM_OrderWait` (PACK) | 0x802 | Stay within 64 units of alias 1 while the mode is 2 |
-| `CHIM_OrderQuest` (QUST) | 0x803 | Alias 0 `OrderedActor` carries both packages; alias 1 `WaitPoint` holds the marker, with no package |
+| Record | CHIM.esp | CHIM_CompanionOrders.esp (legacy) | Purpose |
+| --- | --- | --- | --- |
+| `CHIM_OrderMode` (GLOB) | 0x802 | 0x800 | 0 no order, 1 follow, 2 wait |
+| `CHIM_OrderFollow` (PACK) | 0x803 | 0x801 | Follow the player while the mode is 1 |
+| `CHIM_OrderWait` (PACK) | 0x804 | 0x802 | Stay within 64 units of alias 1 while the mode is 2 |
+| `CHIM_OrderQuest` (QUST) | 0x805 | 0x803 | Alias 0 `OrderedActor` carries both packages; alias 1 `WaitPoint` holds the marker, with no package |
+
+`CHIM.esp` keeps its own records unchanged: `CHIM_MCMQuest` (QUST 0x800) and
+`CHIM_SilentVoiceType` (VTYP 0x801). It stays a light (ESL-flagged) plugin with Skyrim.esm as
+its only master; the order records take the next free light IDs, 0x802 to 0x805, and the header's
+next object ID becomes 0x806. Anyone editing the base `plugin/CHIM.esp` in a plugin editor must
+not use 0x802 to 0x805: the build refuses a base that already uses them or whose next
+object ID is above 0x802, and the IDs cannot move later without breaking saves.
 
 Both packages also need the actor out of combat and out of a scene. Their procedure trees are
 copied from two Skyrim.esm packages (`HowlSummonedWolfFollowPlayer`,
 `DefaultHoldPositionCurrentLoc64`), so the build reads the user's own Skyrim.esm and the
 generated plugin is not committed. Each template must match a known SHA-256 of its record
 data; any other Skyrim.esm stops the build. Before writing, the script parses the finished
-plugin again and refuses it unless it holds exactly the four records and every
+plugin again and refuses it unless it holds exactly the expected records and every
 safety-bearing field is as expected: neutral general and interrupt flags, the "any time"
 schedule, the owner quest, exactly the three conditions, the template and input count
 (PKCU), the player as Follow target with distances 96 and 192, alias 1 with radius 64 as the
 Wait location, no idle or topic, no script, and the alias flags and packages of both aliases.
 
-`cmake --build <dir> --target deploy` (or the `companion_orders_plugin` target) writes the
-plugin to `<build>/plugin` and copies it next to `CHIM.esp`, which stays unchanged. The same
-Skyrim.esm always gives the same bytes; the script prints the SHA-256. Without Python 3 or
-Skyrim.esm the plugin is not generated and orders stay unavailable. The player must enable
-`CHIM_CompanionOrders.esp` in the load order.
+For `CHIM.esp` (`--base`) it also refuses the result unless:
+
+- the base is a light plugin whose header count matches its records and groups, has no GLOB or
+  PACK group yet, and uses none of 0x802 to 0x805 (next object ID at most 0x802);
+- every base record is present byte for byte, in its original group and order, and every base
+  group keeps its header apart from its size;
+- the header differs from the base only in the HEDR record count (+6: four records and the new
+  GLOB and PACK groups) and next object ID (0x806);
+- the added records are exactly the bytes the script generates for the CHIM.esp IDs. The order
+  quest goes into the existing QUST group; groups are GLOB, QUST, PACK, VTYP, the game's order.
+
+The base file is only read; the script refuses to write over it. `--legacy` writes
+`CHIM_CompanionOrders.esp` exactly as before (same bytes for the same Skyrim.esm), so it can be
+checked against an earlier build; the build and deploy no longer use it.
+
+`cmake --build <dir> --target deploy` (or the `companion_orders_plugin` target) writes
+`<build>/plugin/CHIM.esp` from the base the deploy step would otherwise ship (`Data/`, which is
+copied last and so wins, then the repository root, then `plugin/`) and packages it as `CHIM.esp`. The same inputs always give the same
+bytes; the script prints the SHA-256. When this configure can generate it, a missing generated
+file, or one without `CHIM_OrderQuest`, stops the deploy; the base `CHIM.esp` is never shipped in
+its place. These checks run before the deploy clears, creates or copies anything, so a stopped
+deploy leaves the destination (including the build-tree deploy folder) unchanged.
+
+Fallback without Python 3, Skyrim.esm or a base `CHIM.esp`: configure and deploy print a CMake
+warning and the deploy ships the base `CHIM.esp` (MCM quest and voice type only). Orders are then
+unavailable (`companion_orders_unavailable reason=records_missing`) unless the legacy plugin is
+installed. The fallback is only for folders that do not already have the order records: when the
+destination `CHIM.esp` contains `CHIM_OrderQuest` and the base would not, the deploy stops before
+changing anything, because the base copy would remove 0x802 to 0x805 from saves that use them. No
+file there is replaced or removed, including `CHIM_CompanionOrders.esp`. Configure with Python 3
+and Skyrim.esm so `CHIM.esp` is generated, or deploy to another folder.
 
 No record touches DialogueFollower, a faction, an actor base, another quest's alias or
 package, or any per-NPC data.
 
+### Record sets and upgrades
+
+`OrderQuest::qualify()` selects exactly one record set before reading any record:
+
+- `CHIM_CompanionOrders.esp` loaded (as a full or light plugin): the legacy set, 0x800 to 0x803
+  in that plugin. The order records inside `CHIM.esp` stay dormant: never started, read or
+  written; their mode global stays 0, so their packages cannot run.
+- Otherwise: the set in `CHIM.esp`, 0x802 to 0x805.
+
+A selected set that is missing or fails any check leaves orders unavailable for the session. It
+never falls through to the other set, so a broken legacy install is not silently replaced by
+records with different ownership. The log line names the set: `record_set=legacy` or
+`record_set=consolidated`. Every later check (onlyFrom, package shape, aliases, executable and
+helper fingerprints, the alias entries after each fill, the save/load scrub and release) is the
+same for both sets and reads only the selected records.
+
+Upgrading an existing install:
+
+1. Keep `CHIM_CompanionOrders.esp` installed and enabled. Saves made with it name its records,
+   including any quest alias fill, mode value and Wait marker; CHIM never remaps those saves.
+2. Install the new `CHIM.esp` over the old one. Its own records keep their IDs, so saves that
+   use the MCM quest or the silent voice type are unaffected. Deploying into an existing mod
+   folder replaces `CHIM.esp` by content and never removes `CHIM_CompanionOrders.esp`.
+3. While both are loaded, chim.dll uses only the legacy set.
+
+New installs get `CHIM.esp` only and use the set in it. Do not add the legacy plugin to an
+install that never had it, and do not remove it from one that has it.
+
 ### Trust boundary
 
-The generated `CHIM_CompanionOrders.esp` is required unchanged; only the build checks it
-completely. The split is:
+The generated plugin is required unchanged; only the build checks it completely. The split is:
 
 - Build: the two Skyrim.esm templates must match their known SHA-256, and the finished
-  plugin is parsed again and refused unless it has exactly the four records and the schema
-  listed above, including the Follow target and distances, the Wait location and radius and
-  both aliases' authored packages.
+  plugin is parsed again and refused unless it has exactly the four order records (plus the
+  preserved base records, for `CHIM.esp`) and the schema listed above, including the Follow
+  target and distances, the Wait location and radius and both aliases' authored packages.
 - Runtime (`OrderQuest::qualify()`): refuses any other plugin's override of the four records
   and checks only the fields the pinned SDK describes (listed below). It does not read the
   package data inputs (Follow target, distances, Wait location, radius) or the aliases'
@@ -64,8 +127,8 @@ refuse orders; edits to the fields only the build checks are not detected in gam
 
 At `kDataLoaded`, once, `OrderQuest::qualify()` requires:
 
-- the plugin, and each of its four records coming from that plugin alone (another plugin's
-  override of any of them refuses orders);
+- the plugin of the selected record set, and each of its four order records coming from that
+  plugin alone (another plugin's override of any of them refuses orders);
 - both packages in the exact generated shape the runtime exposes: owner quest, package type,
   zero general and interrupt flags, "any time" schedule, Skyrim.esm template and input count,
   and exactly the conditions "mode is 1 (or 2)", "not in combat", "not in a scene", in that
@@ -211,7 +274,10 @@ Known gaps:
 - If the saved actor or marker never loads again, or no longer exists, the scrub waits and
   orders stay unavailable for that save.
 - Removing the plugin from a save that has an order leaves the engine's own handling of the
-  missing records.
+  missing records. This includes removing `CHIM_CompanionOrders.esp` after the upgrade.
+- The record set not selected is never touched. A save made with CHIM.esp's set active and then
+  loaded with the legacy plugin added keeps any saved order of CHIM.esp's set as the engine
+  stored it; chim.dll neither turns its mode off nor scrubs its aliases.
 
 ## Not proven
 
@@ -232,6 +298,9 @@ in game:
   load on another runtime;
 - the generated plugin loading in game, other load orders, and other mods or follower
   frameworks using these NPCs;
+- the consolidated `CHIM.esp` loading in game (light-plugin IDs 0x802 to 0x805), the record-set
+  selection with the legacy plugin present, absent or both loaded, and any existing save after
+  the upgrade. Native and in-game checks were not run for this change;
 - the model choosing the right action.
 
 The logged `companion_order_applied` and `companion_orders_cleanup outcome=done` describe the
