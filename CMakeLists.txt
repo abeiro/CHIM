@@ -105,6 +105,7 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
+		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
     src/skyrim/ActorSkills.cpp src/skyrim/ActorSkills.h
     src/skyrim/QuestJournal.cpp src/skyrim/QuestJournal.h
@@ -121,6 +122,7 @@ add_commonlibsse_plugin(
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
+		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
 		src/features/trading/ConfirmedTrading.cpp src/features/trading/ConfirmedTrading.h
 		src/features/trading/TradeTransfer.cpp src/features/trading/TradeTransfer.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
