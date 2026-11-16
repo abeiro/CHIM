@@ -118,6 +118,35 @@ namespace chim {
             return false;
         }
 
+        // The cells a search visits: the player's interior cell, or the attached exterior cells that the
+        // square of side 2 * argRadius around the player touches. TES::ForEachReferenceInRange is not
+        // used: it also reads TES::worldSpace, which held a bad pointer in an interior on 1.6.1170 and
+        // crashed in GetSkyCell. TES::GetCell is the engine's own lookup of the loaded cell at a point.
+        std::vector<RE::TESObjectCELL*> cellsInRange(RE::TES& argTes, RE::PlayerCharacter& argPlayer, float argRadius) {
+            std::vector<RE::TESObjectCELL*> cells;
+            auto* parent = argPlayer.GetParentCell();
+            if (!parent) {
+                return cells;
+            }
+            if (parent->IsInteriorCell()) {
+                cells.push_back(parent);
+                return cells;
+            }
+            const auto origin = argPlayer.GetPosition();
+            for (const float dx : {-argRadius, 0.0f, argRadius}) {
+                for (const float dy : {-argRadius, 0.0f, argRadius}) {
+                    auto* cell = argTes.GetCell(RE::NiPoint3{origin.x + dx, origin.y + dy, origin.z});
+                    if (cell && cell->IsAttached() && !cell->IsInteriorCell() && std::find(cells.begin(), cells.end(), cell) == cells.end()) {
+                        cells.push_back(cell);
+                    }
+                }
+            }
+            if (std::find(cells.begin(), cells.end(), parent) == cells.end()) {
+                cells.push_back(parent);
+            }
+            return cells;
+        }
+
         // True when argReference is in any quest alias; such furniture belongs to a quest's scene.
         bool inAnyAlias(RE::TESObjectREFR& argReference) {
             auto* extra = argReference.extraList.GetByType<RE::ExtraAliasInstanceArray>();
@@ -140,18 +169,24 @@ namespace chim {
         const auto deadline = std::chrono::steady_clock::now() + MAX_SEARCH_TIME;
         std::vector<RE::NiPointer<RE::TESObjectREFR>> furniture;
         furniture.reserve(MAX_FURNITURE);
-        tes->ForEachReferenceInRange(&argPlayer, argOptions.radius, [&](RE::TESObjectREFR* argReference) {
-            ++scan.visited;
-            const auto* base = argReference ? argReference->GetBaseObject() : nullptr;
-            if (base && base->Is(RE::FormType::Furniture) && !argReference->IsDisabled() && !argReference->IsDeleted()) {
-                furniture.emplace_back(argReference);
+        const auto origin = argPlayer.GetPosition();
+        for (auto* cell : cellsInRange(*tes, argPlayer, argOptions.radius)) {
+            if (scan.partial) {
+                break;
             }
-            if (scan.visited >= MAX_VISITED || furniture.size() >= MAX_FURNITURE || std::chrono::steady_clock::now() >= deadline) {
-                scan.partial = true;
-                return RE::BSContainer::ForEachResult::kStop;
-            }
-            return RE::BSContainer::ForEachResult::kContinue;
-        });
+            cell->ForEachReferenceInRange(origin, argOptions.radius, [&](RE::TESObjectREFR* argReference) {
+                ++scan.visited;
+                const auto* base = argReference ? argReference->GetBaseObject() : nullptr;
+                if (base && base->Is(RE::FormType::Furniture) && !argReference->IsDisabled() && !argReference->IsDeleted()) {
+                    furniture.emplace_back(argReference);
+                }
+                if (scan.visited >= MAX_VISITED || furniture.size() >= MAX_FURNITURE || std::chrono::steady_clock::now() >= deadline) {
+                    scan.partial = true;
+                    return RE::BSContainer::ForEachResult::kStop;
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
         scan.furniture = furniture.size();
 
         const auto taken = occupants(argNpc);
