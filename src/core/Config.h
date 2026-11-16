@@ -94,6 +94,21 @@ namespace chim {
             std::string microphoneDeviceId;
         } voice;
 
+        // [Seat]: the Sit companion order. Distances are game units (about 70 per metre).
+        struct Seat {
+            float searchRadius = 1500.0f;        // SearchRadius: seats farther than this from the player are not considered
+            float maxHeightDifference = 256.0f;  // MaxHeightDifference: seats this much above or below the player are skipped (other floors)
+            float durationSeconds = 300.0f;      // DurationSeconds: real seconds the NPC stays seated before it stands up
+            float leaveDistance = 3000.0f;       // LeaveDistance: the NPC stands up when the player goes farther than this
+            float maxAttempts = 3.0f;            // MaxAttempts: seats tried before sitting on the ground
+            float noProgressSeconds = 5.0f;      // NoProgressSeconds: a walk that gets no closer for this long tries another seat
+            float maxWalkSeconds = 30.0f;        // MaxWalkSeconds: longest walk to one seat
+            bool  groundFallback = true;         // GroundFallback: sit on the ground when no seat works; 0 waits instead
+            bool  respectOwnership = false;      // RespectOwnership: skip furniture the NPC does not own
+            // ExcludeKeywords: editor IDs of keywords whose furniture is never used as a seat, comma-separated.
+            std::vector<std::string> excludeKeywords;
+        } seat;
+
         // [LipSync]: mouth animation while a line plays.
         struct LipSync {
             float resolutionMicroseconds = 16000.0f;  // Resolution: time between mouth updates, about one frame at 60 fps (old _lip_res was 500)

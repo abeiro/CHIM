@@ -446,6 +446,7 @@ namespace chim {
         // Follow, Wait and Release are offered only while this NPC may take one now.
         if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId)) {
             body[CompanionOrders::CAPABILITY] = 1;
+            body[CompanionOrders::SEAT_CAPABILITY] = 1;
         }
         // A sale is offered only while this NPC may trade now; any other line withdraws a pending one.
         if (directPlayerLine && ConfirmedTrading::get().offer(*argListener, argSession, chainId)) {

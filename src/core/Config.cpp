@@ -106,6 +106,26 @@ namespace chim {
                 number(key, value, 1.0f, MAX_VOICE_SECONDS, config.voice.maxSeconds);
             } else if (section == "voice" && key == "microphonedeviceid") {
                 config.voice.microphoneDeviceId = value;
+            } else if (section == "seat" && key == "searchradius") {
+                number(key, value, 100.0f, 8192.0f, config.seat.searchRadius);
+            } else if (section == "seat" && key == "maxheightdifference") {
+                number(key, value, 0.0f, 4096.0f, config.seat.maxHeightDifference);
+            } else if (section == "seat" && key == "durationseconds") {
+                number(key, value, 10.0f, 3600.0f, config.seat.durationSeconds);
+            } else if (section == "seat" && key == "leavedistance") {
+                number(key, value, 500.0f, 100000.0f, config.seat.leaveDistance);
+            } else if (section == "seat" && key == "maxattempts") {
+                number(key, value, 1.0f, 10.0f, config.seat.maxAttempts);
+            } else if (section == "seat" && key == "noprogressseconds") {
+                number(key, value, 1.0f, 60.0f, config.seat.noProgressSeconds);
+            } else if (section == "seat" && key == "maxwalkseconds") {
+                number(key, value, 5.0f, 300.0f, config.seat.maxWalkSeconds);
+            } else if (section == "seat" && key == "groundfallback") {
+                config.seat.groundFallback = flag(value);
+            } else if (section == "seat" && key == "respectownership") {
+                config.seat.respectOwnership = flag(value);
+            } else if (section == "seat" && key == "excludekeywords") {
+                config.seat.excludeKeywords = list(value);
             } else if (section == "lipsync" && key == "resolution") {
                 number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
             } else if (section == "lipsync" && key == "intensity") {
