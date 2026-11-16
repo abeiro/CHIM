@@ -50,6 +50,9 @@ namespace chim {
         // With argOwned, the actor must instead be the ledger's actor holding exactly CHIM's alias.
         bool isEligible(RE::Actor& argActor, bool argOwned) const;
 
+        // Why isEligible() refuses argActor, as a short log word, or nullptr when it is eligible.
+        const char* ineligibility(RE::Actor& argActor, bool argOwned) const;
+
         // True while argActor is the ledger's actor and still holds CHIM's exact alias entry, other
         // quests' entries allowed.
         bool holdsOrder(RE::Actor& argActor) const;

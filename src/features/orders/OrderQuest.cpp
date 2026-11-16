@@ -287,17 +287,44 @@ namespace chim {
     }
 
     bool OrderQuest::isEligible(RE::Actor& argActor, bool argOwned) const {
+        // Eligible when nothing refuses it.
+        return ineligibility(argActor, argOwned) == nullptr;
+    }
+
+    const char* OrderQuest::ineligibility(RE::Actor& argActor, bool argOwned) const {
         // Anything another system may control, or that CHIM cannot read, refuses the order.
-        if (!isQualified() || argActor.IsPlayerRef() || argActor.IsDeleted() || argActor.IsDisabled() || argActor.IsDead() ||
-            argActor.IsPlayerTeammate() || argActor.IsCommandedActor() || argActor.IsInCombat() || argActor.GetCurrentScene() ||
-            !hasReadableProcess(argActor)) {
-            return false;
+        if (!isQualified()) {
+            return "not_qualified";
         }
-        if (argOwned) {
-            return holdsOrder(argActor) && entries(argActor).foreign == 0;
+        if (argActor.IsPlayerRef() || argActor.IsDeleted() || argActor.IsDisabled() || argActor.IsDead()) {
+            return "actor_unavailable";
+        }
+        if (argActor.IsPlayerTeammate()) {
+            return "player_teammate";
+        }
+        if (argActor.IsCommandedActor()) {
+            return "commanded";
+        }
+        if (argActor.IsInCombat()) {
+            return "in_combat";
+        }
+        if (argActor.GetCurrentScene()) {
+            return "in_scene";
+        }
+        if (!hasReadableProcess(argActor)) {
+            return "no_ai_process";
         }
         const auto found = entries(argActor);
-        return !found.own && found.foreign == 0 && !runsOwnPackage(argActor);
+        if (argOwned) {
+            return !holdsOrder(argActor) ? "order_alias_changed" : (found.foreign != 0 ? "in_other_quest_alias" : nullptr);
+        }
+        if (found.own) {
+            return "order_alias_left";
+        }
+        if (found.foreign != 0) {
+            return "in_other_quest_alias";
+        }
+        return runsOwnPackage(argActor) ? "runs_order_package" : nullptr;
     }
 
     bool OrderQuest::holdsOrder(RE::Actor& argActor) const {

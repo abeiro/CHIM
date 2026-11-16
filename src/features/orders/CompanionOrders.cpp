@@ -93,22 +93,43 @@ namespace chim {
             commandQueued = false;
             ticket = ++fence;
         }
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!available.load() || !ActorCondition::onMainThread() || !player || !LoadEpoch::matches(argSession) || loading.load() ||
-            replaced.load() || retained.load() || cleanup || blocked || transition || !orderQuest.ensureRunning() ||
-            player->GetPosition().GetDistance(argListener.GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+        // Each refusal is logged with its reason, so a line without orders can be explained.
+        const auto refuse = [&argListener](const char* argReason) {
+            spdlog::info("companion_orders_not_offered npc={:08X} reason={}", argListener.GetFormID(), argReason);
             return false;
+        };
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!available.load()) {
+            return refuse("unavailable");
+        }
+        if (!ActorCondition::onMainThread() || !player || !LoadEpoch::matches(argSession) || loading.load() || replaced.load() || retained.load()) {
+            return refuse("world_changing");
+        }
+        if (cleanup || blocked || transition) {
+            return refuse(blocked ? "blocked_until_load" : "cleanup_pending");
+        }
+        if (!orderQuest.ensureRunning()) {
+            return refuse("quest_not_running");
+        }
+        if (player->GetPosition().GetDistance(argListener.GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+            return refuse("too_far");
         }
         // The order quest serves one NPC: another NPC is offered nothing while one holds an order.
         const RE::ObjectRefHandle handle(static_cast<RE::TESObjectREFR*>(&argListener));
         const bool owner = active && active->actor == handle && active->formId == argListener.GetFormID();
-        if ((active && !owner) || (!active && !orderQuest.isClean()) || !orderQuest.isEligible(argListener, owner)) {
-            return false;
+        if (active && !owner) {
+            return refuse("another_npc_holds_order");
+        }
+        if (!active && !orderQuest.isClean()) {
+            return refuse("quest_not_clean");
+        }
+        if (const auto* reason = orderQuest.ineligibility(argListener, owner)) {
+            return refuse(reason);
         }
         const auto rid = ReferenceResolver::toRid(argListener.GetFormID());
         const auto agent = AgentRegistry::get().find(rid);
         if (!agent || agent->state != Agent::State::MANAGED || agent->sessionId != argSession.sessionId || agent->characterId <= 0) {
-            return false;
+            return refuse("not_managed");
         }
         std::lock_guard lock(mutex);
         if (fence.load() != ticket || !LoadEpoch::matches(argSession)) {
