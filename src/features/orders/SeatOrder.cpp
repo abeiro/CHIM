@@ -1,0 +1,140 @@
+// Supervision of the Sit companion order. See SeatOrder.h.
+
+#include "features/orders/SeatOrder.h"
+
+#include "core/Config.h"
+#include "skyrim/SeatFinder.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace chim {
+    namespace {
+        // Seconds from the [Seat] settings as a steady clock duration.
+        std::chrono::steady_clock::duration seconds(float argSeconds) {
+            return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<float>(argSeconds));
+        }
+
+        // True when argNpc and argPlayer can no longer be together: too far apart, or in different
+        // cells while either is indoors.
+        bool playerLeft(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer) {
+            const auto* npcCell = argNpc.GetParentCell();
+            const auto* playerCell = argPlayer.GetParentCell();
+            if (!npcCell || !playerCell) {
+                return true;
+            }
+            if (npcCell != playerCell && (npcCell->IsInteriorCell() || playerCell->IsInteriorCell())) {
+                return true;
+            }
+            return argNpc.GetPosition().GetDistance(argPlayer.GetPosition()) > Config::get().seat.leaveDistance;
+        }
+    }
+
+    void SeatOrder::begin(bool argResumeFollow) {
+        // The order's own time starts now and covers every seat and fallback it goes through.
+        resumeFollow = argResumeFollow;
+        current = Kind::FURNITURE;
+        point = {};
+        pointId = 0;
+        seated = false;
+        triedGround = false;
+        furnitureAttempts = 0;
+        tried.clear();
+        orderStart = Clock::now();
+    }
+
+    void SeatOrder::target(Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, RE::Actor& argNpc) {
+        // Progress is measured from the NPC's distance to the new point.
+        current = argKind;
+        point = argPoint;
+        pointId = argFormId;
+        seated = false;
+        arrivedAt.reset();
+        attemptStart = lastProgress = Clock::now();
+        const auto reference = argPoint.get();
+        bestDistance = reference ? argNpc.GetPosition().GetDistance(reference->GetPosition()) : 0.0f;
+        if (argKind == Kind::FURNITURE) {
+            ++furnitureAttempts;
+            tried.push_back(argFormId);
+        } else if (argKind == Kind::GROUND) {
+            triedGround = true;
+        }
+    }
+
+    SeatOrder::Step SeatOrder::check(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer, const char*& argReason) {
+        // The end of the order comes first: its time is up, or the player went away.
+        const auto& settings = Config::get().seat;
+        const auto now = Clock::now();
+        if (now - orderStart >= seconds(settings.durationSeconds)) {
+            argReason = "duration";
+            return Step::FINISH;
+        }
+        if (playerLeft(argNpc, argPlayer)) {
+            argReason = "player_left";
+            return Step::FINISH;
+        }
+        // Waiting in place, or already seated once: nothing more to watch. A seated NPC may stand up
+        // for a moment to talk; its package seats it again.
+        if (current == Kind::WAIT || seated) {
+            return Step::KEEP;
+        }
+        const auto reference = point.get();
+        if (!reference || reference->GetFormID() != pointId || reference->IsDisabled() || reference->IsDeleted() || !reference->Is3DLoaded()) {
+            argReason = "seat_gone";
+            return Step::RETRY;
+        }
+        if (SeatFinder::isSeatedOn(argNpc, *reference)) {
+            seated = true;
+            spdlog::info("seat_seated npc={:08X} seat={:08X} kind={} seconds={}", argNpc.GetFormID(), pointId,
+                current == Kind::GROUND ? "ground" : "furniture", std::chrono::duration_cast<std::chrono::seconds>(now - attemptStart).count());
+            return Step::KEEP;
+        }
+        if (current == Kind::FURNITURE && SeatFinder::freeMarkers(*reference, argNpc) == 0) {
+            argReason = "seat_taken";
+            return Step::RETRY;
+        }
+        const auto distance = argNpc.GetPosition().GetDistance(reference->GetPosition());
+        if (distance < bestDistance - PROGRESS_STEP) {
+            bestDistance = distance;
+            lastProgress = now;
+        }
+        if (distance <= ARRIVED_DISTANCE) {
+            if (!arrivedAt) {
+                arrivedAt = now;
+            }
+            if (now - *arrivedAt >= SIT_DOWN_TIME) {
+                argReason = "not_seated";
+                return Step::RETRY;
+            }
+            return Step::KEEP;
+        }
+        arrivedAt.reset();
+        if (now - lastProgress >= seconds(settings.noProgressSeconds)) {
+            argReason = "no_progress";
+            return Step::RETRY;
+        }
+        if (now - attemptStart >= seconds(settings.maxWalkSeconds)) {
+            argReason = "walk_timeout";
+            return Step::RETRY;
+        }
+        return Step::KEEP;
+    }
+
+    void SeatOrder::markFailed(const char* argReason) {
+        // A seat someone else took may be free again later; one the NPC could not reach is skipped for a while.
+        if (current == Kind::FURNITURE && pointId != 0 && std::strcmp(argReason, "seat_taken") != 0) {
+            unreachable[pointId] = Clock::now() + UNREACHABLE_FOR;
+        }
+    }
+
+    std::vector<RE::FormID> SeatOrder::skipped() {
+        // Expired entries are dropped here, so the list stays small.
+        const auto now = Clock::now();
+        std::erase_if(unreachable, [now](const auto& argEntry) { return argEntry.second <= now; });
+        auto skip = tried;
+        for (const auto& [formId, until] : unreachable) {
+            skip.push_back(formId);
+        }
+        return skip;
+    }
+}

@@ -4,6 +4,7 @@
 
 #include "features/orders/OrderQuest.h"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -26,16 +27,20 @@ namespace chim {
         constexpr RE::FormID FOLLOW_ID = 0x801;
         constexpr RE::FormID WAIT_ID = 0x802;
         constexpr RE::FormID QUEST_ID = 0x803;
+        constexpr RE::FormID SIT_ID = 0x804;
         constexpr RE::FormID XMARKER_ID = 0x3B;
+        // Skyrim.esm SitCrossLeggedMarker: the ground seat placed when no furniture can be used.
+        constexpr RE::FormID GROUND_SEAT_ID = 0xC4EFD;
         constexpr std::uint32_t ACTOR_ALIAS = 0;
-        constexpr std::uint32_t MARKER_ALIAS = 1;
         constexpr std::uint32_t ACTOR_ALIAS_FLAGS = (1u << 1) | (1u << 18);
         constexpr std::uint32_t MARKER_ALIAS_FLAGS = 1u << 1;
         // The Skyrim.esm templates the generated packages name (PKCU), and their number of data inputs.
         constexpr RE::FormID FOLLOW_TEMPLATE_ID = 0x19B2C;
         constexpr RE::FormID WAIT_TEMPLATE_ID = 0x503D0;
+        constexpr RE::FormID SIT_TEMPLATE_ID = 0xA9277;
         constexpr std::uint16_t FOLLOW_INPUTS = 6;
         constexpr std::uint16_t WAIT_INPUTS = 1;
+        constexpr std::uint16_t SIT_INPUTS = 3;
 
         // SHA-256 through the Windows CryptoAPI; the handles are released when it goes out of scope.
         class Sha256 {
@@ -223,9 +228,11 @@ namespace chim {
         auto* foundQuest = data->LookupForm<RE::TESQuest>(QUEST_ID, PLUGIN_NAME);
         auto* foundFollow = data->LookupForm<RE::TESPackage>(FOLLOW_ID, PLUGIN_NAME);
         auto* foundWait = data->LookupForm<RE::TESPackage>(WAIT_ID, PLUGIN_NAME);
+        auto* foundSit = data->LookupForm<RE::TESPackage>(SIT_ID, PLUGIN_NAME);
         if (!foundQuest || !onlyFrom(*foundQuest, file) ||
             !packageMatches(foundFollow, file, foundQuest, foundMode, Mode::FOLLOW, FOLLOW_TEMPLATE_ID, FOLLOW_INPUTS) ||
-            !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS)) {
+            !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS) ||
+            !packageMatches(foundSit, file, foundQuest, foundMode, Mode::SIT, SIT_TEMPLATE_ID, SIT_INPUTS)) {
             spdlog::warn("companion_orders_unavailable reason=records_differ plugin={}", PLUGIN_NAME);
             return false;
         }
@@ -236,9 +243,15 @@ namespace chim {
             spdlog::warn("companion_orders_unavailable reason=aliases_differ");
             return false;
         }
+        // The ground seat is optional: without it a Sit order falls back to Wait directly.
+        groundSeatBase = RE::TESForm::LookupByID<RE::TESFurniture>(GROUND_SEAT_ID);
+        if (!groundSeatBase) {
+            spdlog::info("companion_orders_ground_seat_unavailable form={:08X}", GROUND_SEAT_ID);
+        }
         quest = foundQuest;
         followPackage = foundFollow;
         waitPackage = foundWait;
+        sitPackage = foundSit;
         actorAlias = foundActorAlias;
         markerAlias = foundMarkerAlias;
 
@@ -338,34 +351,98 @@ namespace chim {
 
     bool OrderQuest::wait(RE::Actor& argActor) {
         // The point is fixed where the actor stands now.
+        if (!holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
+            return false;
+        }
+        auto* marker = placePoint(argActor, markerBase, "wait_point");
+        return marker && fillPoint(argActor, *marker, Mode::WAIT, "wait_point");
+    }
+
+    bool OrderQuest::sit(RE::Actor& argActor, RE::TESObjectREFR& argSeat) {
+        // The seat is someone else's furniture: it is only put in alias 1, never created or deleted.
+        if (!holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker || argSeat.IsDisabled() || argSeat.IsDeleted()) {
+            return false;
+        }
+        return fillPoint(argActor, argSeat, Mode::SIT, "seat");
+    }
+
+    bool OrderQuest::sitOnGround(RE::Actor& argActor) {
+        // The ground seat is CHIM's own, like the Wait marker, and is deleted when the order ends.
+        if (!groundSeatBase || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
+            return false;
+        }
+        auto* seat = placePoint(argActor, groundSeatBase, "ground_seat");
+        return seat && fillPoint(argActor, *seat, Mode::SIT, "ground_seat");
+    }
+
+    RE::TESObjectREFR* OrderQuest::placePoint(RE::Actor& argActor, RE::TESBoundObject* argBase, const char* argWhat) {
+        // Placed in the actor's cell, where it stands and facing as it faces.
         auto* data = RE::TESDataHandler::GetSingleton();
         auto* cell = argActor.GetParentCell();
-        if (!data || !cell || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
-            return false;
+        if (!data || !cell || !argBase) {
+            return nullptr;
         }
         const auto anchor = argActor.GetPosition();
-        const auto handle = data->CreateReferenceAtLocation(markerBase, anchor, argActor.GetAngle(), cell, argActor.GetWorldspace(), nullptr, nullptr, {},
+        const auto handle = data->CreateReferenceAtLocation(argBase, anchor, argActor.GetAngle(), cell, argActor.GetWorldspace(), nullptr, nullptr, {},
             false, true);
-        const auto marker = handle.get();
-        if (!marker) {
-            spdlog::warn("companion_orders_wait_point_refused reason=marker_not_created");
+        const auto created = handle.get();
+        if (!created) {
+            spdlog::warn("companion_orders_point_refused point={} reason=not_created", argWhat);
+            return nullptr;
+        }
+        // From here the point is CHIM's: release() deletes it even when a check below fails.
+        createdMarker = {handle, created->GetFormID()};
+        if (created->GetBaseObject() != argBase || created->GetFormID() < 0xFF000000 || created->GetParentCell() != cell ||
+            created->GetPosition().GetDistance(anchor) > 1.0f) {
+            spdlog::warn("companion_orders_point_refused point={} reason=differs", argWhat);
+            return nullptr;
+        }
+        return created.get();
+    }
+
+    bool OrderQuest::fillPoint(RE::Actor& argActor, RE::TESObjectREFR& argPoint, Mode argMode, const char* argWhat) {
+        // The alias must then hold exactly this reference, and the reference only CHIM's alias entry.
+        fill(quest, MARKER_ALIAS, &argPoint);
+        if (binding(MARKER_ALIAS) != RE::ObjectRefHandle(&argPoint) || !holdsMarkerAlias(argPoint)) {
+            spdlog::warn("companion_orders_point_refused point={} reason=fill_unconfirmed", argWhat);
             return false;
         }
-        // From here the marker is CHIM's: release() deletes it even when a check below fails.
-        createdMarker = {handle, marker->GetFormID()};
-        if (marker->GetBaseObject() != markerBase || marker->GetFormID() < 0xFF000000 || marker->GetParentCell() != cell ||
-            marker->GetPosition().GetDistance(anchor) > 1.0f) {
-            spdlog::warn("companion_orders_wait_point_refused reason=marker_differs");
-            return false;
-        }
-        fill(quest, MARKER_ALIAS, marker.get());
-        if (binding(MARKER_ALIAS) != handle || !holdsMarkerAlias(*marker)) {
-            spdlog::warn("companion_orders_wait_point_refused reason=marker_fill_unconfirmed");
-            return false;
-        }
-        mode->value = static_cast<float>(Mode::WAIT);
+        mode->value = static_cast<float>(argMode);
         reevaluate(argActor);
         return true;
+    }
+
+    OrderQuest::Release OrderQuest::clearPoint() {
+        // Mode off first, so no package uses the point while it goes. CHIM's own alias is cleared for
+        // any reference; only the recorded point CHIM created is disabled and deleted.
+        if (!isQualified()) {
+            return Release::FAILED;
+        }
+        disableMode();
+        if (const auto point = binding(MARKER_ALIAS)) {
+            const auto marker = point.get();
+            if (!marker || !marker->GetParentCell() || !marker->GetParentCell()->IsAttached()) {
+                return Release::PENDING;
+            }
+            clear(quest, markerAlias);
+            if (binding(MARKER_ALIAS)) {
+                spdlog::warn("companion_orders_point_refused reason=clear_unconfirmed");
+                return Release::FAILED;
+            }
+            if (point != createdMarker.handle) {
+                spdlog::info("companion_orders_point_cleared deleted=false reason=not_created_here");
+            }
+        }
+        if (createdMarker) {
+            auto* marker = resolveOwned(createdMarker.handle, createdMarker.formId);
+            if (!marker || !marker->GetParentCell() || !marker->GetParentCell()->IsAttached()) {
+                return Release::PENDING;
+            }
+            marker->Disable();
+            marker->SetDelete(true);
+            createdMarker = {};
+        }
+        return Release::DONE;
     }
 
     OrderQuest::Release OrderQuest::release() {
@@ -417,29 +494,9 @@ namespace chim {
             }
             releasedActor = {};
         }
-        if (const auto point = binding(MARKER_ALIAS)) {
-            // CHIM's own alias is cleared for any marker; only the recorded one is deleted below.
-            const auto marker = point.get();
-            if (!marker || !marker->GetParentCell() || !marker->GetParentCell()->IsAttached()) {
-                return Release::PENDING;
-            }
-            clear(quest, markerAlias);
-            if (binding(MARKER_ALIAS)) {
-                spdlog::warn("companion_orders_wait_point_refused reason=marker_clear_unconfirmed");
-                return Release::FAILED;
-            }
-            if (point != createdMarker.handle) {
-                spdlog::info("companion_orders_wait_point_cleared deleted=false reason=not_created_here");
-            }
-        }
-        if (createdMarker) {
-            auto* marker = resolveOwned(createdMarker.handle, createdMarker.formId);
-            if (!marker || !marker->GetParentCell() || !marker->GetParentCell()->IsAttached()) {
-                return Release::PENDING;
-            }
-            marker->Disable();
-            marker->SetDelete(true);
-            createdMarker = {};
+        // The point last, through the same steps a change of point uses.
+        if (const auto outcome = clearPoint(); outcome != Release::DONE) {
+            return outcome;
         }
         scrub = false;
         return Release::DONE;
@@ -453,8 +510,8 @@ namespace chim {
     }
 
     OrderQuest::AliasEntries OrderQuest::entries(RE::Actor& argActor) const {
-        // Reads the actor's alias list under its lock. CHIM's entry must carry exactly its Follow and
-        // Wait packages, once each; their order in the list is not relied on.
+        // Reads the actor's alias list under its lock. CHIM's entry must carry exactly its Follow, Wait
+        // and Sit packages, once each; their order in the list is not relied on.
         AliasEntries found;
         auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
         if (!extra) {
@@ -470,9 +527,11 @@ namespace chim {
                 continue;
             }
             const auto* packages = entry->instancedPackages;
-            found.ownExact = !found.own && packages && packages->size() == 2 &&
-                             ((same((*packages)[0], followPackage) && same((*packages)[1], waitPackage)) ||
-                                 (same((*packages)[0], waitPackage) && same((*packages)[1], followPackage)));
+            const auto count = [packages, &same](const RE::TESPackage* argExpected) {
+                return std::count_if(packages->begin(), packages->end(), [&](const RE::TESPackage* argPackage) { return same(argPackage, argExpected); });
+            };
+            found.ownExact = !found.own && packages && packages->size() == 3 && count(followPackage) == 1 && count(waitPackage) == 1 &&
+                             count(sitPackage) == 1;
             found.own = true;
         }
         return found;
