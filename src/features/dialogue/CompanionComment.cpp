@@ -332,12 +332,12 @@ namespace chim {
         const auto character = result.find("speaker_character_id");
         if (!comment || !current(comment) || line.chainId != comment->chain ||
             ReferenceResolver::toRid(line.speakerId) != comment->rid || character == result.end() ||
-            !character->is_number_integer() || *character != comment->character || line.audioPath.empty() ||
+            !character->is_number_integer() || *character != comment->character ||
             comment->claimed.exchange(true)) {
             return false;
         }
-        // The reading flag also requires a book's chain. Comments require audio through their own witness.
-        line.requireAudio = false;
+        // Comments use their encounter witness rather than a book-reading chain.
+        line.readingPassage = false;
         line.commentSpeaker = comment->speaker;
         line.commentCurrent = [comment]() { return current(comment); };
         line.commentActorsCurrent = [comment]() {
