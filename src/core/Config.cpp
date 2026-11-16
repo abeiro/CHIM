@@ -94,6 +94,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
+            } else if (section == "chat" && key == "showrecentcontext") {
+                config.chatShowRecentContext = flag(value);
             } else if (section == "utilities" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
             } else if (section == "soulgaze" && key == "key") {
