@@ -375,6 +375,27 @@ namespace chim {
             RE::DebugNotification(argToChat ? "CHIM Chat is unavailable." : "CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
+        // close() already ended every earlier handoff, so the ticket read next belongs to this one.
+        startHandoff(argToChat, "actions_menu", origin, listener ? &*listener : nullptr);
+    }
+
+    void SettingsView::handOffSoulgaze(const DialogueTarget& argListener, std::uint64_t argChatOpening, std::uint64_t argChatPage) {
+        // The chat closed itself first. A new ticket ends any handoff still waiting, of this menu or of
+        // an earlier chat opening, so only the newest press can start a capture.
+        handoff.fetch_add(1);
+        if (!prisma) {
+            spdlog::warn("chat_handoff_failed to=soulgaze reason=prisma_missing");
+            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            return;
+        }
+        startHandoff(false, "chat", argListener.session, &argListener, argChatOpening, argChatPage);
+    }
+
+    void SettingsView::startHandoff(bool argToChat, const char* argFrom, const LoadSession& argSession, const DialogueTarget* argListener,
+        std::uint64_t argChatOpening, std::uint64_t argChatPage) {
+        // Copied, so the checks own what they compare with after the caller has forgotten it.
+        const auto origin = argSession;
+        const auto listener = argListener ? std::optional<DialogueTarget>(*argListener) : std::nullopt;
         // The release of the keyboard and of the pause may only take effect on a later frame. A short
         // wait off the game thread asks the game thread to look again; it touches no game object and
         // ends as soon as the handoff was started, refused or replaced. The check queued last runs
@@ -384,11 +405,12 @@ namespace chim {
         const auto deadline = std::chrono::steady_clock::now() + SETTLE_TIMEOUT;
         const auto clearSince = std::make_shared<std::optional<std::chrono::steady_clock::time_point>>();
         try {
-            std::thread([ticket, argToChat, origin, listener, deadline, clearSince]() {
+            std::thread([ticket, argToChat, argFrom, origin, listener, argChatOpening, argChatPage, deadline, clearSince]() {
                 while (handoff.load() == ticket) {
                     std::this_thread::sleep_for(SETTLE_INTERVAL);
-                    ViewSupport::onGameThread([ticket, argToChat, origin, listener, deadline, clearSince]() {
-                        settleHandoff(ticket, argToChat, origin, listener ? &*listener : nullptr, deadline, *clearSince);
+                    ViewSupport::onGameThread([ticket, argToChat, argFrom, origin, listener, argChatOpening, argChatPage, deadline, clearSince]() {
+                        settleHandoff(ticket, argToChat, argFrom, origin, listener ? &*listener : nullptr, argChatOpening, argChatPage, deadline,
+                            *clearSince);
                     });
                     if (std::chrono::steady_clock::now() >= deadline) {
                         break;
@@ -397,14 +419,14 @@ namespace chim {
             }).detach();
         } catch (const std::system_error&) {
             handoff.fetch_add(1);
-            spdlog::warn("actions_menu_handoff_failed reason=thread_start");
+            spdlog::warn("{}_handoff_failed reason=thread_start", argFrom);
             RE::DebugNotification(argToChat ? "CHIM Chat is unavailable." : "CHIM: Soulgaze is unavailable here.", nullptr, false);
         }
     }
 
-    void SettingsView::settleHandoff(std::uint64_t argTicket, bool argToChat, const LoadSession& argSession,
-        const DialogueTarget* argListener, std::chrono::steady_clock::time_point argDeadline,
-        std::optional<std::chrono::steady_clock::time_point>& argClearSince) {
+    void SettingsView::settleHandoff(std::uint64_t argTicket, bool argToChat, const char* argFrom, const LoadSession& argSession,
+        const DialogueTarget* argListener, std::uint64_t argChatOpening, std::uint64_t argChatPage,
+        std::chrono::steady_clock::time_point argDeadline, std::optional<std::chrono::steady_clock::time_point>& argClearSince) {
         // A new opening, a close or a load changed the ticket: this handoff is over. Every way out
         // below except waiting changes the ticket too, so the checks still queued do nothing.
         if (handoff.load() != argTicket) {
@@ -416,28 +438,37 @@ namespace chim {
         const auto now = std::chrono::steady_clock::now();
         if (now >= argDeadline) {
             handoff.fetch_add(1);
-            spdlog::warn("actions_menu_handoff_dropped to={} reason=release_not_settled", name);
+            spdlog::warn("{}_handoff_dropped to={} reason=release_not_settled", argFrom, name);
             RE::DebugNotification(unavailable, nullptr, false);
             return;
         }
         // The game the menu was opened in must still be played; after a load nothing is said.
         if (!LoadEpoch::matches(argSession)) {
             handoff.fetch_add(1);
-            spdlog::info("actions_menu_handoff_dropped to={} reason=game_changed", name);
+            spdlog::info("{}_handoff_dropped to={} reason=game_changed", argFrom, name);
+            return;
+        }
+        // A chat handoff belongs to the opening that pressed Soulgaze: a later opening, even one
+        // closed again since, or a new page load ends it, so it never acts for another opening.
+        if (argChatOpening != 0 && !ChatView::isClosedSince(argChatOpening, argChatPage)) {
+            handoff.fetch_add(1);
+            spdlog::info("{}_handoff_dropped to={} reason=chat_reopened", argFrom, name);
             return;
         }
         // A game menu or another CHIM window that opened meanwhile keeps the keyboard and the screen.
         if (ViewSupport::isGameMenuBlocking() || isOtherWindowOpen()) {
             handoff.fetch_add(1);
-            spdlog::info("actions_menu_handoff_dropped to={} reason=menu_or_window_open", name);
+            spdlog::info("{}_handoff_dropped to={} reason=menu_or_window_open", argFrom, name);
             RE::DebugNotification(unavailable, nullptr, false);
             return;
         }
         // Still shown, focused or paused: the next check looks again. A focus of any PrismaUI view
-        // counts, so nothing starts under a window of another plugin either.
+        // counts, so nothing starts under a window of another plugin or the chat either. A chat
+        // handoff can run without this menu's view, which then has nothing to wait for.
         auto* ui = RE::UI::GetSingleton();
-        if (!api(prisma)->IsHidden(view) || api(prisma)->HasFocus(view) || (ui && ui->GameIsPaused()) ||
-            api(prisma)->HasAnyActiveFocus()) {
+        // A chat handoff also waits for the game window to be in the foreground, so the capture is of the game.
+        if ((view && (!api(prisma)->IsHidden(view) || api(prisma)->HasFocus(view))) || (ui && ui->GameIsPaused()) ||
+            api(prisma)->HasAnyActiveFocus() || (argChatOpening != 0 && !PushToTalk::gameInForeground())) {
             argClearSince.reset();
             return;
         }
@@ -464,7 +495,7 @@ namespace chim {
         const bool isChanged = argToChat ? (argListener && current && !isSame && !NarratorDialogue::isTarget(argSession)) : !isSame;
         handoff.fetch_add(1);
         if (isChanged) {
-            spdlog::info("actions_menu_handoff_dropped to={} reason=target_changed listener={:08X}", name,
+            spdlog::info("{}_handoff_dropped to={} reason=target_changed listener={:08X}", argFrom, name,
                 argListener ? argListener->listenerId : 0);
             RE::DebugNotification(argToChat ? "CHIM: the chat target changed; the chat was not opened."
                                             : "CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
@@ -473,7 +504,7 @@ namespace chim {
         if (argToChat) {
             // The chat opens as it does from the CHIM menu, with its own checks and its own target.
             if (!ChatView::openFromWindow()) {
-                spdlog::warn("actions_menu_handoff_failed to=chat reason=chat_refused");
+                spdlog::warn("{}_handoff_failed to=chat reason=chat_refused", argFrom);
                 RE::DebugNotification(unavailable, nullptr, false);
             }
             return;

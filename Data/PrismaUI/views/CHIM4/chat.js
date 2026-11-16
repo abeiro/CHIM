@@ -7,6 +7,7 @@
  *   {"action": "close", "opening"}     Esc or the close button
  *   {"action": "cancel", "token", "opening"}  the Cancel reply button
  *   {"action": "menu", "opening"}      the title: the chat closes and the CHIM menu opens
+ *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14)
  * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
  * whose token is not the game being played, so text typed for a previous game is never sent. opening
  * is the one given by the last chim4ChatSetTarget; a command of an earlier opening is ignored. page is
@@ -36,6 +37,14 @@
  * that arrives afterwards is dropped. window.chim4ChatSetContextVisible(json) {"page", "visible"} shows or
  * hides the idle viewer only: the focused window always includes the Recent Context. Neither touches the
  * private narrator, its cue, the status line or a typed draft.
+ * Soulgaze (page version 14): chim4ChatSetTarget carries "soulgaze" {"offered", "reason", "listener"}. The
+ * Soulgaze button is enabled only when offered is true; listener names the NPC who would answer the scene,
+ * read when the window opened, and reason says why Soulgaze is not offered. The button is the original's
+ * Describe Scene, the one Soulgaze action CHIM 4 offers, and is sent at most once per opening. The plugin
+ * closes the chat and starts the capture once the game runs again, for that NPC only; when it refuses, the
+ * chat stays open and the status line says why.
+ * Clear Text empties only the message being typed. It sends nothing: a line already sent stays waited on,
+ * and its later outcome never clears text typed after the clear.
  */
 (function () {
     'use strict';
@@ -48,7 +57,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 13;
+    window.chim4ChatVersion = 14;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -112,6 +121,12 @@
     var narratorTalkObject = document.getElementById('narrator-talk-object');
     var narratorFields = ['name', 'personality', 'background', 'style', 'voice'];
     var narratorState = null;
+
+    var soulgazeButton = document.getElementById('chat-soulgaze');
+    var soulgazeNote = document.getElementById('chat-soulgaze-note');
+    var SOULGAZE_UNAVAILABLE = 'Soulgaze is unavailable here.';
+    // The opening whose Describe Scene was sent; that opening never sends a second one.
+    var soulgazeSentOpening = '';
 
     function narratorCommand(action, data) {
         if (draftToken === '') {
@@ -216,6 +231,44 @@
         }
     }
 
+    // Shows whether this opening offers Soulgaze, as the plugin read it when the window opened. Anything
+    // malformed counts as not offered, and an opening that already sent the scene does not offer it again.
+    function showSoulgaze(data) {
+        var offered = !!(data && data.offered === true && soulgazeSentOpening !== opening);
+        var listener = offered && typeof data.listener === 'string' ? data.listener : '';
+        var reason = data && typeof data.reason === 'string' && data.reason !== '' ? data.reason : SOULGAZE_UNAVAILABLE;
+        var text = offered ? 'Describe Scene: closes the chat and describes what you are looking at' +
+            (listener ? ', for ' + listener + ' to comment on.' : '.') : reason;
+        soulgazeButton.disabled = !offered;
+        soulgazeButton.title = text;
+        soulgazeNote.textContent = text;
+    }
+
+    // Sends Describe Scene once for this opening. The plugin closes the chat when it goes on; when the
+    // command did not reach it, the chat stays as it was and the status line says so.
+    function describeScene() {
+        if (soulgazeButton.disabled || soulgazeSentOpening === opening) {
+            return;
+        }
+        var result = sendCommand({action: 'soulgaze', token: draftToken, opening: opening});
+        if (result === 'sent') {
+            soulgazeSentOpening = opening;
+            soulgazeButton.disabled = true;
+            return;
+        }
+        showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Soulgaze did not reach CHIM. Press Soulgaze to try again.');
+    }
+
+    // Empties the message being typed and puts the cursor back in it. Counts as an edit, so a line
+    // still waited on keeps being waited on but its outcome no longer clears the box.
+    function clearDraft() {
+        if (input.value !== '') {
+            input.value = '';
+            editRevision++;
+        }
+        input.focus();
+    }
+
     // Puts the Recent Context in the focused window or back in the idle viewer. The viewer always shows
     // it whole; the minimised state applies only while focused, as in the original chatbox.
     function setContextPlacement(focused) {
@@ -251,6 +304,8 @@
         opening = data.opening;
         // The game closed the chat: only the public Recent Context stays, back in the idle viewer.
         setNarratorPanelOpen(false, false);
+        // The Soulgaze button belongs to the opening just closed; the next opening enables it again.
+        soulgazeButton.disabled = true;
         chat.hidden = true;
         setContextPlacement(false);
         showNarrator(null);
@@ -564,6 +619,7 @@
         }
         opening = data.opening;
         showNarrator(data.narrator);
+        showSoulgaze(data.soulgaze);
         if (data.narratorStatus) {
             showStatus(data.narratorStatus, true);
         } else if (statusFromNarrator) {
@@ -603,7 +659,9 @@
 
     // Settles the line waited on. Only an outcome for this page, this opening and the waited request
     // counts; anything else, malformed or late, is ignored and the line stays waited on. The box is
-    // cleared only on acceptance, and only if the player has not edited it since sending.
+    // cleared only on acceptance, and only if the player has not edited it since sending. A refusal says
+    // the line was kept only while the box still holds it unedited; after a Clear Text or other edit it
+    // says only that the line was not sent.
     window.chim4ChatSendResult = function (json) {
         var data = parse(json);
         if (!data || !pending || data.page !== pageId || data.request !== pending.request || data.opening !== opening
@@ -612,14 +670,16 @@
         }
         var sent = pending;
         pending = null;
+        var unedited = editRevision === sent.revision && input.value === sent.value && draftToken === sent.token;
         if (data.outcome === 'accepted') {
-            if (editRevision === sent.revision && input.value === sent.value && draftToken === sent.token) {
+            if (unedited) {
                 input.value = '';
             }
         } else if (data.outcome === 'not_ready') {
-            showStatus('The game is not ready yet. Your line was kept; press Send to try again.');
+            showStatus(unedited ? 'The game is not ready yet. Your line was kept; press Send to try again.'
+                : 'The game was not ready yet, so your last line was not sent.');
         } else if (data.outcome === 'not_sent' || data.outcome === 'not_received') {
-            showStatus('Your line was not sent. It was kept; press Send to try again.');
+            showStatus(unedited ? 'Your line was not sent. It was kept; press Send to try again.' : 'Your last line was not sent.');
         }
     };
 
@@ -694,6 +754,10 @@
             setNarratorPanelOpen(false, false);
         }
     });
+
+    // The Soulgaze button sends Describe Scene; Clear Text empties the typed message.
+    soulgazeButton.addEventListener('click', describeScene);
+    document.getElementById('chat-clear').addEventListener('click', clearDraft);
 
     closeButton.addEventListener('click', function () {
         sendCommand({action: 'close', opening: opening});
