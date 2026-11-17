@@ -106,6 +106,7 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
+		src/skyrim/PlayerFollowers.cpp src/skyrim/PlayerFollowers.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
     src/skyrim/ActorSkills.cpp src/skyrim/ActorSkills.h
     src/skyrim/QuestJournal.cpp src/skyrim/QuestJournal.h

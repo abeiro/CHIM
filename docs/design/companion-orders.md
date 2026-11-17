@@ -274,6 +274,38 @@ most every 250 ms; no file, hash or network work happens on the update.
 | wait (this NPC) | release, then fill alias 0, mode 1 | release, then fill alias 0, new marker, mode 2 | release, then sit | release |
 | sit (this NPC) | release, then fill alias 0, mode 1 | release, then fill alias 0, new marker, mode 2 | nothing | release |
 
+### Follow on a follower
+
+Follow is left to the follower system when the NPC is a follower, so CHIM never puts its own
+Follow package over a follower framework's (AFT, EFF, NFF and the like replace
+DialogueFollowerScript but keep its factions, global and `WaitingForPlayer`):
+
+- **Active follower** (in `CurrentFollowerFaction` with rank 0 or more, or a player teammate such
+  as a quest companion): no CHIM package. Any CHIM order on it (Wait, Sit, an earlier Follow) is
+  released, and a set `WaitingForPlayer` is cleared, as `DialogueFollowerScript.FollowerFollow()`
+  does, so its own follow package runs again. Logged as
+  `companion_order_applied verb=follow route=own_follower_package`.
+- **Follower not following now** (in `PotentialFollowerFaction`): recruited with
+  `DialogueFollowerScript.SetFollower()` on DialogueFollower, as the vanilla "Follow me" line does,
+  then any CHIM order on it is released (`route=recruit_follower`). Recruitment follows the
+  vanilla line's own rule, `PlayerFollowerCount` below 1; when the follower system is full or its
+  script is missing, the NPC is followed by CHIM like any other NPC.
+- **Any other NPC**: CHIM's Follow package, as in the table above.
+
+Neither follower route needs an order slot. Dead, commanded or fighting NPCs are refused
+(`actor_not_eligible`). Wait and Sit are unchanged for followers.
+
+### Reset key
+
+`[Npcs] ResetKey` (default 75, Numpad 4; 0 turns it off) ends everything CHIM holds on the NPC
+under the crosshair: Cancel reply is applied first (the open offer and any order not yet
+applied are dropped), then on the next player update every slot whose order, pending change,
+alias or package names that NPC is released (`player_reset`) or, when nothing is active,
+quarantined so its cleanup removes what is left. A slot blocked by state CHIM did not write only
+has its mode turned off. The NPC then chooses its own package again, and a notification says
+whether anything was reset (`companion_orders_reset slots=N`). A key equal to the chat,
+Utilities or activate key is ignored at load.
+
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
 first free slot; with all slots in use the line is offered nothing
 (`companion_orders_not_offered reason=no_free_order_slot`).
