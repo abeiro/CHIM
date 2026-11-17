@@ -49,7 +49,10 @@ namespace chim {
         nlohmann::json missing = nlohmann::json::array();
         for (std::size_t index = 0; index < found.size(); ++index) {
             if (found[index]) {
-                samples.push_back(ActorPosition::read(*found[index], gamets));
+                auto sample = ActorPosition::read(*found[index], gamets);
+                spdlog::info("bgl_position_read source=rpc actor={} package={} cell={} location={}", sample["rid"].get<std::string>(),
+                    sample["package"].dump(), sample["cell_rid"].dump(), sample["location_rid"].dump());
+                samples.push_back(std::move(sample));
             } else {
                 missing.push_back(index);
             }

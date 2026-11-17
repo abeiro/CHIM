@@ -33,9 +33,9 @@ in `managers/BglManager/README.md` there. This is phase 1: observing only.
 `BglRoster::onPackageEvent`, which:
 
 1. returns at once unless the actor is on the roster (one atomic load and one
-   hash lookup);
+   hash lookup); events of roster NPCs are logged as `bgl_package_event`;
 2. ignores package ends, because the next package's start follows;
-3. during a wait or sleep, only logs the change (`bgl_package_during_skip`);
+3. during a wait or sleep, only counts the change;
 4. otherwise reports a new package at most once per 10 real seconds per NPC.
    The position is read on the game thread and posted to
    `/api/v1/bgl/positions` with `source = package`.
@@ -80,8 +80,10 @@ too old.
 `bgl_roster_loaded`, `bgl_roster_synchronized`, `bgl_roster_applied`,
 `bgl_roster_retry`, `bgl_roster_failed`, `bgl_position_read`,
 `bgl_positions_refused`, `bgl_positions_failed`, `bgl_time_skip_started`,
-`bgl_time_skip_ended`, `bgl_package_during_skip`, `bgl_package_debounced`
-(debug).
+`bgl_package_sink_alive` (first package event of any actor), `bgl_package_event`
+(every event of a roster NPC),
+`bgl_time_skip_ended` and `bgl_roster_applied` (with package event counters),
+`bgl_package_debounced`. RPC reads also write `bgl_position_read source=rpc`.
 
 ## Not yet
 
