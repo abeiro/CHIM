@@ -98,7 +98,7 @@ namespace chim {
         struct Seat {
             float searchRadius = 1500.0f;        // SearchRadius: seats farther than this from the player are not considered
             float maxHeightDifference = 256.0f;  // MaxHeightDifference: seats this much above or below the player are skipped (other floors)
-            float durationSeconds = 300.0f;      // DurationSeconds: real seconds the NPC stays seated before it stands up
+            float durationGameHours = 6.0f;      // DurationGameHours: game hours (the in-game calendar) the NPC stays seated
             float leaveDistance = 3000.0f;       // LeaveDistance: the NPC stands up when the player goes farther than this
             float maxAttempts = 3.0f;            // MaxAttempts: seats tried before sitting on the ground
             float noProgressSeconds = 5.0f;      // NoProgressSeconds: a walk that gets no closer for this long tries another seat
