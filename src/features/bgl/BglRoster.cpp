@@ -101,7 +101,8 @@ namespace chim {
                 }
             }
         }
-        spdlog::info("bgl_roster_applied npcs={} actors={} missing={}", argNpcs.size(), next.size(), missing);
+        spdlog::info("bgl_roster_applied npcs={} actors={} missing={} all_package_events={} roster_package_events={}", argNpcs.size(),
+            next.size(), missing, packageEvents.load(), rosterPackageEvents.load());
         publish(std::move(next));
     }
 
@@ -110,17 +111,23 @@ namespace chim {
         // 2. kEnd is followed by the next package's kStart, so only starts and changes count.
         // 3. During a wait or sleep the change is only logged; the end of the skip reports everyone.
         // 4. Otherwise one report per new package, at most one per PACKAGE_DEBOUNCE per NPC.
+        // The counters and the first-event line show in chim.log that the sink receives events at all.
+        if (packageEvents.fetch_add(1) == 0) {
+            spdlog::info("bgl_package_sink_alive actor={} package={} type={}", ReferenceResolver::toRid(argActorId),
+                ReferenceResolver::toRid(argPackageId), argType);
+        }
         if (!contains(argActorId)) {
             return;
         }
+        rosterPackageEvents.fetch_add(1);
+        spdlog::info("bgl_package_event actor={} package={} type={} skipping={}", ReferenceResolver::toRid(argActorId),
+            ReferenceResolver::toRid(argPackageId), argType, skippingTime.load());
         constexpr std::uint32_t END = 2;
         if (argType == END) {
             return;
         }
         if (skippingTime.load()) {
             skippedEvents.fetch_add(1);
-            spdlog::info("bgl_package_during_skip actor={} package={} type={}", ReferenceResolver::toRid(argActorId),
-                ReferenceResolver::toRid(argPackageId), argType);
             return;
         }
         const auto now = std::chrono::steady_clock::now();
@@ -131,7 +138,7 @@ namespace chim {
                 return;
             }
             if (last.packageId != 0 && now - last.at < PACKAGE_DEBOUNCE) {
-                spdlog::debug("bgl_package_debounced actor={} package={}", ReferenceResolver::toRid(argActorId), ReferenceResolver::toRid(argPackageId));
+                spdlog::info("bgl_package_debounced actor={} package={}", ReferenceResolver::toRid(argActorId), ReferenceResolver::toRid(argPackageId));
                 return;
             }
             last = {argPackageId, now};
@@ -159,7 +166,8 @@ namespace chim {
             return;
         }
         skippingTime = false;
-        spdlog::info("bgl_time_skip_ended kind={} roster={} package_events={}", argKind, roster->size(), skippedEvents.exchange(0));
+        spdlog::info("bgl_time_skip_ended kind={} roster={} package_events={} all_package_events={} roster_package_events={}", argKind,
+            roster->size(), skippedEvents.exchange(0), packageEvents.load(), rosterPackageEvents.load());
         const auto epoch = LoadEpoch::ready();
         auto*      tasks = SKSE::GetTaskInterface();
         if (roster->empty() || epoch == 0 || !tasks) {

@@ -88,6 +88,9 @@ namespace chim {
         static inline std::atomic<bool> skippingTime{false};
         // Package events seen during the current time skip, for the log line at its end.
         static inline std::atomic<std::uint32_t> skippedEvents{0};
+        // Package events since the plugin loaded: of every actor, and of roster NPCs. Diagnostics only.
+        static inline std::atomic<std::uint64_t> packageEvents{0};
+        static inline std::atomic<std::uint64_t> rosterPackageEvents{0};
         static inline std::mutex                                   reportsMutex;
         static inline std::unordered_map<RE::FormID, LastReport>   lastReports;
     };
