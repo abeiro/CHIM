@@ -13,8 +13,9 @@ keep; see [Record sets and upgrades](#record-sets-and-upgrades)). Server side: c
 
 ## Records
 
-Five new records, overriding nothing. The same records exist in two record sets with different
-local IDs:
+Five new records per order slot, overriding nothing. Each slot lets one NPC hold one order, so
+several NPCs can hold orders at once (see [Order slots](#order-slots)). The first slot's records
+exist in two record sets with different local IDs:
 
 | Record | CHIM.esp | CHIM_CompanionOrders.esp (legacy) | Purpose |
 | --- | --- | --- | --- |
@@ -24,12 +25,18 @@ local IDs:
 | `CHIM_OrderQuest` (QUST) | 0x805 | 0x803 | Alias 0 `OrderedActor` carries the three packages; alias 1 `WaitPoint` holds the Wait marker or the seat, with no package |
 | `CHIM_OrderSit` (PACK) | 0x806 | 0x804 | Sit on the furniture in alias 1 while the mode is 3 |
 
+`CHIM.esp` also holds slots 2 to 5: the same five records again for each slot, named with the
+slot number (`CHIM_OrderMode2`, `CHIM_OrderFollow2`, `CHIM_OrderWait2`, `CHIM_OrderQuest2`,
+`CHIM_OrderSit2`, ...) at 0x807 to 0x80B, 0x80C to 0x810, 0x811 to 0x815 and 0x816 to 0x81A, in
+the same order (mode, follow, wait, quest, sit). Each slot's packages read only its own mode
+global and target only its own quest's alias 1. The legacy plugin keeps its single slot.
+
 `CHIM.esp` keeps its own records unchanged: `CHIM_MCMQuest` (QUST 0x800) and
 `CHIM_SilentVoiceType` (VTYP 0x801). It stays a light (ESL-flagged) plugin with Skyrim.esm as
-its only master; the order records take the next free light IDs, 0x802 to 0x806, and the header's
-next object ID becomes 0x807. A light plugin's own records must use 0x800 to 0xFFF, so 0x807 to
+its only master; the order records take the next free light IDs, 0x802 to 0x81A, and the header's
+next object ID becomes 0x81B. A light plugin's own records must use 0x800 to 0xFFF, so 0x81B to
 0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
-must not use 0x802 to 0x806: the build refuses a base that already uses them or whose next
+must not use 0x802 to 0x81A: the build refuses a base that already uses them or whose next
 object ID is above 0x802, and the IDs cannot move later without breaking saves.
 
 The Sit package was added after the other four records, so in each set it takes the next free ID
@@ -72,11 +79,13 @@ For `CHIM.esp` (`--base`) it also refuses the result unless:
   PACK group yet, and uses none of 0x802 to 0x806 (next object ID at most 0x802);
 - every base record is present byte for byte, in its original group and order, and every base
   group keeps its header apart from its size;
-- the header differs from the base only in the HEDR record count (+7: five records and the new
-  GLOB and PACK groups) and next object ID (0x807);
+- the header differs from the base only in the HEDR record count (+27: five records for each of
+  the five slots and the new GLOB and PACK groups) and next object ID (0x81B);
 - the added records are exactly the bytes the script generates for the CHIM.esp IDs. The order
   quest goes into the existing QUST group; groups are GLOB, QUST, PACK, VTYP, the game's order.
-  The packages are Follow, Wait, Sit in the PACK group and in alias 0.
+  The packages are Follow, Wait, Sit in the PACK group and in alias 0. Within each group the
+  slots follow each other, slot 1 first; slot 1's records are byte for byte those of a
+  `CHIM.esp` generated before the slots existed.
 
 Against a `CHIM.esp` generated before Sit, the MCM quest, voice type, mode global and Follow and
 Wait packages are byte for byte the same; the quest differs by the Sit package added to alias 0
@@ -113,7 +122,8 @@ package, or any per-NPC data.
 
 ### Record sets and upgrades
 
-`OrderQuest::qualify()` selects exactly one record set before reading any record:
+`CompanionOrders::install()` selects exactly one record set for the first slot before
+`OrderQuest::qualify()` reads any record:
 
 - `CHIM_CompanionOrders.esp` loaded (as a full or light plugin): the legacy set, 0x800 to 0x804
   in that plugin (0x804, the Sit package, is absent from the original four-record copy). The order
@@ -121,6 +131,12 @@ package, or any per-NPC data.
   stays 0, so their packages cannot run.
 - Otherwise: the set in `CHIM.esp`, 0x802 to 0x806 (0x806 absent from a copy generated
   before Sit).
+
+Slots 2 to 5 always come from `CHIM.esp`, with either first slot. A slot whose records are
+missing (a `CHIM.esp` generated before the slots) is logged as
+`companion_orders_slot_unavailable reason=records_missing` and simply not used; one that fails a
+check is not used either. The first slot decides whether orders are available at all;
+`companion_orders_slots usable=N` says how many slots qualified.
 
 A selected set that is missing or fails any check leaves orders unavailable for the session. It
 never falls through to the other set, so a broken legacy install is not silently replaced by
@@ -208,9 +224,10 @@ companion comment and game call polling still run only when push-to-talk started
 1. `DialogueRequests::sendTo()` calls `CompanionOrders::offer()` for every typed or spoken
    line. A new line closes the previous offer and drops an order not yet applied, and takes
    a cancellation ticket. The line carries `"companion_orders": 1` only when the session is
-   ready, no world change or cleanup is pending, the quest runs, the NPC is a managed
-   registered NPC within listening range, and either the quest is clean and the NPC is
-   eligible, or this NPC already holds CHIM's order. The offer is published only if no
+   ready, no world change is pending, the NPC is a managed registered NPC within listening
+   range, and either the NPC already holds an order in a slot (with no change or cleanup of it
+   pending), or a free slot (no order, nothing to clean up, quest running and clean) exists, the
+   NPC is in no other slot's alias and runs no other slot's package, and it is eligible. The offer is published only if no
    cancellation or disconnect raised the ticket meanwhile; no lock is held during game calls.
 2. Eligible means: loaded with an AI process, enabled, not deleted or dead, not a commanded
    actor, not in combat or a scene, in no other quest's alias, and running no CHIM package.
@@ -256,7 +273,10 @@ most every 250 ms; no file, hash or network work happens on the update.
 | follow (this NPC) | nothing | release, then fill alias 0, new marker, mode 2 | release, then sit; follows again when it stands up | release |
 | wait (this NPC) | release, then fill alias 0, mode 1 | release, then fill alias 0, new marker, mode 2 | release, then sit | release |
 | sit (this NPC) | release, then fill alias 0, mode 1 | release, then fill alias 0, new marker, mode 2 | nothing | release |
-| another NPC's | refused | refused | refused | refused |
+
+Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
+first free slot; with all slots in use the line is offered nothing
+(`companion_orders_not_offered reason=no_free_order_slot`).
 
 A change of order is never made in place. The old order is released completely (below) and
 the same NPC is bound again for the new one. When the release needs later frames (the AI has
@@ -270,7 +290,8 @@ disconnect came, and the NPC is eligible again. Otherwise the NPC stays released
 `companion_order_refused` is logged. The same last check guards an order applied at once.
 A cancellation that arrives after that check is ordered after the order and does not undo
 it; a disconnect at that point still ends it, as for any order applied before the drop. No
-new order and no other NPC is accepted while a transition or cleanup is pending.
+new order is accepted for that NPC, and its slot takes no other NPC, while a transition or
+cleanup of that slot is pending; the other slots are not affected.
 
 Release follows the checked sequence: mode 0; clear alias 0 only while it holds the actor
 recorded when CHIM filled it (FormID too), loaded, with exactly CHIM's entry, other quests'
@@ -314,14 +335,27 @@ ground where it stands: CHIM places Skyrim's `SitCrossLeggedMarker` there, owns 
 the Wait marker (`seat_fallback_ground`). If that fails too, or `GroundFallback=0`, the NPC waits
 where it stands (`seat_fallback_wait`). The NPC is never moved by teleport.
 
-**Standing up.** Whatever happens first ends the order (`seat_end`): `DurationSeconds` (300 real
-seconds) since the order was applied, the player farther than `LeaveDistance` or in another cell
+**Standing up.** Whatever happens first ends the order (`seat_end`): `DurationGameHours` (6 hours of
+game time, read from the in-game calendar, so waiting or sleeping counts) since the order was
+applied, the player farther than `LeaveDistance` or in another cell
 while either is indoors, another order, combat, a scene, or a load. When the NPC was following
 before it sat down, it follows again (alias 1 cleared, mode 1); otherwise the order is released as
 usual. Once seated, the NPC may stand for a moment to talk; its package seats it again and the
 order is not considered failed.
 
-One NPC can hold an order at a time, so only one NPC sits through CHIM at a time.
+Several NPCs can sit at once, one per slot. Two slots never pick the same furniture: a seat in
+use is in its slot's alias 1, and the search leaves out furniture in any quest alias.
+
+## Order slots
+
+`CompanionOrders` keeps one `OrderQuest` per slot (`OrderQuest::SLOTS`, five), each with its own
+quest, mode global, packages, ledger, `SeatOrder`, active order, pending transition, cleanup and
+blocked state. A slot never reads or writes another slot's records. An NPC is in at most one
+slot: a slot binds an NPC only when no other slot has it in its alias 0 or runs one of its
+packages (`in_other_order_slot`), and later orders to that NPC go to the slot that holds it. A
+slot whose release failed is blocked until the next load; the others keep working. A disconnect
+ends every order applied before it, in every slot. A load scrubs every slot. All log lines that
+concern one slot name it (`slot=N`).
 
 ## Ownership ledger
 

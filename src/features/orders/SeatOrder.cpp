@@ -15,6 +15,13 @@ namespace chim {
             return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<float>(argSeconds));
         }
 
+        // The game hours passed since the start of the game, from the in-game calendar, or a negative
+        // value when the calendar cannot be read.
+        float gameHours() {
+            const auto* calendar = RE::Calendar::GetSingleton();
+            return calendar ? calendar->GetHoursPassed() : -1.0f;
+        }
+
         // True when argNpc and argPlayer can no longer be together: too far apart, or in different
         // cells while either is indoors.
         bool playerLeft(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer) {
@@ -40,7 +47,7 @@ namespace chim {
         triedGround = false;
         furnitureAttempts = 0;
         tried.clear();
-        orderStart = Clock::now();
+        orderStartHours = gameHours();
     }
 
     void SeatOrder::target(Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, RE::Actor& argNpc) {
@@ -62,10 +69,12 @@ namespace chim {
     }
 
     SeatOrder::Step SeatOrder::check(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer, const char*& argReason) {
-        // The end of the order comes first: its time is up, or the player went away.
+        // The end of the order comes first: its game time is up, or the player went away. Without a
+        // readable calendar the order ends only in the other ways.
         const auto& settings = Config::get().seat;
         const auto now = Clock::now();
-        if (now - orderStart >= seconds(settings.durationSeconds)) {
+        const auto hours = gameHours();
+        if (orderStartHours >= 0.0f && hours >= 0.0f && hours - orderStartHours >= settings.durationGameHours) {
             argReason = "duration";
             return Step::FINISH;
         }

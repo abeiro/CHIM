@@ -63,7 +63,8 @@ namespace chim {
         bool triedGround = false;
         std::uint32_t furnitureAttempts = 0;
         float bestDistance = 0.0f;
-        Clock::time_point orderStart;
+        // Game hours passed (the calendar) when the order began, negative when it could not be read.
+        float orderStartHours = -1.0f;
         Clock::time_point attemptStart;
         Clock::time_point lastProgress;
         std::optional<Clock::time_point> arrivedAt;

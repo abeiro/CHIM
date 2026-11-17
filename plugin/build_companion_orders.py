@@ -1,7 +1,8 @@
 """Builds the records behind the Follow, Wait and Sit companion orders, in one of two plugins.
 
 Consolidated mode (--base) writes CHIM.esp: the repository's CHIM.esp, with every one of its own
-records kept byte for byte, plus the five order records at free light-plugin IDs. Legacy mode
+records kept byte for byte, plus the order records of every order slot at free light-plugin IDs.
+Legacy mode
 (--legacy) writes CHIM_CompanionOrders.esp with the IDs earlier builds gave it, so saves made with
 it keep their records. chim.dll uses the legacy set while CHIM_CompanionOrders.esp is loaded, and
 the consolidated set otherwise.
@@ -16,6 +17,14 @@ faction, actor or dialogue, and change nothing until chim.dll fills the quest al
   CHIM_OrderQuest   QUST  0x803   0x805   Alias 0 "OrderedActor" (optional, actors only) carries the three packages.
                                           Alias 1 "WaitPoint" (optional) holds the Wait marker or the seat.
   CHIM_OrderSit     PACK  0x804   0x806   Sit on the furniture in alias 1. Runs only while CHIM_OrderMode is 3.
+
+These five records are one order slot: one NPC under one order. CHIM.esp holds SLOTS slots so that
+several NPCs can hold orders at once (each sitting on its own seat, for example). Slot 1 is the table
+above; slot n (2 to SLOTS) repeats it with its own quest, global and packages, named with the slot
+number (CHIM_OrderMode2, CHIM_OrderFollow2, ...), at IDs 0x802 + 5 * (n - 1) onwards in the same
+order (mode, follow, wait, quest, sit). Each slot's packages read only its own global and use only
+its own quest's aliases, so the slots never affect each other. CHIM_CompanionOrders.esp keeps its
+single slot; chim.dll then uses it as slot 1 and the extra slots of CHIM.esp next to it.
 
 The Sit package was added after the other four records, so it takes the next free ID in each
 plugin and none of the earlier IDs move. Earlier builds wrote the same four records without it;
@@ -57,17 +66,30 @@ import zlib
 
 
 class RecordSet(NamedTuple):
-    # The FormIDs of the five order records in one plugin (master index 01: Skyrim.esm only).
+    # The FormIDs of the five order records of one slot in one plugin (master index 01: Skyrim.esm
+    # only), and the suffix of their editor IDs ("" for the first slot).
     plugin: str
     mode: int
     follow: int
     wait: int
     quest: int
     sit: int
+    suffix: str = ""
 
 
 LEGACY = RecordSet("CHIM_CompanionOrders.esp", 0x01000800, 0x01000801, 0x01000802, 0x01000803, 0x01000804)
 CONSOLIDATED = RecordSet("CHIM.esp", 0x01000802, 0x01000803, 0x01000804, 0x01000805, 0x01000806)
+# How many NPCs may hold an order at once with CHIM.esp: the first slot and SLOTS - 1 more.
+SLOTS = 5
+
+
+def slot(number):
+    # The record set of CHIM.esp slot number (1 to SLOTS); slot 1 is CONSOLIDATED.
+    base = CONSOLIDATED.mode + 5 * (number - 1)
+    return RecordSet("CHIM.esp", base, base + 1, base + 2, base + 3, base + 4, "" if number == 1 else str(number))
+
+
+CONSOLIDATED_SLOTS = [slot(number) for number in range(1, SLOTS + 1)]
 LEGACY_NEXT_OBJECT_ID = 0x805
 FOLLOW_TEMPLATE = 0x0010ACD1
 WAIT_TEMPLATE = 0x000A6854
@@ -219,18 +241,33 @@ def alias(number, name, flags, *packages):
 def order_records(stock, ids):
     # The five order records with the FormIDs of ids, as whole records keyed by group label. The
     # packages keep the order Follow, Wait, Sit in their group and in alias 0.
-    mode = text(b"EDID", "CHIM_OrderMode") + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
-    quest = (text(b"EDID", "CHIM_OrderQuest") + field(b"DNAM", struct.pack("<HBBII", 8, QUEST_PRIORITY, 0, 0, 0))
+    name = lambda base: base + ids.suffix
+    mode = text(b"EDID", name("CHIM_OrderMode")) + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
+    quest = (text(b"EDID", name("CHIM_OrderQuest")) + field(b"DNAM", struct.pack("<HBBII", 8, QUEST_PRIORITY, 0, 0, 0))
              + field(b"NEXT", b"") + field(b"ANAM", struct.pack("<I", 2))
              + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, ids.follow, ids.wait, ids.sit)
              + alias(1, "WaitPoint", MARKER_ALIAS_FLAGS))
     return {
         b"GLOB": record(b"GLOB", ids.mode, mode),
-        b"PACK": (record(b"PACK", ids.follow, package(stock[FOLLOW_TEMPLATE], ids, "CHIM_OrderFollow", FOLLOW_KIND))
-                  + record(b"PACK", ids.wait, package(stock[WAIT_TEMPLATE], ids, "CHIM_OrderWait", WAIT_KIND))
-                  + record(b"PACK", ids.sit, package(stock[SIT_TEMPLATE], ids, "CHIM_OrderSit", SIT_KIND))),
+        b"PACK": (record(b"PACK", ids.follow, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollow"), FOLLOW_KIND))
+                  + record(b"PACK", ids.wait, package(stock[WAIT_TEMPLATE], ids, name("CHIM_OrderWait"), WAIT_KIND))
+                  + record(b"PACK", ids.sit, package(stock[SIT_TEMPLATE], ids, name("CHIM_OrderSit"), SIT_KIND))),
         b"QUST": record(b"QUST", ids.quest, quest),
     }
+
+
+def slot_records(stock, sets):
+    # The order records of every slot in sets, by group label, slot after slot within each group.
+    joined = {}
+    for ids in sets:
+        for label, raw in order_records(stock, ids).items():
+            joined[label] = joined.get(label, b"") + raw
+    return joined
+
+
+def owned_ids(sets):
+    # Every order FormID of the slots in sets.
+    return [form_id for ids in sets for form_id in (ids.mode, ids.follow, ids.wait, ids.quest, ids.sit)]
 
 
 def build_legacy(stock):
@@ -276,9 +313,9 @@ def parse(plugin):
     return header, groups
 
 
-def records(plugin, ids, extra=None):
+def records(plugin, sets, extra=None):
     # Parses the plugin into {FormID: (type, fields)}; it must hold exactly the five order records
-    # of ids and the records of extra ({FormID: type}), each once.
+    # of every slot in sets and the records of extra ({FormID: type}), each once.
     _, groups = parse(plugin)
     found = {}
     for _, _, entries in groups:
@@ -287,9 +324,10 @@ def records(plugin, ids, extra=None):
                 raise ValueError(f"FormID {form_id:08X} appears twice")
             found[form_id] = (tag, values)
     expected = dict(extra or {})
-    expected.update({ids.mode: b"GLOB", ids.follow: b"PACK", ids.wait: b"PACK", ids.quest: b"QUST", ids.sit: b"PACK"})
+    for ids in sets:
+        expected.update({ids.mode: b"GLOB", ids.follow: b"PACK", ids.wait: b"PACK", ids.quest: b"QUST", ids.sit: b"PACK"})
     if {form_id: tag for form_id, (tag, _) in found.items()} != expected:
-        raise ValueError(f"{ids.plugin} must hold exactly the expected records")
+        raise ValueError(f"{sets[0].plugin} must hold exactly the expected records")
     return found
 
 
@@ -313,12 +351,12 @@ def build_consolidated(stock, base):
         raise ValueError("The base CHIM.esp is no longer a light plugin")
     if count != len(groups) + len(base_ids):
         raise ValueError("The base CHIM.esp header count does not match its records")
-    owned = [CONSOLIDATED.mode, CONSOLIDATED.follow, CONSOLIDATED.wait, CONSOLIDATED.quest, CONSOLIDATED.sit]
+    owned = owned_ids(CONSOLIDATED_SLOTS)
     if base_ids & set(owned) or next_id > min(owned) & 0xFFFFFF or max(owned) & 0xFFFFFF >= LIGHT_ID_LIMIT:
         raise ValueError("The order FormIDs are not free in the base CHIM.esp")
     if b"QUST" not in labels or b"GLOB" in labels or b"PACK" in labels:
         raise ValueError("The base CHIM.esp groups differ from the ones this script can extend")
-    added = order_records(stock, CONSOLIDATED)
+    added = slot_records(stock, CONSOLIDATED_SLOTS)
     body = group(b"GLOB", added[b"GLOB"])
     for label, group_header, entries in groups:
         payload = b"".join(raw for _, _, raw, _ in entries)
@@ -374,9 +412,15 @@ def only(values, tag):
     return found[0]
 
 
-def verify(plugin, ids, extra=None):
-    # Parses the finished plugin and checks the five order records before it is written.
-    found = records(plugin, ids, extra)
+def verify(plugin, sets, extra=None):
+    # Parses the finished plugin and checks the five order records of every slot before it is written.
+    found = records(plugin, sets, extra)
+    for ids in sets:
+        verify_slot(found, ids)
+
+
+def verify_slot(found, ids):
+    # The five order records of one slot: its global, its three packages and its quest.
     mode = found[ids.mode][1]
     if only(mode, b"FNAM") != b"f" or only(mode, b"FLTV") != bytes(4):
         raise ValueError("The mode global differs")
@@ -407,7 +451,7 @@ def verify(plugin, ids, extra=None):
 
 def verify_legacy(plugin):
     # CHIM_CompanionOrders.esp must hold the five order records and count them and its groups.
-    verify(plugin, LEGACY)
+    verify(plugin, [LEGACY])
     header, groups = parse(plugin)
     (_, count, next_id), _ = header_counts(header)
     if count != len(groups) + sum(len(entries) for _, _, entries in groups) or next_id != LEGACY_NEXT_OBJECT_ID:
@@ -420,16 +464,16 @@ def verify_consolidated(plugin, base, stock):
     base_header, base_groups = parse(base)
     header, groups = parse(plugin)
     base_records = {form_id: (tag, raw) for _, _, entries in base_groups for tag, form_id, raw, _ in entries}
-    verify(plugin, CONSOLIDATED, {form_id: tag for form_id, (tag, _) in base_records.items()})
+    verify(plugin, CONSOLIDATED_SLOTS, {form_id: tag for form_id, (tag, _) in base_records.items()})
     (base_version, base_count, _), base_hedr = header_counts(base_header)
     (version, count, next_id), hedr = header_counts(header)
     changed = [index for index in range(len(header[2])) if index >= len(base_header[2]) or header[2][index] != base_header[2][index]]
     if len(header[2]) != len(base_header[2]) or hedr != base_hedr or version != base_version or any(index < hedr + 4 or index >= hedr + 12 for index in changed):
         raise ValueError("The CHIM.esp header differs from the base beyond its counts")
-    # Five order records and the two new groups (GLOB and PACK).
-    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 7:
+    # Five order records per slot and the two new groups (GLOB and PACK).
+    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 5 * SLOTS + 2:
         raise ValueError("The CHIM.esp header count is wrong")
-    if next_id != (CONSOLIDATED.sit & 0xFFFFFF) + 1:
+    if next_id != (max(owned_ids(CONSOLIDATED_SLOTS)) & 0xFFFFFF) + 1:
         raise ValueError("The CHIM.esp next object ID is wrong")
     kept = {form_id: (tag, raw) for _, _, entries in groups for tag, form_id, raw, _ in entries if form_id in base_records}
     if kept != base_records:
@@ -443,7 +487,7 @@ def verify_consolidated(plugin, base, stock):
         if group_header[8:] != base_group_header[8:] or [raw for _, _, raw, _ in entries[:len(base_entries)]] != [raw for _, _, raw, _ in base_entries]:
             raise ValueError("A base CHIM.esp group changed")
     # The order records are exactly the bytes this script generates for the CHIM.esp FormIDs.
-    added = order_records(stock, CONSOLIDATED)
+    added = slot_records(stock, CONSOLIDATED_SLOTS)
     for label, _, entries in groups:
         new = b"".join(raw for _, form_id, raw, _ in entries if form_id not in base_records)
         if new != added.get(label, b""):

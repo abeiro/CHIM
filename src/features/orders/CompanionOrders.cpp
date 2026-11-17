@@ -10,6 +10,8 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/SeatFinder.h"
 
+#include <algorithm>
+
 namespace chim {
     namespace {
         // The verb of a dialogue.result order, or nothing for any other value or type. "sit" counts only
@@ -83,8 +85,48 @@ namespace chim {
     }
 
     bool CompanionOrders::install() {
-        // Qualification reads the executable once, here, never on a player update.
-        return orderQuest.qualify();
+        // Qualification reads the executable once, here, never on a player update. The first slot uses
+        // CHIM_CompanionOrders.esp while it is loaded, so saves made with it keep their records; the
+        // other slots exist only in CHIM.esp and are optional.
+        auto* data = RE::TESDataHandler::GetSingleton();
+        const bool legacy = data && (data->LookupLoadedModByName(OrderQuest::LEGACY_RECORDS.pluginName) ||
+                                        data->LookupLoadedLightModByName(OrderQuest::LEGACY_RECORDS.pluginName));
+        if (!slots[0].quest.qualify(OrderQuest::slotRecords(0, legacy), 1)) {
+            return false;
+        }
+        std::size_t usable = 1;
+        for (std::size_t index = 1; index < slots.size(); ++index) {
+            usable += slots[index].quest.qualify(OrderQuest::slotRecords(index, legacy), static_cast<std::uint32_t>(index + 1)) ? 1 : 0;
+        }
+        spdlog::info("companion_orders_slots usable={} of={}", usable, slots.size());
+        return true;
+    }
+
+    CompanionOrders::Slot* CompanionOrders::slotOf(const RE::ObjectRefHandle& argActor, RE::FormID argFormId) {
+        // An NPC is in at most one slot: start() only binds an NPC no other slot holds.
+        for (auto& slot : slots) {
+            if ((slot.active && slot.active->actor == argActor && slot.active->formId == argFormId) ||
+                (slot.transition && slot.transition->command.actor == argActor && slot.transition->command.formId == argFormId)) {
+                return &slot;
+            }
+        }
+        return nullptr;
+    }
+
+    CompanionOrders::Slot* CompanionOrders::freeSlot() {
+        // The first free slot, so the order of the slots used is always the same.
+        for (auto& slot : slots) {
+            if (slot.quest.isQualified() && !slot.busy() && slot.quest.ensureRunning() && slot.quest.isClean()) {
+                return &slot;
+            }
+        }
+        return nullptr;
+    }
+
+    bool CompanionOrders::heldElsewhere(RE::Actor& argActor, const Slot* argExcept) const {
+        // Another slot's alias entry or package on the NPC: a released NPC whose cleanup is not finished
+        // yet, or a teammate whose other aliases a slot would otherwise accept.
+        return std::any_of(slots.begin(), slots.end(), [&](const Slot& argSlot) { return &argSlot != argExcept && argSlot.quest.touches(argActor); });
     }
 
     bool CompanionOrders::offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId) {
@@ -110,25 +152,30 @@ namespace chim {
         if (!ActorCondition::onMainThread() || !player || !LoadEpoch::matches(argSession) || loading.load() || replaced.load() || retained.load()) {
             return refuse("world_changing");
         }
-        if (cleanup || blocked || transition) {
-            return refuse(blocked ? "blocked_until_load" : "cleanup_pending");
-        }
-        if (!orderQuest.ensureRunning()) {
-            return refuse("quest_not_running");
-        }
         if (player->GetPosition().GetDistance(argListener.GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
             return refuse("too_far");
         }
-        // The order quest serves one NPC: another NPC is offered nothing while one holds an order.
+        // The NPC's own slot when it holds an order, otherwise the first free slot. Other NPCs' orders
+        // do not matter; only a slot that is still changing or cleaning up this NPC's order does.
         const RE::ObjectRefHandle handle(static_cast<RE::TESObjectREFR*>(&argListener));
-        const bool owner = active && active->actor == handle && active->formId == argListener.GetFormID();
-        if (active && !owner) {
-            return refuse("another_npc_holds_order");
+        auto* slot = slotOf(handle, argListener.GetFormID());
+        const bool owner = slot != nullptr;
+        if (slot && (slot->transition || slot->cleanup || slot->blocked)) {
+            return refuse(slot->blocked ? "blocked_until_load" : "cleanup_pending");
         }
-        if (!active && !orderQuest.isClean()) {
-            return refuse("quest_not_clean");
+        if (!slot) {
+            slot = freeSlot();
+            if (!slot) {
+                return refuse("no_free_order_slot");
+            }
         }
-        if (const auto* reason = orderQuest.ineligibility(argListener, owner)) {
+        if (!slot->quest.ensureRunning()) {
+            return refuse("quest_not_running");
+        }
+        if (heldElsewhere(argListener, slot)) {
+            return refuse("in_other_order_slot");
+        }
+        if (const auto* reason = slot->quest.ineligibility(argListener, owner)) {
             return refuse(reason);
         }
         const auto rid = ReferenceResolver::toRid(argListener.GetFormID());
@@ -232,7 +279,7 @@ namespace chim {
     }
 
     void CompanionOrders::onDisconnected() {
-        // The player can no longer end the order by voice, so the order applied until now ends.
+        // The player can no longer end the orders by voice, so every order applied until now ends.
         cancelPending("disconnect");
         disconnectRelease = appliedGeneration.load();
     }
@@ -248,9 +295,11 @@ namespace chim {
         // The flag is set before loading ends, so the player update never sees neither.
         (argReplaced ? replaced : retained) = true;
         loading = false;
-        // On the game thread the saved or kept mode is turned off at once, also on an unqualified runtime.
+        // On the game thread the saved or kept modes are turned off at once, also on an unqualified runtime.
         if (ActorCondition::onMainThread()) {
-            orderQuest.disableMode();
+            for (auto& slot : slots) {
+                slot.quest.disableMode();
+            }
         }
     }
 
@@ -261,25 +310,30 @@ namespace chim {
             return;
         }
         if (replaced.exchange(false)) {
-            // A new world: nothing of the old one is kept, and the saved aliases are scrubbed first.
+            // A new world: nothing of the old one is kept, and every slot's saved aliases are scrubbed first.
             retained = false;
-            orderQuest.disableMode();
-            orderQuest.onWorldReplaced();
-            active.reset();
-            transition.reset();
-            appliedGeneration = 0;
-            disconnectRelease = 0;
-            blocked = false;
-            cleanup = true;
+            for (auto& slot : slots) {
+                slot.quest.disableMode();
+                slot.quest.onWorldReplaced();
+                slot.active.reset();
+                slot.transition.reset();
+                slot.blocked = false;
+                slot.cleanup = slot.quest.isQualified();
+            }
             nextCheck = Clock::now();
         } else if (retained.exchange(false)) {
-            // A failed load kept this world: its order ends and the ledger is cleaned up as usual. A
+            // A failed load kept this world: its orders end and the ledgers are cleaned up as usual. A
             // release that already failed is not tried again.
-            transition.reset();
-            if (blocked) {
-                orderQuest.disableMode();
-            } else {
-                quarantine("load_failed");
+            for (auto& slot : slots) {
+                slot.transition.reset();
+                if (!slot.quest.isQualified()) {
+                    continue;
+                }
+                if (slot.blocked) {
+                    slot.quest.disableMode();
+                } else {
+                    quarantine(slot, "load_failed");
+                }
             }
             nextCheck = Clock::now();
         }
@@ -295,7 +349,7 @@ namespace chim {
                 apply(*command, argPlayer);
             }
         }
-        if (!active && !cleanup) {
+        if (std::none_of(slots.begin(), slots.end(), [](const Slot& argSlot) { return argSlot.active || argSlot.cleanup; })) {
             return;
         }
         const auto now = Clock::now();
@@ -303,26 +357,41 @@ namespace chim {
             return;
         }
         nextCheck = now + SUPERVISE_INTERVAL;
-        supervise(argPlayer);
+        for (auto& slot : slots) {
+            if (slot.active || slot.cleanup) {
+                supervise(slot, argPlayer);
+            }
+        }
     }
 
     void CompanionOrders::apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer) {
-        // Everything is checked again here, on the game thread, right before the aliases change.
+        // Everything is checked again here, on the game thread, right before the aliases change. The
+        // NPC's own slot takes the order when it has one; otherwise the first free slot does.
         const auto verb = nameOf(argCommand.verb);
         auto* actor = resolve(argCommand.actor, argCommand.formId);
+        auto* slot = slotOf(argCommand.actor, argCommand.formId);
+        const bool owner = slot != nullptr;
+        if (!slot && argCommand.verb != CompanionOrderCommand::Verb::RELEASE) {
+            slot = freeSlot();
+        }
         const char* refusal = nullptr;
         if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session)) {
             refusal = "stale";
-        } else if (cleanup || blocked || transition) {
+        } else if (slot && (slot->cleanup || slot->blocked || slot->transition)) {
             refusal = "cleanup_pending";
         } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
             refusal = "actor_unavailable";
-        } else if (active && (active->actor != argCommand.actor || active->formId != argCommand.formId)) {
-            refusal = "another_actor_holds_order";
-        } else if (argCommand.verb == CompanionOrderCommand::Verb::SIT && !orderQuest.hasSit()) {
-            refusal = "sit_unsupported";
-        } else if (argCommand.verb != CompanionOrderCommand::Verb::RELEASE && !orderQuest.isEligible(*actor, active.has_value())) {
-            refusal = "actor_not_eligible";
+        } else if (argCommand.verb != CompanionOrderCommand::Verb::RELEASE) {
+            // Release needs no slot to bind in; every other verb does.
+            if (!slot) {
+                refusal = "no_free_order_slot";
+            } else if (heldElsewhere(*actor, slot)) {
+                refusal = "in_other_order_slot";
+            } else if (argCommand.verb == CompanionOrderCommand::Verb::SIT && !slot->quest.hasSit()) {
+                refusal = "sit_unsupported";
+            } else if (!slot->quest.isEligible(*actor, owner)) {
+                refusal = "actor_not_eligible";
+            }
         }
         if (refusal) {
             spdlog::info("companion_order_refused verb={} reason={} chain_id={}", verb, refusal, argCommand.chainId);
@@ -330,49 +399,51 @@ namespace chim {
         }
 
         if (argCommand.verb == CompanionOrderCommand::Verb::RELEASE) {
-            if (!active) {
+            if (!slot || !slot->active) {
                 spdlog::info("companion_order_unchanged verb=release reason=no_order chain_id={}", argCommand.chainId);
                 return;
             }
-            endOrder("player_release");
+            endOrder(*slot, "player_release");
             return;
         }
-        if (active && active->mode == OrderQuest::Mode::FOLLOW && argCommand.verb == CompanionOrderCommand::Verb::FOLLOW) {
+        auto& target = *slot;
+        if (target.active && target.active->mode == OrderQuest::Mode::FOLLOW && argCommand.verb == CompanionOrderCommand::Verb::FOLLOW) {
             spdlog::info("companion_order_unchanged verb=follow reason=already_following chain_id={}", argCommand.chainId);
             return;
         }
-        if (active && active->seat && argCommand.verb == CompanionOrderCommand::Verb::SIT) {
+        if (target.active && target.active->seat && argCommand.verb == CompanionOrderCommand::Verb::SIT) {
             spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
             return;
         }
         // Sitting down interrupts a Follow order; it resumes when the NPC stands up again.
-        sitResumesFollow = argCommand.verb == CompanionOrderCommand::Verb::SIT && active && active->mode == OrderQuest::Mode::FOLLOW;
+        target.sitResumesFollow =
+            argCommand.verb == CompanionOrderCommand::Verb::SIT && target.active && target.active->mode == OrderQuest::Mode::FOLLOW;
         const auto generation = ++lastGeneration;
-        if (!active) {
-            start(argCommand, *actor, generation);
+        if (!target.active) {
+            start(target, argCommand, *actor, generation);
             return;
         }
-        // A change of order releases the old one completely, then binds the same NPC again; it is
-        // never changed in place. When the release needs more frames the new order waits for it.
+        // A change of order releases the old one completely, then binds the same NPC again in the same
+        // slot; it is never changed in place. When the release needs more frames the new order waits.
         appliedGeneration = generation;
-        const auto outcome = orderQuest.release();
-        active.reset();
+        const auto outcome = target.quest.release();
+        target.active.reset();
         if (outcome == OrderQuest::Release::DONE) {
-            start(argCommand, *actor, generation);
+            start(target, argCommand, *actor, generation);
             return;
         }
-        cleanup = outcome == OrderQuest::Release::PENDING;
-        blocked = outcome == OrderQuest::Release::FAILED;
-        if (blocked) {
-            appliedGeneration = 0;
-            spdlog::warn("companion_order_failed verb={} reason=release_refused chain_id={}", verb, argCommand.chainId);
+        target.cleanup = outcome == OrderQuest::Release::PENDING;
+        target.blocked = outcome == OrderQuest::Release::FAILED;
+        if (target.blocked) {
+            spdlog::warn("companion_order_failed verb={} reason=release_refused slot={} chain_id={}", verb, target.quest.slot(), argCommand.chainId);
             return;
         }
-        transition = Transition{argCommand, generation, Clock::now() + TRANSITION_LIMIT};
-        spdlog::info("companion_order_transition_pending verb={} generation={} chain_id={}", verb, generation, argCommand.chainId);
+        target.transition = Transition{argCommand, generation, Clock::now() + TRANSITION_LIMIT};
+        spdlog::info("companion_order_transition_pending verb={} slot={} generation={} chain_id={}", verb, target.quest.slot(), generation,
+            argCommand.chainId);
     }
 
-    void CompanionOrders::start(const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration) {
+    void CompanionOrders::start(Slot& argSlot, const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration) {
         // The last gate before the aliases change, for an order applied at once and for one that
         // waited on a cleanup alike: its ticket, session, actor and generation must still be current,
         // or the order is dropped. The generation is published before the fence is read, so a
@@ -381,9 +452,6 @@ namespace chim {
         appliedGeneration = argGeneration;
         if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session) || argGeneration != lastGeneration ||
             resolve(argCommand.actor, argCommand.formId) != &argActor) {
-            appliedGeneration = 0;
-            auto expected = argGeneration;
-            disconnectRelease.compare_exchange_strong(expected, 0);
             spdlog::info("companion_order_refused verb={} reason=cancelled chain_id={}", verb, argCommand.chainId);
             return;
         }
@@ -391,105 +459,98 @@ namespace chim {
         // A Sit order picks its seat now, on the same update, so it sees the furniture as it is.
         const bool sit = argCommand.verb == CompanionOrderCommand::Verb::SIT;
         auto wanted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW ? OrderQuest::Mode::FOLLOW : OrderQuest::Mode::WAIT;
-        bool applied = orderQuest.bind(argActor);
+        bool applied = argSlot.quest.bind(argActor);
         if (applied && sit) {
             auto* player = RE::PlayerCharacter::GetSingleton();
-            seatOrder.begin(sitResumesFollow);
-            applied = player && seatNext(argActor, *player);
-            wanted = seatOrder.kind() == SeatOrder::Kind::WAIT ? OrderQuest::Mode::WAIT : OrderQuest::Mode::SIT;
+            argSlot.seatOrder.begin(argSlot.sitResumesFollow);
+            applied = player && seatNext(argSlot, argActor, *player);
+            wanted = argSlot.seatOrder.kind() == SeatOrder::Kind::WAIT ? OrderQuest::Mode::WAIT : OrderQuest::Mode::SIT;
         } else if (applied) {
-            applied = wanted == OrderQuest::Mode::FOLLOW ? orderQuest.follow(argActor) : orderQuest.wait(argActor);
+            applied = wanted == OrderQuest::Mode::FOLLOW ? argSlot.quest.follow(argActor) : argSlot.quest.wait(argActor);
         }
-        sitResumesFollow = false;
+        argSlot.sitResumesFollow = false;
         if (!applied) {
-            spdlog::warn("companion_order_failed verb={} chain_id={}", verb, argCommand.chainId);
-            quarantine("apply_failed");
+            spdlog::warn("companion_order_failed verb={} slot={} chain_id={}", verb, argSlot.quest.slot(), argCommand.chainId);
+            quarantine(argSlot, "apply_failed");
             return;
         }
-        active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
-        appliedGeneration = argGeneration;
+        argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
         const auto* package = argActor.GetCurrentPackage();
-        spdlog::info("companion_order_applied verb={} actor={:08X} generation={} chain_id={} selected_package={:08X}", verb, argCommand.formId,
-            argGeneration, argCommand.chainId, package ? package->GetFormID() : 0);
+        spdlog::info("companion_order_applied verb={} slot={} actor={:08X} generation={} chain_id={} selected_package={:08X}", verb, argSlot.quest.slot(),
+            argCommand.formId, argGeneration, argCommand.chainId, package ? package->GetFormID() : 0);
     }
 
-    void CompanionOrders::endOrder(const char* argReason) {
+    void CompanionOrders::endOrder(Slot& argSlot, const char* argReason) {
         // DONE removes everything now; PENDING keeps the mode off and finishes in the cleanup.
-        const auto outcome = orderQuest.release();
-        spdlog::info("companion_order_released reason={} outcome={}", argReason,
+        const auto outcome = argSlot.quest.release();
+        spdlog::info("companion_order_released slot={} reason={} outcome={}", argSlot.quest.slot(), argReason,
             outcome == OrderQuest::Release::DONE ? "done" : (outcome == OrderQuest::Release::PENDING ? "pending" : "failed"));
-        active.reset();
-        appliedGeneration = 0;
-        cleanup = outcome == OrderQuest::Release::PENDING;
-        blocked = outcome == OrderQuest::Release::FAILED;
+        argSlot.active.reset();
+        argSlot.cleanup = outcome == OrderQuest::Release::PENDING;
+        argSlot.blocked = outcome == OrderQuest::Release::FAILED;
     }
 
-    void CompanionOrders::quarantine(const char* argReason) {
+    void CompanionOrders::quarantine(Slot& argSlot, const char* argReason) {
         // The packages stop at once; the ledger is cleaned up once the NPC can be checked again.
-        orderQuest.disableMode();
-        spdlog::info("companion_order_quarantined reason={}", argReason);
-        active.reset();
-        appliedGeneration = 0;
-        cleanup = true;
+        argSlot.quest.disableMode();
+        spdlog::info("companion_order_quarantined slot={} reason={}", argSlot.quest.slot(), argReason);
+        argSlot.active.reset();
+        argSlot.cleanup = true;
     }
 
-    void CompanionOrders::supervise(RE::PlayerCharacter& argPlayer) {
-        // Cleanup first: nothing new is offered until the ledger and both aliases are empty again. It
+    void CompanionOrders::supervise(Slot& argSlot, RE::PlayerCharacter& argPlayer) {
+        // Cleanup first: the slot takes no new NPC until its ledger and both aliases are empty again. It
         // needs no ready session, so a world kept by a failed load is cleaned up too.
-        if (cleanup) {
-            if (!argPlayer.GetParentCell() || !orderQuest.ensureRunning()) {
+        auto& quest = argSlot.quest;
+        if (argSlot.cleanup) {
+            if (!argPlayer.GetParentCell() || !quest.ensureRunning()) {
                 return;
             }
-            const auto outcome = orderQuest.release();
+            const auto outcome = quest.release();
             if (outcome == OrderQuest::Release::PENDING) {
-                if (transition && Clock::now() >= transition->deadline) {
-                    spdlog::info("companion_order_refused verb={} reason=transition_timeout chain_id={}", nameOf(transition->command.verb),
-                        transition->command.chainId);
-                    transition.reset();
-                    appliedGeneration = 0;
+                if (argSlot.transition && Clock::now() >= argSlot.transition->deadline) {
+                    spdlog::info("companion_order_refused verb={} reason=transition_timeout chain_id={}", nameOf(argSlot.transition->command.verb),
+                        argSlot.transition->command.chainId);
+                    argSlot.transition.reset();
                 }
                 return;
             }
-            cleanup = false;
-            blocked = outcome == OrderQuest::Release::FAILED;
-            spdlog::info("companion_orders_cleanup outcome={}", blocked ? "failed" : "done");
-            if (!transition) {
+            argSlot.cleanup = false;
+            argSlot.blocked = outcome == OrderQuest::Release::FAILED;
+            spdlog::info("companion_orders_cleanup slot={} outcome={}", quest.slot(), argSlot.blocked ? "failed" : "done");
+            if (!argSlot.transition) {
                 return;
             }
-            const auto staged = std::move(*transition);
-            transition.reset();
-            appliedGeneration = 0;
+            const auto staged = std::move(*argSlot.transition);
+            argSlot.transition.reset();
             // The change goes on only for the same NPC, session and generation, and not after a disconnect;
             // start() then checks the ticket, so a cancellation since the order was taken drops it.
-            auto expected = staged.generation;
             auto* actor = resolve(staged.command.actor, staged.command.formId);
-            const bool disconnected = disconnectRelease.compare_exchange_strong(expected, 0);
-            if (blocked || disconnected || !LoadEpoch::matches(staged.command.session) || !actor ||
-                argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE ||
-                !orderQuest.isEligible(*actor, false)) {
-                spdlog::info("companion_order_refused verb={} reason=transition_ended chain_id={}", nameOf(staged.command.verb),
-                    staged.command.chainId);
+            const bool disconnected = staged.generation <= disconnectRelease.load();
+            if (argSlot.blocked || disconnected || !LoadEpoch::matches(staged.command.session) || !actor ||
+                argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE || heldElsewhere(*actor, &argSlot) ||
+                !quest.isEligible(*actor, false)) {
+                spdlog::info("companion_order_refused verb={} reason=transition_ended chain_id={}", nameOf(staged.command.verb), staged.command.chainId);
                 return;
             }
-            start(staged.command, *actor, staged.generation);
+            start(argSlot, staged.command, *actor, staged.generation);
             return;
         }
-        if (!active) {
+        if (!argSlot.active) {
             return;
         }
-        auto expected = active->generation;
-        if (disconnectRelease.compare_exchange_strong(expected, 0)) {
-            endOrder("disconnect");
+        if (argSlot.active->generation <= disconnectRelease.load()) {
+            endOrder(argSlot, "disconnect");
             return;
         }
-        auto* actor = resolve(active->actor, active->formId);
+        auto* actor = resolve(argSlot.active->actor, argSlot.active->formId);
         if (!actor || !actor->Is3DLoaded() || actor->IsDisabled() || actor->IsDeleted()) {
             // The fixed sequence clears an alias only for a loaded actor.
-            quarantine("actor_unloaded");
+            quarantine(argSlot, "actor_unloaded");
             return;
         }
-        if (!orderQuest.holdsOrder(*actor)) {
-            quarantine("alias_changed");
+        if (!quest.holdsOrder(*actor)) {
+            quarantine(argSlot, "alias_changed");
             return;
         }
         // Combat, a scene or another quest now has the NPC: CHIM's order ends (mode off first), and only
@@ -498,18 +559,21 @@ namespace chim {
         // the release. Under an earlier priority-10 set, becoming a player teammate ends it even with
         // no other quest's alias, and any other quest's alias ends it.
         if (actor->IsDead() || actor->IsCommandedActor() || actor->IsInCombat() || actor->GetCurrentScene() ||
-            (actor->IsPlayerTeammate() && !orderQuest.admitsTeammate(*actor)) || orderQuest.isShared(*actor)) {
-            endOrder("actor_taken_over");
+            (actor->IsPlayerTeammate() && !quest.admitsTeammate(*actor)) || quest.isShared(*actor)) {
+            endOrder(argSlot, "actor_taken_over");
             return;
         }
-        if (active->seat) {
-            superviseSeat(*actor, argPlayer);
+        if (argSlot.active->seat) {
+            superviseSeat(argSlot, *actor, argPlayer);
         }
     }
 
-    bool CompanionOrders::seatNext(RE::Actor& argActor, RE::PlayerCharacter& argPlayer) {
+    bool CompanionOrders::seatNext(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer) {
         // Furniture first, nearest to the player, while attempts remain and the ground was not tried.
+        // Furniture another slot holds is in that slot's alias, so SeatFinder already leaves it out.
         const auto& settings = Config::get().seat;
+        auto& quest = argSlot.quest;
+        auto& seatOrder = argSlot.seatOrder;
         if (!seatOrder.groundTried() && seatOrder.attempts() < static_cast<std::uint32_t>(settings.maxAttempts)) {
             const SeatFinder::Options options{settings.searchRadius, settings.maxHeightDifference, settings.respectOwnership, 5, settings.excludeKeywords};
             const auto scan = SeatFinder::find(argPlayer, argActor, seatOrder.skipped(), options);
@@ -519,65 +583,68 @@ namespace chim {
                 if (!seat || seat->GetFormID() != candidate.formId) {
                     continue;
                 }
-                if (!orderQuest.sit(argActor, *seat)) {
+                if (!quest.sit(argActor, *seat)) {
                     return false;
                 }
                 seatOrder.target(SeatOrder::Kind::FURNITURE, candidate.handle, candidate.formId, argActor);
-                spdlog::info("seat_pick npc={:08X} seat={:08X} name=\"{}\" player_distance={:.0f} attempt={}", argActor.GetFormID(), candidate.formId,
-                    candidate.name, candidate.playerDistance, seatOrder.attempts());
+                spdlog::info("seat_pick slot={} npc={:08X} seat={:08X} name=\"{}\" player_distance={:.0f} attempt={}", quest.slot(), argActor.GetFormID(),
+                    candidate.formId, candidate.name, candidate.playerDistance, seatOrder.attempts());
                 return true;
             }
         }
         // No seat left to try: sit on the ground where the NPC stands, which it can always reach.
-        if (settings.groundFallback && orderQuest.hasGroundSeat() && !seatOrder.groundTried()) {
-            if (!orderQuest.sitOnGround(argActor)) {
+        if (settings.groundFallback && quest.hasGroundSeat() && !seatOrder.groundTried()) {
+            if (!quest.sitOnGround(argActor)) {
                 return false;
             }
-            const auto point = orderQuest.point();
+            const auto point = quest.point();
             const auto reference = point.get();
             seatOrder.target(SeatOrder::Kind::GROUND, point, reference ? reference->GetFormID() : 0, argActor);
-            spdlog::info("seat_fallback_ground npc={:08X}", argActor.GetFormID());
+            spdlog::info("seat_fallback_ground slot={} npc={:08X}", quest.slot(), argActor.GetFormID());
             return true;
         }
         // Last: wait where it stands until the order's time is up.
-        if (!orderQuest.wait(argActor)) {
+        if (!quest.wait(argActor)) {
             return false;
         }
-        const auto point = orderQuest.point();
+        const auto point = quest.point();
         const auto reference = point.get();
         seatOrder.target(SeatOrder::Kind::WAIT, point, reference ? reference->GetFormID() : 0, argActor);
-        spdlog::info("seat_fallback_wait npc={:08X}", argActor.GetFormID());
+        spdlog::info("seat_fallback_wait slot={} npc={:08X}", quest.slot(), argActor.GetFormID());
         return true;
     }
 
-    void CompanionOrders::superviseSeat(RE::Actor& argActor, RE::PlayerCharacter& argPlayer) {
+    void CompanionOrders::superviseSeat(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer) {
         // KEEP costs one check; RETRY and FINISH change alias 1 through OrderQuest, never alias 0.
+        auto& seatOrder = argSlot.seatOrder;
         const char* reason = "";
         const auto step = seatOrder.check(argActor, argPlayer, reason);
         if (step == SeatOrder::Step::KEEP) {
             return;
         }
         if (step == SeatOrder::Step::FINISH) {
-            spdlog::info("seat_end npc={:08X} reason={} resume_follow={}", argActor.GetFormID(), reason, seatOrder.resumesFollow());
+            spdlog::info("seat_end slot={} npc={:08X} reason={} resume_follow={}", argSlot.quest.slot(), argActor.GetFormID(), reason,
+                seatOrder.resumesFollow());
             if (!seatOrder.resumesFollow()) {
-                endOrder("seat_finished");
+                endOrder(argSlot, "seat_finished");
                 return;
             }
-            if (orderQuest.clearPoint() != OrderQuest::Release::DONE || !orderQuest.follow(argActor)) {
-                quarantine("seat_resume_follow_failed");
+            if (argSlot.quest.clearPoint() != OrderQuest::Release::DONE || !argSlot.quest.follow(argActor)) {
+                quarantine(argSlot, "seat_resume_follow_failed");
                 return;
             }
-            active->mode = OrderQuest::Mode::FOLLOW;
-            active->seat = false;
-            spdlog::info("companion_order_applied verb=follow actor={:08X} generation={} reason=seat_finished", active->formId, active->generation);
+            argSlot.active->mode = OrderQuest::Mode::FOLLOW;
+            argSlot.active->seat = false;
+            spdlog::info("companion_order_applied verb=follow slot={} actor={:08X} generation={} reason=seat_finished", argSlot.quest.slot(),
+                argSlot.active->formId, argSlot.active->generation);
             return;
         }
-        spdlog::info("seat_retry npc={:08X} reason={} attempts={}", argActor.GetFormID(), reason, seatOrder.attempts());
+        spdlog::info("seat_retry slot={} npc={:08X} reason={} attempts={}", argSlot.quest.slot(), argActor.GetFormID(), reason, seatOrder.attempts());
         seatOrder.markFailed(reason);
-        if (orderQuest.clearPoint() != OrderQuest::Release::DONE || !seatNext(argActor, argPlayer)) {
-            quarantine("seat_change_failed");
+        if (argSlot.quest.clearPoint() != OrderQuest::Release::DONE || !seatNext(argSlot, argActor, argPlayer)) {
+            quarantine(argSlot, "seat_change_failed");
             return;
         }
-        active->mode = seatOrder.kind() == SeatOrder::Kind::WAIT ? OrderQuest::Mode::WAIT : OrderQuest::Mode::SIT;
+        argSlot.active->mode = seatOrder.kind() == SeatOrder::Kind::WAIT ? OrderQuest::Mode::WAIT : OrderQuest::Mode::SIT;
     }
 }
