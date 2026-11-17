@@ -21,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace chim {
     struct SpeechLine;
@@ -108,6 +109,11 @@ namespace chim {
         // scrubs the new world, or quarantines the order of the kept one, before any order is offered.
         void onGameStarted(bool argReplaced);
 
+        // Game thread, from the reset key: asks the next player update to end every order and cleanup
+        // CHIM holds on argActor, so only its own AI packages run again. Pending offers and orders not
+        // yet applied are dropped too. False when orders are not available in this game.
+        bool requestReset(RE::Actor& argActor);
+
         // Game thread, after each player update: settles a world change, applies a queued order and, at
         // most every SUPERVISE_INTERVAL, cleans up each slot or ends its order when its NPC can no
         // longer hold it.
@@ -176,6 +182,21 @@ namespace chim {
         // Applies one taken order after checking it is still current and the NPC may take it now.
         void apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer);
 
+        // How a Follow order reaches its NPC: CHIM's own Follow package, the follower's own follow
+        // package (an active follower), or recruitment through the follower system.
+        enum class FollowRoute : std::uint8_t { CHIM, OWN_PACKAGE, RECRUIT };
+
+        // The route of a Follow order for argActor, read from the follower system now.
+        static FollowRoute followRoute(RE::Actor& argActor);
+
+        // Carries out a Follow order on a follower: releases CHIM's order on argActor (argSlot, which
+        // may be nullptr), then recruits it or lets its own follow package run again.
+        void followAsFollower(Slot* argSlot, RE::Actor& argActor, FollowRoute argRoute, const std::string& argChainId);
+
+        // Ends every order, pending change and alias CHIM holds on the NPC argActor (argFormId) names,
+        // and lets its AI choose its own package again; the reset key's work on the player update.
+        void reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId);
+
         // Binds argActor in argSlot and sets the order's mode as order argGeneration, unless a
         // cancellation, load or newer order made argCommand stale; quarantines the slot on any failure
         // after the bind started.
@@ -212,6 +233,9 @@ namespace chim {
         std::optional<CompanionOrderCommand> queued;
         std::atomic_bool commandQueued{false};
         std::atomic<std::uint64_t> fence{0};
+        // The NPC the reset key asked to reset, until the player update does it.
+        std::optional<std::pair<RE::ObjectRefHandle, RE::FormID>> resetRequest;
+        std::atomic_bool resetQueued{false};
         // The newest generation start() or a change of order published, and the newest one a disconnect
         // asked to end: every order of that generation or older ends. Generations only grow.
         std::atomic<std::uint64_t> appliedGeneration{0};

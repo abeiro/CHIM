@@ -57,6 +57,9 @@ namespace chim {
         float utilitiesToggleKey = 80.0f;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
         float npcActivateKey = 81.0f;
+        // [Npcs] ResetKey: ends every companion order CHIM holds on the NPC under the crosshair, so
+        // only its own AI packages run again (75 = Numpad 4; 0 = no key).
+        float npcResetKey = 75.0f;
 
         // [Dialogue] RechatMode: off, tight or conversational.
         std::string rechatMode = "off";
