@@ -134,7 +134,8 @@ requested, and Player TTS remains independent.
 
 Voice is optional for NPC replies, Rechat, companion comments, book reading, narrators
 and talking objects. Missing or failed audio uses timed text while preserving the same
-input, actor, reading-chain, session and load cancellation checks. Long private replies
+input, actor, reading-chain, session and load cancellation checks. The speaker's mouth
+still moves during timed text, with lip sync spread over the text's reading time. Long private replies
 use successive bounded HUD text pages. Text completion is distinct from confirmed audio
 output; it does not create voice-sample or relationship audio evidence. The matching server
 must also support text fallback for companion comments, books and private replies.
