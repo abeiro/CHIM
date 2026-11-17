@@ -319,6 +319,13 @@ marker is unknown takes one marker away. Seats with a free marker are sorted by 
 the player plus their height difference; the first five are kept. Every search is logged as
 `seat_scan` (with a count for each refusal) and one `seat_candidate` line per seat.
 
+**Already sitting.** When the order arrives while the NPC already sits on furniture (the player
+seated it with a favor, or its own AI did), that furniture is kept: `OrderQuest::sit()` takes it
+into alias 1 and no search runs (`seat_keep`). Distance, height and ownership are not checked, since
+the NPC is already there; workbenches, excluded markers, furniture without a sitting marker and
+furniture in a quest alias are not kept and the search runs as usual. If the kept seat then fails,
+the order goes on with the search below.
+
 **The walk.** `OrderQuest::sit()` puts the seat in alias 1 and sets the mode to 3; the Sit package
 does the rest. Every 250 ms `SeatOrder` checks the walk:
 

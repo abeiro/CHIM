@@ -574,8 +574,26 @@ namespace chim {
         const auto& settings = Config::get().seat;
         auto& quest = argSlot.quest;
         auto& seatOrder = argSlot.seatOrder;
+        const SeatFinder::Options options{settings.searchRadius, settings.maxHeightDifference, settings.respectOwnership, 5, settings.excludeKeywords};
+        // An NPC that is already sitting when the order arrives (seated by the player, or by its own AI)
+        // keeps its seat: the order takes that furniture, so the NPC is not made to stand up and walk away.
+        if (seatOrder.attempts() == 0 && !seatOrder.groundTried()) {
+            const auto current = SeatFinder::currentSeat(argPlayer, argActor, options);
+            RE::NiPointer<RE::TESObjectREFR> seat;
+            if (current) {
+                seat = current->handle.get();
+            }
+            if (seat && seat->GetFormID() == current->formId) {
+                if (!quest.sit(argActor, *seat)) {
+                    return false;
+                }
+                seatOrder.target(SeatOrder::Kind::FURNITURE, current->handle, current->formId, argActor);
+                spdlog::info("seat_keep slot={} npc={:08X} seat={:08X} name=\"{}\" player_distance={:.0f}", quest.slot(), argActor.GetFormID(),
+                    current->formId, current->name, current->playerDistance);
+                return true;
+            }
+        }
         if (!seatOrder.groundTried() && seatOrder.attempts() < static_cast<std::uint32_t>(settings.maxAttempts)) {
-            const SeatFinder::Options options{settings.searchRadius, settings.maxHeightDifference, settings.respectOwnership, 5, settings.excludeKeywords};
             const auto scan = SeatFinder::find(argPlayer, argActor, seatOrder.skipped(), options);
             SeatFinder::log(scan, argActor.GetFormID());
             for (const auto& candidate : scan.seats) {
