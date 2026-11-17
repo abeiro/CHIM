@@ -2,7 +2,9 @@
 // answering that line. A request offers orders only while that NPC may take one (companion_orders: 1), and the
 // server may then return one allowlisted verb with the reply. The order is bound to that exact line
 // (chain_id), session, NPC and character, taken at most once, and applied on the player update
-// through OrderQuest. One order exists at a time; nothing of it is saved or restored by CHIM.
+// through OrderQuest. Each NPC holds at most one order, in one of the order slots (one OrderQuest
+// each), so up to OrderQuest::SLOTS NPCs hold orders at once; nothing of them is saved or restored
+// by CHIM.
 
 #pragma once
 
@@ -12,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -36,7 +39,7 @@ namespace chim {
         std::uint64_t fence = 0;
     };
 
-    // Offers, takes and applies companion orders, and ends the one active order.
+    // Offers, takes and applies companion orders, and ends the active orders, one per slot.
     class CompanionOrders {
     public:
         // The dialogue.request flag and the dialogue.result field.
@@ -50,15 +53,16 @@ namespace chim {
         // The one CompanionOrders of the plugin.
         static CompanionOrders& get();
 
-        // kDataLoaded (game thread): qualifies the runtime and records once. Returns true when orders
-        // can work; they are offered only after enable(), once the player update hook is installed.
+        // kDataLoaded (game thread): qualifies the runtime and each slot's records once. Returns true
+        // when the first slot can work; orders are offered only after enable(), once the player update
+        // hook is installed.
         bool install();
 
         // kDataLoaded, after the player update hook was installed: orders may be offered from now on,
-        // and Sit too when the selected record set has its package.
+        // and Sit too when the first slot's record set has its package.
         void enable() {
-            sitAvailable = orderQuest.hasSit();
-            available = orderQuest.isQualified();
+            sitAvailable = slots[0].quest.hasSit();
+            available = slots[0].quest.isQualified();
         }
 
         // Any thread: true when a request that carries CAPABILITY may also carry SEAT_CAPABILITY, because
@@ -91,7 +95,7 @@ namespace chim {
         // applied, also one waiting on the release of the previous order. An applied order stays.
         void cancelPending(const char* argReason);
 
-        // Socket thread: the server link dropped. Pending work is dropped and the order applied before
+        // Socket thread: the server link dropped. Pending work is dropped and every order applied before
         // the drop is ended on the game thread; an order applied later is kept.
         void onDisconnected();
 
@@ -105,8 +109,8 @@ namespace chim {
         void onGameStarted(bool argReplaced);
 
         // Game thread, after each player update: settles a world change, applies a queued order and, at
-        // most every SUPERVISE_INTERVAL, cleans up or ends the active order when its NPC can no longer
-        // hold it.
+        // most every SUPERVISE_INTERVAL, cleans up each slot or ends its order when its NPC can no
+        // longer hold it.
         void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
 
     private:
@@ -126,7 +130,7 @@ namespace chim {
             Clock::time_point expires;
         };
 
-        // The one applied order; game thread only.
+        // The applied order of one slot; game thread only.
         struct ActiveOrder {
             RE::ObjectRefHandle actor;
             RE::FormID formId = 0;
@@ -143,34 +147,61 @@ namespace chim {
             Clock::time_point deadline;
         };
 
+        // One order slot: its records, its Sit supervision and its order; game thread only.
+        struct Slot {
+            OrderQuest quest;
+            SeatOrder seatOrder;
+            std::optional<ActiveOrder> active;
+            std::optional<Transition> transition;
+            // A release could not finish yet; the slot takes no new NPC until it does.
+            bool cleanup = false;
+            // A release found state CHIM did not write; the slot stays unused until the next load.
+            bool blocked = false;
+            // The Sit order being applied replaces a Follow order, so the NPC follows again when it stands up.
+            bool sitResumesFollow = false;
+
+            // True while the slot holds, changes or cleans up an order, or cannot be used.
+            bool busy() const { return active || transition || cleanup || blocked; }
+        };
+
+        // The slot whose order or pending change names argActor (argFormId), or nullptr.
+        Slot* slotOf(const RE::ObjectRefHandle& argActor, RE::FormID argFormId);
+
+        // A qualified slot with no order and nothing left to clean up, or nullptr.
+        Slot* freeSlot();
+
+        // True when a slot other than argExcept has argActor in its alias or running its package.
+        bool heldElsewhere(RE::Actor& argActor, const Slot* argExcept) const;
+
         // Applies one taken order after checking it is still current and the NPC may take it now.
         void apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer);
 
-        // Binds argActor and sets the order's mode as order argGeneration, unless a cancellation, load or
-        // newer order made argCommand stale; quarantines on any failure after the bind started.
-        void start(const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration);
+        // Binds argActor in argSlot and sets the order's mode as order argGeneration, unless a
+        // cancellation, load or newer order made argCommand stale; quarantines the slot on any failure
+        // after the bind started.
+        void start(Slot& argSlot, const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration);
 
-        // Ends the active order through OrderQuest::release(); a release that cannot finish now is
-        // left to the cleanup.
-        void endOrder(const char* argReason);
+        // Ends argSlot's order through OrderQuest::release(); a release that cannot finish now is left
+        // to the slot's cleanup.
+        void endOrder(Slot& argSlot, const char* argReason);
 
-        // Turns the mode off and leaves the ledger to the cleanup, without touching the actor now.
-        void quarantine(const char* argReason);
+        // Turns argSlot's mode off and leaves its ledger to the cleanup, without touching the actor now.
+        void quarantine(Slot& argSlot, const char* argReason);
 
-        // Cleanup of a load, an unloaded NPC or an unfinished release, then checks of the active order.
-        void supervise(RE::PlayerCharacter& argPlayer);
+        // Cleanup of a load, an unloaded NPC or an unfinished release, then checks of the active order,
+        // for one slot.
+        void supervise(Slot& argSlot, RE::PlayerCharacter& argPlayer);
 
-        // Sends the bound argActor to its next place to sit, in order: the nearest free seat to the
-        // player not tried yet (up to [Seat] MaxAttempts), a ground seat where it stands, then waiting
-        // there. Alias 1 must be empty. False when OrderQuest refused every step it tried.
-        bool seatNext(RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
+        // Sends the bound argActor of argSlot to its next place to sit, in order: the nearest free seat
+        // to the player not tried yet (up to [Seat] MaxAttempts), a ground seat where it stands, then
+        // waiting there. Alias 1 must be empty. False when OrderQuest refused every step it tried.
+        bool seatNext(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
 
-        // One check of an active Sit order: keeps it, moves the NPC to its next seat, or ends it (and
-        // goes back to Follow when the NPC was following before it sat down).
-        void superviseSeat(RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
+        // One check of argSlot's active Sit order: keeps it, moves the NPC to its next seat, or ends it
+        // (and goes back to Follow when the NPC was following before it sat down).
+        void superviseSeat(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
 
-        OrderQuest orderQuest;
-        SeatOrder seatOrder;
+        std::array<Slot, OrderQuest::SLOTS> slots;
         std::atomic_bool available{false};
         // Set with available; a "sit" verb is refused while it is false.
         std::atomic_bool sitAvailable{false};
@@ -181,7 +212,8 @@ namespace chim {
         std::optional<CompanionOrderCommand> queued;
         std::atomic_bool commandQueued{false};
         std::atomic<std::uint64_t> fence{0};
-        // The generation of the applied (or changing) order, and the one a disconnect asked to end.
+        // The newest generation start() or a change of order published, and the newest one a disconnect
+        // asked to end: every order of that generation or older ends. Generations only grow.
         std::atomic<std::uint64_t> appliedGeneration{0};
         std::atomic<std::uint64_t> disconnectRelease{0};
         // World changes, set from any thread and settled by the player update.
@@ -190,13 +222,7 @@ namespace chim {
         std::atomic_bool retained{false};
 
         // Game thread only.
-        std::optional<ActiveOrder> active;
-        std::optional<Transition> transition;
         std::uint64_t lastGeneration = 0;
-        bool cleanup = false;
-        bool blocked = false;
-        // The Sit order being applied replaces a Follow order, so the NPC follows again when it stands up.
-        bool sitResumesFollow = false;
         Clock::time_point nextCheck;
     };
 }

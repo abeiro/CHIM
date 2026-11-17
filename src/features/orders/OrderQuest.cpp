@@ -196,20 +196,17 @@ namespace chim {
         }
     }
 
-    bool OrderQuest::qualify() {
-        // One record set is selected before anything is read: the legacy plugin whenever it is loaded,
-        // because existing saves name its records, otherwise CHIM.esp. If the selected set fails a
-        // check, orders stay unavailable; the other set is never tried and never written.
+    bool OrderQuest::qualify(const RecordSet& argRecords, std::uint32_t argSlot) {
+        // CompanionOrders chose the record set (see slotRecords()); nothing of another set is read. If
+        // the set fails a check, this slot stays unavailable.
+        slotNumber = argSlot;
         auto* data = RE::TESDataHandler::GetSingleton();
-        const auto* legacyFile = data ? loadedFile(*data, LEGACY_RECORDS.pluginName) : nullptr;
-        const auto& records = legacyFile ? LEGACY_RECORDS : CONSOLIDATED_RECORDS;
-        const auto* recordSetName = legacyFile ? "legacy" : "consolidated";
-        const RE::TESFile* file = legacyFile;
-        if (!file && data) {
-            file = loadedFile(*data, records.pluginName);
-        }
+        const auto& records = argRecords;
+        const auto* recordSetName = &argRecords == &LEGACY_RECORDS ? "legacy" : "consolidated";
+        const RE::TESFile* file = data ? loadedFile(*data, records.pluginName) : nullptr;
         if (!file) {
-            spdlog::info("companion_orders_unavailable reason=plugin_not_loaded plugin={} record_set={}", records.pluginName, recordSetName);
+            spdlog::info("companion_orders_unavailable reason=plugin_not_loaded plugin={} record_set={} slot={}", records.pluginName, recordSetName,
+                argSlot);
             return false;
         }
 
@@ -217,12 +214,17 @@ namespace chim {
         auto* foundMode = data->LookupForm<RE::TESGlobal>(records.modeId, records.pluginName);
         if (!foundMode) {
             // No global at that ID: a CHIM.esp built without the order records (no Skyrim.esm at
-            // build time) ends here, as does any plugin whose record there is not a global.
-            spdlog::warn("companion_orders_unavailable reason=records_missing plugin={} record_set={}", records.pluginName, recordSetName);
+            // build time) ends here, as does any plugin whose record there is not a global. A CHIM.esp
+            // built before the extra slots ends here for those slots, which is expected.
+            if (argSlot > 1) {
+                spdlog::info("companion_orders_slot_unavailable reason=records_missing plugin={} slot={}", records.pluginName, argSlot);
+            } else {
+                spdlog::warn("companion_orders_unavailable reason=records_missing plugin={} record_set={}", records.pluginName, recordSetName);
+            }
             return false;
         }
         if (!onlyFrom(*foundMode, file)) {
-            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={}", records.pluginName, recordSetName);
+            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={} slot={}", records.pluginName, recordSetName, argSlot);
             return false;
         }
         mode = foundMode;
@@ -232,7 +234,7 @@ namespace chim {
         if (!foundQuest || !onlyFrom(*foundQuest, file) ||
             !packageMatches(foundFollow, file, foundQuest, foundMode, Mode::FOLLOW, FOLLOW_TEMPLATE_ID, FOLLOW_INPUTS) ||
             !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS)) {
-            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={}", records.pluginName, recordSetName);
+            spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={} slot={}", records.pluginName, recordSetName, argSlot);
             return false;
         }
         // The Sit package is the one record a set may lack: a plugin built before it was added has no
@@ -242,7 +244,8 @@ namespace chim {
         if (auto* sitRecord = data->LookupForm(records.sitId, records.pluginName)) {
             foundSit = sitRecord->As<RE::TESPackage>();
             if (!packageMatches(foundSit, file, foundQuest, foundMode, Mode::SIT, SIT_TEMPLATE_ID, SIT_INPUTS)) {
-                spdlog::warn("companion_orders_unavailable reason=sit_record_differs plugin={} record_set={}", records.pluginName, recordSetName);
+                spdlog::warn("companion_orders_unavailable reason=sit_record_differs plugin={} record_set={} slot={}", records.pluginName, recordSetName,
+                    argSlot);
                 return false;
             }
         }
@@ -250,7 +253,7 @@ namespace chim {
         auto* foundMarkerAlias = foundActorAlias ? ownAlias(*foundQuest, MARKER_ALIAS, MARKER_ALIAS_FLAGS) : nullptr;
         markerBase = RE::TESForm::LookupByID<RE::TESObjectSTAT>(XMARKER_ID);
         if (!foundMarkerAlias || !markerBase) {
-            spdlog::warn("companion_orders_unavailable reason=aliases_differ");
+            spdlog::warn("companion_orders_unavailable reason=aliases_differ slot={}", argSlot);
             return false;
         }
         // The ground seat is optional: without it a Sit order falls back to Wait directly.
@@ -289,8 +292,8 @@ namespace chim {
         }
         clear = reinterpret_cast<Clear>(image + CLEAR_RVA);
         fill = reinterpret_cast<Fill>(image + FILL_RVA);
-        spdlog::info("companion_orders_qualified plugin={} record_set={} sit={} teammates={} runtime=1.6.1170", records.pluginName,
-            recordSetName, sitPackage != nullptr, teammatePriority);
+        spdlog::info("companion_orders_qualified plugin={} record_set={} slot={} sit={} teammates={} runtime=1.6.1170", records.pluginName,
+            recordSetName, argSlot, sitPackage != nullptr, teammatePriority);
         return true;
     }
 
@@ -309,7 +312,7 @@ namespace chim {
         if (!quest->IsEnabled() && !startRequested) {
             startRequested = true;
             const bool started = quest->Start();
-            spdlog::info("companion_orders_quest_start returned={}", started);
+            spdlog::info("companion_orders_quest_start slot={} returned={}", slotNumber, started);
         }
         return quest->IsEnabled() && quest->IsRunning() && !quest->IsStopped();
     }
@@ -398,8 +401,8 @@ namespace chim {
         const bool exact = entries(argActor).ownExact;
         const bool shared = isShared(argActor);
         if (!filled || !exact || shared) {
-            spdlog::warn("companion_orders_bind_unconfirmed npc={:08X} filled={} own_exact={} shared={} teammate={}", argActor.GetFormID(), filled, exact,
-                shared, argActor.IsPlayerTeammate());
+            spdlog::warn("companion_orders_bind_unconfirmed slot={} npc={:08X} filled={} own_exact={} shared={} teammate={}", slotNumber,
+                argActor.GetFormID(), filled, exact, shared, argActor.IsPlayerTeammate());
             logEntries(argActor);
             return false;
         }
@@ -521,7 +524,7 @@ namespace chim {
         disableMode();
         if (const auto bound = binding(ACTOR_ALIAS); bound || boundActor) {
             if (bound && bound != boundActor.handle && (boundActor || !scrub)) {
-                spdlog::warn("companion_orders_release_refused reason=alias_holds_other_reference");
+                spdlog::warn("companion_orders_release_refused reason=alias_holds_other_reference slot={}", slotNumber);
                 return Release::FAILED;
             }
             auto* reference = bound ? bound.get().get() : nullptr;
@@ -536,18 +539,18 @@ namespace chim {
             if (bound) {
                 // A scrub may also clear the Follow and Wait entry of a save made before the Sit package.
                 if (!before.ownExact && !(scrub && !boundActor && before.ownEarlier)) {
-                    spdlog::warn("companion_orders_release_refused reason=alias_entry_not_owned");
+                    spdlog::warn("companion_orders_release_refused reason=alias_entry_not_owned slot={}", slotNumber);
                     logEntries(*actor);
                     return Release::FAILED;
                 }
                 clear(quest, actorAlias);
                 const auto after = entries(*actor);
                 if (binding(ACTOR_ALIAS) || after.own || after.foreign != before.foreign) {
-                    spdlog::warn("companion_orders_release_refused reason=actor_clear_unconfirmed");
+                    spdlog::warn("companion_orders_release_refused reason=actor_clear_unconfirmed slot={}", slotNumber);
                     return Release::FAILED;
                 }
             } else if (before.own) {
-                spdlog::warn("companion_orders_release_refused reason=alias_entry_without_fill");
+                spdlog::warn("companion_orders_release_refused reason=alias_entry_without_fill slot={}", slotNumber);
                 return Release::FAILED;
             }
             releasedActor = {referenceHandle(*actor), actor->GetFormID()};
