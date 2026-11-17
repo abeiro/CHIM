@@ -110,8 +110,8 @@ namespace chim {
                 number(key, value, 100.0f, 8192.0f, config.seat.searchRadius);
             } else if (section == "seat" && key == "maxheightdifference") {
                 number(key, value, 0.0f, 4096.0f, config.seat.maxHeightDifference);
-            } else if (section == "seat" && key == "durationseconds") {
-                number(key, value, 10.0f, 3600.0f, config.seat.durationSeconds);
+            } else if (section == "seat" && key == "durationgamehours") {
+                number(key, value, 0.1f, 72.0f, config.seat.durationGameHours);
             } else if (section == "seat" && key == "leavedistance") {
                 number(key, value, 500.0f, 100000.0f, config.seat.leaveDistance);
             } else if (section == "seat" && key == "maxattempts") {

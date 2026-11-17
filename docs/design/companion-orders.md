@@ -335,8 +335,9 @@ ground where it stands: CHIM places Skyrim's `SitCrossLeggedMarker` there, owns 
 the Wait marker (`seat_fallback_ground`). If that fails too, or `GroundFallback=0`, the NPC waits
 where it stands (`seat_fallback_wait`). The NPC is never moved by teleport.
 
-**Standing up.** Whatever happens first ends the order (`seat_end`): `DurationSeconds` (300 real
-seconds) since the order was applied, the player farther than `LeaveDistance` or in another cell
+**Standing up.** Whatever happens first ends the order (`seat_end`): `DurationGameHours` (6 hours of
+game time, read from the in-game calendar, so waiting or sleeping counts) since the order was
+applied, the player farther than `LeaveDistance` or in another cell
 while either is indoors, another order, combat, a scene, or a load. When the NPC was following
 before it sat down, it follows again (alias 1 cleared, mode 1); otherwise the order is released as
 usual. Once seated, the NPC may stand for a moment to talk; its package seats it again and the
