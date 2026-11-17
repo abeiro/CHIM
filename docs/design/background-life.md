@@ -1,0 +1,90 @@
+# Background Life (game side)
+
+Background Life (BGL) lets chosen NPCs live their own day while the player is
+elsewhere. The server decides and stores; the plugin keeps a copy of the
+roster, watches the roster NPCs' AI packages and reads positions. The full plan
+is `managers/BglManager/PLAN.md` in the chevo repository, and the server API is
+in `managers/BglManager/README.md` there. This is phase 1: observing only.
+
+## Roster
+
+- `BglRoster` keeps the roster as a set of actor FormIDs. The set is replaced as
+  a whole and read without a lock, because package events can come from any
+  thread.
+- The co-save record `BGLR` (version 1) holds the FormIDs. It is
+  published as soon as the save loads, so the package watcher filters from the
+  first frame, before the server answers. SKSE's `ResolveFormID` fixes the IDs
+  after a load order change.
+- When a session becomes ready (`SaveState` ready handler), and when the server
+  socket reconnects, the plugin posts `bgl.roster` to `/api/v1/bgl/roster` with
+  the copy as `{plugin, refid}` pairs (the plugin is empty for runtime `FF`
+  actors, whose refid is the full rid).
+- The request is queued after `save/loaded`. The server restores its NPC rows
+  before it answers that call, so no fixed wait is needed (the old system
+  waited about 15 seconds). A `409 restoring` is asked again after 3 seconds,
+  at most 5 times in all. A newer load withdraws the request.
+- The server's list wins: its actors are looked up in the current load order
+  and replace the set. Actors whose plugin is not loaded are counted and
+  skipped.
+
+## Package watcher
+
+`TESPackageEvent` fires constantly. `GameEvents` passes only the plain IDs to
+`BglRoster::onPackageEvent`, which:
+
+1. returns at once unless the actor is on the roster (one atomic load and one
+   hash lookup);
+2. ignores package ends, because the next package's start follows;
+3. during a wait or sleep, only logs the change (`bgl_package_during_skip`);
+4. otherwise reports a new package at most once per 10 real seconds per NPC.
+   The position is read on the game thread and posted to
+   `/api/v1/bgl/positions` with `source = package`.
+
+The layout of `TESPackageEvent` is defined in `skyrim/MissingEvents.h`. It
+follows powerof3's CommonLibSSE and has not been checked in game yet.
+
+## Waits and sleeps
+
+Most package trouble in the old system came from waits. When a wait or sleep
+starts, package reports stop and only the log keeps them. When it ends, the log
+says how many changes happened (`bgl_time_skip_ended`), the debounce starts
+over, and every roster NPC is read once and posted with `source = request`.
+
+## Positions
+
+`ActorPosition::read` returns the raw sample the server expects:
+
+- `rid`, `gamets`, `loaded`, `interior`;
+- `worldspace_rid` (null indoors), `cell_rid`, `location_rid`;
+- `x`, `y`, `z`;
+- `package` with its `rid` and the `procedure` name (for example `Sandbox` or
+  `Sleep`).
+
+The cell is the live parent cell, or else the cell the save keeps for an
+unloaded persistent actor. Nothing is resolved in the plugin; the server turns
+the sample into a place.
+
+## Game call `bgl.position.get`
+
+The server's `bgl-track` worker calls this for NPCs whose newest position is
+too old.
+
+- **Params:** `{"actors": [...]}` with 1 to 20 entries, each `{plugin, refid}`
+  or `{rid}`.
+- **Answer:** `{"samples": [...], "missing": [index, ...]}`, where `missing`
+  lists the actors not found in this game.
+- **Errors:** a malformed list answers `bad_params`.
+
+## Log lines
+
+`bgl_roster_loaded`, `bgl_roster_synchronized`, `bgl_roster_applied`,
+`bgl_roster_retry`, `bgl_roster_failed`, `bgl_position_read`,
+`bgl_positions_refused`, `bgl_positions_failed`, `bgl_time_skip_started`,
+`bgl_time_skip_ended`, `bgl_package_during_skip`, `bgl_package_debounced`
+(debug).
+
+## Not yet
+
+- Roster changes made in the server UI reach the game on the next load or
+  reconnection. A push message comes with phase 2.
+- Package targets (`target_rid`) are not read yet.
