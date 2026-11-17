@@ -1,9 +1,11 @@
-// The companion order records and the only code that changes them: it fills and clears the
-// quest's two aliases, sets the order mode global and creates and deletes the Wait marker and the
+// One order slot: the companion order records of one NPC's order and the only code that changes
+// them. CompanionOrders keeps one OrderQuest per slot, so several NPCs can hold orders at once; each
+// slot has its own quest, mode global and packages and never reads or writes another slot's. It
+// fills and clears the quest's two aliases, sets the order mode global and creates and deletes the Wait marker and the
 // ground seat. Alias 1 holds the Wait marker, the furniture a Sit order uses, or the ground seat
-// CHIM placed when no furniture could be used. The records come from exactly one set:
-// CHIM_CompanionOrders.esp while that earlier plugin is loaded (saves made with it keep working),
-// otherwise the order records inside CHIM.esp. A set built before the Sit package existed still
+// CHIM placed when no furniture could be used. The first slot's records come from exactly one
+// set: CHIM_CompanionOrders.esp while that earlier plugin is loaded (saves made with it keep
+// working), otherwise the first slot of CHIM.esp; the other slots exist only in CHIM.esp. A set built before the Sit package existed still
 // serves Follow and Wait. Every method except qualify() and disableMode() runs on the canonical
 // player update, from CompanionOrders. Nothing here touches another quest, alias, package, faction
 // or an actor's base record, or the record set that was not selected. It keeps a ledger of what it
@@ -11,6 +13,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace chim {
@@ -32,8 +36,24 @@ namespace chim {
         // The earlier separate plugin. Used whenever it is loaded, so existing saves keep their records.
         static constexpr RecordSet LEGACY_RECORDS{"CHIM_CompanionOrders.esp", 0x800, 0x801, 0x802, 0x803, 0x804};
 
-        // The order records built into CHIM.esp, next to its MCM quest (0x800) and voice type (0x801).
-        static constexpr RecordSet CONSOLIDATED_RECORDS{"CHIM.esp", 0x802, 0x803, 0x804, 0x805, 0x806};
+        // How many NPCs may hold an order at once: the order slots of CHIM.esp.
+        static constexpr std::size_t SLOTS = 5;
+
+        // The order slots built into CHIM.esp, next to its MCM quest (0x800) and voice type (0x801):
+        // the first at 0x802, each further one five IDs later, in the same record order.
+        static constexpr std::array<RecordSet, SLOTS> CONSOLIDATED_SLOTS{{
+            {"CHIM.esp", 0x802, 0x803, 0x804, 0x805, 0x806},
+            {"CHIM.esp", 0x807, 0x808, 0x809, 0x80A, 0x80B},
+            {"CHIM.esp", 0x80C, 0x80D, 0x80E, 0x80F, 0x810},
+            {"CHIM.esp", 0x811, 0x812, 0x813, 0x814, 0x815},
+            {"CHIM.esp", 0x816, 0x817, 0x818, 0x819, 0x81A},
+        }};
+
+        // The record set of slot argIndex (0 for the first): the legacy plugin's for the first slot while
+        // argLegacy, CHIM.esp's otherwise.
+        static const RecordSet& slotRecords(std::size_t argIndex, bool argLegacy) {
+            return argIndex == 0 && argLegacy ? LEGACY_RECORDS : CONSOLIDATED_SLOTS[argIndex];
+        }
 
         // The value of CHIM_OrderMode, which selects the alias package that may run.
         enum class Mode : std::uint8_t { NONE = 0, FOLLOW = 1, WAIT = 2, SIT = 3 };
@@ -42,14 +62,15 @@ namespace chim {
         // marker to be loaded, or the owned state is no longer what CHIM wrote and is left alone.
         enum class Release : std::uint8_t { DONE, PENDING, FAILED };
 
-        // kDataLoaded, once: selects the record set (the legacy plugin when it is loaded, otherwise
-        // CHIM.esp), then checks the exact shape of the selected records, the runtime version and the
-        // bytes of the two native alias helpers. Orders stay unavailable when any check fails; a
-        // selected set that fails is never replaced by the other one. A set with no record at the Sit
+        // kDataLoaded, once per slot: argRecords is the slot's record set (see slotRecords()), argSlot its
+        // number for the log (1 for the first). Checks the exact shape of the slot's records, the runtime version and the
+        // bytes of the two native alias helpers. The slot stays unavailable when any check fails; a
+        // first slot that fails is never replaced by the other set. An extra slot whose records are
+        // missing (a CHIM.esp built before the slots existed) is only logged. A set with no record at the Sit
         // ID qualifies for Follow and Wait only; any other record there fails the whole set. The
         // quest's priority is read, never changed: below 100 the set still qualifies, but without
         // the player teammate exception, and every player teammate is refused (see admitsTeammate()).
-        bool qualify();
+        bool qualify(const RecordSet& argRecords, std::uint32_t argSlot);
 
         // True once qualify() passed.
         bool isQualified() const { return fill != nullptr; }
@@ -94,6 +115,13 @@ namespace chim {
         // True while argActor is the ledger's actor and still holds CHIM's exact alias entry, other
         // quests' entries allowed.
         bool holdsOrder(RE::Actor& argActor) const;
+
+        // True when argActor is in this slot's actor alias or runs one of this slot's packages, so
+        // another slot must not take it.
+        bool touches(RE::Actor& argActor) const { return isQualified() && (entries(argActor).own || runsOwnPackage(argActor)); }
+
+        // The slot's number for the log (1 for the first), set by qualify().
+        std::uint32_t slot() const { return slotNumber; }
 
         // True when argActor is also in an alias of another quest that is not its follower framework.
         // With admitsTeammate(), a player teammate's other aliases are taken as the follower
@@ -199,6 +227,7 @@ namespace chim {
         // Set once by qualify() from the selected quest's priority (at least 100), only read afterwards.
         bool teammatePriority = false;
         bool startRequested = false;
+        std::uint32_t slotNumber = 0;
 
         // The ledger of the current world. Each entry stays until its removal was confirmed.
         Owned boundActor;
