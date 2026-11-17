@@ -14,6 +14,9 @@ a server change except group 3.
 **Witnesses (2026-11-10):** every `npc.action` / `player.action` also lists, with role `present`, the
 managed-kind NPCs alive, loaded and within `[Context] ListenDistance` of the player
 (`ContextEvents::witnesses()`), so NPCs that saw an action have it in their context, not only the party.
+Since 2026-11-17 `menu_dialogue` and `ambient_dialogue` list the same witnesses (`ContextEvents::sendSpoken`):
+the server lets an NPC hear a spoken line only when it is in `characters_present`, never through the party,
+so a follower standing by while the player talked to another NPC never had that conversation in its context.
 The scan is reused for one second within a load, because a fight sends several events a second. The
 dialogue request's `actors.nearby` adds, with player input only, the other loaded actors within
 `[Context] NearbyDistance` (default 8192; creatures, unmanaged kinds, the dead, managed NPCs out of
