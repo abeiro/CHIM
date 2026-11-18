@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,11 @@ namespace chim {
 
         // Game thread: true while argNpc occupies argSeat.
         static bool isSeatedOn(RE::Actor& argNpc, const RE::TESObjectREFR& argSeat);
+
+        // Game thread: the seat argNpc is sitting on right now, when it is one a Sit order may keep: loaded
+        // furniture with a sitting marker that is not a workbench, an excluded marker or in a quest alias.
+        // Distance, height and ownership are not checked; the NPC is already there. Null otherwise.
+        static std::optional<SeatCandidate> currentSeat(RE::PlayerCharacter& argPlayer, RE::Actor& argNpc, const Options& argOptions);
 
         // Writes one search to chim.log: every candidate and the count of each refusal.
         static void log(const SeatScan& argScan, RE::FormID argNpc);
