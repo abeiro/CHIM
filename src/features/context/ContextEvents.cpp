@@ -211,7 +211,7 @@ namespace chim {
             lastMenuPlayerLine = playerLine;
             auto payload = details;
             payload["text"] = Text::limit(playerLine, MAX_TEXT_LENGTH);
-            send("menu_dialogue", {{player, "speaker"}, {argNpc, "listener"}}, std::move(payload), menuChainId);
+            sendSpoken("menu_dialogue", {{player, "speaker"}, {argNpc, "listener"}}, std::move(payload), menuChainId);
         }
         if (!argEnded) {
             return;
@@ -230,7 +230,7 @@ namespace chim {
             lastMenuReply = reply;
             auto payload = details;
             payload["text"] = Text::limit(reply, MAX_TEXT_LENGTH);
-            send("menu_dialogue", {{argNpc, "speaker"}, {player, "listener"}}, std::move(payload), menuChainId);
+            sendSpoken("menu_dialogue", {{argNpc, "speaker"}, {player, "listener"}}, std::move(payload), menuChainId);
         }
     }
 
@@ -279,7 +279,7 @@ namespace chim {
             if (speaker->IsGhost()) {
                 payload["ghost"] = true;
             }
-            send("ambient_dialogue", {{speaker, "speaker"}}, std::move(payload));
+            sendSpoken("ambient_dialogue", {{speaker, "speaker"}}, std::move(payload));
         }
         subtitlesOnScreen = std::move(onScreen);
     }
@@ -295,6 +295,32 @@ namespace chim {
         const std::string& argChainId) {
         // The epoch and the event time are taken once, at the moment of the event.
         sendFrom(argEventType, argCharacters, std::move(argPayload), argChainId, LoadEpoch::ready(), currentGametm());
+    }
+
+    void ContextEvents::sendSpoken(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
+        const std::string& argChainId) {
+        // A spoken line reaches the history of an NPC only when that NPC is in characters_present; the
+        // party does not count for spoken lines. So, as for action events, every managed NPC near the
+        // player is listed as a witness (role present): a follower standing by hears the conversation.
+        const auto originEpoch = LoadEpoch::ready();
+        const auto gametm = currentGametm();
+        if (!LoadEpoch::isReady(originEpoch) || SaveState::playthroughId().empty()) {
+            return;
+        }
+        auto                     characters = nlohmann::json::array();
+        std::vector<std::string> listed;
+        for (const auto& character : argCharacters) {
+            if (character.actor) {
+                listed.push_back(ReferenceResolver::toRid(character.actor->GetFormID()));
+                characters.push_back({{"rid", listed.back()}, {"role", character.role}});
+            }
+        }
+        for (const auto& rid : witnesses()) {
+            if (std::ranges::find(listed, rid) == listed.end()) {
+                characters.push_back({{"rid", rid}, {"role", "present"}});
+            }
+        }
+        sendCaptured(argEventType, std::move(characters), party(), std::move(argPayload), originEpoch, gametm, argChainId);
     }
 
     void ContextEvents::sendFrom(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,

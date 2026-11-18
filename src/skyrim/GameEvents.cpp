@@ -498,6 +498,33 @@ namespace chim {
             }));
         }
 
+        // [Npcs] ResetKey: a key-down outside menus ends every companion order CHIM holds on the actor
+        // under the crosshair, so its own packages (a follower framework's too) run again.
+        const auto resetKey = static_cast<std::uint32_t>(Config::get().npcResetKey);
+        if (resetKey != 0 && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([resetKey](RE::InputEvent* const& argEvents) {
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != resetKey ||
+                        !ActorCondition::onMainThread()) {
+                        continue;
+                    }
+                    auto* ui = RE::UI::GetSingleton();
+                    if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
+                        continue;
+                    }
+                    auto*      pick = RE::CrosshairPickData::GetSingleton();
+                    const auto target = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+                    auto*      actor = target ? target->As<RE::Actor>() : nullptr;
+                    if (!actor || actor->IsPlayerRef()) {
+                        RE::DebugNotification("CHIM: look at an NPC to reset its orders.", nullptr, false);
+                    } else if (!CompanionOrders::get().requestReset(*actor)) {
+                        RE::DebugNotification("CHIM: companion orders are not available.", nullptr, false);
+                    }
+                }
+            }));
+        }
+
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
         const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);

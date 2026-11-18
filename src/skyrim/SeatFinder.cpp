@@ -276,6 +276,29 @@ namespace chim {
         return occupied && occupied.get() == &argSeat;
     }
 
+    std::optional<SeatCandidate> SeatFinder::currentSeat(RE::PlayerCharacter& argPlayer, RE::Actor& argNpc, const Options& argOptions) {
+        // Only an NPC that has finished sitting down counts; one still walking to or leaving a seat does not.
+        const auto* state = argNpc.AsActorState();
+        if (!state || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kIsSitting) {
+            return std::nullopt;
+        }
+        const auto seat = argNpc.GetOccupiedFurniture().get();
+        const auto* base = seat && seat->GetBaseObject() ? seat->GetBaseObject()->As<RE::TESFurniture>() : nullptr;
+        if (!base || seat->IsDisabled() || seat->IsDeleted() || !seat->Is3DLoaded()) {
+            return std::nullopt;
+        }
+        // The same kinds of furniture find() turns away: workbenches, excluded markers, seats without a
+        // sitting marker and furniture that belongs to a quest's scene.
+        if (base->workBenchData.benchType.get() != RE::TESFurniture::WorkBenchData::BenchType::kNone ||
+            excludedByKeyword(*base, argOptions.excludedKeywords) || sitMarkers(*seat).empty() || inAnyAlias(*seat)) {
+            return std::nullopt;
+        }
+        const char* display = seat->GetDisplayFullName();
+        const auto playerPosition = argPlayer.GetPosition();
+        return SeatCandidate{seat->GetHandle(), seat->GetFormID(), Text::from(display ? display : ""), playerPosition.GetDistance(seat->GetPosition()),
+            std::fabs(seat->GetPositionZ() - playerPosition.z), freeMarkers(*seat, argNpc)};
+    }
+
     void SeatFinder::log(const SeatScan& argScan, RE::FormID argNpc) {
         // One summary line, then one line per seat in the order they will be tried.
         spdlog::info(
