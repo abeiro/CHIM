@@ -870,7 +870,8 @@ namespace chim {
         }
 
         auto*       ui = RE::UI::GetSingleton();
-        snapshot.gamePaused = ui && ui->GameIsPaused() && !ui->IsItemMenuOpen();
+        // A book summary is heard while the player keeps reading, like a line heard in an item menu.
+        snapshot.gamePaused = ui && ui->GameIsPaused() && !ui->IsItemMenuOpen() && !ui->IsMenuOpen(RE::BookMenu::MENU_NAME);
         snapshot.speakerX = speaker.x;
         snapshot.speakerY = speaker.y;
         snapshot.speakerZ = speaker.z;
