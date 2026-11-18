@@ -91,6 +91,12 @@ namespace chim {
         static void sendFrom(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
             const std::string& argChainId, std::uint64_t argOriginEpoch, std::int64_t argGametm);
 
+        // send() for a spoken line (menu_dialogue, ambient_dialogue): adds every witness() not already
+        // listed with role present, because the server lets an NPC hear a spoken line only when it is in
+        // characters_present (being in the party is not enough). Game thread.
+        static void sendSpoken(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
+            const std::string& argChainId = {});
+
         // Game thread, once the waiting change has settled: sends one location event built from the
         // player's current surroundings, unless the load changed, the player's current location is no
         // longer the announced one, or that location is the last one reported in this load. Each drop
