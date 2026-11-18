@@ -114,12 +114,15 @@ add_commonlibsse_plugin(
 	src/skyrim/ActorFactions.cpp src/skyrim/ActorFactions.h
 	src/skyrim/GuardBounty.cpp src/skyrim/GuardBounty.h
 		src/skyrim/WorldObservation.cpp src/skyrim/WorldObservation.h
+		src/skyrim/ActorPosition.cpp src/skyrim/ActorPosition.h
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
 		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
+		src/features/rpc/BglPositionRpc.cpp src/features/rpc/BglPositionRpc.h
+		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h

@@ -4,6 +4,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
+#include "features/bgl/BglRoster.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -165,6 +166,7 @@ namespace chim {
         NarratorCheckpoint::write(*argInterface, narrator);
         RelationshipCheckpoint::write(*argInterface, relationships);
         VanillaVoiceMute::write(*argInterface);
+        BglRoster::write(*argInterface);
         if (epochExhausted) {
             spdlog::warn("save_state_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
             return;
@@ -192,6 +194,10 @@ namespace chim {
                 VanillaVoiceMute::read(*argInterface, version, length);
                 continue;
             }
+            if (type == BglRoster::RECORD_TYPE) {
+                BglRoster::read(*argInterface, version, length);
+                continue;
+            }
             if (type != RECORD_TYPE || version != RECORD_VERSION) {
                 spdlog::warn("save_state_record_skipped type={:08X} version={}", type, version);
                 continue;
@@ -215,6 +221,7 @@ namespace chim {
         invalidate("revert");
         NarratorCheckpoint::reset();
         RelationshipCheckpoint::reset();
+        BglRoster::reset();
         currentPlaythroughId.clear();
         loadedGamets = -1;
     }

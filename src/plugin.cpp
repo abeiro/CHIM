@@ -9,6 +9,7 @@
 #include "features/context/ItemEvents.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/rpc/BglPositionRpc.h"
 #include "features/rpc/InventoryRpc.h"
 #include "features/rpc/BookLookupRpc.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -51,6 +52,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Game call methods are registered before the socket starts, so the first call already finds them.
     chim::InventoryRpc::install();
     chim::BookLookupRpc::install();
+    chim::BglPositionRpc::install();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
         chim::DialogueRequests::takeFactionSnapshot);
     chim::RpcDispatcher::get().add("dialogue.journal.get", chim::RpcDispatcher::Thread::BoundGame,

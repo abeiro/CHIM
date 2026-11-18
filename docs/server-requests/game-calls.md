@@ -42,6 +42,7 @@ Error codes: `unknown_method`, `bad_params`, `actor_not_found`, `not_in_game`
 |---|---|---|
 | `ping` | socket thread | `RpcDispatcher` |
 | `actor.inventory.get` | game thread | `InventoryRpc` → `ReferenceResolver::findActor` + `ActorInventory` |
+| `bgl.position.get` | game thread | `BglPositionRpc` → `ReferenceResolver::findActor` + `ActorPosition` |
 
 `ActorInventory` is the generic reader: it knows nothing about calls or
 sockets, so a later inventory sync can reuse it. Gold is reported apart, and
