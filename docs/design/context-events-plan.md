@@ -75,6 +75,7 @@ and the player, like the weapon events.
 | `unlock` | `lockpicked` | `TESLockChangedEvent` | player; payload `target` (door or chest name), `owner` | |
 | `read_book` | `book` | Book menu opening (`MenuOpenCloseEvent`) | player; payload `title`, `book_rid`, `read_from` (`world` or `inventory`) | Sent as `POST /api/v1/books/read` with the text (features/books/BookReads); the server stores the book and records this event itself. |
 | `mount`, `dismount` | `infoaction` | `TESActivateEvent` | player; payload `mount_name`, `mount_rid` | The player activating a mount: mounting when not on one, dismounting otherwise. Old wording ("The party rides now"). |
+| `pull_lever` | (none) | `TESActivateEvent` | actor (player or tracked NPC); payload `lever_kind` (`lever` or `pull_chain`), `lever_name`, `lever_rid` | An activator whose model path holds `lever` or `pullchain` (same in every game language). Same actor and lever within 3 s count once. Whether the gate opened or closed is not known, so the text only says "pulls the Lever". |
 | `fast_travel` | (none) | `TESFastTravelEndEvent` | player; payload `hours` | The `location` event that follows says where. |
 | `transform` | `switchrace` | `TESSwitchRaceCompleteEvent` | actor; payload `race` | Werewolf, vampire lord. |
 
@@ -95,7 +96,7 @@ the sleep. Fast travel stays a `player.action` with `hours`.
 | Action | Old type | Game source | Why it needs care |
 |---|---|---|---|
 | `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). Other NPCs, gift, barter and theft remain open. |
-| `use_object`, `mount`, `dismount` | `infoaction` | `TESActivateEvent` | Fires for every door, plant and chest. Proposal: player only, and only some object types (horses, crafting stations, shrines). |
+| `use_object`, `mount`, `dismount` | `infoaction` | `TESActivateEvent` | Fires for every door, plant and chest. Proposal: player only, and only some object types (horses, crafting stations, shrines). Mounts and levers are done (see above). |
 | `equip` | `book`, `shout` | `TESEquipEvent` | Noisy (outfits on load). Worn changes in the player's InventoryMenu and in follower exchanges are now sent as `equipment_changed` (see above). Hotkeys, Favorites and spells remain open. |
 | `hit` | (none sent) | `TESHitEvent` | Many per second in combat. Proposal: skip, combat start/end and deaths say enough. |
 
