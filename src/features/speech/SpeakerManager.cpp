@@ -514,8 +514,10 @@ namespace chim {
         }
         const double speakingSeconds = std::max(0.0, duration - audio.postClip);
         const auto   profile = REL::Module::IsVR() ? LipSync::Profile::VR : LipSync::Profile::FLAT;
-        LipSync      lipSync(argLine.phonetic.empty() ? argLine.text : argLine.phonetic, speakingSeconds, wav ? wav->findSilences(audio.preClip) : std::vector<SilenceSpan>{},
-                 profile, Config::get().lipSync.intensity);
+        const auto&  lipSyncText = argLine.phonetic.empty() ? argLine.text : argLine.phonetic;
+        // Without audio the mouth follows the text's reading time, the same time the subtitle stays up.
+        LipSync      lipSync(lipSyncText, wav ? speakingSeconds : estimateSeconds(argLine.text),
+                 wav ? wav->findSilences(audio.preClip) : std::vector<SilenceSpan>{}, profile, Config::get().lipSync.intensity);
 
         auto&      player = AudioManager::get();
         bool       aborted = stoppedByInput();
@@ -613,6 +615,8 @@ namespace chim {
                     textFallback = true;
                     lineSeconds = 0;
                     playbackSeconds = estimateSeconds(argLine.text);
+                    // The text starts again, so the mouth does too, timed to the text instead of the audio.
+                    lipSync = LipSync(lipSyncText, playbackSeconds, {}, profile, Config::get().lipSync.intensity);
                 }
                 // After the lead-in the voice follows the speaker; until then it stays where it started.
                 if (lineId && hasSnapshot && lineSeconds > audio.preClip) {
@@ -629,9 +633,12 @@ namespace chim {
                     continue;
                 }
                 const auto speakerId = argLine.speakerId;
-                const bool writeMouth = moveMouth && !paused && !textFallback;
+                // A line without audio still moves the mouth, timed to its text.
+                const bool writeMouth = moveMouth && !paused;
+                // BFA follows the audio only, so it is not synced once the line fell back to text.
+                const bool syncFacial = writeMouth && !textFallback;
                 const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
-                tasks->AddTask([state, speakerId, writeMouth, frame, facial, audioSeconds, originEpoch,
+                tasks->AddTask([state, speakerId, writeMouth, syncFacial, frame, facial, audioSeconds, originEpoch,
                                    handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
                     // A line of a replaced game reads as a gone speaker, so the same FormID in the new
                     // game is never touched. BFA follows the audio clock; while it animates, our own
@@ -644,7 +651,7 @@ namespace chim {
                         state->taskPending = false;
                         return;
                     }
-                    if (facial->utterance != 0 && (!current || writeMouth)) {
+                    if (facial->utterance != 0 && (!current || syncFacial)) {
                         FacialAnimation::observe(*facial);
                         FacialAnimation::sync(*facial, audioSeconds);
                     }
