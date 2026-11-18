@@ -22,6 +22,9 @@ namespace chim {
         // Longest push-to-talk recording, in seconds; the server's speech route accepts up to the same.
         static constexpr float MAX_VOICE_SECONDS = 15.0f;
 
+        // [Log] Level: lowest level written to chim.log (trace, debug, info, warn, error). Every
+        // written line is flushed at once, so a crash keeps it.
+        std::string logLevel = "info";
         // [Connection] ApiUrl: HTTP base of the server, as http://host[:port][/path].
         std::string apiUrl = DEFAULT_API_URL;
         // [Connection] SocketUrl: WebSocket the server pushes messages through. When not set, it is
