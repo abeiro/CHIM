@@ -92,6 +92,8 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.audio.vanillaVoiceRestoreSeconds);
             } else if (section == "npcs" && key == "activatekey") {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
+            } else if (section == "npcs" && key == "resetkey") {
+                number(key, value, 0.0f, 255.0f, config.npcResetKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
             } else if (section == "chat" && key == "showrecentcontext") {
@@ -137,16 +139,24 @@ namespace chim {
         if (config.socketUrl.empty()) {
             config.socketUrl = socketUrlFrom(config.apiUrl);
         }
-        // One key cannot both open the chat or the Utilities window (or activate an NPC) and record speech; push-to-talk gives way.
+        // One key cannot both open the chat or the Utilities window (or activate or reset an NPC) and record speech; push-to-talk gives way.
         const auto talkKey = config.voice.pushToTalkKey;
-        if (talkKey != 0.0f && (talkKey == config.chatToggleKey || talkKey == config.utilitiesToggleKey || talkKey == config.npcActivateKey)) {
+        if (talkKey != 0.0f && (talkKey == config.chatToggleKey || talkKey == config.utilitiesToggleKey || talkKey == config.npcActivateKey ||
+                                   talkKey == config.npcResetKey)) {
             spdlog::error("config_ignored key=pushtotalkkey value={} reason=same_as_chat_utilities_or_activate_key", talkKey);
             config.voice.pushToTalkKey = 0.0f;
+        }
+        // The reset key gives way to the chat, Utilities and activate keys, which came first.
+        const auto resetKey = config.npcResetKey;
+        if (resetKey != 0.0f && (resetKey == config.chatToggleKey || resetKey == config.utilitiesToggleKey || resetKey == config.npcActivateKey)) {
+            spdlog::warn("config_ignored key=npcs.resetkey value={} reason=key_conflict", resetKey);
+            config.npcResetKey = 0.0f;
         }
         const auto visionKey = static_cast<std::uint32_t>(config.soulgazeKey);
         if (visionKey != 0 && (visionKey == static_cast<std::uint32_t>(config.chatToggleKey) ||
                 visionKey == static_cast<std::uint32_t>(config.utilitiesToggleKey) ||
                 visionKey == static_cast<std::uint32_t>(config.npcActivateKey) ||
+                visionKey == static_cast<std::uint32_t>(config.npcResetKey) ||
                 visionKey == static_cast<std::uint32_t>(config.voice.pushToTalkKey))) {
             spdlog::warn("config_ignored key=soulgaze.key reason=key_conflict");
             config.soulgazeKey = 0.0f;

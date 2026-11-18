@@ -8,6 +8,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/PlayerFollowers.h"
 #include "skyrim/SeatFinder.h"
 
 #include <algorithm>
@@ -337,6 +338,18 @@ namespace chim {
             }
             nextCheck = Clock::now();
         }
+        if (resetQueued.load()) {
+            std::optional<std::pair<RE::ObjectRefHandle, RE::FormID>> request;
+            {
+                std::lock_guard lock(mutex);
+                request = std::move(resetRequest);
+                resetRequest.reset();
+                resetQueued = false;
+            }
+            if (request) {
+                reset(request->first, request->second);
+            }
+        }
         if (commandQueued.load()) {
             std::optional<CompanionOrderCommand> command;
             {
@@ -364,6 +377,55 @@ namespace chim {
         }
     }
 
+    bool CompanionOrders::requestReset(RE::Actor& argActor) {
+        // Whatever the conversation was about to order is dropped first, so nothing CHIM was told
+        // before the key press can bind the NPC again after the reset.
+        if (!available.load()) {
+            return false;
+        }
+        cancelPending("player_reset");
+        std::lock_guard lock(mutex);
+        resetRequest.emplace(RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor)), argActor.GetFormID());
+        resetQueued = true;
+        return true;
+    }
+
+    void CompanionOrders::reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId) {
+        // A slot counts when its order or pending change names the NPC, or its alias or package is
+        // still on it (an order quarantined or released but not cleaned up yet). Each one is ended
+        // through the usual release; what cannot finish now is left to that slot's cleanup.
+        auto* actor = resolve(argActor, argFormId);
+        std::size_t touched = 0;
+        for (auto& slot : slots) {
+            if (!slot.quest.isQualified()) {
+                continue;
+            }
+            const bool named = (slot.active && slot.active->formId == argFormId) || (slot.transition && slot.transition->command.formId == argFormId);
+            if (!named && !(actor && slot.quest.touches(*actor))) {
+                continue;
+            }
+            ++touched;
+            slot.transition.reset();
+            slot.sitResumesFollow = false;
+            if (slot.blocked) {
+                // State CHIM did not write: only the mode goes off, as for any blocked slot.
+                slot.quest.disableMode();
+                spdlog::warn("companion_order_reset_blocked slot={} actor={:08X}", slot.quest.slot(), argFormId);
+            } else if (slot.active) {
+                endOrder(slot, "player_reset");
+            } else {
+                quarantine(slot, "player_reset");
+            }
+        }
+        if (actor && actor->Is3DLoaded() && actor->GetActorRuntimeData().currentProcess) {
+            actor->EvaluatePackage(true, false);
+        }
+        spdlog::info("companion_orders_reset actor={:08X} slots={}", argFormId, touched);
+        const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
+        const auto notice = touched > 0 ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM orders.";
+        RE::DebugNotification(notice.c_str(), nullptr, false);
+    }
+
     void CompanionOrders::apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer) {
         // Everything is checked again here, on the game thread, right before the aliases change. The
         // NPC's own slot takes the order when it has one; otherwise the first free slot does.
@@ -371,7 +433,10 @@ namespace chim {
         auto* actor = resolve(argCommand.actor, argCommand.formId);
         auto* slot = slotOf(argCommand.actor, argCommand.formId);
         const bool owner = slot != nullptr;
-        if (!slot && argCommand.verb != CompanionOrderCommand::Verb::RELEASE) {
+        // Follow is left to the follower system for a follower: an active one keeps its own follow
+        // package, and one that could be recruited is recruited through it. Neither needs a slot.
+        const auto route = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW && actor ? followRoute(*actor) : FollowRoute::CHIM;
+        if (!slot && argCommand.verb != CompanionOrderCommand::Verb::RELEASE && route == FollowRoute::CHIM) {
             slot = freeSlot();
         }
         const char* refusal = nullptr;
@@ -381,7 +446,9 @@ namespace chim {
             refusal = "cleanup_pending";
         } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
             refusal = "actor_unavailable";
-        } else if (argCommand.verb != CompanionOrderCommand::Verb::RELEASE) {
+        } else if (route != FollowRoute::CHIM && (actor->IsDead() || actor->IsInCombat() || actor->IsCommandedActor())) {
+            refusal = "actor_not_eligible";
+        } else if (argCommand.verb != CompanionOrderCommand::Verb::RELEASE && route == FollowRoute::CHIM) {
             // Release needs no slot to bind in; every other verb does.
             if (!slot) {
                 refusal = "no_free_order_slot";
@@ -404,6 +471,10 @@ namespace chim {
                 return;
             }
             endOrder(*slot, "player_release");
+            return;
+        }
+        if (route != FollowRoute::CHIM) {
+            followAsFollower(slot, *actor, route, argCommand.chainId);
             return;
         }
         auto& target = *slot;
@@ -441,6 +512,36 @@ namespace chim {
         target.transition = Transition{argCommand, generation, Clock::now() + TRANSITION_LIMIT};
         spdlog::info("companion_order_transition_pending verb={} slot={} generation={} chain_id={}", verb, target.quest.slot(), generation,
             argCommand.chainId);
+    }
+
+    CompanionOrders::FollowRoute CompanionOrders::followRoute(RE::Actor& argActor) {
+        // A follower that could be recruited but cannot be now (the follower system is full or
+        // missing) is followed by CHIM, as any other NPC.
+        switch (PlayerFollowers::standingOf(argActor)) {
+            case PlayerFollowers::Standing::ACTIVE:
+                return FollowRoute::OWN_PACKAGE;
+            case PlayerFollowers::Standing::POTENTIAL:
+                return PlayerFollowers::canRecruit() ? FollowRoute::RECRUIT : FollowRoute::CHIM;
+            default:
+                return FollowRoute::CHIM;
+        }
+    }
+
+    void CompanionOrders::followAsFollower(Slot* argSlot, RE::Actor& argActor, FollowRoute argRoute, const std::string& argChainId) {
+        // CHIM's own order on this NPC (Wait, Sit or an earlier Follow) is released first, so the
+        // follower system's package is the only one left to run.
+        if (argRoute == FollowRoute::RECRUIT && !PlayerFollowers::recruit(argActor)) {
+            spdlog::warn("companion_order_failed verb=follow reason=recruit_failed actor={:08X} chain_id={}", argActor.GetFormID(), argChainId);
+            return;
+        }
+        if (argSlot && argSlot->active) {
+            endOrder(*argSlot, "follower_package");
+        }
+        if (argRoute == FollowRoute::OWN_PACKAGE) {
+            PlayerFollowers::resumeFollowing(argActor);
+        }
+        spdlog::info("companion_order_applied verb=follow actor={:08X} route={} chain_id={}", argActor.GetFormID(),
+            argRoute == FollowRoute::RECRUIT ? "recruit_follower" : "own_follower_package", argChainId);
     }
 
     void CompanionOrders::start(Slot& argSlot, const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration) {
