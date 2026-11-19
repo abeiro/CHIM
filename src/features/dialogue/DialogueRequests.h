@@ -50,6 +50,9 @@ namespace chim {
         // routing.source: names this routing rule for the server's records.
         static constexpr auto ROUTING_SOURCE = "chim4_nearest_npc";
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
+        // input_mode of a book summary, and the request field that names the open book ({"rid": ...}).
+        static constexpr auto BOOK_SUMMARY_INPUT_MODE = "book_summary";
+        static constexpr auto BOOK_SUMMARY_FIELD = "book_summary";
         // What the player is told when no game session is ready, or the server is older than this client.
         static constexpr auto NOT_READY_NOTICE = "Not connected to a game session yet.";
         static constexpr auto SERVER_MISMATCH_NOTICE = "The server does not match this client version. Update the client and server together.";
@@ -86,6 +89,12 @@ namespace chim {
         // Queues a non-spoken scene observation for the frozen NPC and session. When argTarget has a
         // pinned actor (listenerHandle), nothing is sent unless that actor still owns the form.
         static bool sendScene(const DialogueTarget& argTarget, const std::string& argDescription);
+
+        // Game thread. Asks the NPC who would answer a typed line now to summarize the book argBookRid
+        // (dialogue/observe, input_mode "book_summary"). Only the book's runtime FormID is sent: the server
+        // reads the text it stored when the book menu opened. When no game is ready or nobody can listen,
+        // the player is told why and nothing is sent. Returns true only when the request was queued.
+        static bool sendBookSummary(const std::string& argBookRid);
 
         // Game thread. Queues what argNpc saw while carrying out the dialogue.action argActionMessageId
         // (dialogue/observe, input_mode "action_result"), so it comments on it. Refused like a Soulgaze

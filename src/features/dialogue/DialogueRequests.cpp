@@ -305,6 +305,29 @@ namespace chim {
                sendTo(listener, argTarget.reason, argDescription, "soulgaze", argTarget.session);
     }
 
+    bool DialogueRequests::sendBookSummary(const std::string& argBookRid) {
+        // Chosen like a typed line, in the session being played now; the book menu pauses the game, so
+        // the player cannot have moved since the book was opened.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (argBookRid.empty() || !session) {
+            tellPlayer(NOT_READY_NOTICE);
+            RE::DebugNotification(NOT_READY_NOTICE, nullptr, false);
+            return false;
+        }
+        const char* reason = "nearest";
+        auto*       listener = chooseListener(reason);
+        if (!listener) {
+            RE::DebugNotification("Nobody is close enough to summarize this book.", nullptr, false);
+            return false;
+        }
+        if (!sendTo(listener, reason, argBookRid, BOOK_SUMMARY_INPUT_MODE, *session)) {
+            return false;
+        }
+        const auto notice = Text::from(listener->GetDisplayFullName()) + " will summarize this book.";
+        RE::DebugNotification(notice.c_str(), nullptr, false);
+        return true;
+    }
+
     bool DialogueRequests::sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
         const LoadSession& argSession) {
         if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
@@ -344,10 +367,16 @@ namespace chim {
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
                     {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
             {"listener_inventory", listenerInventory(argListener)}};
-        // A Soulgaze scene and an action's result are both observations the NPC comments on, never player speech.
-        const bool scene = std::string_view(argInputMode) == "soulgaze" || std::string_view(argInputMode) == DialogueActions::RESULT_INPUT_MODE;
+        // A Soulgaze scene, an action's result and a book summary are observations the NPC comments on,
+        // never player speech. A book summary names the book; the server reads its stored text.
+        const bool bookSummary = std::string_view(argInputMode) == BOOK_SUMMARY_INPUT_MODE;
+        const bool scene = bookSummary || std::string_view(argInputMode) == "soulgaze" || std::string_view(argInputMode) == DialogueActions::RESULT_INPUT_MODE;
         if (scene) {
             body["dialogue"].erase("text");
+        }
+        if (bookSummary) {
+            body[BOOK_SUMMARY_FIELD] = {{"rid", argText}};
+        } else if (scene) {
             body["dialogue"]["observation"] = argText;
         }
         if (argActionMessageId > 0) {
