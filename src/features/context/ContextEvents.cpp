@@ -162,11 +162,19 @@ namespace chim {
             captureMenuDialogue(menu, menuSpeaker->As<RE::Actor>(), argEnded);
             return;
         }
-        scanSubtitles();
+        // The event may come from an actor-update job thread, so the subtitles are read on the main
+        // thread; a line that began is read once more a task later, when its subtitle is up.
         const auto* tasks = SKSE::GetTaskInterface();
-        if (!argEnded && tasks) {
-            tasks->AddTask([]() { scanSubtitles(); });
+        if (!tasks) {
+            return;
         }
+        tasks->AddTask([argEnded]() {
+            scanSubtitles();
+            const auto* laterTasks = SKSE::GetTaskInterface();
+            if (!argEnded && laterTasks) {
+                laterTasks->AddTask([]() { scanSubtitles(); });
+            }
+        });
     }
 
     void ContextEvents::onDialogueMenuOpened() {

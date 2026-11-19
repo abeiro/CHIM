@@ -1,6 +1,6 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
 // context events: weapons, shouts, deaths, combat, bleedout, going to sleep, spells, furniture,
-// locks, mounting and dismounting, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
+// locks, mounting and dismounting, levers and pull chains, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
 // by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
 
@@ -22,6 +22,7 @@ namespace chim {
         static constexpr auto SPELL_REPEAT = std::chrono::seconds(10);
         static constexpr auto FURNITURE_REPEAT = std::chrono::seconds(30);
         static constexpr auto PICK_UP_REPEAT = std::chrono::seconds(2);
+        static constexpr auto LEVER_REPEAT = std::chrono::seconds(3);
         // A lock that changes this close to the player is taken as opened by the player.
         static constexpr float LOCK_REACH = 300.0f;
 
@@ -69,11 +70,19 @@ namespace chim {
         // The player picked up argCount of the item argItemId from the world.
         static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount);
 
-        // argActivator activated argActivated (TESActivateEvent). Only the player activating a mount
-        // is reported, as in the old plugin: mounting when not on a mount yet, dismounting otherwise.
+        // argActivator activated argActivated (TESActivateEvent). Two kinds are reported: the player or
+        // a tracked NPC pulling a lever or a pull chain, and the player activating a mount, as in the
+        // old plugin (mounting when not on a mount yet, dismounting otherwise).
         static void onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated);
 
     private:
+        // Sends pull_lever when argLever is a lever or a pull chain activated by a tracked argActor.
+        // Returns true when argLever is one, reported or not, so no other activation check runs.
+        static bool onLeverPulled(RE::Actor* argActor, RE::TESObjectREFR* argLever);
+
+        // Sends mount or dismount when the player (argActivator) activated a mount (argActivated).
+        static void onMountActivated(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated);
+
         // Game time and load when a wait or a sleep began, so its end can tell how long it lasted.
         struct SkipStart {
             bool          active = false;

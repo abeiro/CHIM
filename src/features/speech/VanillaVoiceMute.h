@@ -39,7 +39,8 @@ namespace chim {
         // Gives every muted base its voice type back: before a load or a new game.
         static void restoreAll(const char* argReason);
 
-        // A vanilla line began: stops it when its speaker is muted (TESTopicInfoEvent begin).
+        // A vanilla line began: queues a stop on the main thread when its speaker is muted
+        // (TESTopicInfoEvent begin). Any thread; it never changes the line inside the event.
         static void onTopicInfoBegin(RE::TESObjectREFR* argSpeaker);
 
         // argBase's own voice type: the one saved here while it is muted, otherwise its current one.
@@ -78,6 +79,9 @@ namespace chim {
         // Longest wait before the timer checks again on a queued release task that has not run yet,
         // for example during a loading screen.
         static constexpr auto RELEASE_TASK_RETRY = std::chrono::seconds(1);
+
+        // Main thread task of onTopicInfoBegin: stops argActorId's current line if it is still muted.
+        static void stopLine(RE::FormID argActorId);
 
         // Game thread: gives back the voices whose releaseLater time has passed.
         static void releaseDue();

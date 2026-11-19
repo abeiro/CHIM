@@ -5,6 +5,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 
@@ -21,6 +22,25 @@ namespace chim {
             return;
         }
         tasks->AddTask([]() { reportOpenBook(); });
+    }
+
+    bool BookReads::onChatKey() {
+        // The key belongs to the book while its menu is open, even when the summary cannot be sent: the
+        // chat never opens over a book. The book itself was already sent when the menu opened, on the
+        // same ordered queue, so the server knows its text before this request arrives.
+        auto* ui = RE::UI::GetSingleton();
+        if (!ui || !ui->IsMenuOpen(RE::BookMenu::MENU_NAME)) {
+            return false;
+        }
+        const auto* book = RE::BookMenu::GetTargetForm();
+        if (!book) {
+            spdlog::warn("book_summary_skipped reason=no_target_book");
+            return true;
+        }
+        if (DialogueRequests::sendBookSummary(ReferenceResolver::toRid(book->GetFormID()))) {
+            spdlog::info("book_summary_queued title=\"{}\"", Text::from(book->GetName()));
+        }
+        return true;
     }
 
     void BookReads::reportOpenBook() {

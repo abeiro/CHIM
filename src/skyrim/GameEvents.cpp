@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "features/bgl/BglRoster.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
@@ -192,6 +193,8 @@ namespace chim {
         tasks->AddTask([]() {
             ReferenceResolver::sendPluginManifestIfDataLoaded();
             NpcRegistration::sendUnfinished();
+            // A restarted server may hold a roster changed meanwhile.
+            BglRoster::synchronize();
         });
     }
 
@@ -330,6 +333,8 @@ namespace chim {
                     ReferenceResolver::sendPluginManifest();
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
+                    // Queued after save/loaded, so the server has restored its NPCs when it answers.
+                    BglRoster::synchronize();
                 });
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
@@ -591,10 +596,30 @@ namespace chim {
         listen<RE::TESEnterBleedoutEvent>([](const RE::TESEnterBleedoutEvent& argEvent) {
             ActionEvents::onBleedout(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr);
         });
-        listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) { ActionEvents::onSleep(true, false); });
-        listen<RE::TESSleepStopEvent>([](const RE::TESSleepStopEvent& argEvent) { ActionEvents::onSleep(false, argEvent.interrupted); });
-        listen<RE::TESWaitStartEvent>([](const RE::TESWaitStartEvent&) { ActionEvents::onWait(true, false); });
-        listen<RE::TESWaitStopEvent>([](const RE::TESWaitStopEvent& argEvent) { ActionEvents::onWait(false, argEvent.interrupted); });
+        listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
+            ActionEvents::onSleep(true, false);
+            BglRoster::onTimeSkip(true, "sleep");
+        });
+        listen<RE::TESSleepStopEvent>([](const RE::TESSleepStopEvent& argEvent) {
+            ActionEvents::onSleep(false, argEvent.interrupted);
+            BglRoster::onTimeSkip(false, "sleep");
+        });
+        listen<RE::TESWaitStartEvent>([](const RE::TESWaitStartEvent&) {
+            ActionEvents::onWait(true, false);
+            BglRoster::onTimeSkip(true, "wait");
+        });
+        listen<RE::TESWaitStopEvent>([](const RE::TESWaitStopEvent& argEvent) {
+            ActionEvents::onWait(false, argEvent.interrupted);
+            BglRoster::onTimeSkip(false, "wait");
+        });
+
+        // An AI package started, changed or ended. This fires constantly for every loaded actor, so only
+        // plain IDs are taken and BglRoster drops everyone who is not a Background Life NPC first.
+        listen<RE::TESPackageEvent>([](const RE::TESPackageEvent& argEvent) {
+            if (argEvent.actor) {
+                BglRoster::onPackageEvent(argEvent.actor->GetFormID(), argEvent.package, static_cast<std::uint32_t>(argEvent.type.get()));
+            }
+        });
         listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
             ActionEvents::onSpellCast(argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr, argEvent.spell);
         });

@@ -169,17 +169,42 @@ namespace chim {
 
     void VanillaVoiceMute::onTopicInfoBegin(RE::TESObjectREFR* argSpeaker) {
         // A line that was already queued when the voice was swapped can still begin; it is cut here.
+        // The event is sent from inside the engine's own dialogue code, often on an actor-update job
+        // thread, which keeps using the line after the event returns. Stopping it there freed data
+        // the engine still read (crash in an NPC's idle line), so the stop is queued on the main
+        // thread, and the actor is looked up again by FormID when the task runs.
         if (!argSpeaker) {
             return;
         }
+        const auto speakerId = argSpeaker->GetFormID();
         {
             std::lock_guard lock(mutex);
-            if (!actors.contains(argSpeaker->GetFormID())) {
+            if (!actors.contains(speakerId)) {
                 return;
             }
         }
-        argSpeaker->PauseCurrentDialogue();
-        spdlog::debug("vanilla_line_stopped actor={:08X}", argSpeaker->GetFormID());
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            return;
+        }
+        spdlog::debug("vanilla_line_stop_queued actor={:08X}", speakerId);
+        tasks->AddTask([speakerId]() { stopLine(speakerId); });
+    }
+
+    void VanillaVoiceMute::stopLine(RE::FormID argActorId) {
+        // Main thread: the actor may have been unmuted or unloaded since the line began.
+        {
+            std::lock_guard lock(mutex);
+            if (!actors.contains(argActorId)) {
+                return;
+            }
+        }
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActorId);
+        if (!actor || !actor->Is3DLoaded()) {
+            return;
+        }
+        actor->PauseCurrentDialogue();
+        spdlog::debug("vanilla_line_stopped actor={:08X}", argActorId);
     }
 
     RE::BGSVoiceType* VanillaVoiceMute::originalVoice(const RE::TESNPC* argBase) {

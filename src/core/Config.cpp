@@ -43,7 +43,14 @@ namespace chim {
             }
             const auto key = lower(trim(line.substr(0, separator)));
             const auto value = trim(line.substr(separator + 1));
-            if (section == "connection" && key == "apiurl") {
+            if (section == "log" && key == "level") {
+                const auto level = lower(value);
+                if (spdlog::level::from_str(level) != spdlog::level::off || level == "off") {
+                    config.logLevel = level;
+                } else {
+                    spdlog::warn("config_ignored key=log.level value={}", value);
+                }
+            } else if (section == "connection" && key == "apiurl") {
                 config.apiUrl = value;
             } else if (section == "connection" && key == "socketurl") {
                 config.socketUrl = value;
@@ -138,6 +145,13 @@ namespace chim {
         }
         if (config.socketUrl.empty()) {
             config.socketUrl = socketUrlFrom(config.apiUrl);
+        }
+        // The log level applies from here on; lines at that level are flushed too, so a crash keeps them.
+        if (auto logger = spdlog::default_logger()) {
+            const auto level = spdlog::level::from_str(config.logLevel);
+            logger->set_level(level);
+            logger->flush_on(std::min(level, spdlog::level::info));
+            spdlog::info("config_log level={}", config.logLevel);
         }
         // One key cannot both open the chat or the Utilities window (or activate or reset an NPC) and record speech; push-to-talk gives way.
         const auto talkKey = config.voice.pushToTalkKey;

@@ -10,6 +10,7 @@
 #include "features/references/ReferenceResolver.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <string>
@@ -21,6 +22,29 @@ namespace chim {
         // Above this many remembered actions, entries older than the longest window are dropped.
         constexpr std::size_t MAX_REMEMBERED_ACTIONS = 512;
         constexpr auto        LONGEST_REPEAT_WINDOW = std::chrono::seconds(60);
+
+        // What a lever-like activator is, by the words its model path holds. The model path is the
+        // same in every game language, unlike the display name. Vanilla levers are NorLever01,
+        // DweLever01, ImpLever...; pull chains are NorPullChain01 and the like.
+        enum class LeverKind { NONE, LEVER, PULL_CHAIN };
+
+        // The kind of lever argObject is, or NONE when it is any other object.
+        LeverKind leverKindOf(RE::TESObjectREFR* argObject) {
+            // Only activators (base type ACTI) count, so a door or a chest whose model mentions a
+            // lever is never taken for one.
+            auto* base = argObject ? argObject->GetBaseObject() : nullptr;
+            auto* activator = base ? base->As<RE::TESObjectACTI>() : nullptr;
+            const char* model = activator ? activator->GetModel() : nullptr;
+            if (!model) {
+                return LeverKind::NONE;
+            }
+            std::string path(model);
+            std::ranges::transform(path, path.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+            if (path.find("pullchain") != std::string::npos) {
+                return LeverKind::PULL_CHAIN;
+            }
+            return path.find("lever") != std::string::npos ? LeverKind::LEVER : LeverKind::NONE;
+        }
     }
 
     void ActionEvents::onWeapon(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn) {
@@ -168,6 +192,37 @@ namespace chim {
     }
 
     void ActionEvents::onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated) {
+        // The game sends this for every door, plant and chest; only mounts and levers are reported.
+        if (onLeverPulled(argActivator ? argActivator->As<RE::Actor>() : nullptr, argActivated)) {
+            return;
+        }
+        onMountActivated(argActivator, argActivated);
+    }
+
+    bool ActionEvents::onLeverPulled(RE::Actor* argActor, RE::TESObjectREFR* argLever) {
+        // Levers and pull chains open gates and spring traps, which the NPCs around may comment on.
+        // Whether the gate opened or closed is not known here, so the text only says what was done.
+        const auto kind = leverKindOf(argLever);
+        if (kind == LeverKind::NONE) {
+            return false;
+        }
+        const auto leverRid = ReferenceResolver::toRid(argLever->GetFormID());
+        // Activating twice in a row (pressing E again while the lever moves) is one pull.
+        if (!isTracked(argActor) || isRepeat(argActor, "pull_lever:" + leverRid, LEVER_REPEAT)) {
+            return true;
+        }
+        const auto leverName = nameOf(argLever);
+        const bool chain = kind == LeverKind::PULL_CHAIN;
+        const auto what = leverName.empty() ? std::string(chain ? "a chain" : "a lever") : std::format("the {}", leverName);
+        nlohmann::json details = {{"lever_kind", chain ? "pull_chain" : "lever"}, {"lever_rid", leverRid}};
+        if (!leverName.empty()) {
+            details["lever_name"] = leverName;
+        }
+        sendAction(argActor, "pull_lever", std::format("{} pulls {}.", nameOf(argActor), what), std::move(details));
+        return true;
+    }
+
+    void ActionEvents::onMountActivated(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated) {
         // The event comes before the mount changes, so IsOnMount still tells the old state. The
         // wording is the old plugin's; companions read "the party rides" as a cue to follow on horseback.
         auto* player = RE::PlayerCharacter::GetSingleton();
