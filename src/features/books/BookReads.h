@@ -1,7 +1,8 @@
 // Books the player reads. When the book menu opens, from a book lying in the world or from one in the
 // inventory, the book's full text goes to the server (POST /api/v1/books/read). The server keeps the
 // text and records the read as a read_book player.action context event, so NPCs know what the player
-// read; the plugin sends no context event of its own for it.
+// read; the plugin sends no context event of its own for it. The chat key pressed while a book is open
+// asks the NPC who would answer a typed line to summarize that book.
 
 #pragma once
 
@@ -19,6 +20,10 @@ namespace chim {
 
         // The book menu opened. The book is read in a game task, once the menu has its target.
         static void onBookMenuOpened();
+
+        // The chat key was pressed. While the book menu shows a book, asks the NPC who would answer a
+        // typed line to summarize it and returns true; returns false, doing nothing, when no book is open.
+        static bool onChatKey();
 
     private:
         // Game thread: reads the book the menu shows and where it was opened from, and sends it to the

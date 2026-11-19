@@ -6,6 +6,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "features/books/BookReads.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -684,6 +685,10 @@ namespace chim {
         }
         // The CHIM menu pauses the game itself, so the key takes over from it before the pause check.
         if (openFromMenu()) {
+            return;
+        }
+        // While a book is open, the key asks the nearest NPC to summarize it instead.
+        if (BookReads::onChatKey()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();

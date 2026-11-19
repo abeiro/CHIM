@@ -115,6 +115,17 @@ The screenshot stays in memory on the client. The NPC comments on the scene thro
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.
 
+## Book summary
+
+While a book, note or letter is open, press the chat key. Instead of opening the chat, the NPC who
+would answer a typed line (the one under the crosshair, or else the nearest one) summarizes the book.
+The plugin sends `dialogue/observe` with `input_mode: "book_summary"` and `book_summary.rid`, the
+book's runtime FormID; the server reads the text it stored when the book menu opened. The summary is
+heard while the book stays open. A refusal (no game ready, nobody near, a server that does not know
+the book) shows as a notification or in the chat log. Needs a chevo server with book summaries.
+
+Not verified in game or against a live server.
+
 See [NPC spell awareness](docs/npc-spell-awareness.md) for the direct dialogue spell capture and rollout order.
 See [Guard bounty awareness](docs/guard-bounty-awareness.md) for typed guard dialogue and its rollout order.
 
