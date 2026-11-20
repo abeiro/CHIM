@@ -137,7 +137,7 @@ CONSOLIDATED_NEXT_OBJECT_ID = (BGL_FIRST + BGL_BLOCK * BGL_SLOTS) & 0xFFFFFF
 BGL_TRAVEL_MODE, BGL_STAY_MODE = 1, 2
 BGL_STAY_RADIUS = 512
 # Below the order quest (100): a companion order outranks Background Life.
-BGL_QUEST_PRIORITY = 90
+BGL_QUEST_PRIORITY = 99
 # PKCU of the two copies: input count, template, version.
 TRAVEL_PKCU = struct.pack("<III", 3, 0x00016FAA, 3)
 STAY_PKCU = struct.pack("<III", 12, 0x0001C254, 10)
