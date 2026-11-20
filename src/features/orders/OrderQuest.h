@@ -82,6 +82,12 @@ namespace chim {
         // another quest's alias.
         bool admitsTeammate(RE::Actor& argActor) const { return teammatePriority && argActor.IsPlayerTeammate(); }
 
+        // True when the selected quest's priority is at least 100, so another quest's aliases on an
+        // actor are allowed: CHIM's entry is put first in the actor's alias list on every package
+        // change (QuestAliasHelpers::putFirst), which is the order the engine reads. A home mod's
+        // alias (My Home Is Your Home) then no longer refuses an order. Below 100 they always refuse.
+        bool admitsForeign() const { return teammatePriority; }
+
         // True once qualify() passed with the Sit package, so sit() and sitOnGround() can work. Set
         // once at kDataLoaded and only read afterwards.
         bool hasSit() const { return isQualified() && sitPackage != nullptr; }
@@ -102,8 +108,8 @@ namespace chim {
         bool isClean() const;
 
         // True when argActor may take a new order now: loaded, enabled, alive, in no combat or scene,
-        // not commanded, with an AI process, in no other quest's alias (unless admitsTeammate(): a
-        // player teammate whose follower framework holds one, under a priority-100 quest) and
+        // not commanded, with an AI process, in no other quest's alias (unless admitsForeign(): under a
+        // priority-100 quest CHIM's entry is put first, so a follower framework's or a home mod's alias is allowed) and
         // running no CHIM package. Under a lower-priority quest no player teammate is eligible.
         // With argOwned, the actor must instead be the ledger's actor holding exactly CHIM's alias,
         // and the same teammate and other-alias refusals apply.
@@ -123,10 +129,14 @@ namespace chim {
         // The slot's number for the log (1 for the first), set by qualify().
         std::uint32_t slot() const { return slotNumber; }
 
-        // True when argActor is also in an alias of another quest that is not its follower framework.
-        // With admitsTeammate(), a player teammate's other aliases are taken as the follower
-        // system's and do not count; under a lower-priority quest they always count.
-        bool isShared(RE::Actor& argActor) const { return isQualified() && !admitsTeammate(argActor) && entries(argActor).foreign > 0; }
+        // True when argActor is also in an alias of another quest. With admitsForeign() (a
+        // priority-100 quest) other quests' aliases do not count, since CHIM's entry is put first;
+        // under a lower-priority quest they always count.
+        bool isShared(RE::Actor& argActor) const { return isQualified() && !admitsForeign() && entries(argActor).foreign > 0; }
+
+        // Game thread, during an order: puts CHIM's entry first again in argActor's alias list when a
+        // load or another mod put it behind, and then re-evaluates the package. True when it moved.
+        bool keepFirst(RE::Actor& argActor);
 
         // Fills alias 0 with argActor, checks the result and records it in the ledger. Needs a clean
         // quest and the mode off.

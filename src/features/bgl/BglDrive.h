@@ -1,0 +1,105 @@
+// Background Life drive mode on the game side: the Background Life slots of CHIM.esp, through which the
+// server sends an NPC to a place (Travel) and keeps it there (Stay). Each slot is one quest whose alias
+// 0 holds the NPC and carries the slot's Travel and Stay packages, and whose alias 1 holds the target
+// reference; the slot's mode global decides which package may run. Clearing the slot gives the NPC
+// back to its own AI at once. Companion orders win: an NPC that gets an order leaves its slot first.
+// Everything runs on the game thread. See docs/design/bgl-drive.md.
+
+#pragma once
+
+#include "features/rpc/RpcDispatcher.h"
+#include "skyrim/QuestAliasHelpers.h"
+
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace chim {
+    // Owns the Background Life slots and answers bgl.drive, bgl.release and bgl.drive.list.
+    class BglDrive {
+    public:
+        static constexpr auto DRIVE_METHOD = "bgl.drive";
+        static constexpr auto RELEASE_METHOD = "bgl.release";
+        static constexpr auto LIST_METHOD = "bgl.drive.list";
+        static constexpr auto PLUGIN = "CHIM.esp";
+        // The slots of CHIM.esp: slot n (from 1) starts at FIRST_ID + BLOCK * (n - 1), with its mode
+        // global, quest, Travel package and Stay package in that order (plugin/build_companion_orders.py).
+        static constexpr std::size_t SLOTS = 10;
+        static constexpr RE::FormID FIRST_ID = 0x81B;
+        static constexpr RE::FormID BLOCK = 8;
+
+        // The value of a slot's mode global, which selects the package that may run.
+        enum class Mode : std::uint8_t { NONE = 0, TRAVEL = 1, STAY = 2 };
+
+        // The one instance for the process.
+        static BglDrive& get();
+
+        // Registers the three game calls. Called once from the plugin entry point.
+        static void installRpc();
+
+        // kDataLoaded, game thread, once: checks every slot's records and the alias helpers. Slots that
+        // fail are not used; true when at least one slot can be used.
+        bool install();
+
+        // Game thread: a load or new game replaced the world; each slot quest is asked to start now.
+        void onGameStarted();
+
+        // Game thread: true when argQuest is one of the Background Life quests, so the companion
+        // orders do not count its alias as another system's.
+        bool ownsQuest(const RE::TESQuest* argQuest) const;
+
+        // Game thread: empties the slot that holds argActor, if any, and gives it back to its own AI.
+        // argReason is logged. True when a slot held it.
+        bool releaseFor(RE::Actor& argActor, const char* argReason);
+
+    private:
+        // One slot's records, found and checked by install().
+        struct Slot {
+            std::uint32_t number = 0;
+            RE::TESGlobal* mode = nullptr;
+            RE::TESQuest* quest = nullptr;
+            RE::BGSRefAlias* actorAlias = nullptr;
+            RE::BGSRefAlias* targetAlias = nullptr;
+            RE::TESPackage* travel = nullptr;
+            RE::TESPackage* stay = nullptr;
+            bool startRequested = false;
+
+            // True once install() accepted the slot.
+            bool usable() const { return quest != nullptr; }
+        };
+
+        // Game thread. params: actor, mode ("travel" or "stay"), target ({location} or {reference}).
+        static RpcOutcome drive(const nlohmann::json& argParams);
+
+        // Game thread. params: actor. Answers {released}.
+        static RpcOutcome release(const nlohmann::json& argParams);
+
+        // Game thread. Answers {slots: [{slot, actor_rid, mode, target_rid}]} for the slots in use.
+        static RpcOutcome list(const nlohmann::json& argParams);
+
+        // Checks the four records of one slot and fills argSlot when they are exactly the generated ones.
+        bool qualify(Slot& argSlot, std::uint32_t argNumber, const RE::TESFile& argFile);
+
+        // The slot whose actor alias holds argActor, or nullptr.
+        Slot* slotOf(RE::Actor& argActor);
+
+        // The first running slot with both aliases empty and the mode off, or nullptr. The first such
+        // quest that is not running yet is asked to start; argStarting is then set.
+        Slot* freeSlot(bool& argStarting);
+
+        // Starts the quest once per world; true while it runs and its aliases can be used.
+        bool ensureRunning(Slot& argSlot);
+
+        // The reference alias argId of argSlot holds now, or an empty handle.
+        static RE::ObjectRefHandle binding(const Slot& argSlot, std::uint32_t argId);
+
+        // Mode off, both aliases emptied, and the actor's AI asked to choose again.
+        void clear(Slot& argSlot, const char* argReason);
+
+        std::array<Slot, SLOTS> slots{};
+        QuestAliasHelpers::Helpers helpers{};
+        bool available = false;
+    };
+}
