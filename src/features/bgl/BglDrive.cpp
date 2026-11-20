@@ -190,11 +190,15 @@ namespace chim {
             return false;
         }
 
-        // Asks the AI to choose its package again now, when the actor is loaded and has a process.
+        // Asks the AI to choose its package again now, whenever the actor has a process. An actor away from
+        // the player has one too (a low process) and must leave its old package, or a Travel never starts.
         void reevaluate(RE::Actor& argActor) {
-            if (argActor.Is3DLoaded() && argActor.GetActorRuntimeData().currentProcess) {
+            if (argActor.GetActorRuntimeData().currentProcess) {
                 argActor.EvaluatePackage(true, false);
             }
+            const auto* package = argActor.GetCurrentPackage();
+            spdlog::info("bgl_drive_evaluated actor={:08X} loaded={} package={:08X}", argActor.GetFormID(), argActor.Is3DLoaded(),
+                package ? package->GetFormID() : 0);
         }
 
         // The actor's handle as the alias stores it (a reference handle, not an actor handle).
