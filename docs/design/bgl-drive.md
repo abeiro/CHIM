@@ -61,8 +61,7 @@ Game calls (`RpcDispatcher::Thread::Game`):
   when the target changed, alias 1. A free slot is taken otherwise; none free gives `no_free_slot`.
 - Refusals: `bad_params`, `actor_not_found`, `actor_unavailable` (dead, disabled, deleted, the
   player), `commanded`, `has_order` (it holds a companion order), `player_teammate` (a follower
-  with the player follows the player, not Background Life), `in_other_quest_alias` (another
-  quest's alias may run its own packages), `no_marker`, `target_not_found`, `no_free_slot`,
+  with the player follows the player, not Background Life), `no_marker`, `target_not_found`, `no_free_slot`,
   `drive_unavailable`.
 - Companion orders win: when the player gives an order to an NPC in a Background Life slot,
   `CompanionOrders` releases that slot first.

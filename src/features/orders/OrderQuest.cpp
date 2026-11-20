@@ -253,10 +253,10 @@ namespace chim {
     }
 
     const char* OrderQuest::ineligibility(RE::Actor& argActor, bool argOwned) const {
-        // Anything another system may control, or that CHIM cannot read, refuses the order. A player
-        // teammate is the exception only under a priority-100 quest (admitsTeammate()): its follower
-        // framework's aliases are allowed there, because CHIM's quest outranks them and the follower
-        // package comes back when CHIM's alias is cleared. Under an earlier priority-10 set every
+        // Anything another system may control, or that CHIM cannot read, refuses the order. Another
+        // quest's alias is allowed only under a priority-100 quest (admitsForeign()): CHIM's entry is
+        // put first in the actor's alias list, so its package is chosen, and the other quest's package
+        // comes back when CHIM's alias is cleared. A player teammate is admitted on the same condition. Under an earlier priority-10 set every
         // player teammate is refused, whether or not another quest's alias holds it, because the
         // follower packages may outrank CHIM's.
         if (!isQualified()) {
@@ -279,7 +279,7 @@ namespace chim {
         }
         const auto found = entries(argActor);
         const bool teammateRefused = argActor.IsPlayerTeammate() && !admitsTeammate(argActor);
-        const bool foreignRefused = found.foreign != 0 && !admitsTeammate(argActor);
+        const bool foreignRefused = found.foreign != 0 && !admitsForeign();
         if (argOwned) {
             if (!holdsOrder(argActor)) {
                 return "order_alias_changed";
@@ -311,6 +311,9 @@ namespace chim {
             return false;
         }
         fill(quest, ACTOR_ALIAS, &argActor);
+        if (QuestAliasHelpers::putFirst(argActor, quest)) {
+            spdlog::info("companion_orders_put_first slot={} npc={:08X}", slotNumber, argActor.GetFormID());
+        }
         // Recorded before the check: whatever the fill did is undone by release().
         boundActor = {referenceHandle(argActor), argActor.GetFormID()};
         const bool filled = binding(ACTOR_ALIAS) == boundActor.handle;
@@ -325,12 +328,23 @@ namespace chim {
         return true;
     }
 
+    bool OrderQuest::keepFirst(RE::Actor& argActor) {
+        // Only an order CHIM holds is reordered.
+        if (!holdsOrder(argActor) || !QuestAliasHelpers::putFirst(argActor, quest)) {
+            return false;
+        }
+        spdlog::info("companion_orders_put_first slot={} npc={:08X} during_order=true", slotNumber, argActor.GetFormID());
+        reevaluate(argActor);
+        return true;
+    }
+
     bool OrderQuest::follow(RE::Actor& argActor) {
         // Only the mode changes; the alias already carries the Follow package.
         if (!holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
             return false;
         }
         mode->value = static_cast<float>(Mode::FOLLOW);
+        QuestAliasHelpers::putFirst(argActor, quest);
         reevaluate(argActor);
         return true;
     }
@@ -394,6 +408,7 @@ namespace chim {
             return false;
         }
         mode->value = static_cast<float>(argMode);
+        QuestAliasHelpers::putFirst(argActor, quest);
         reevaluate(argActor);
         return true;
     }

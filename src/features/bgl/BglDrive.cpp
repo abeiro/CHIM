@@ -6,7 +6,6 @@
 
 #include "features/references/ReferenceResolver.h"
 
-#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -186,25 +185,6 @@ namespace chim {
                     if (file->GetFilename() == name) {
                         return true;
                     }
-                }
-            }
-            return false;
-        }
-
-        // Moves argActor's alias entry of argQuest to the front of its alias list, and says whether it moved.
-        // The engine looks for an alias package in the order of this list, not by quest priority, so a
-        // home mod that filled its alias first would win over the slot (My Home Is Your Home does).
-        bool putFirst(RE::Actor& argActor, const RE::TESQuest* argQuest) {
-            auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
-            if (!extra || !argQuest) {
-                return false;
-            }
-            const RE::BSWriteLockGuard lock(extra->lock);
-            auto& aliases = extra->aliases;
-            for (std::uint32_t index = 1; index < aliases.size(); ++index) {
-                if (aliases[index] && aliases[index]->quest == argQuest) {
-                    std::rotate(aliases.begin(), aliases.begin() + index, aliases.begin() + index + 1);
-                    return true;
                 }
             }
             return false;
@@ -479,7 +459,7 @@ namespace chim {
             }
         }
         slot->mode->value = static_cast<float>(mode);
-        const bool moved = putFirst(*actor, slot->quest);
+        const bool moved = QuestAliasHelpers::putFirst(*actor, slot->quest);
         reevaluate(*actor);
         spdlog::info("bgl_drive_applied slot={} actor={:08X} mode={} target={:08X} kept_slot={} put_first={}", slot->number,
             actor->GetFormID(), nameOf(mode), target->GetFormID(), kept, moved);
@@ -515,7 +495,7 @@ namespace chim {
             }
             // A load or another mod may have put an alias of another quest before the slot's again.
             auto* driven = actor ? actor->As<RE::Actor>() : nullptr;
-            if (driven && slot.mode->value != 0.0f && putFirst(*driven, slot.quest)) {
+            if (driven && slot.mode->value != 0.0f && QuestAliasHelpers::putFirst(*driven, slot.quest)) {
                 spdlog::info("bgl_drive_put_first slot={} actor={:08X}", slot.number, driven->GetFormID());
                 reevaluate(*driven);
             }

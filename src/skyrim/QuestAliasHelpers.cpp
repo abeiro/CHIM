@@ -2,6 +2,8 @@
 
 #include "skyrim/QuestAliasHelpers.h"
 
+#include <algorithm>
+
 #include <array>
 #include <string_view>
 
@@ -101,5 +103,22 @@ namespace chim {
             return std::nullopt;
         }
         return Helpers{reinterpret_cast<Fill>(image + FILL_RVA), reinterpret_cast<Clear>(image + CLEAR_RVA)};
+    }
+
+    bool QuestAliasHelpers::putFirst(RE::Actor& argActor, const RE::TESQuest* argQuest) {
+        // Only the order of the entries changes; no entry is added or removed.
+        auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
+        if (!extra || !argQuest) {
+            return false;
+        }
+        const RE::BSWriteLockGuard lock(extra->lock);
+        auto& aliases = extra->aliases;
+        for (std::uint32_t index = 1; index < aliases.size(); ++index) {
+            if (aliases[index] && aliases[index]->quest == argQuest) {
+                std::rotate(aliases.begin(), aliases.begin() + index, aliases.begin() + index + 1);
+                return true;
+            }
+        }
+        return false;
     }
 }

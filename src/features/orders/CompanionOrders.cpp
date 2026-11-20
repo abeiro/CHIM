@@ -667,6 +667,7 @@ namespace chim {
             endOrder(argSlot, "actor_taken_over");
             return;
         }
+        quest.keepFirst(*actor);
         if (argSlot.active->seat) {
             superviseSeat(argSlot, *actor, argPlayer);
         }

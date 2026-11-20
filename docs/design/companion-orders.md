@@ -241,7 +241,12 @@ companion comment and game call polling still run only when push-to-talk started
    follower package runs again. A follower quest of priority above 100 is not detected and may
    still outrank CHIM. A plugin generated before this change keeps priority 10 and gets no
    teammate exception: every player teammate is refused there, with or without another quest's
-   alias (see [Records](#records)). Any other NPC another quest holds is never
+   alias (see [Records](#records)). Under a priority-100 quest an NPC another quest holds is
+   offered orders too (a home mod such as My Home Is Your Home keeps its NPCs in an alias):
+   the engine looks for an alias package in the order of the actor's alias list
+   (`ExtraAliasInstanceArray`), not by quest priority (tested in game with Background Life), so
+   CHIM's entry is moved to the front of that list on bind, on every mode change and on each
+   supervision pass (`companion_orders_put_first`). Under priority 10 such an NPC is never
    offered orders.
 3. The server returns at most one `companion_order` (`follow`, `wait` or `release`) on the
    first line of the NPC's reply, with the line's `chain_id`, the NPC's rid and character ID.
@@ -420,8 +425,8 @@ cleanup.
   NPC behind or takes a load door before the NPC is checked again. Until then, no order is
   offered to anyone; an NPC that is never loaded again keeps orders unavailable for the rest
   of that world.
-- The NPC dies, enters combat or a scene, becomes a commanded actor, or another quest puts it
-  in an alias: CHIM's order ends with the mode set to 0 first, and only CHIM's own alias is
+- The NPC dies, enters combat or a scene, becomes a commanded actor, or (under a priority-10
+  set only) another quest puts it in an alias: CHIM's order ends with the mode set to 0 first, and only CHIM's own alias is
   removed. Under a priority-100 quest a player teammate's other aliases are taken as its follower
   framework's, so becoming or being a teammate does not end it; under a priority-10 set
   becoming a player teammate ends it even with no other quest's alias, and other aliases count

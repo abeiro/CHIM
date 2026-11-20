@@ -26,5 +26,11 @@ namespace chim {
         // functions match their recorded bytes, or nothing. A refusal is logged as
         // "<argLogPrefix>_unavailable reason=unsupported_runtime" or "reason=helper_fingerprint".
         static std::optional<Helpers> find(const char* argLogPrefix);
+
+        // Game thread: moves argActor's alias entry of argQuest to the front of its alias list
+        // (ExtraAliasInstanceArray) and says whether it moved. The engine looks for an alias package
+        // in the order of that list, not by quest priority, so another mod's alias filled earlier
+        // would otherwise win (My Home Is Your Home's did, under a lower-priority quest).
+        static bool putFirst(RE::Actor& argActor, const RE::TESQuest* argQuest);
     };
 }
