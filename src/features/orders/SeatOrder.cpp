@@ -88,7 +88,16 @@ namespace chim {
             return Step::KEEP;
         }
         const auto reference = point.get();
-        if (!reference || reference->GetFormID() != pointId || reference->IsDisabled() || reference->IsDeleted() || !reference->Is3DLoaded()) {
+        if (!reference || reference->GetFormID() != pointId || reference->IsDisabled() || reference->IsDeleted()) {
+            argReason = "seat_gone";
+            return Step::RETRY;
+        }
+        // A point without its 3D yet (a ground seat placed this frame) gets LOAD_GRACE to load it;
+        // one that stays unloaded after that is lost.
+        if (!reference->Is3DLoaded()) {
+            if (now - attemptStart < LOAD_GRACE) {
+                return Step::KEEP;
+            }
             argReason = "seat_gone";
             return Step::RETRY;
         }

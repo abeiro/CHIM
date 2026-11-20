@@ -368,7 +368,8 @@ the order goes on with the search below.
 **The walk.** `OrderQuest::sit()` puts the seat in alias 1 and sets the mode to 3; the Sit package
 does the rest. Every 250 ms `SeatOrder` checks the walk:
 
-- the seat was disabled, deleted or unloaded: `seat_gone`;
+- the seat was disabled, deleted or unloaded: `seat_gone` (a point still without its 3D gets 5
+  seconds to load it first, since a ground seat CHIM just placed loads its model a few frames later);
 - no free marker is left for the NPC (someone sat down or reserved it): `seat_taken`;
 - the NPC got no closer by 64 units in `NoProgressSeconds`: `no_progress`;
 - the NPC stands within 128 units and has not sat down after 5 seconds: `not_seated`;
@@ -379,7 +380,9 @@ the NPC to the next seat; alias 0 keeps the NPC. A seat the NPC could not reach 
 searches for 10 minutes. After `MaxAttempts` seats, or when none is left, the NPC sits on the
 ground where it stands: CHIM places Skyrim's `SitCrossLeggedMarker` there, owns and deletes it like
 the Wait marker (`seat_fallback_ground`). If that fails too, or `GroundFallback=0`, the NPC waits
-where it stands (`seat_fallback_wait`). The NPC is never moved by teleport.
+where it stands (`seat_fallback_wait`). The NPC is never moved by teleport. A Sit order that ended
+in Wait does not count as sitting: asking the NPC to sit again starts a new search instead of being
+ignored as `already_sitting`.
 
 **Standing up.** Whatever happens first ends the order (`seat_end`): `DurationGameHours` (6 hours of
 game time, read from the in-game calendar, so waiting or sleeping counts) since the order was
