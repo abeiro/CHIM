@@ -1,6 +1,6 @@
 # Background Life drive mode: Travel and Stay (phase 5a)
 
-Status: design, not built yet. Background: `docs/design/background-life.md` (roster, package watcher,
+Status: built (records, game side); server side in progress. Background: `docs/design/background-life.md` (roster, package watcher,
 positions) and chevo `managers/BglManager/PLAN.md` (sections 4, 4a, 4b and the roadmap).
 
 An NPC whose `bgl.control` is `drive` can be sent by the server to a place (Travel) and kept there

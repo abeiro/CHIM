@@ -1,27 +1,18 @@
-// The owned order quest. See OrderQuest.h. The qualified alias helpers that fill and clear aliases
-// have no version-independent address, so they are called only on runtime 1.6.1170, after each
-// helper's own bytes match the build they were checked against. The rest of the executable may differ
-// (an unpacked Steamless copy for debugging, for example), since only these two functions are called.
+// The owned order quest. See OrderQuest.h. The alias helpers that fill and clear aliases are found and
+// checked by QuestAliasHelpers (runtime 1.6.1170 only, each helper's bytes pinned).
 
 #include "features/orders/OrderQuest.h"
+
+#include "features/bgl/BglDrive.h"
+#include "skyrim/QuestAliasHelpers.h"
 
 #include <algorithm>
 #include <array>
 #include <string>
 #include <string_view>
 
-#include <Windows.h>
-#include <wincrypt.h>
-
 namespace chim {
     namespace {
-        constexpr REL::Version ORDER_RUNTIME{1, 6, 1170, 0};
-        constexpr std::uintptr_t FILL_RVA = 0x3CDEE0;
-        constexpr DWORD FILL_SIZE = 721;
-        constexpr std::string_view FILL_SHA256 = "052aeb3be769eb68bd2eba007202ecbd2e62ab34818eb5e95570ec514b220f14";
-        constexpr std::uintptr_t CLEAR_RVA = 0x3CDB00;
-        constexpr DWORD CLEAR_SIZE = 982;
-        constexpr std::string_view CLEAR_SHA256 = "d800584ed021aa75b45648461ea2460b7612b112c31fa7def5ca6a730ea2b7c7";
         constexpr RE::FormID XMARKER_ID = 0x3B;
         // Skyrim.esm SitCrossLeggedMarker: the ground seat placed when no furniture can be used.
         constexpr RE::FormID GROUND_SEAT_ID = 0xC4EFD;
@@ -38,72 +29,6 @@ namespace chim {
         // The quest priority (DNAM) the generator now writes. Earlier plugins carry 10, below the
         // follower quests, so their packages cannot be trusted to outrank a teammate's follower package.
         constexpr std::int8_t TEAMMATE_QUEST_PRIORITY = 100;
-
-        // SHA-256 through the Windows CryptoAPI; the handles are released when it goes out of scope.
-        class Sha256 {
-        public:
-            Sha256() {
-                // A verify-only provider: no key container is created or used.
-                ready = CryptAcquireContextW(&provider, nullptr, nullptr, PROV_RSA_AES, CRYPT_VERIFYCONTEXT) &&
-                        CryptCreateHash(provider, CALG_SHA_256, 0, 0, &hash);
-            }
-
-            ~Sha256() {
-                // Release in reverse order of creation.
-                if (hash) {
-                    CryptDestroyHash(hash);
-                }
-                if (provider) {
-                    CryptReleaseContext(provider, 0);
-                }
-            }
-
-            Sha256(const Sha256&) = delete;
-            Sha256& operator=(const Sha256&) = delete;
-
-            // Adds argSize bytes; false when hashing failed.
-            bool append(const unsigned char* argData, DWORD argSize) { return ready && CryptHashData(hash, argData, argSize, 0); }
-
-            // True when the digest is exactly argExpected, as lowercase hex.
-            bool matches(std::string_view argExpected) const {
-                std::array<unsigned char, 32> bytes{};
-                DWORD size = static_cast<DWORD>(bytes.size());
-                if (!ready || !CryptGetHashParam(hash, HP_HASHVAL, bytes.data(), &size, 0) || size != bytes.size() ||
-                    argExpected.size() != bytes.size() * 2) {
-                    return false;
-                }
-                constexpr std::string_view HEX = "0123456789abcdef";
-                for (std::size_t index = 0; index < bytes.size(); ++index) {
-                    if (argExpected[2 * index] != HEX[bytes[index] >> 4] || argExpected[2 * index + 1] != HEX[bytes[index] & 0xF]) {
-                        return false;
-                    }
-                }
-                return true;
-            }
-
-        private:
-            HCRYPTPROV provider = 0;
-            HCRYPTHASH hash = 0;
-            bool ready = false;
-        };
-
-        // The helper must be one whole function of the executable image (its unwind entry starts at
-        // argRva and is argSize long), in committed executable memory, with exactly the expected bytes.
-        bool helperMatches(std::uintptr_t argImage, std::uintptr_t argRva, DWORD argSize, std::string_view argHash) {
-            const auto address = argImage + argRva;
-            DWORD64 unwindImage = 0;
-            const auto* unwind = RtlLookupFunctionEntry(address, &unwindImage, nullptr);
-            MEMORY_BASIC_INFORMATION page{};
-            if (!unwind || unwindImage != argImage || unwind->BeginAddress != argRva || unwind->EndAddress - unwind->BeginAddress != argSize ||
-                !VirtualQuery(reinterpret_cast<const void*>(address), &page, sizeof(page)) ||
-                page.AllocationBase != reinterpret_cast<void*>(argImage) || page.State != MEM_COMMIT || page.Type != MEM_IMAGE ||
-                (page.Protect != PAGE_EXECUTE_READ && page.Protect != PAGE_EXECUTE_READWRITE && page.Protect != PAGE_EXECUTE_WRITECOPY) ||
-                argSize > reinterpret_cast<std::uintptr_t>(page.BaseAddress) + page.RegionSize - address) {
-                return false;
-            }
-            Sha256 digest;
-            return digest.append(reinterpret_cast<const unsigned char*>(address), argSize) && digest.matches(argHash);
-        }
 
         // An alias of argQuest with exactly argId, argFlags and argQuest as its owner, or nullptr.
         RE::BGSRefAlias* ownAlias(RE::TESQuest& argQuest, std::uint32_t argId, std::uint32_t argFlags) {
@@ -277,21 +202,12 @@ namespace chim {
         markerAlias = foundMarkerAlias;
 
         // Only now the native helpers, on the runtime they were checked on, each matching its bytes.
-        const auto image = REL::Module::get().base();
-        if (REL::Module::get().version() != ORDER_RUNTIME || image != reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr))) {
-            spdlog::info("companion_orders_unavailable reason=unsupported_runtime version={}", REL::Module::get().version().string("."));
+        const auto helpers = QuestAliasHelpers::find("companion_orders");
+        if (!helpers) {
             return false;
         }
-        if (!helperMatches(image, FILL_RVA, FILL_SIZE, FILL_SHA256)) {
-            spdlog::warn("companion_orders_unavailable reason=helper_fingerprint helper=fill");
-            return false;
-        }
-        if (!helperMatches(image, CLEAR_RVA, CLEAR_SIZE, CLEAR_SHA256)) {
-            spdlog::warn("companion_orders_unavailable reason=helper_fingerprint helper=clear");
-            return false;
-        }
-        clear = reinterpret_cast<Clear>(image + CLEAR_RVA);
-        fill = reinterpret_cast<Fill>(image + FILL_RVA);
+        clear = helpers->clear;
+        fill = helpers->fill;
         spdlog::info("companion_orders_qualified plugin={} record_set={} slot={} sit={} teammates={} runtime=1.6.1170", records.pluginName,
             recordSetName, argSlot, sitPackage != nullptr, teammatePriority);
         return true;
@@ -584,7 +500,8 @@ namespace chim {
     OrderQuest::AliasEntries OrderQuest::entries(RE::Actor& argActor) const {
         // Reads the actor's alias list under its lock. CHIM's entry must carry exactly the selected
         // set's Follow, Wait and (when the set has it) Sit packages, once each; their order in the list
-        // is not relied on. Only CHIM's own quest and alias count as CHIM's entry.
+        // is not relied on. Only CHIM's own quest and alias count as CHIM's entry. A Background Life
+        // slot is not counted as foreign: an order releases it before binding.
         AliasEntries found;
         auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
         if (!extra) {
@@ -595,6 +512,9 @@ namespace chim {
         };
         const RE::BSReadLockGuard lock(extra->lock);
         for (const auto* entry : extra->aliases) {
+            if (entry && entry->quest != quest && BglDrive::get().ownsQuest(entry->quest)) {
+                continue;
+            }
             if (!entry || entry->quest != quest || entry->alias != actorAlias) {
                 ++found.foreign;
                 continue;

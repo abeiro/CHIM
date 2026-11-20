@@ -1,0 +1,490 @@
+// Background Life drive mode. See BglDrive.h. The record checks follow OrderQuest's: every record only
+// from CHIM.esp, the packages owned by their slot's quest, with neutral flags, any time, the expected
+// template and input count and exactly the conditions "mode is N, not in combat, not in a scene".
+
+#include "features/bgl/BglDrive.h"
+
+#include "features/references/ReferenceResolver.h"
+
+#include <cmath>
+#include <optional>
+#include <string>
+
+namespace chim {
+    namespace {
+        constexpr std::uint32_t ACTOR_ALIAS = 0;
+        constexpr std::uint32_t TARGET_ALIAS = 1;
+        constexpr std::uint32_t ACTOR_ALIAS_FLAGS = (1u << 1) | (1u << 18);
+        constexpr std::uint32_t TARGET_ALIAS_FLAGS = 1u << 1;
+        // The Skyrim.esm templates the two packages name (PKCU), and their number of data inputs.
+        constexpr RE::FormID TRAVEL_TEMPLATE_ID = 0x16FAA;
+        constexpr RE::FormID STAY_TEMPLATE_ID = 0x1C254;
+        constexpr std::uint16_t TRAVEL_INPUTS = 3;
+        constexpr std::uint16_t STAY_INPUTS = 12;
+        // Location reference types of Skyrim.esm, in the order a target marker is chosen.
+        constexpr RE::FormID LOCATION_CENTER_REF_TYPE = 0x0001BDF1;
+        constexpr RE::FormID MAP_MARKER_REF_TYPE = 0x0010F63C;
+        // The plugins whose quests hold CHIM's companion orders.
+        constexpr std::string_view ORDER_PLUGINS[] = {"CHIM.esp", "CHIM_CompanionOrders.esp"};
+
+        // The loaded plugin named argName, as a full or a light plugin, or nullptr.
+        const RE::TESFile* loadedFile(RE::TESDataHandler& argData, std::string_view argName) {
+            if (const auto* file = argData.LookupLoadedModByName(argName)) {
+                return file;
+            }
+            return argData.LookupLoadedLightModByName(argName);
+        }
+
+        // True when argForm comes from argFile alone, so no other plugin overrides CHIM's record.
+        bool onlyFrom(const RE::TESForm& argForm, const RE::TESFile* argFile) {
+            const auto* files = argForm.sourceFiles.array;
+            return files && files->size() == 1 && (*files)[0] == argFile;
+        }
+
+        // An alias of argQuest with exactly argId, argFlags and argQuest as its owner, or nullptr.
+        RE::BGSRefAlias* ownAlias(RE::TESQuest& argQuest, std::uint32_t argId, std::uint32_t argFlags) {
+            if (argId >= argQuest.aliases.size()) {
+                return nullptr;
+            }
+            auto* alias = argQuest.aliases[argId];
+            if (!alias || alias->GetVMTypeID() != RE::BGSRefAlias::VMTYPEID || alias->owningQuest != &argQuest || alias->aliasID != argId ||
+                static_cast<std::uint32_t>(*alias->flags) != argFlags) {
+                return nullptr;
+            }
+            return static_cast<RE::BGSRefAlias*>(alias);
+        }
+
+        // True when argItem is "argFunction(argParam) == argValue" on the package's actor, joined by AND.
+        bool conditionIs(const RE::TESConditionItem* argItem, RE::FUNCTION_DATA::FunctionID argFunction, const void* argParam, float argValue) {
+            if (!argItem) {
+                return false;
+            }
+            const auto& data = argItem->data;
+            return data.functionData.function == argFunction && data.functionData.params[0] == argParam && !data.flags.isOR &&
+                   !data.flags.global && !data.flags.swapTarget && data.flags.opCode == RE::CONDITION_ITEM_DATA::OpCode::kEqualTo &&
+                   data.object == RE::CONDITIONITEMOBJECT::kSelf && data.comparisonValue.f == argValue;
+        }
+
+        // True when argPackage is exactly the generated record of its slot (see the file comment). The
+        // location input (alias 1 and its radius) is a data input the pinned SDK does not describe, so
+        // the generator checks it.
+        bool packageMatches(const RE::TESPackage* argPackage, const RE::TESFile* argFile, const RE::TESQuest* argQuest,
+            const RE::TESGlobal* argGlobal, BglDrive::Mode argMode, RE::FormID argTemplate, std::uint16_t argInputs) {
+            if (!argPackage || !onlyFrom(*argPackage, argFile) || argPackage->ownerQuest != argQuest ||
+                argPackage->packData.packType != RE::PACKAGE_PROCEDURE_TYPE::kPackage || argPackage->packData.packFlags.underlying() != 0 ||
+                argPackage->packData.foBehaviorFlags.underlying() != 0) {
+                return false;
+            }
+            const auto& schedule = argPackage->packSched.psData;
+            const auto* custom = skyrim_cast<RE::TESCustomPackageData*>(argPackage->data);
+            if (schedule.month != -1 || schedule.dayOfWeek.underlying() != -1 || schedule.date != 0 || schedule.hour != -1 ||
+                schedule.minute != -1 || schedule.duration != 0 || !custom || !custom->templateParent ||
+                custom->templateParent->GetFormID() != argTemplate || custom->data.dataSize != argInputs) {
+                return false;
+            }
+            const auto* first = argPackage->packConditions.head;
+            const auto* second = first ? first->next : nullptr;
+            const auto* third = second ? second->next : nullptr;
+            using Function = RE::FUNCTION_DATA::FunctionID;
+            return conditionIs(first, Function::kGetGlobalValue, argGlobal, static_cast<float>(argMode)) &&
+                   conditionIs(second, Function::kIsInCombat, nullptr, 0.0f) && conditionIs(third, Function::kIsInScene, nullptr, 0.0f) &&
+                   !third->next;
+        }
+
+        // The actor a call names: {"plugin", "refid"} or {"rid"}; nullopt when the params are malformed.
+        std::optional<RE::Actor*> actorOf(const nlohmann::json& argReference) {
+            if (!argReference.is_object()) {
+                return std::nullopt;
+            }
+            const auto plugin = argReference.value("plugin", nlohmann::json());
+            const auto refid = argReference.value("refid", nlohmann::json());
+            const auto rid = argReference.value("rid", nlohmann::json());
+            if (plugin.is_string() && refid.is_string()) {
+                const auto local = ReferenceResolver::parseRid(refid.get<std::string>());
+                return local ? std::optional(ReferenceResolver::findActor(plugin.get<std::string>(), *local)) : std::nullopt;
+            }
+            if (rid.is_string()) {
+                const auto formId = ReferenceResolver::parseRid(rid.get<std::string>());
+                return formId ? std::optional(ReferenceResolver::findActor(*formId)) : std::nullopt;
+            }
+            return std::nullopt;
+        }
+
+        // The reference a location is reached at: its center marker, else its world marker, else its map marker.
+        RE::TESObjectREFR* markerOf(RE::BGSLocation& argLocation) {
+            const auto special = [&argLocation](RE::FormID argType) -> RE::TESObjectREFR* {
+                for (const auto& entry : argLocation.specialRefs) {
+                    if (entry.type && entry.type->GetFormID() == argType) {
+                        if (auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(entry.refData.refID)) {
+                            return reference;
+                        }
+                    }
+                }
+                return nullptr;
+            };
+            if (auto* center = special(LOCATION_CENTER_REF_TYPE)) {
+                return center;
+            }
+            if (const auto world = argLocation.worldLocMarker.get()) {
+                return world.get();
+            }
+            return special(MAP_MARKER_REF_TYPE);
+        }
+
+        // The target reference of a call, or nullptr with argError set (bad_params, target_not_found, no_marker).
+        RE::TESObjectREFR* targetOf(const nlohmann::json& argTarget, std::string& argError) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            const auto location = argTarget.is_object() ? argTarget.value("location", nlohmann::json()) : nlohmann::json();
+            const auto reference = argTarget.is_object() ? argTarget.value("reference", nlohmann::json()) : nlohmann::json();
+            argError = "bad_params";
+            if (location.is_object() && location.value("plugin", nlohmann::json()).is_string() && location.value("baseid", nlohmann::json()).is_string()) {
+                const auto local = ReferenceResolver::parseRid(location["baseid"].get<std::string>());
+                auto* found = local && data ? data->LookupForm<RE::BGSLocation>(*local, location["plugin"].get<std::string>()) : nullptr;
+                argError = found ? "no_marker" : "target_not_found";
+                return found ? markerOf(*found) : nullptr;
+            }
+            if (reference.is_object()) {
+                const auto plugin = reference.value("plugin", nlohmann::json());
+                const auto refid = reference.value("refid", nlohmann::json());
+                const auto rid = reference.value("rid", nlohmann::json());
+                RE::TESObjectREFR* found = nullptr;
+                if (plugin.is_string() && refid.is_string()) {
+                    const auto local = ReferenceResolver::parseRid(refid.get<std::string>());
+                    if (!local || !data) {
+                        return nullptr;
+                    }
+                    found = data->LookupForm<RE::TESObjectREFR>(*local, plugin.get<std::string>());
+                } else if (rid.is_string()) {
+                    const auto formId = ReferenceResolver::parseRid(rid.get<std::string>());
+                    if (!formId) {
+                        return nullptr;
+                    }
+                    found = RE::TESForm::LookupByID<RE::TESObjectREFR>(*formId);
+                } else {
+                    return nullptr;
+                }
+                argError = "target_not_found";
+                return found && !found->IsDeleted() ? found : nullptr;
+            }
+            return nullptr;
+        }
+
+        // True when argActor holds an alias of a CHIM quest other than Background Life's: a companion order.
+        bool holdsOrderAlias(RE::Actor& argActor, const BglDrive& argDrive) {
+            auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
+            if (!extra) {
+                return false;
+            }
+            const RE::BSReadLockGuard lock(extra->lock);
+            for (const auto* entry : extra->aliases) {
+                const auto* file = entry && entry->quest ? entry->quest->GetFile(0) : nullptr;
+                if (!file || argDrive.ownsQuest(entry->quest)) {
+                    continue;
+                }
+                for (const auto name : ORDER_PLUGINS) {
+                    if (file->GetFilename() == name) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Asks the AI to choose its package again now, when the actor is loaded and has a process.
+        void reevaluate(RE::Actor& argActor) {
+            if (argActor.Is3DLoaded() && argActor.GetActorRuntimeData().currentProcess) {
+                argActor.EvaluatePackage(true, false);
+            }
+        }
+
+        // The actor's handle as the alias stores it (a reference handle, not an actor handle).
+        RE::ObjectRefHandle referenceHandle(RE::Actor& argActor) {
+            return RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        }
+
+        // The straight-line distance between two references in the same exterior worldspace or the same cell, or null.
+        nlohmann::json distanceOf(RE::TESObjectREFR& argFrom, RE::TESObjectREFR& argTo) {
+            const auto* fromCell = argFrom.GetParentCell();
+            const auto* toCell = argTo.GetParentCell();
+            const bool sameInterior = fromCell && fromCell == toCell && fromCell->IsInteriorCell();
+            const auto* fromWorld = argFrom.GetWorldspace();
+            const bool sameWorld = fromWorld && fromWorld == argTo.GetWorldspace() && fromCell && !fromCell->IsInteriorCell() && toCell &&
+                                   !toCell->IsInteriorCell();
+            if (!sameInterior && !sameWorld) {
+                return nullptr;
+            }
+            const auto distance = argFrom.GetPosition().GetDistance(argTo.GetPosition());
+            return std::isfinite(distance) ? nlohmann::json(distance) : nlohmann::json();
+        }
+
+        // The name of a mode for the log and the list.
+        const char* nameOf(BglDrive::Mode argMode) {
+            switch (argMode) {
+                case BglDrive::Mode::TRAVEL:
+                    return "travel";
+                case BglDrive::Mode::STAY:
+                    return "stay";
+                default:
+                    return "none";
+            }
+        }
+    }
+
+    BglDrive& BglDrive::get() {
+        // One instance for the process, created on first use.
+        static BglDrive instance;
+        return instance;
+    }
+
+    void BglDrive::installRpc() {
+        // All three read or change engine state, so they run on the game thread.
+        auto& dispatcher = RpcDispatcher::get();
+        dispatcher.add(DRIVE_METHOD, RpcDispatcher::Thread::Game, drive);
+        dispatcher.add(RELEASE_METHOD, RpcDispatcher::Thread::Game, release);
+        dispatcher.add(LIST_METHOD, RpcDispatcher::Thread::Game, list);
+    }
+
+    bool BglDrive::install() {
+        // A CHIM.esp generated before the Background Life slots has no record at the first slot's ID.
+        auto* data = RE::TESDataHandler::GetSingleton();
+        const auto* file = data ? loadedFile(*data, PLUGIN) : nullptr;
+        if (!file || !data->LookupForm<RE::TESGlobal>(FIRST_ID, PLUGIN)) {
+            spdlog::info("bgl_drive_unavailable reason=records_missing plugin={}", PLUGIN);
+            return false;
+        }
+        std::size_t usable = 0;
+        for (std::size_t index = 0; index < slots.size(); ++index) {
+            usable += qualify(slots[index], static_cast<std::uint32_t>(index + 1), *file) ? 1 : 0;
+        }
+        if (usable == 0) {
+            return false;
+        }
+        const auto found = QuestAliasHelpers::find("bgl_drive");
+        if (!found) {
+            return false;
+        }
+        helpers = *found;
+        available = true;
+        spdlog::info("bgl_drive_qualified slots={} of={}", usable, slots.size());
+        return true;
+    }
+
+    bool BglDrive::qualify(Slot& argSlot, std::uint32_t argNumber, const RE::TESFile& argFile) {
+        // The four records of the block, each exactly as generated; anything else leaves the slot out.
+        auto* data = RE::TESDataHandler::GetSingleton();
+        const auto base = FIRST_ID + BLOCK * (argNumber - 1);
+        auto* mode = data->LookupForm<RE::TESGlobal>(base, PLUGIN);
+        auto* quest = data->LookupForm<RE::TESQuest>(base + 1, PLUGIN);
+        auto* travel = data->LookupForm<RE::TESPackage>(base + 2, PLUGIN);
+        auto* stay = data->LookupForm<RE::TESPackage>(base + 3, PLUGIN);
+        if (!mode || !onlyFrom(*mode, &argFile) || !quest || !onlyFrom(*quest, &argFile) ||
+            !packageMatches(travel, &argFile, quest, mode, Mode::TRAVEL, TRAVEL_TEMPLATE_ID, TRAVEL_INPUTS) ||
+            !packageMatches(stay, &argFile, quest, mode, Mode::STAY, STAY_TEMPLATE_ID, STAY_INPUTS)) {
+            spdlog::warn("bgl_drive_slot_unavailable reason=records_differ slot={}", argNumber);
+            return false;
+        }
+        auto* actorAlias = quest->aliases.size() == 2 ? ownAlias(*quest, ACTOR_ALIAS, ACTOR_ALIAS_FLAGS) : nullptr;
+        auto* targetAlias = actorAlias ? ownAlias(*quest, TARGET_ALIAS, TARGET_ALIAS_FLAGS) : nullptr;
+        if (!targetAlias) {
+            spdlog::warn("bgl_drive_slot_unavailable reason=aliases_differ slot={}", argNumber);
+            return false;
+        }
+        argSlot = Slot{argNumber, mode, quest, actorAlias, targetAlias, travel, stay};
+        return true;
+    }
+
+    void BglDrive::onGameStarted() {
+        // A loaded save has its own quest state; Start() may be needed again in the new world.
+        for (auto& slot : slots) {
+            slot.startRequested = false;
+        }
+    }
+
+    bool BglDrive::ownsQuest(const RE::TESQuest* argQuest) const {
+        // Only the qualified quests count; an unqualified record is not CHIM's to handle.
+        if (!argQuest) {
+            return false;
+        }
+        for (const auto& slot : slots) {
+            if (slot.usable() && slot.quest == argQuest) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool BglDrive::releaseFor(RE::Actor& argActor, const char* argReason) {
+        // Only the slot whose actor alias names this actor is touched.
+        if (!available) {
+            return false;
+        }
+        auto* slot = slotOf(argActor);
+        if (!slot) {
+            return false;
+        }
+        clear(*slot, argReason);
+        return true;
+    }
+
+    RE::ObjectRefHandle BglDrive::binding(const Slot& argSlot, std::uint32_t argId) {
+        // Reads the alias fill without changing it.
+        RE::ObjectRefHandle handle;
+        argSlot.quest->CreateRefHandleByAliasID(handle, argId);
+        return handle;
+    }
+
+    BglDrive::Slot* BglDrive::slotOf(RE::Actor& argActor) {
+        // An actor is in at most one slot: drive() fills only a free slot for an actor no slot holds.
+        const auto handle = referenceHandle(argActor);
+        for (auto& slot : slots) {
+            if (slot.usable() && binding(slot, ACTOR_ALIAS) == handle) {
+                return &slot;
+            }
+        }
+        return nullptr;
+    }
+
+    bool BglDrive::ensureRunning(Slot& argSlot) {
+        // Start() is asked once per world; the quest then needs a few frames before it runs.
+        if (!argSlot.quest->IsEnabled() && !argSlot.startRequested) {
+            argSlot.startRequested = true;
+            const bool started = argSlot.quest->Start();
+            spdlog::info("bgl_drive_quest_start slot={} returned={}", argSlot.number, started);
+        }
+        return argSlot.quest->IsEnabled() && argSlot.quest->IsRunning() && !argSlot.quest->IsStopped();
+    }
+
+    BglDrive::Slot* BglDrive::freeSlot(bool& argStarting) {
+        // The first free slot, so the slots are always used in the same order.
+        argStarting = false;
+        for (auto& slot : slots) {
+            if (!slot.usable() || binding(slot, ACTOR_ALIAS) || binding(slot, TARGET_ALIAS) || slot.mode->value != 0.0f) {
+                continue;
+            }
+            if (ensureRunning(slot)) {
+                return &slot;
+            }
+            argStarting = true;
+        }
+        return nullptr;
+    }
+
+    void BglDrive::clear(Slot& argSlot, const char* argReason) {
+        // Mode first, so no package of the slot can run while the aliases are emptied.
+        const auto actorHandle = binding(argSlot, ACTOR_ALIAS);
+        argSlot.mode->value = static_cast<float>(Mode::NONE);
+        helpers.clear(argSlot.quest, argSlot.actorAlias);
+        helpers.clear(argSlot.quest, argSlot.targetAlias);
+        const auto reference = actorHandle.get();
+        auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
+        if (actor) {
+            reevaluate(*actor);
+        }
+        spdlog::info("bgl_drive_released slot={} actor={:08X} reason={}", argSlot.number, actor ? actor->GetFormID() : 0, argReason);
+    }
+
+    RpcOutcome BglDrive::drive(const nlohmann::json& argParams) {
+        // 1. Everything is checked before any alias changes. 2. The actor keeps its slot from call to
+        // call; a new one takes the first free slot. 3. Each fill is read back; a mismatch empties the slot.
+        auto& self = get();
+        if (!self.available) {
+            return RpcOutcome::failure("drive_unavailable", "This CHIM.esp has no usable Background Life slot.");
+        }
+        const auto modeName = argParams.value("mode", nlohmann::json());
+        if (!modeName.is_string() || (modeName != "travel" && modeName != "stay")) {
+            return RpcOutcome::failure("bad_params", "mode must be travel or stay.");
+        }
+        const auto mode = modeName == "travel" ? Mode::TRAVEL : Mode::STAY;
+        const auto found = actorOf(argParams.value("actor", nlohmann::json()));
+        if (!found) {
+            return RpcOutcome::failure("bad_params", "actor needs plugin and refid, or rid.");
+        }
+        auto* actor = *found;
+        if (!actor) {
+            return RpcOutcome::failure("actor_not_found", "No actor matches the reference.");
+        }
+        if (actor->IsPlayerRef() || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead()) {
+            return RpcOutcome::failure("actor_unavailable", "The actor is the player, dead, disabled or deleted.");
+        }
+        if (actor->IsCommandedActor()) {
+            return RpcOutcome::failure("commanded", "The actor is a summon or a commanded actor.");
+        }
+        if (actor->IsPlayerTeammate()) {
+            return RpcOutcome::failure("player_teammate", "The actor is following the player.");
+        }
+        if (holdsOrderAlias(*actor, self)) {
+            return RpcOutcome::failure("has_order", "The actor holds a companion order.");
+        }
+        std::string targetError;
+        auto* target = targetOf(argParams.value("target", nlohmann::json()), targetError);
+        if (!target) {
+            return RpcOutcome::failure(targetError, targetError == "no_marker" ? "The location has no center, world or map marker."
+                                                                                : "target needs a location {plugin, baseid} or a reference.");
+        }
+
+        auto* slot = self.slotOf(*actor);
+        const bool kept = slot != nullptr;
+        if (!slot) {
+            bool starting = false;
+            slot = self.freeSlot(starting);
+            if (!slot) {
+                return starting ? RpcOutcome::failure("quest_starting", "A Background Life quest is starting; try again.")
+                                : RpcOutcome::failure("no_free_slot", "Every Background Life slot is in use.");
+            }
+            self.helpers.fill(slot->quest, ACTOR_ALIAS, actor);
+            if (binding(*slot, ACTOR_ALIAS) != referenceHandle(*actor)) {
+                self.clear(*slot, "actor_fill_failed");
+                return RpcOutcome::failure("fill_failed", "The actor alias could not be filled.");
+            }
+        }
+        const RE::ObjectRefHandle targetHandle(target);
+        if (binding(*slot, TARGET_ALIAS) != targetHandle) {
+            // The mode is off while the target changes, so the old target's package does not run on.
+            slot->mode->value = static_cast<float>(Mode::NONE);
+            self.helpers.fill(slot->quest, TARGET_ALIAS, target);
+            if (binding(*slot, TARGET_ALIAS) != targetHandle) {
+                self.clear(*slot, "target_fill_failed");
+                return RpcOutcome::failure("fill_failed", "The target alias could not be filled.");
+            }
+        }
+        slot->mode->value = static_cast<float>(mode);
+        reevaluate(*actor);
+        spdlog::info("bgl_drive_applied slot={} actor={:08X} mode={} target={:08X} kept_slot={}", slot->number, actor->GetFormID(),
+            nameOf(mode), target->GetFormID(), kept);
+        return RpcOutcome::success({{"slot", slot->number}, {"target_rid", ReferenceResolver::toRid(target->GetFormID())},
+            {"distance", distanceOf(*actor, *target)}, {"kept_slot", kept}});
+    }
+
+    RpcOutcome BglDrive::release(const nlohmann::json& argParams) {
+        // An actor that holds no slot is not an error: the server may release twice.
+        const auto found = actorOf(argParams.value("actor", nlohmann::json()));
+        if (!found) {
+            return RpcOutcome::failure("bad_params", "actor needs plugin and refid, or rid.");
+        }
+        if (!*found) {
+            return RpcOutcome::failure("actor_not_found", "No actor matches the reference.");
+        }
+        return RpcOutcome::success({{"released", get().releaseFor(**found, "server")}});
+    }
+
+    RpcOutcome BglDrive::list(const nlohmann::json& argParams) {
+        // Every slot with an actor or a target, as the save or the last calls left it.
+        (void)argParams;
+        auto& self = get();
+        nlohmann::json used = nlohmann::json::array();
+        for (const auto& slot : self.slots) {
+            if (!slot.usable()) {
+                continue;
+            }
+            const auto actor = binding(slot, ACTOR_ALIAS).get();
+            const auto target = binding(slot, TARGET_ALIAS).get();
+            if (!actor && !target) {
+                continue;
+            }
+            used.push_back({{"slot", slot.number}, {"actor_rid", actor ? nlohmann::json(ReferenceResolver::toRid(actor->GetFormID())) : nullptr},
+                {"mode", nameOf(static_cast<Mode>(static_cast<int>(slot.mode->value)))},
+                {"target_rid", target ? nlohmann::json(ReferenceResolver::toRid(target->GetFormID())) : nullptr}});
+        }
+        return RpcOutcome::success({{"available", self.available}, {"slots", std::move(used)}});
+    }
+}

@@ -116,6 +116,7 @@ add_commonlibsse_plugin(
 		src/skyrim/WorldObservation.cpp src/skyrim/WorldObservation.h
 		src/skyrim/ActorPosition.cpp src/skyrim/ActorPosition.h
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
+		src/skyrim/QuestAliasHelpers.cpp src/skyrim/QuestAliasHelpers.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
 		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
@@ -123,6 +124,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
 		src/features/rpc/BglPositionRpc.cpp src/features/rpc/BglPositionRpc.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
+		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h

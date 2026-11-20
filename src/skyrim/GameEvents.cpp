@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "features/bgl/BglDrive.h"
 #include "features/bgl/BglRoster.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
@@ -257,6 +258,8 @@ namespace chim {
                     const bool voice = PushToTalk::get().start();
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
+                    // Background Life drive mode only needs its records and the alias helpers.
+                    BglDrive::get().install();
                     if ((voice || orders || trading) && installVoiceUpdate(voice)) {
                         if (orders) {
                             CompanionOrders::get().enable();
@@ -363,6 +366,7 @@ namespace chim {
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 CompanionOrders::get().onGameStarted(true);
+                BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
@@ -377,6 +381,7 @@ namespace chim {
                 // data is true when the save loaded; after a failed load the game state is unchanged. Either
                 // way the order quest's aliases are cleaned up before another order is offered.
                 CompanionOrders::get().onGameStarted(argMessage->data != nullptr);
+                BglDrive::get().onGameStarted();
                 if (!argMessage->data) {
                     spdlog::warn("game_load_failed");
                     break;

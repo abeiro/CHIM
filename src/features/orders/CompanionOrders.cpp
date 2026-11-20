@@ -4,6 +4,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "features/bgl/BglDrive.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
@@ -560,6 +561,8 @@ namespace chim {
         // A Sit order picks its seat now, on the same update, so it sees the furniture as it is.
         const bool sit = argCommand.verb == CompanionOrderCommand::Verb::SIT;
         auto wanted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW ? OrderQuest::Mode::FOLLOW : OrderQuest::Mode::WAIT;
+        // Companion orders win over Background Life: the NPC leaves its drive slot first.
+        BglDrive::get().releaseFor(argActor, "companion_order");
         bool applied = argSlot.quest.bind(argActor);
         if (applied && sit) {
             auto* player = RE::PlayerCharacter::GetSingleton();
