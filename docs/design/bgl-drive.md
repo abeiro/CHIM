@@ -1,0 +1,90 @@
+# Background Life drive mode: Travel and Stay (phase 5a)
+
+Status: design, not built yet. Background: `docs/design/background-life.md` (roster, package watcher,
+positions) and chevo `managers/BglManager/PLAN.md` (sections 4, 4a, 4b and the roadmap).
+
+An NPC whose `bgl.control` is `drive` can be sent by the server to a place (Travel) and kept there
+(Stay). Everything else stays vanilla. The NPC is moved only by packages of CHIM-owned quest aliases,
+the same way as the companion orders, so releasing the slot gives the NPC back to its own AI at once.
+
+## Records: Background Life slots in CHIM.esp
+
+`plugin/build_companion_orders.py` (consolidated mode) also writes `BGL_SLOTS = 10` Background Life
+slots after the five order slots. Each slot has a block of 8 light IDs, so later packages (Sleep,
+Eat, Work, Find) can be added without moving any ID:
+
+| Offset | Record | Type | Purpose |
+| --- | --- | --- | --- |
+| +0 | `CHIM_BglMode{n}` | GLOB | 0 off, 1 travel, 2 stay. chim.dll sets it. |
+| +1 | `CHIM_BglQuest{n}` | QUST | Alias 0 `BglActor` (optional, actors only) carries the packages; alias 1 `BglTarget` (optional) holds the destination marker. Priority 90: below the order quest (100), so a companion order always wins, above follower frameworks' usual priorities. |
+| +2 | `CHIM_BglTravel{n}` | PACK | Travel to alias 1 while the mode is 1. Copied from `DA05RunilStart` (00035EBB, Travel template 00016FAA, 3 inputs). |
+| +3 | `CHIM_BglStay{n}` | PACK | Sandbox within 512 units of alias 1 while the mode is 2. Copied from `HildeLoiter8x12` (0008B828, Sandbox template 0001C254, 12 inputs). |
+| +4 to +7 | reserved | | Not written. |
+
+Slot 1 starts at 0x81B (the first free ID after the order slots), slot n at 0x81B + 8 × (n − 1);
+slot 10 ends at 0x86A and the header's next object ID becomes 0x86B. Both templates are pinned by
+the SHA-256 of their uncompressed record data, as the order templates are:
+
+- `DA05RunilStart`: `12e6c918fa16961129a68e3f86e2835e2e5df94876bb02e9e5bc4e4cbe2915c9`
+- `HildeLoiter8x12`: `c6773fb649a615b4dc9e7493def2ae2b1c8ceec524e5969fbef5ecdcb96b601f`
+
+Each copy gets what the order packages get: general and interrupt flags cleared, the "any time"
+schedule, CHIM's owner quest and exactly three conditions (`GetGlobalValue(CHIM_BglMode{n}) == mode`,
+not in combat, not in a scene). Its location input (PLDT) becomes alias 1: `(8, 1, 0)` for Travel,
+`(8, 1, 512)` for Stay. The verifier checks the new records like the order records: template,
+input count, PLDT, conditions, aliases and flags, and that every order record and base record is
+unchanged. A `CHIM.esp` generated before the Background Life slots has none of them; chim.dll then
+logs `bgl_drive_unavailable reason=records_missing` and drive mode is off.
+
+## Game side: `BglDrive`
+
+`src/features/bgl/BglDrive` owns the slots, as `OrderQuest` owns the order slots. The alias fill and
+clear helpers and their fingerprint checks are shared with `OrderQuest` (moved to one place), so
+both run only on 1.6.1170 with the same checks.
+
+At `kDataLoaded` each slot is qualified: records only from CHIM.esp, the two packages matching
+(owner quest, template, input count, the three conditions), the two aliases with the expected
+flags. Unlike the order slots, an actor does not have to be loaded: Background Life sends NPCs who
+are away from the player, and the engine runs their Travel package off screen.
+
+Game calls (`RpcDispatcher::Thread::Game`):
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `bgl.drive` | `actor` (`plugin` + `refid`, or `rid`), `mode` (`travel` or `stay`), `target`: `{location: {plugin, baseid}}` or `{reference: {plugin, refid}}` | `{slot, target_rid, distance}`; errors below |
+| `bgl.release` | `actor` | `{released: true}`, or `{released: false}` when it held no slot |
+| `bgl.drive.list` | none | `{slots: [{slot, actor_rid, mode, target_rid}]}` |
+
+- A location target uses its world location marker (`BGSLocation::worldLocMarker`); a location
+  without one is refused with `no_marker`. A reference target is used as it is.
+- The actor keeps its slot from one call to the next: travel then stay changes only the mode and,
+  when the target changed, alias 1. A free slot is taken otherwise; none free gives `no_free_slot`.
+- Refusals: `bad_params`, `actor_not_found`, `actor_unavailable` (dead, disabled, deleted, the
+  player), `commanded`, `has_order` (it holds a companion order), `player_teammate` (a follower
+  with the player follows the player, not Background Life), `in_other_quest_alias` (another
+  quest's alias may run its own packages), `no_marker`, `target_not_found`, `no_free_slot`,
+  `drive_unavailable`.
+- Companion orders win: when the player gives an order to an NPC in a Background Life slot,
+  `CompanionOrders` releases that slot first.
+- Package evaluation is asked again (`EvaluatePackage`) when the actor has a process; an unloaded
+  actor picks the package up when the engine next runs its AI.
+- Saves keep the alias fills and mode globals like any quest state. After a load the server asks
+  `bgl.drive.list` and releases every slot whose NPC it does not drive at that point of the
+  timeline.
+
+## Server side (chevo)
+
+- `bgl.control = drive` (standard NPCs) adds two actions to the run: `travel` with a destination
+  from a short list of known places (cities and towns of the location catalog, plus the places
+  named in open standing orders), and `stay` (keep to the current place). The server checks them
+  (known game location, not the current one, the NPC not near the player unless Run now) and calls
+  `bgl.drive` after the run is stored, with nothing locked. Each proposal and its outcome is a row
+  of `core_bgl_history` (`proposed`, `rejected`, `executed`, `failed`).
+- Arrival: positions of drive NPCs are read every game hour (`bgl.track.drive_max_age_hours`). When
+  the newest position is in the destination (or a location inside it), the NPC switches to stay
+  there; the next run sees it is in the new place (and a sale there can go through).
+- A travel that is not done after twice its estimated time (straight-line distance at walking
+  speed) is marked `stuck` and released. Placing the NPC at the destination (`bgl.arrive`) comes
+  later, with the time-skip handling of the plan.
+- Setting `bgl.control` back to `observe`, or taking the NPC off the roster, releases its slot at
+  the next pass.

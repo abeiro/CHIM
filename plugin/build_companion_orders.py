@@ -54,6 +54,23 @@ be present unchanged, and only the HEDR record count and next object ID of the h
 Any difference stops the build. The same inputs always give the same bytes. The base file is only
 read, never written.
 
+Consolidated mode also writes BGL_SLOTS Background Life slots after the order slots (see
+docs/design/bgl-drive.md). Each slot is one NPC driven by the server: a block of BGL_BLOCK light IDs,
+of which four are written now and the rest stay free for later packages:
+
+  +0 CHIM_BglMode{n}    GLOB  0 = off, 1 = travel, 2 = stay. chim.dll sets it.
+  +1 CHIM_BglQuest{n}   QUST  Alias 0 "BglActor" (optional, actors only) carries the two packages.
+                              Alias 1 "BglTarget" (optional) holds the destination marker.
+  +2 CHIM_BglTravel{n}  PACK  Travel to alias 1. Runs only while CHIM_BglMode{n} is 1.
+  +3 CHIM_BglStay{n}    PACK  Sandbox within 512 units of alias 1. Runs only while the mode is 2.
+
+Slot 1 starts at 0x81B, slot n at 0x81B + BGL_BLOCK * (n - 1); the header's next object ID follows
+the last block. The quest has priority BGL_QUEST_PRIORITY, below the order quest, so a companion order
+always wins. The two packages are copied the same way from two more stock packages:
+
+  DA05RunilStart  (00035EBB) for Travel (Travel template), with its location changed to alias 1.
+  HildeLoiter8x12 (0008B828) for Stay (Sandbox template), with its location changed to alias 1, radius 512.
+
 Usage: python build_companion_orders.py <Skyrim.esm> <output .esp> (--base <CHIM.esp> | --legacy)
 """
 import argparse
@@ -90,15 +107,53 @@ def slot(number):
 
 
 CONSOLIDATED_SLOTS = [slot(number) for number in range(1, SLOTS + 1)]
+
+
+class BglSet(NamedTuple):
+    # The FormIDs of the four records of one Background Life slot in CHIM.esp, and its editor ID suffix.
+    mode: int
+    quest: int
+    travel: int
+    stay: int
+    suffix: str
+
+
+# Background Life slots: how many NPCs the server may drive at once, and the IDs each slot reserves.
+BGL_SLOTS = 10
+BGL_BLOCK = 8
+BGL_FIRST = 0x0100081B
+
+
+def bgl_slot(number):
+    # The record set of Background Life slot number (1 to BGL_SLOTS).
+    base = BGL_FIRST + BGL_BLOCK * (number - 1)
+    return BglSet(base, base + 1, base + 2, base + 3, str(number))
+
+
+BGL_SET = [bgl_slot(number) for number in range(1, BGL_SLOTS + 1)]
+# The next object ID of CHIM.esp: after the last reserved ID of the last Background Life slot.
+CONSOLIDATED_NEXT_OBJECT_ID = (BGL_FIRST + BGL_BLOCK * BGL_SLOTS) & 0xFFFFFF
+# The Background Life modes each package runs in, and the Stay radius.
+BGL_TRAVEL_MODE, BGL_STAY_MODE = 1, 2
+BGL_STAY_RADIUS = 512
+# Below the order quest (100): a companion order outranks Background Life.
+BGL_QUEST_PRIORITY = 90
+# PKCU of the two copies: input count, template, version.
+TRAVEL_PKCU = struct.pack("<III", 3, 0x00016FAA, 3)
+STAY_PKCU = struct.pack("<III", 12, 0x0001C254, 10)
 LEGACY_NEXT_OBJECT_ID = 0x805
 FOLLOW_TEMPLATE = 0x0010ACD1
 WAIT_TEMPLATE = 0x000A6854
 SIT_TEMPLATE = 0x000659E6
+TRAVEL_TEMPLATE = 0x00035EBB
+STAY_TEMPLATE = 0x0008B828
 # SHA-256 of each template's uncompressed record data, as the Skyrim.esm of Skyrim SE 1.6 has it.
 TEMPLATE_SHA256 = {
     FOLLOW_TEMPLATE: "783b5b4ee0cfdfa494aa77a106fce586ee4424157f8cae6d13336c3e8dcbcaf4",
     WAIT_TEMPLATE: "e3436a17452b56dc86ad47a9e1405b8cf55e3d74715903ea36c8420d86c2119c",
     SIT_TEMPLATE: "424018c9d742c8287ee58c15059cb2393ec3b5db72f96fe21003722d62e27cfd",
+    TRAVEL_TEMPLATE: "12e6c918fa16961129a68e3f86e2835e2e5df94876bb02e9e5bc4e4cbe2915c9",
+    STAY_TEMPLATE: "c6773fb649a615b4dc9e7493def2ae2b1c8ceec524e5969fbef5ecdcb96b601f",
 }
 # The package kinds the generator writes, and the order mode each one runs in.
 FOLLOW_KIND, WAIT_KIND, SIT_KIND = 1, 2, 3
@@ -161,7 +216,7 @@ def fields(data):
 
 
 def stock_packages(master):
-    # Reads the three template packages from the top-level PACK group of Skyrim.esm.
+    # Reads the template packages (TEMPLATE_SHA256) from the top-level PACK group of Skyrim.esm.
     wanted = set(TEMPLATE_SHA256)
     packages = {}
     with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -188,7 +243,7 @@ def stock_packages(master):
                 break
             offset += size if tag == b"GRUP" else size + 24
     if set(packages) != wanted:
-        raise ValueError("The stock Follow, Hold or Sit package is missing from Skyrim.esm")
+        raise ValueError("A stock Follow, Hold, Sit, Travel or Sandbox template package is missing from Skyrim.esm")
     return packages
 
 
@@ -228,6 +283,62 @@ def package(stock, ids, name, kind):
             output += b"".join(field(b"CTDA", gate) for gate in gates(ids, kind))
             output += field(b"QNAM", struct.pack("<I", ids.quest))
     return output
+
+
+def bgl_package(stock, ids, name, mode, radius):
+    # A copy of a stock Travel or Sandbox package owned by a Background Life quest, gated on its mode,
+    # with its location changed to alias 1 within radius.
+    output = text(b"EDID", name)
+    for tag, value in stock[1:]:
+        if tag in (b"QNAM", b"CTDA"):
+            continue
+        if tag == b"PKDT":
+            neutral = bytearray(value)
+            neutral[0:4] = bytes(4)
+            neutral[8:10] = bytes(2)
+            value = bytes(neutral)
+        elif tag == b"PSDT":
+            value = ANY_TIME
+        elif tag == b"PLDT":
+            value = struct.pack("<III", 8, 1, radius)
+        output += field(tag, value)
+        if tag == b"PSDT":
+            output += b"".join(field(b"CTDA", gate) for gate in gates(ids, mode))
+            output += field(b"QNAM", struct.pack("<I", ids.quest))
+    return output
+
+
+def bgl_records(stock, ids):
+    # The four records of one Background Life slot, as whole records keyed by group label.
+    mode = text(b"EDID", "CHIM_BglMode" + ids.suffix) + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
+    quest = (text(b"EDID", "CHIM_BglQuest" + ids.suffix)
+             + field(b"DNAM", struct.pack("<HBBII", 8, BGL_QUEST_PRIORITY, 0, 0, 0))
+             + field(b"NEXT", b"") + field(b"ANAM", struct.pack("<I", 2))
+             + alias(0, "BglActor", ACTOR_ALIAS_FLAGS, ids.travel, ids.stay)
+             + alias(1, "BglTarget", MARKER_ALIAS_FLAGS))
+    return {
+        b"GLOB": record(b"GLOB", ids.mode, mode),
+        b"PACK": (record(b"PACK", ids.travel, bgl_package(stock[TRAVEL_TEMPLATE], ids, "CHIM_BglTravel" + ids.suffix, BGL_TRAVEL_MODE, 0))
+                  + record(b"PACK", ids.stay, bgl_package(stock[STAY_TEMPLATE], ids, "CHIM_BglStay" + ids.suffix, BGL_STAY_MODE, BGL_STAY_RADIUS))),
+        b"QUST": record(b"QUST", ids.quest, quest),
+    }
+
+
+def bgl_ids():
+    # Every written FormID of the Background Life slots, by record type.
+    found = {}
+    for ids in BGL_SET:
+        found.update({ids.mode: b"GLOB", ids.quest: b"QUST", ids.travel: b"PACK", ids.stay: b"PACK"})
+    return found
+
+
+def consolidated_records(stock):
+    # Every record CHIM.esp adds to the base: the order slots, then the Background Life slots, by group.
+    joined = slot_records(stock, CONSOLIDATED_SLOTS)
+    for ids in BGL_SET:
+        for label, raw in bgl_records(stock, ids).items():
+            joined[label] = joined.get(label, b"") + raw
+    return joined
 
 
 def alias(number, name, flags, *packages):
@@ -351,12 +462,12 @@ def build_consolidated(stock, base):
         raise ValueError("The base CHIM.esp is no longer a light plugin")
     if count != len(groups) + len(base_ids):
         raise ValueError("The base CHIM.esp header count does not match its records")
-    owned = owned_ids(CONSOLIDATED_SLOTS)
-    if base_ids & set(owned) or next_id > min(owned) & 0xFFFFFF or max(owned) & 0xFFFFFF >= LIGHT_ID_LIMIT:
-        raise ValueError("The order FormIDs are not free in the base CHIM.esp")
+    owned = owned_ids(CONSOLIDATED_SLOTS) + list(bgl_ids())
+    if base_ids & set(owned) or next_id > min(owned) & 0xFFFFFF or CONSOLIDATED_NEXT_OBJECT_ID > LIGHT_ID_LIMIT:
+        raise ValueError("The order and Background Life FormIDs are not free in the base CHIM.esp")
     if b"QUST" not in labels or b"GLOB" in labels or b"PACK" in labels:
         raise ValueError("The base CHIM.esp groups differ from the ones this script can extend")
-    added = slot_records(stock, CONSOLIDATED_SLOTS)
+    added = consolidated_records(stock)
     body = group(b"GLOB", added[b"GLOB"])
     for label, group_header, entries in groups:
         payload = b"".join(raw for _, _, raw, _ in entries)
@@ -367,7 +478,7 @@ def build_consolidated(stock, base):
         if label == b"QUST":
             body += group(b"PACK", added[b"PACK"])
     new_header = bytearray(header[2])
-    struct.pack_into("<II", new_header, hedr + 4, count + len(owned) + 2, max(owned) + 1 & 0xFFFFFF)
+    struct.pack_into("<II", new_header, hedr + 4, count + len(owned) + 2, CONSOLIDATED_NEXT_OBJECT_ID)
     return bytes(new_header) + body
 
 
@@ -449,6 +560,48 @@ def verify_slot(found, ids):
         raise ValueError("The quest aliases differ")
 
 
+def verify_bgl_slot(found, ids):
+    # The four records of one Background Life slot: its global, its two packages and its quest.
+    mode = found[ids.mode][1]
+    if only(mode, b"FNAM") != b"f" or only(mode, b"FLTV") != bytes(4):
+        raise ValueError("A Background Life mode global differs")
+    for package_id, mode_value, pkcu, radius in ((ids.travel, BGL_TRAVEL_MODE, TRAVEL_PKCU, 0), (ids.stay, BGL_STAY_MODE, STAY_PKCU, BGL_STAY_RADIUS)):
+        values = found[package_id][1]
+        if not {tag for tag, _ in values} <= PACKAGE_FIELDS or b"PTDA" in {tag for tag, _ in values}:
+            raise ValueError("A Background Life package holds an unexpected field")
+        pkdt = only(values, b"PKDT")
+        if len(pkdt) != 12 or struct.unpack_from("<I", pkdt)[0] != 0 or pkdt[4] != 0x12 or struct.unpack_from("<H", pkdt, 8)[0] != 0:
+            raise ValueError("Background Life package flags are not neutral")
+        if only(values, b"PSDT") != ANY_TIME or only(values, b"QNAM") != struct.pack("<I", ids.quest):
+            raise ValueError("Background Life package schedule or owner differs")
+        if [value for tag, value in values if tag == b"CTDA"] != gates(ids, mode_value):
+            raise ValueError("Background Life package conditions differ")
+        if any(value != bytes(len(value)) for tag, value in values if tag in (b"INAM", b"PDTO")):
+            raise ValueError("A Background Life package runs an idle or a topic")
+        if only(values, b"PKCU") != pkcu or only(values, b"PLDT") != struct.pack("<III", 8, 1, radius):
+            raise ValueError("A Background Life package template or location differs")
+    quest = found[ids.quest][1]
+    if only(quest, b"DNAM")[2] != BGL_QUEST_PRIORITY:
+        raise ValueError("A Background Life quest priority differs")
+    if b"VMAD" in {tag for tag, _ in quest} or only(quest, b"ANAM") != struct.pack("<I", 2):
+        raise ValueError("A Background Life quest has a script or other aliases")
+    aliases = []
+    for tag, value in quest:
+        if tag == b"ALST":
+            aliases.append({"id": value, "ALPC": []})
+        elif aliases and tag == b"FNAM":
+            aliases[-1]["flags"] = value
+        elif aliases and tag == b"ALPC":
+            aliases[-1]["ALPC"].append(value)
+    expected = [
+        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", ids.travel), struct.pack("<I", ids.stay)],
+         "flags": struct.pack("<I", ACTOR_ALIAS_FLAGS)},
+        {"id": struct.pack("<I", 1), "ALPC": [], "flags": struct.pack("<I", MARKER_ALIAS_FLAGS)},
+    ]
+    if aliases != expected:
+        raise ValueError("The Background Life quest aliases differ")
+
+
 def verify_legacy(plugin):
     # CHIM_CompanionOrders.esp must hold the five order records and count them and its groups.
     verify(plugin, [LEGACY])
@@ -464,16 +617,19 @@ def verify_consolidated(plugin, base, stock):
     base_header, base_groups = parse(base)
     header, groups = parse(plugin)
     base_records = {form_id: (tag, raw) for _, _, entries in base_groups for tag, form_id, raw, _ in entries}
-    verify(plugin, CONSOLIDATED_SLOTS, {form_id: tag for form_id, (tag, _) in base_records.items()})
+    verify(plugin, CONSOLIDATED_SLOTS, {**{form_id: tag for form_id, (tag, _) in base_records.items()}, **bgl_ids()})
+    found = records(plugin, CONSOLIDATED_SLOTS, {**{form_id: tag for form_id, (tag, _) in base_records.items()}, **bgl_ids()})
+    for ids in BGL_SET:
+        verify_bgl_slot(found, ids)
     (base_version, base_count, _), base_hedr = header_counts(base_header)
     (version, count, next_id), hedr = header_counts(header)
     changed = [index for index in range(len(header[2])) if index >= len(base_header[2]) or header[2][index] != base_header[2][index]]
     if len(header[2]) != len(base_header[2]) or hedr != base_hedr or version != base_version or any(index < hedr + 4 or index >= hedr + 12 for index in changed):
         raise ValueError("The CHIM.esp header differs from the base beyond its counts")
-    # Five order records per slot and the two new groups (GLOB and PACK).
-    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 5 * SLOTS + 2:
+    # Five order records per order slot, four per Background Life slot and the two new groups (GLOB and PACK).
+    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 5 * SLOTS + 4 * BGL_SLOTS + 2:
         raise ValueError("The CHIM.esp header count is wrong")
-    if next_id != (max(owned_ids(CONSOLIDATED_SLOTS)) & 0xFFFFFF) + 1:
+    if next_id != CONSOLIDATED_NEXT_OBJECT_ID:
         raise ValueError("The CHIM.esp next object ID is wrong")
     kept = {form_id: (tag, raw) for _, _, entries in groups for tag, form_id, raw, _ in entries if form_id in base_records}
     if kept != base_records:
@@ -486,8 +642,8 @@ def verify_consolidated(plugin, base, stock):
             [entry for entry in groups if entry[0] not in (b"GLOB", b"PACK")], base_groups):
         if group_header[8:] != base_group_header[8:] or [raw for _, _, raw, _ in entries[:len(base_entries)]] != [raw for _, _, raw, _ in base_entries]:
             raise ValueError("A base CHIM.esp group changed")
-    # The order records are exactly the bytes this script generates for the CHIM.esp FormIDs.
-    added = slot_records(stock, CONSOLIDATED_SLOTS)
+    # The order and Background Life records are exactly the bytes this script generates for the CHIM.esp FormIDs.
+    added = consolidated_records(stock)
     for label, _, entries in groups:
         new = b"".join(raw for _, form_id, raw, _ in entries if form_id not in base_records)
         if new != added.get(label, b""):

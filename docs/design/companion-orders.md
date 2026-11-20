@@ -33,10 +33,11 @@ global and target only its own quest's alias 1. The legacy plugin keeps its sing
 
 `CHIM.esp` keeps its own records unchanged: `CHIM_MCMQuest` (QUST 0x800) and
 `CHIM_SilentVoiceType` (VTYP 0x801). It stays a light (ESL-flagged) plugin with Skyrim.esm as
-its only master; the order records take the next free light IDs, 0x802 to 0x81A, and the header's
-next object ID becomes 0x81B. A light plugin's own records must use 0x800 to 0xFFF, so 0x81B to
+its only master; the order records take the next free light IDs, 0x802 to 0x81A. The Background
+Life slots follow at 0x81B to 0x86A (see [bgl-drive.md](bgl-drive.md)), and the header's
+next object ID becomes 0x86B. A light plugin's own records must use 0x800 to 0xFFF, so 0x86B to
 0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
-must not use 0x802 to 0x81A: the build refuses a base that already uses them or whose next
+must not use 0x802 to 0x86A: the build refuses a base that already uses them or whose next
 object ID is above 0x802, and the IDs cannot move later without breaking saves.
 
 The Sit package was added after the other four records, so in each set it takes the next free ID
@@ -79,8 +80,9 @@ For `CHIM.esp` (`--base`) it also refuses the result unless:
   PACK group yet, and uses none of 0x802 to 0x806 (next object ID at most 0x802);
 - every base record is present byte for byte, in its original group and order, and every base
   group keeps its header apart from its size;
-- the header differs from the base only in the HEDR record count (+27: five records for each of
-  the five slots and the new GLOB and PACK groups) and next object ID (0x81B);
+- the header differs from the base only in the HEDR record count (+67: five records for each of
+  the five order slots, four for each of the ten Background Life slots and the new GLOB and PACK
+  groups) and next object ID (0x86B);
 - the added records are exactly the bytes the script generates for the CHIM.esp IDs. The order
   quest goes into the existing QUST group; groups are GLOB, QUST, PACK, VTYP, the game's order.
   The packages are Follow, Wait, Sit in the PACK group and in alias 0. Within each group the
