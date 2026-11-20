@@ -43,7 +43,7 @@ namespace chim {
         // fail are not used; true when at least one slot can be used.
         bool install();
 
-        // Game thread: a load or new game replaced the world; each quest is started again when needed.
+        // Game thread: a load or new game replaced the world; each slot quest is asked to start now.
         void onGameStarted();
 
         // Game thread: true when argQuest is one of the Background Life quests, so the companion
@@ -85,8 +85,8 @@ namespace chim {
         // The slot whose actor alias holds argActor, or nullptr.
         Slot* slotOf(RE::Actor& argActor);
 
-        // The first slot with both aliases empty and the mode off, or nullptr. A quest that is not
-        // running yet is started and skipped; argStarting is then set.
+        // The first running slot with both aliases empty and the mode off, or nullptr. The first such
+        // quest that is not running yet is asked to start; argStarting is then set.
         Slot* freeSlot(bool& argStarting);
 
         // Starts the quest once per world; true while it runs and its aliases can be used.

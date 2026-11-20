@@ -294,9 +294,13 @@ namespace chim {
     }
 
     void BglDrive::onGameStarted() {
-        // A loaded save has its own quest state; Start() may be needed again in the new world.
+        // A loaded save has its own quest state; Start() may be needed again in the new world. The quests are
+        // asked to start now, so they run by the time the server sends its first bgl.drive.
         for (auto& slot : slots) {
             slot.startRequested = false;
+            if (slot.usable()) {
+                ensureRunning(slot);
+            }
         }
     }
 
@@ -346,22 +350,25 @@ namespace chim {
 
     bool BglDrive::ensureRunning(Slot& argSlot) {
         // Start() is asked once per world; the quest then needs a few frames before it runs.
+        // A refused Start() is asked again on the next call.
         if (!argSlot.quest->IsEnabled() && !argSlot.startRequested) {
-            argSlot.startRequested = true;
             const bool started = argSlot.quest->Start();
+            argSlot.startRequested = started;
             spdlog::info("bgl_drive_quest_start slot={} returned={}", argSlot.number, started);
         }
         return argSlot.quest->IsEnabled() && argSlot.quest->IsRunning() && !argSlot.quest->IsStopped();
     }
 
     BglDrive::Slot* BglDrive::freeSlot(bool& argStarting) {
-        // The first free slot, so the slots are always used in the same order.
+        // The first free slot that runs, so the slots are always used in the same order.
         argStarting = false;
         for (auto& slot : slots) {
             if (!slot.usable() || binding(slot, ACTOR_ALIAS) || binding(slot, TARGET_ALIAS) || slot.mode->value != 0.0f) {
                 continue;
             }
-            if (ensureRunning(slot)) {
+            // A running free slot is taken; only the first quest that is not running is asked to start.
+            const bool running = slot.quest->IsEnabled() && slot.quest->IsRunning() && !slot.quest->IsStopped();
+            if (running || (!argStarting && ensureRunning(slot))) {
                 return &slot;
             }
             argStarting = true;
