@@ -482,7 +482,9 @@ namespace chim {
             spdlog::info("companion_order_unchanged verb=follow reason=already_following chain_id={}", argCommand.chainId);
             return;
         }
-        if (target.active && target.active->seat && argCommand.verb == CompanionOrderCommand::Verb::SIT) {
+        // A Sit order that fell back to Wait is not sitting: asking again searches for a seat once more.
+        if (target.active && target.active->seat && target.active->mode == OrderQuest::Mode::SIT &&
+            argCommand.verb == CompanionOrderCommand::Verb::SIT) {
             spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
             return;
         }
