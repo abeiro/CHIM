@@ -75,8 +75,9 @@ namespace chim {
     }
 
     void BackgroundVision::onMenuOpened() {
-        // Same rule as Soulgaze: a frame taken over a menu could show private interface text.
-        if (busy.load() && Soulgaze::inputBlocked()) {
+        // Any menu, even one that does not pause the game, may be drawn into the frame being taken,
+        // so a capture or upload in flight is dropped whenever a menu opens.
+        if (busy.load()) {
             cancel();
         }
     }
@@ -167,30 +168,53 @@ namespace chim {
     }
 
     void BackgroundVision::trackStillness(Clock::time_point argNow) {
-        // Called every CHECK_INTERVAL; any move or turn since the last call restarts the idle time.
+        // Called every CHECK_INTERVAL; any move or turn of the player or of the camera since the last call
+        // restarts the idle time. The camera is read too, because in third person it orbits on its own.
         const auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player) {
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        const auto* cameraRoot = camera ? camera->cameraRoot.get() : nullptr;
+        if (!player || !cameraRoot) {
             stillSince = argNow;
             return;
         }
         const auto position = player->GetPosition();
         const auto heading = player->GetAngleZ();
         const auto pitch = player->GetAngleX();
-        // A few units and a fraction of a degree are allowed: breathing and physics move the player slightly.
-        if (position.GetDistance(lastPosition) > 8.0f || std::fabs(heading - lastHeading) > 0.01f || std::fabs(pitch - lastPitch) > 0.01f) {
+        const auto cameraPosition = cameraRoot->world.translate;
+        const auto cameraRotation = cameraRoot->world.rotate;
+        // A small amount is allowed: breathing, physics and head bob move the player and camera slightly.
+        bool moved = position.GetDistance(lastPosition) > 8.0f || std::fabs(heading - lastHeading) > 0.01f || std::fabs(pitch - lastPitch) > 0.01f ||
+                     cameraPosition.GetDistance(lastCameraPosition) > 8.0f;
+        for (int row = 0; row < 3 && !moved; ++row) {
+            for (int column = 0; column < 3 && !moved; ++column) {
+                moved = std::fabs(cameraRotation.entry[row][column] - lastCameraRotation.entry[row][column]) > 0.01f;
+            }
+        }
+        if (moved) {
             stillSince = argNow;
         }
         lastPosition = position;
         lastHeading = heading;
         lastPitch = pitch;
+        lastCameraPosition = cameraPosition;
+        lastCameraRotation = cameraRotation;
     }
 
     bool BackgroundVision::sceneIsQuiet(Clock::time_point argNow) const {
         // Soulgaze's check covers CHIM's own windows, item and dialogue menus, the console, loading and pause.
         auto*       ui = RE::UI::GetSingleton();
         const auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!ui || !player || !player->GetParentCell() || Soulgaze::inputBlocked() || ui->IsMenuOpen(RE::FaderMenu::MENU_NAME) ||
-            ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) || player->IsInCombat()) {
+        if (!ui || !player || !player->GetParentCell() || Soulgaze::inputBlocked() || ui->IsMenuOpen(RE::MainMenu::MENU_NAME) ||
+            ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) || ui->IsApplicationMenuOpen() || ui->IsModalMenuOpen() || player->IsInCombat()) {
+            return false;
+        }
+        // The Fader Menu stays open for the whole game, so it says nothing about a fade. Scripted fades,
+        // cutscenes and teleports take the player's movement or looking controls away, or freeze time.
+        const auto* controls = RE::ControlMap::GetSingleton();
+        const auto* main = RE::Main::GetSingleton();
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        if (!controls || !controls->IsMovementControlsEnabled() || !controls->IsLookingControlsEnabled() || !main || main->freezeTime ||
+            !camera || camera->IsInFreeCameraMode()) {
             return false;
         }
         const auto sinceCellChange = std::chrono::milliseconds(steadyMs() - cellChangedAtMs.load());
@@ -321,6 +345,12 @@ namespace chim {
         }
         if (argOutcome.settled) {
             (argSubject.isNpc ? settledNpcs : settledLocations).insert(argSubject.formId);
+        }
+        // The server was switched off or lost its connector since the policy was read: stop at once, and
+        // read the policy again only after POLICY_MAX_AGE.
+        if (argOutcome.result == "disabled" || argOutcome.result == "no_connector") {
+            policy.enabled = false;
+            policyAskedAt = now;
         }
         spdlog::info("background_vision_frame subject={} rid={} in_view={} result={} wait_seconds={}", argSubject.isNpc ? "npc" : "location",
             ReferenceResolver::toRid(argSubject.formId), argSubject.visibleRids.size(), argOutcome.result,

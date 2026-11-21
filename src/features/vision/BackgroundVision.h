@@ -47,7 +47,7 @@ namespace chim {
         void start();
         // Stops a capture or upload in flight; its result is dropped. Safe from any thread.
         void cancel();
-        // A menu opened (game thread): a frame being captured could show it, so it is dropped.
+        // Any menu opened (game thread): a frame being captured could show it, so it is dropped.
         void onMenuOpened();
         // The player entered another cell. Safe from any thread.
         void onPlayerCellChanged();
@@ -93,7 +93,8 @@ namespace chim {
         void applyPolicy(const ApiResponse& argResponse);
         // Updates how long the player has stood still without turning.
         void trackStillness(Clock::time_point argNow);
-        // True when nothing but gameplay is on screen and the player is idle, so a frame may be taken.
+        // True when nothing but gameplay is on screen, no fade or cutscene holds the player's controls,
+        // and the player and camera are idle, so a frame may be taken.
         bool sceneIsQuiet(Clock::time_point argNow) const;
         // Picks the NPC or place to describe, with the registered NPCs in view; formId 0 when none.
         Subject chooseSubject() const;
@@ -121,6 +122,8 @@ namespace chim {
         RE::NiPoint3                     lastPosition;
         float                            lastHeading = 0.0f;
         float                            lastPitch = 0.0f;
+        RE::NiPoint3                     lastCameraPosition;
+        RE::NiMatrix3                    lastCameraRotation;
         std::deque<Clock::time_point>    countedAt;
         std::size_t                      countedThisSession = 0;
         std::unordered_set<RE::FormID>   settledNpcs;

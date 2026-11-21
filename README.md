@@ -126,14 +126,17 @@ replies without waiting for an image call.
 Background=1
 ```
 
-The server must also have `vision.background.enabled` on; the plugin asks it
+The server must also have `vision.background.enabled` on and a default vision connector; the plugin asks it
 (`GET /api/v1/vision/policy`) when a game is ready and every 10 minutes. An older server
 without that route keeps it off.
 
 Every 5 seconds the game thread checks whether a frame may be taken: a game is ready, the window
-is in front, no menu, CHIM window, loading screen or fade is open, the game is not paused, the
-player is not in combat, has not moved or turned for 10 seconds, and entered the current cell more
-than 10 seconds ago. The subject is the nearest registered NPC within 600 units that was not yet
+is in front, no menu, CHIM window or loading screen is open, the game is not paused or frozen, the
+player's movement and looking controls are enabled (scripted fades and cutscenes take them away),
+the free camera is off, the player is not in combat, neither the player nor the camera has moved or
+turned for 10 seconds, and the current cell was entered more than 10 seconds ago. Any menu opening
+cancels a frame in flight, and a server answer that background vision is off or has no connector
+stops further frames until the policy is read again. The subject is the nearest registered NPC within 600 units that was not yet
 described this session, otherwise the current location. The frame lists the registered NPCs in
 the camera's view with a clear line of sight (at most 8). One frame at a time; a Soulgaze press
 cancels a frame in flight and Soulgaze always goes first. The plugin follows the server's
