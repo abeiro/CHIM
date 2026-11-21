@@ -241,11 +241,12 @@ namespace chim {
     }
 
     void BglDrive::installRpc() {
-        // All three read or change engine state, so they run on the game thread.
+        // All four read or change engine state, so they run on the game thread.
         auto& dispatcher = RpcDispatcher::get();
         dispatcher.add(DRIVE_METHOD, RpcDispatcher::Thread::Game, drive);
         dispatcher.add(RELEASE_METHOD, RpcDispatcher::Thread::Game, release);
         dispatcher.add(LIST_METHOD, RpcDispatcher::Thread::Game, list);
+        dispatcher.add(ARRIVE_METHOD, RpcDispatcher::Thread::Game, arrive);
     }
 
     bool BglDrive::install() {
@@ -477,6 +478,45 @@ namespace chim {
             return RpcOutcome::failure("actor_not_found", "No actor matches the reference.");
         }
         return RpcOutcome::success({{"released", get().releaseFor(**found, "server")}});
+    }
+
+    RpcOutcome BglDrive::arrive(const nlohmann::json& argParams) {
+        // Only the slot's own travel target, and only out of the player's sight: neither the actor nor the
+        // target may have its 3D loaded, so nobody vanishes or appears in front of the player.
+        auto& self = get();
+        if (!self.available) {
+            return RpcOutcome::failure("drive_unavailable", "This CHIM.esp has no usable Background Life slot.");
+        }
+        const auto found = actorOf(argParams.value("actor", nlohmann::json()));
+        if (!found) {
+            return RpcOutcome::failure("bad_params", "actor needs plugin and refid, or rid.");
+        }
+        auto* actor = *found;
+        if (!actor) {
+            return RpcOutcome::failure("actor_not_found", "No actor matches the reference.");
+        }
+        auto* slot = self.slotOf(*actor);
+        if (!slot || slot->mode->value != static_cast<float>(Mode::TRAVEL)) {
+            return RpcOutcome::failure("not_travelling", "The actor holds no Background Life slot in travel mode.");
+        }
+        std::string targetError;
+        auto* target = targetOf(argParams.value("target", nlohmann::json()), targetError);
+        if (!target) {
+            return RpcOutcome::failure(targetError, "target needs a location {plugin, baseid} or a reference.");
+        }
+        if (binding(*slot, TARGET_ALIAS) != RE::ObjectRefHandle(target)) {
+            return RpcOutcome::failure("target_differs", "The target is not the one the slot travels to.");
+        }
+        if (actor->Is3DLoaded()) {
+            return RpcOutcome::failure("actor_loaded", "The actor is near the player.");
+        }
+        if (target->Is3DLoaded()) {
+            return RpcOutcome::failure("target_loaded", "The target is near the player.");
+        }
+        actor->MoveTo(target);
+        reevaluate(*actor);
+        spdlog::info("bgl_drive_arrived slot={} actor={:08X} target={:08X}", slot->number, actor->GetFormID(), target->GetFormID());
+        return RpcOutcome::success({{"moved", true}, {"target_rid", ReferenceResolver::toRid(target->GetFormID())}});
     }
 
     RpcOutcome BglDrive::list(const nlohmann::json& argParams) {

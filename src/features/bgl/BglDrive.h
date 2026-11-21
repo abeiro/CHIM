@@ -17,12 +17,13 @@
 #include <cstdint>
 
 namespace chim {
-    // Owns the Background Life slots and answers bgl.drive, bgl.release and bgl.drive.list.
+    // Owns the Background Life slots and answers bgl.drive, bgl.release, bgl.drive.list and bgl.arrive.
     class BglDrive {
     public:
         static constexpr auto DRIVE_METHOD = "bgl.drive";
         static constexpr auto RELEASE_METHOD = "bgl.release";
         static constexpr auto LIST_METHOD = "bgl.drive.list";
+        static constexpr auto ARRIVE_METHOD = "bgl.arrive";
         static constexpr auto PLUGIN = "CHIM.esp";
         // The slots of CHIM.esp: slot n (from 1) starts at FIRST_ID + BLOCK * (n - 1), with its mode
         // global, quest, Travel package and Stay package in that order (plugin/build_companion_orders.py).
@@ -78,6 +79,12 @@ namespace chim {
 
         // Game thread. Answers {slots: [{slot, actor_rid, mode, target_rid}]} for the slots in use.
         static RpcOutcome list(const nlohmann::json& argParams);
+
+        // Game thread. params: actor, target (as for drive). Moves a travelling actor that is away from the
+        // player to its slot's target at once, for a travel the engine did not finish while time passed (a
+        // wait, a sleep, fast travel). Answers {moved: true, target_rid}. Refusals: not_travelling,
+        // target_differs (not the slot's target), actor_loaded or target_loaded (the player could see it).
+        static RpcOutcome arrive(const nlohmann::json& argParams);
 
         // Checks the four records of one slot and fills argSlot when they are exactly the generated ones.
         bool qualify(Slot& argSlot, std::uint32_t argNumber, const RE::TESFile& argFile);
