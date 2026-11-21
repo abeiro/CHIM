@@ -109,6 +109,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
             } else if (section == "soulgaze" && key == "key") {
                 number(key, value, 0.0f, 255.0f, config.soulgazeKey);
+            } else if (section == "vision" && key == "background") {
+                config.visionBackground = flag(value);
             } else if (section == "voice" && key == "pushtotalkkey") {
                 number(key, value, 0.0f, 255.0f, config.voice.pushToTalkKey);
             } else if (section == "voice" && key == "maxseconds") {
@@ -186,6 +188,7 @@ namespace chim {
             config.audio.vanillaVoiceRestoreSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured");
+        spdlog::info("config_vision background={}", config.visionBackground);
         spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={}", config.rechatMode,
             static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking);
     }

@@ -147,6 +147,8 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
+		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
+		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/ui/ChatView.cpp src/ui/ChatView.h

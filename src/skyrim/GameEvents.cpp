@@ -25,6 +25,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "features/trading/ConfirmedTrading.h"
+#include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
 #include "features/voices/VoiceExport.h"
 #include "skyrim/ActorCondition.h"
@@ -267,6 +268,8 @@ namespace chim {
                     }
                 }
                 registerScriptEvents();
+                // Background frames for stored looks; starts nothing unless [Vision] Background is on.
+                BackgroundVision::get().start();
                 // A typed line, Cancel reply and opening the chat each end a push-to-talk take first, so
                 // its late transcript is never sent after them. Opening the chat then checks the server
                 // connection. A typed line carries the session of the epoch the chat captured before its
@@ -349,6 +352,7 @@ namespace chim {
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
                 Soulgaze::get().cancel();
+                BackgroundVision::get().cancel();
                 PushToTalk::get().cancel("load");
                 DialogueResults::resetRechat();
                 SpeakerManager::get().stopAll();
@@ -366,6 +370,7 @@ namespace chim {
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
+                BackgroundVision::get().cancel();
                 PushToTalk::get().cancel("new_game");
                 DialogueResults::resetRechat();
                 SpeakerManager::get().stopAll();
@@ -439,6 +444,7 @@ namespace chim {
             player->AsBGSActorCellEventSource()->AddEventSink(
                 new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
                     DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
+                    BackgroundVision::get().onPlayerCellChanged();
                 }));
         }
         listen<RE::TESMoveAttachDetachEvent>([](const RE::TESMoveAttachDetachEvent& event) {
@@ -544,6 +550,8 @@ namespace chim {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
                     if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == visionKey) {
                         PushToTalk::get().cancel("soulgaze");
+                        // The key press comes first: a background frame in flight is dropped.
+                        BackgroundVision::get().cancel();
                         Soulgaze::get().onKeyDown(DialogueRequests::sendScene);
                     }
                 }
@@ -572,6 +580,7 @@ namespace chim {
                 }
                 if (argEvent.opening) {
                     Soulgaze::get().onMenuOpened();
+                    BackgroundVision::get().onMenuOpened();
                     PushToTalk::get().onMenuOpened(argEvent.menuName);
                 }
             }));

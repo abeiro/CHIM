@@ -115,6 +115,35 @@ The screenshot stays in memory on the client. The NPC comments on the scene thro
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.
 
+## Background vision
+
+Off by default. With both switches on, the plugin sends a frame of the game window now and
+then, so the server can describe what NPCs and places look like and use that text in later
+replies without waiting for an image call.
+
+```ini
+[Vision]
+Background=1
+```
+
+The server must also have `vision.background.enabled` on; the plugin asks it
+(`GET /api/v1/vision/policy`) when a game is ready and every 10 minutes. An older server
+without that route keeps it off.
+
+Every 5 seconds the game thread checks whether a frame may be taken: a game is ready, the window
+is in front, no menu, CHIM window, loading screen or fade is open, the game is not paused, the
+player is not in combat, has not moved or turned for 10 seconds, and entered the current cell more
+than 10 seconds ago. The subject is the nearest registered NPC within 600 units that was not yet
+described this session, otherwise the current location. The frame lists the registered NPCs in
+the camera's view with a clear line of sight (at most 8). One frame at a time; a Soulgaze press
+cancels a frame in flight and Soulgaze always goes first. The plugin follows the server's
+interval and caps, and the server enforces them again.
+
+The frame is the whole window, HUD and subtitles included. It stays in memory, is sent once and
+is never written to disk. Not available in VR.
+
+Not verified in game or against a live server.
+
 ## Book summary
 
 While a book, note or letter is open, press the chat key. Instead of opening the chat, the NPC who

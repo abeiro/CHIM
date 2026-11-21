@@ -89,6 +89,10 @@ namespace chim {
 
         // [Soulgaze] Key: DirectInput key code. Zero disables window capture.
         float soulgazeKey = 0.0f;
+        // [Vision] Background: lets the plugin send a frame of the game window to the server now and then
+        // while the player stands idle, so it can describe NPCs and places. Off by default; the server
+        // must allow it too.
+        bool visionBackground = false;
 
         // [Voice]: push-to-talk speech input. Off unless PushToTalkKey is set.
         struct Voice {
