@@ -54,6 +54,13 @@ Game calls (`RpcDispatcher::Thread::Game`):
 | `bgl.drive` | `actor` (`plugin` + `refid`, or `rid`), `mode` (`travel` or `stay`), `target`: `{location: {plugin, baseid}}` or `{reference: {plugin, refid}}` | `{slot, target_rid, distance}`; errors below |
 | `bgl.release` | `actor` | `{released: true}`, or `{released: false}` when it held no slot |
 | `bgl.drive.list` | none | `{slots: [{slot, actor_rid, mode, target_rid}]}` |
+| `bgl.arrive` | `actor`, `target` (as for `bgl.drive`) | `{moved: true, target_rid}`: the actor is moved (`MoveTo`) to its slot's travel target. Refusals: `not_travelling`, `target_differs`, `actor_loaded`, `target_loaded` |
+
+`bgl.arrive` is for a travel the engine did not finish while game time passed at once (a wait, a
+sleep, fast travel): the server calls it when the walking estimate is well past and the NPC is
+away from the player. Only the slot's own target is accepted, and neither the actor nor the
+target may have its 3D loaded, so the player never sees anyone vanish or appear. The mode stays
+travel; the server then switches to stay or releases the slot (a return home).
 
 - A location target uses its world location marker (`BGSLocation::worldLocMarker`); a location
   without one is refused with `no_marker`. A reference target is used as it is.
