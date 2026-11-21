@@ -1,6 +1,6 @@
 // The Utilities window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/utilities.html) separate from
 // the chat. A key opens it; it holds maintenance tools that are run now and then rather than during
-// play: the voice export and the location export. The page is laid out like the Tools foldout of the
+// play: the voice export, the location export and naming the place the player stands on. The page is laid out like the Tools foldout of the
 // original CHIM master menu. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
@@ -21,13 +21,33 @@ namespace chim {
         static constexpr auto COMMAND_FUNCTION = "chim4UtilitiesCommand";
         static constexpr auto SET_VOICE_EXPORT_FUNCTION = "chim4UtilitiesSetVoiceExport";
         static constexpr auto SET_LOCATION_EXPORT_FUNCTION = "chim4UtilitiesSetLocationExport";
+        static constexpr auto SET_NAMED_PLACE_FUNCTION = "chim4UtilitiesSetNamedPlace";
         // utilities.js sets window.chim4UtilitiesVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "4";
+        static constexpr auto PAGE_VERSION = "5";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4UtilitiesVersion)";
         static constexpr auto SET_OPENING_FUNCTION = "chim4UtilitiesSetOpening";
 
         // Called when the player presses a tool's button.
         using ActionHandler = std::function<void()>;
+
+        // The Name this place card's buttons: name the spot with a name, a size and whether every
+        // playthrough keeps it; rename or remove the place with this server ID.
+        using CreatePlaceHandler = std::function<void(const std::string& argName, double argRadius, bool argShared)>;
+        using RenamePlaceHandler = std::function<void(std::int64_t argPlaceId, const std::string& argName)>;
+        using RemovePlaceHandler = std::function<void(std::int64_t argPlaceId)>;
+
+        // What the Name this place card shows.
+        struct NamedPlaceState {
+            bool         busy = false;
+            bool         outdoors = false;
+            bool         hasPlace = false;
+            std::int64_t placeId = 0;
+            std::string  placeName;
+            std::string  placeKind;
+            std::size_t  count = 0;
+            std::size_t  limit = 0;
+            std::string  message;
+        };
 
         // What the voice export section shows.
         struct VoiceExportState {
@@ -69,6 +89,12 @@ namespace chim {
         // Shows the location export progress. Kept by the page while the window is hidden.
         static void setLocationExport(const LocationExportState& argState);
 
+        // Sets what the Name this place buttons do. Call once, right after init().
+        static void setPlaceActions(CreatePlaceHandler argOnCreate, RenamePlaceHandler argOnRename, RemovePlaceHandler argOnRemove);
+
+        // Shows the named place at the player's spot and the last answer. Kept by the page while hidden.
+        static void setNamedPlace(const NamedPlaceState& argState);
+
     private:
         // Shows and focuses the window, or hides it when it is open.
         static void toggle();
@@ -78,7 +104,9 @@ namespace chim {
         static void onDomReady(std::uint64_t argGeneration);
 
         // A command from the page (game thread): {"action":"export_voices" | "stop_voices" |
-        // "export_locations" | "stop_locations" | "close" | "menu"}. "menu" is the title: the window
+        // "export_locations" | "stop_locations" | "create_place" (name, radius, shared) |
+        // "rename_place" (location_id, name) | "remove_place" (location_id) | "close" | "menu"}.
+        // Place commands are checked here for their types; the server checks them again. "menu" is the title: the window
         // closes and the CHIM menu opens. Navigation and close echo the current opening; exports keep
         // their existing payloads. The callback captures the game and page before queueing work.
         static void onCommand(const std::string& argJson, std::uint64_t argEpoch, std::uint64_t argGeneration);
@@ -98,6 +126,9 @@ namespace chim {
         static inline ActionHandler     onStopVoices;
         static inline ActionHandler     onExportLocations;
         static inline ActionHandler     onStopLocations;
+        static inline CreatePlaceHandler onCreatePlace;
+        static inline RenamePlaceHandler onRenamePlace;
+        static inline RemovePlaceHandler onRemovePlace;
         static inline ActionHandler     onOpen;
     };
 }

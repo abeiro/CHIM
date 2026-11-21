@@ -5,6 +5,7 @@
 #include "features/references/ReferenceResolver.h"
 
 #include <array>
+#include <cmath>
 
 namespace chim {
     namespace {
@@ -56,6 +57,21 @@ namespace chim {
             };
         }
         return sample;
+    }
+
+    nlohmann::json ActorPosition::mapPosition(const RE::Actor& argActor) {
+        // Only a loaded outdoor cell has coordinates that mean something on a map; an interior's
+        // x/y are local to its cell.
+        const auto* cell = argActor.GetParentCell();
+        if (!cell || cell->IsInteriorCell()) {
+            return nullptr;
+        }
+        const auto* worldspace = argActor.GetWorldspace();
+        const auto  position = argActor.GetPosition();
+        if (!worldspace || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
+            return nullptr;
+        }
+        return {{"worldspace_rid", ReferenceResolver::toRid(worldspace->GetFormID())}, {"x", position.x}, {"y", position.y}, {"z", position.z}};
     }
 
     std::string_view ActorPosition::procedureName(RE::PACKAGE_PROCEDURE_TYPE argProcedure) {

@@ -3,7 +3,7 @@
  * panel, the three-column header, the group title, the Tools foldout, the tool buttons and the
  * footer help line use the original's rules and values. Rules for parts of the original menu that
  * CHIM 4 does not have are left out. The last sections are CHIM 4 additions: the progress readback
- * under each tool, disabled buttons, keyboard focus rings and tighter spacing in short windows.
+ * under each tool, the fields of Name this place, disabled buttons, keyboard focus rings and tighter spacing in short windows.
  * The page background stays transparent so the game shows around the panel.
  * The CHIM menu page (master_menu.html) uses these rules for the same panel, header, foldout and footer.
  */
@@ -455,6 +455,68 @@ body {
     font-style: italic;
     color: #ddd;
     overflow-wrap: anywhere;
+}
+
+/* Name this place: a text field, a size picker and a check box in the card's own colours. */
+.tool-input {
+    width: 100%;
+    padding: 8px 10px;
+    background: rgba(20, 20, 24, 0.8);
+    border: 1px solid rgba(242, 124, 17, 0.3);
+    border-radius: 6px;
+    color: #e8e8e8;
+    font: inherit;
+    font-size: 0.95em;
+}
+
+.tool-input:focus {
+    outline: 2px solid rgb(242, 124, 17);
+    outline-offset: 1px;
+    border-color: rgba(242, 124, 17, 0.6);
+}
+
+.tool-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tool-row-label {
+    flex: 0 0 auto;
+    font-size: 0.85em;
+    color: #bbb;
+}
+
+.tool-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9em;
+    color: #ddd;
+    cursor: pointer;
+}
+
+.tool-check input {
+    accent-color: rgb(242, 124, 17);
+}
+
+.tool-actions {
+    display: inline-flex;
+    gap: 6px;
+}
+
+/* The foldout bar's look at the size of the Stop button, for Rename. */
+.tool-small-btn {
+    width: auto;
+    padding: 8px 14px;
+    font-size: 0.85em;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.layout-toggle-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 /* A tool that cannot be used now is dimmed and does not react to the mouse. */

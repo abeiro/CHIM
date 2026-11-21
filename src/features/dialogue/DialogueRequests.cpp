@@ -29,6 +29,7 @@
 #include "features/rpc/NearbyItemRpc.h"
 #include "skyrim/GuardBounty.h"
 #include "skyrim/ActorInventory.h"
+#include "skyrim/ActorPosition.h"
 #include "skyrim/ActorSpells.h"
 #include "skyrim/ActorSkills.h"
 #include "skyrim/QuestJournal.h"
@@ -1046,7 +1047,13 @@ namespace chim {
         if (!player) {
             return nlohmann::json::object();
         }
-        return ContextEvents::locationJson(WorldObservation::read(player->GetCurrentLocation(), player->GetParentCell()));
+        auto result = ContextEvents::locationJson(WorldObservation::read(player->GetCurrentLocation(), player->GetParentCell()));
+        // Outdoors the player's position goes along, so the server can say which named place or
+        // location the scene is at or near. An older server ignores the key.
+        if (auto position = ActorPosition::mapPosition(*player); !position.is_null()) {
+            result["position"] = std::move(position);
+        }
+        return result;
     }
 
     nlohmann::json DialogueRequests::listenerInventory(RE::Actor* argListener) {

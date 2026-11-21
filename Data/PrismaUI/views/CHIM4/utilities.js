@@ -1,6 +1,6 @@
 /*
  * CHIM 4 Utilities window behaviour. The window is laid out like the original CHIM master menu:
- * a Tools foldout holds the two exports, and the footer shows help for the control in use.
+ * a Tools foldout holds the two exports and Name this place, and the footer shows help for the control in use.
  * The footer keeps one height: a longer help text scrolls inside it one line at a time, with
  * Page Up / Page Down from any control, with the mouse wheel over the footer, or with the arrow
  * keys once Tab reaches the footer.
@@ -10,6 +10,9 @@
  *   {"action": "stop_voices"}    the game voices Stop button
  *   {"action": "export_locations"}  the Send locations button
  *   {"action": "stop_locations"}    the locations Stop button
+ *   {"action": "create_place", "name", "radius", "shared"}  the Name this place button
+ *   {"action": "rename_place", "location_id", "name"}        Rename, with the place ID as text
+ *   {"action": "remove_place", "location_id"}                Remove
  *   {"action": "close", "opening"}  Esc or the close button
  *   {"action": "menu", "opening"}   the title: the window closes and the CHIM menu opens
  * Native -> web:
@@ -17,13 +20,16 @@
  *     {"running", "total", "stored", "failed", "missing", "message"}  progress of the voice export
  *   window.chim4UtilitiesSetLocationExport(json)
  *     {"running", "total", "sent", "stored", "refused", "message"}  progress of the location export
+ *   window.chim4UtilitiesSetNamedPlace(json)
+ *     {"busy", "outdoors", "has_place", "place_id", "name", "kind", "count", "limit", "message"}
+ *     the named place at the player's spot and the last answer
  * Everything the plugin sends is shown as plain text, never as markup.
  */
 (function () {
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 4;
+    window.chim4UtilitiesVersion = 5;
     var opening = '';
 
     // Navigation belongs to one native opening; late updates cannot revive an older receipt.
@@ -62,6 +68,16 @@
     var locationsBar = document.getElementById('locations-bar');
     var locationsCounts = document.getElementById('locations-counts');
     var locationsStatus = document.getElementById('locations-status');
+    var placeName = document.getElementById('place-name');
+    var placeSize = document.getElementById('place-size');
+    var placeShared = document.getElementById('place-shared');
+    var placeCreateButton = document.getElementById('place-create');
+    var placeRenameButton = document.getElementById('place-rename');
+    var placeRemoveButton = document.getElementById('place-remove');
+    var placeHere = document.getElementById('place-here');
+    var placeStatus = document.getElementById('place-status');
+    // The server ID of the named place the player stands in, as text; '' when there is none.
+    var placeId = '';
 
     // The foldout is open when the window first shows: this window is where the tools are.
     var toolsExpanded = true;
@@ -212,6 +228,61 @@
         noteRunning(voicesRunning, state.running === true);
     };
 
+    // Shows the named place at the player's spot and the last answer, and which place buttons can be used.
+    window.chim4UtilitiesSetNamedPlace = function (json) {
+        var state;
+        try {
+            state = JSON.parse(json);
+        } catch (error) {
+            return;
+        }
+        if (!state || typeof state !== 'object') {
+            return;
+        }
+        var busy = state.busy === true;
+        var hasPlace = state.has_place === true && typeof state.name === 'string' && state.name !== ''
+            && typeof state.place_id === 'string' && /^[1-9][0-9]{0,17}$/.test(state.place_id);
+        placeId = hasPlace ? state.place_id : '';
+        if (hasPlace) {
+            placeHere.textContent = state.name + (state.kind === 'curated' ? ' (every playthrough)' : ' (this playthrough)');
+        } else {
+            placeHere.textContent = state.outdoors === true ? 'No named place here.' : 'Not outdoors.';
+        }
+        var limit = count(state.limit);
+        var message = typeof state.message === 'string' ? state.message : '';
+        if (message === '' && limit > 0) {
+            message = count(state.count) + ' of ' + limit + ' places of this playthrough named.';
+        }
+        placeStatus.textContent = message;
+        placeCreateButton.disabled = busy;
+        placeRenameButton.disabled = busy || !hasPlace;
+        placeRemoveButton.disabled = busy || !hasPlace;
+    };
+
+    placeCreateButton.addEventListener('click', function () {
+        sendCommand({action: 'create_place', name: placeName.value, radius: Number(placeSize.value), shared: placeShared.checked === true});
+    });
+
+    placeRenameButton.addEventListener('click', function () {
+        if (placeId !== '') {
+            sendCommand({action: 'rename_place', location_id: placeId, name: placeName.value});
+        }
+    });
+
+    placeRemoveButton.addEventListener('click', function () {
+        if (placeId !== '') {
+            sendCommand({action: 'remove_place', location_id: placeId});
+        }
+    });
+
+    // Enter in the name field names the place, as the button does.
+    placeName.addEventListener('keydown', function (event) {
+        if ((event.key === 'Enter' || event.keyCode === 13) && !placeCreateButton.disabled) {
+            event.preventDefault();
+            placeCreateButton.click();
+        }
+    });
+
     locationsExportButton.addEventListener('click', function () {
         sendCommand({action: 'export_locations'});
     });
@@ -282,6 +353,10 @@
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             sendCommand({action: 'close'});
+            return;
+        }
+        // Page and arrow keys keep their meaning inside the name field and the size picker.
+        if (event.target === placeName || event.target === placeSize) {
             return;
         }
         var onFooter = event.target === helpFooter;
