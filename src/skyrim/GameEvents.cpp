@@ -17,6 +17,7 @@
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/locations/LocationExport.h"
+#include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -475,13 +476,23 @@ namespace chim {
             UtilitiesView::setLocationExport({argProgress.running, argProgress.total, argProgress.sent, argProgress.stored, argProgress.refused, argProgress.message});
         };
         LocationExport::get().setProgressHandler(showLocations);
+        NamedPlaces::get().setStateHandler([](const NamedPlaces::State& argState) {
+            UtilitiesView::setNamedPlace({argState.busy, argState.outdoors, argState.hasPlace, argState.placeId, argState.placeName, argState.placeKind,
+                argState.count, argState.limit, argState.message});
+        });
         UtilitiesView::init(
             static_cast<std::uint32_t>(Config::get().utilitiesToggleKey), []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
             [showProgress, showLocations]() {
                 showProgress(VoiceExport::get().getProgress());
                 showLocations(LocationExport::get().getProgress());
+                // Opening the window asks which named place the player stands in.
+                NamedPlaces::get().look();
             });
         UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
+        UtilitiesView::setPlaceActions(
+            [](const std::string& argName, double argRadius, bool argShared) { NamedPlaces::get().create(argName, argRadius, argShared); },
+            [](std::int64_t argPlaceId, const std::string& argName) { NamedPlaces::get().rename(argPlaceId, argName); },
+            [](std::int64_t argPlaceId) { NamedPlaces::get().remove(argPlaceId); });
     }
 
     void GameEvents::registerScriptEvents() {

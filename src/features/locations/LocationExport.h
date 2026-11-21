@@ -76,6 +76,10 @@ namespace chim {
         // Builds the record the server expects for one location. Game thread: reads engine objects.
         static nlohmann::json recordOf(RE::BGSLocation* argLocation);
 
+        // Describes a worldspace and whether it shows its parent's map (the walled cities in Tamriel).
+        // Game thread. Also used by NamedPlaces, so a place names its worldspace the way a marker does.
+        static nlohmann::json worldspaceOf(RE::TESWorldSpace* argWorldspace);
+
     private:
         LocationExport() = default;
 
@@ -85,9 +89,6 @@ namespace chim {
 
         // The nearest parent with a name, skipping unnamed ones, or null when there is none.
         static const RE::BGSLocation* namedParentOf(const RE::BGSLocation* argLocation);
-
-        // Describes a worldspace and whether it shows its parent's map (the walled cities in Tamriel).
-        static nlohmann::json worldspaceOf(RE::TESWorldSpace* argWorldspace);
 
         // The marker type name of a BGSLocationRefType, or null for types the server does not use.
         static const char* markerTypeOf(RE::FormID argRefTypeId);

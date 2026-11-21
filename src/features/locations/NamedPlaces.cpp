@@ -1,0 +1,275 @@
+// Named places. See NamedPlaces.h. One request is on its way at a time: the window's buttons wait
+// for the answer, which always says which named place holds the player's position. The DLL keeps
+// no list of places and decides nothing about them; it only reads where the player stands.
+
+#include "features/locations/NamedPlaces.h"
+
+#include "core/LoadEpoch.h"
+#include "core/Text.h"
+#include "features/locations/LocationExport.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
+#include "net/ApiClient.h"
+#include "skyrim/ActorPosition.h"
+
+#include <cmath>
+#include <utility>
+
+namespace chim {
+    namespace {
+        // Runs argWork on the game thread. Returns false when SKSE has no task interface.
+        bool onGameThread(std::function<void()> argWork) {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                return false;
+            }
+            tasks->AddTask(std::move(argWork));
+            return true;
+        }
+
+        // Returns argText without spaces, tabs and line breaks at either end.
+        std::string trimmed(const std::string& argText) {
+            const auto first = argText.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos) {
+                return {};
+            }
+            return argText.substr(first, argText.find_last_not_of(" \t\r\n") - first + 1);
+        }
+
+        // Returns the text stored under argKey, or an empty string when it is missing or not text.
+        std::string textOf(const nlohmann::json& argObject, const char* argKey) {
+            const auto found = argObject.find(argKey);
+            return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
+        }
+
+        // Returns the count stored under argKey, or 0 when it is missing or not a whole positive number.
+        std::size_t countOf(const nlohmann::json& argObject, const char* argKey) {
+            const auto found = argObject.find(argKey);
+            return found != argObject.end() && found->is_number_unsigned() ? found->get<std::size_t>() : std::size_t{0};
+        }
+    }
+
+    NamedPlaces& NamedPlaces::get() {
+        // Heap allocated and never deleted, like the other shared game-thread services.
+        static auto* instance = new NamedPlaces();
+        return *instance;
+    }
+
+    void NamedPlaces::setStateHandler(StateHandler argHandler) {
+        // Set once at kDataLoaded, on the game thread, before the window can open.
+        onState = std::move(argHandler);
+    }
+
+    void NamedPlaces::look() {
+        // Nothing is changed on the server; the answer only says which place is here.
+        send({{"action", "look"}});
+    }
+
+    void NamedPlaces::create(const std::string& argName, double argRadius, bool argShared) {
+        // The server checks the name and size again; checking here saves a request and gives a clearer line.
+        const auto name = trimmed(argName);
+        if (name.empty() || name.size() > MAX_NAME_BYTES) {
+            state.message = "Type a name of at most 80 characters first.";
+            report();
+            return;
+        }
+        if (!std::isfinite(argRadius) || argRadius < MIN_RADIUS || argRadius > MAX_RADIUS) {
+            state.message = "Pick a size for the place first.";
+            report();
+            return;
+        }
+        send({{"action", "create"}, {"kind", argShared ? "curated" : "player"}, {"name", name}, {"radius", argRadius}});
+    }
+
+    void NamedPlaces::rename(std::int64_t argPlaceId, const std::string& argName) {
+        // Only a place the server named in an earlier answer can be renamed.
+        const auto name = trimmed(argName);
+        if (argPlaceId <= 0 || name.empty() || name.size() > MAX_NAME_BYTES) {
+            state.message = "Type the new name of at most 80 characters first.";
+            report();
+            return;
+        }
+        send({{"action", "rename"}, {"location_id", argPlaceId}, {"name", name}});
+    }
+
+    void NamedPlaces::remove(std::int64_t argPlaceId) {
+        // Only a place the server named in an earlier answer can be removed.
+        if (argPlaceId <= 0) {
+            return;
+        }
+        send({{"action", "remove"}, {"location_id", argPlaceId}});
+    }
+
+    void NamedPlaces::send(nlohmann::json argBody) {
+        // 1. One request at a time: a second press while waiting only shows the state again.
+        // 2. The position is read here, on the game thread; indoors there is none to send.
+        // 3. The request belongs to the loaded game: after a load it is withdrawn, not sent, and an
+        //    answer that arrives after a load is not applied.
+        if (state.busy) {
+            report();
+            return;
+        }
+        const auto originEpoch = LoadEpoch::ready();
+        if (!LoadEpoch::isReady(originEpoch)) {
+            state.message = "The game is still loading; try again in a moment.";
+            report();
+            return;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto  position = player ? ActorPosition::mapPosition(*player) : nlohmann::json();
+        auto* worldspace = player && !position.is_null() ? player->GetWorldspace() : nullptr;
+        if (!worldspace) {
+            state.outdoors = false;
+            state.hasPlace = false;
+            state.placeId = 0;
+            state.placeName.clear();
+            state.placeKind.clear();
+            state.message = "Places can only be named outdoors.";
+            report();
+            return;
+        }
+        state.outdoors = true;
+        if (SaveState::playthroughId().empty()) {
+            state.message = "Start or load a game first.";
+            report();
+            return;
+        }
+
+        position.erase("worldspace_rid");
+        position["worldspace"] = LocationExport::worldspaceOf(worldspace);
+        argBody["type"] = "locations.place";
+        argBody["playthrough_id"] = SaveState::playthroughId();
+        argBody["position"] = std::move(position);
+        if (auto* location = player->GetCurrentLocation(); location && !location->IsDynamicForm() && LocationExport::isNamed(location)) {
+            // The location goes first, so the server already knows the parent of a new place.
+            LocationExport::get().sendOnFirstEntry(location);
+            argBody["location_rid"] = ReferenceResolver::toRid(location->GetFormID());
+        }
+
+        const auto id = ++requestId;
+        const auto queued = ApiClient::get().post(
+            PLACE_PATH, std::move(argBody),
+            [id, originEpoch](const ApiResponse& argResponse) {
+                // Worker thread: only plain values go back to the game thread.
+                auto answer = readAnswer(argResponse.status, argResponse.connected, argResponse.withdrawn, argResponse.body, argResponse.error);
+                if (!onGameThread([id, originEpoch, answer = std::move(answer)]() { NamedPlaces::get().onAnswered(id, originEpoch, answer); })) {
+                    spdlog::warn("named_place_answer_dropped reason=no_task_interface");
+                }
+            },
+            originEpoch);
+        if (!queued) {
+            state.message = "The server connection is not available; check ApiUrl in chim.ini.";
+            report();
+            return;
+        }
+        state.busy = true;
+        state.message = "Asking the server...";
+        report();
+    }
+
+    NamedPlaces::Answer NamedPlaces::readAnswer(int argStatus, bool argConnected, bool argWithdrawn, const nlohmann::json& argBody, const std::string& argError) {
+        // The answer is data from the server: every field is checked for its type before it is read.
+        Answer answer;
+        answer.status = argStatus;
+        answer.connected = argConnected;
+        answer.withdrawn = argWithdrawn;
+        answer.error = argError;
+        if (!argBody.is_object()) {
+            return answer;
+        }
+        if (const auto error = textOf(argBody, "error"); !error.empty()) {
+            answer.error = error;
+        }
+        answer.outcome = textOf(argBody, "outcome");
+        answer.count = countOf(argBody, "count");
+        answer.limit = countOf(argBody, "limit");
+        const auto here = argBody.find("here");
+        if (here != argBody.end() && here->is_object()) {
+            const auto id = here->find("location_id");
+            answer.placeId = id != here->end() && id->is_number_integer() ? id->get<std::int64_t>() : 0;
+            answer.placeName = Text::limit(textOf(*here, "name"), MAX_NAME_BYTES);
+            answer.placeKind = textOf(*here, "kind");
+            answer.hasPlace = answer.placeId > 0 && !answer.placeName.empty();
+        }
+        return answer;
+    }
+
+    void NamedPlaces::onAnswered(std::uint64_t argRequestId, std::uint64_t argOriginEpoch, const Answer& argAnswer) {
+        // An accepted answer replaces what the window shows; a refusal keeps the place it showed
+        // and only explains itself. An answer to a request made before a load belongs to a game
+        // that is gone: the buttons are freed, but nothing of it is shown in the new game.
+        if (argRequestId != requestId) {
+            return;
+        }
+        state.busy = false;
+        if (argAnswer.withdrawn || !LoadEpoch::isReady(argOriginEpoch)) {
+            state.hasPlace = false;
+            state.placeId = 0;
+            state.placeName.clear();
+            state.placeKind.clear();
+            state.message.clear();
+            report();
+            return;
+        }
+        if (argAnswer.status == 200) {
+            state.hasPlace = argAnswer.hasPlace;
+            state.placeId = argAnswer.hasPlace ? argAnswer.placeId : 0;
+            state.placeName = argAnswer.hasPlace ? argAnswer.placeName : std::string();
+            state.placeKind = argAnswer.hasPlace ? argAnswer.placeKind : std::string();
+            state.count = argAnswer.count;
+            state.limit = argAnswer.limit;
+        } else {
+            spdlog::warn("named_place_refused status={} error={}", argAnswer.status, argAnswer.error);
+        }
+        state.message = messageFor(argAnswer);
+        report();
+    }
+
+    std::string NamedPlaces::messageFor(const Answer& argAnswer) {
+        // Each refusal the server can give gets its own plain line; anything else shows the server's words.
+        if (argAnswer.withdrawn) {
+            return {};
+        }
+        if (argAnswer.status == 200) {
+            if (argAnswer.outcome == "created") {
+                return "Named this place.";
+            }
+            if (argAnswer.outcome == "renamed") {
+                return "Renamed.";
+            }
+            if (argAnswer.outcome == "removed") {
+                return "Removed.";
+            }
+            return {};
+        }
+        if (argAnswer.status == 0 || !argAnswer.connected) {
+            return "The server could not be reached.";
+        }
+        if (argAnswer.error == "unknown_place") {
+            return "That place no longer exists.";
+        }
+        if (argAnswer.status == 404) {
+            return "This CHIM server cannot name places yet; update the server.";
+        }
+        if (argAnswer.error == "inactive_playthrough") {
+            return "The server does not follow this game yet; save once and try again.";
+        }
+        if (argAnswer.error == "place_limit") {
+            return "No more places can be named; remove one first.";
+        }
+        if (argAnswer.error == "name_taken") {
+            return "Another place already has that name.";
+        }
+        if (argAnswer.error == "no_map_position") {
+            return "The server does not know this worldspace; restart the game so the load order is sent again.";
+        }
+        return argAnswer.error.empty() ? "The server refused the request." : "The server refused the request: " + Text::limit(argAnswer.error, 200);
+    }
+
+    void NamedPlaces::report() {
+        // Game thread, so the handler may call into the Utilities window directly.
+        if (onState) {
+            onState(state);
+        }
+    }
+}
