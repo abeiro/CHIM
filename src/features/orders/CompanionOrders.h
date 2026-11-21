@@ -111,8 +111,10 @@ namespace chim {
 
         // Game thread, from the reset key: asks the next player update to end every order and cleanup
         // CHIM holds on argActor, so only its own AI packages run again. Pending offers and orders not
-        // yet applied are dropped too. False when orders are not available in this game.
-        bool requestReset(RE::Actor& argActor);
+        // yet applied are dropped too. argOtherReleased is true when the caller already released other
+        // CHIM state on the NPC (a Background Life slot), so the notice says the NPC was reset even when
+        // no order held it. False when orders are not available in this game.
+        bool requestReset(RE::Actor& argActor, bool argOtherReleased);
 
         // Game thread, after each player update: settles a world change, applies a queued order and, at
         // most every SUPERVISE_INTERVAL, cleans up each slot or ends its order when its NPC can no
@@ -195,7 +197,8 @@ namespace chim {
 
         // Ends every order, pending change and alias CHIM holds on the NPC argActor (argFormId) names,
         // and lets its AI choose its own package again; the reset key's work on the player update.
-        void reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId);
+        // argOtherReleased counts for the notice (see requestReset).
+        void reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased);
 
         // Binds argActor in argSlot and sets the order's mode as order argGeneration, unless a
         // cancellation, load or newer order made argCommand stale; quarantines the slot on any failure
@@ -234,7 +237,12 @@ namespace chim {
         std::atomic_bool commandQueued{false};
         std::atomic<std::uint64_t> fence{0};
         // The NPC the reset key asked to reset, until the player update does it.
-        std::optional<std::pair<RE::ObjectRefHandle, RE::FormID>> resetRequest;
+        struct ResetRequest {
+            RE::ObjectRefHandle actor;
+            RE::FormID formId = 0;
+            bool otherReleased = false;
+        };
+        std::optional<ResetRequest> resetRequest;
         std::atomic_bool resetQueued{false};
         // The newest generation start() or a change of order published, and the newest one a disconnect
         // asked to end: every order of that generation or older ends. Generations only grow.

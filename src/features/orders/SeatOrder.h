@@ -54,6 +54,9 @@ namespace chim {
         static constexpr float PROGRESS_STEP = 64.0f;
         // How long an NPC standing at its seat may take to sit down.
         static constexpr auto SIT_DOWN_TIME = std::chrono::seconds(5);
+        // How long a point may go without its 3D after it was chosen. A ground seat CHIM just placed
+        // loads its model a few frames later, so it is not taken for a lost seat meanwhile.
+        static constexpr auto LOAD_GRACE = std::chrono::seconds(5);
 
         Kind current = Kind::FURNITURE;
         RE::ObjectRefHandle point;

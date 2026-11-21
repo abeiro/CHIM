@@ -4,6 +4,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "features/bgl/BglDrive.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
@@ -339,7 +340,7 @@ namespace chim {
             nextCheck = Clock::now();
         }
         if (resetQueued.load()) {
-            std::optional<std::pair<RE::ObjectRefHandle, RE::FormID>> request;
+            std::optional<ResetRequest> request;
             {
                 std::lock_guard lock(mutex);
                 request = std::move(resetRequest);
@@ -347,7 +348,7 @@ namespace chim {
                 resetQueued = false;
             }
             if (request) {
-                reset(request->first, request->second);
+                reset(request->actor, request->formId, request->otherReleased);
             }
         }
         if (commandQueued.load()) {
@@ -377,7 +378,7 @@ namespace chim {
         }
     }
 
-    bool CompanionOrders::requestReset(RE::Actor& argActor) {
+    bool CompanionOrders::requestReset(RE::Actor& argActor, bool argOtherReleased) {
         // Whatever the conversation was about to order is dropped first, so nothing CHIM was told
         // before the key press can bind the NPC again after the reset.
         if (!available.load()) {
@@ -385,12 +386,12 @@ namespace chim {
         }
         cancelPending("player_reset");
         std::lock_guard lock(mutex);
-        resetRequest.emplace(RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor)), argActor.GetFormID());
+        resetRequest = ResetRequest{RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor)), argActor.GetFormID(), argOtherReleased};
         resetQueued = true;
         return true;
     }
 
-    void CompanionOrders::reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId) {
+    void CompanionOrders::reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased) {
         // A slot counts when its order or pending change names the NPC, or its alias or package is
         // still on it (an order quarantined or released but not cleaned up yet). Each one is ended
         // through the usual release; what cannot finish now is left to that slot's cleanup.
@@ -420,9 +421,10 @@ namespace chim {
         if (actor && actor->Is3DLoaded() && actor->GetActorRuntimeData().currentProcess) {
             actor->EvaluatePackage(true, false);
         }
-        spdlog::info("companion_orders_reset actor={:08X} slots={}", argFormId, touched);
+        spdlog::info("companion_orders_reset actor={:08X} slots={} other_released={}", argFormId, touched, argOtherReleased);
         const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
-        const auto notice = touched > 0 ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM orders.";
+        const auto notice = touched > 0 || argOtherReleased ? "CHIM: " + name + " is back to its own behaviour."
+                                                            : "CHIM: " + name + " had no CHIM packages.";
         RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
@@ -482,7 +484,9 @@ namespace chim {
             spdlog::info("companion_order_unchanged verb=follow reason=already_following chain_id={}", argCommand.chainId);
             return;
         }
-        if (target.active && target.active->seat && argCommand.verb == CompanionOrderCommand::Verb::SIT) {
+        // A Sit order that fell back to Wait is not sitting: asking again searches for a seat once more.
+        if (target.active && target.active->seat && target.active->mode == OrderQuest::Mode::SIT &&
+            argCommand.verb == CompanionOrderCommand::Verb::SIT) {
             spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
             return;
         }
@@ -560,6 +564,8 @@ namespace chim {
         // A Sit order picks its seat now, on the same update, so it sees the furniture as it is.
         const bool sit = argCommand.verb == CompanionOrderCommand::Verb::SIT;
         auto wanted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW ? OrderQuest::Mode::FOLLOW : OrderQuest::Mode::WAIT;
+        // Companion orders win over Background Life: the NPC leaves its drive slot first.
+        BglDrive::get().releaseFor(argActor, "companion_order");
         bool applied = argSlot.quest.bind(argActor);
         if (applied && sit) {
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -664,6 +670,7 @@ namespace chim {
             endOrder(argSlot, "actor_taken_over");
             return;
         }
+        quest.keepFirst(*actor);
         if (argSlot.active->seat) {
             superviseSeat(argSlot, *actor, argPlayer);
         }

@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "features/bgl/BglDrive.h"
 #include "features/bgl/BglRoster.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
@@ -92,6 +93,74 @@ namespace chim {
             table.write_vfunc(updateSlot, &pollVoiceAfterPlayerUpdate);
             spdlog::info("push_to_talk_update_installed voice={}", argVoice);
             return true;
+        }
+
+        // Game-thread task of an NPC key ([Npcs] ActivateKey or ResetKey): the actor under the crosshair,
+        // or nullptr while a menu pauses the game or a confirmation is open. argKeyName is logged, so a
+        // press that did nothing can be told apart from one that never arrived.
+        RE::Actor* crosshairActorForKey(const char* argKeyName) {
+            auto* ui = RE::UI::GetSingleton();
+            if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
+                spdlog::info("npc_key_ignored key={} reason={}", argKeyName, ConfirmationView::isVisible() ? "confirmation" : "paused");
+                return nullptr;
+            }
+            auto*      pick = RE::CrosshairPickData::GetSingleton();
+            const auto target = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+            auto*      actor = target ? target->As<RE::Actor>() : nullptr;
+            spdlog::info("npc_key_target key={} actor={:08X}", argKeyName, actor ? actor->GetFormID() : 0);
+            return actor;
+        }
+
+        // An input sink for one NPC key. The engine's input thread is not assumed to be the game thread:
+        // the key-down is only matched and logged here, and argAction runs as a game-thread task.
+        void addNpcKeySink(RE::BSInputDeviceManager& argInput, std::uint32_t argKey, const char* argKeyName, void (*argAction)()) {
+            argInput.AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([argKey, argKeyName, argAction](RE::InputEvent* const& argEvents) {
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != argKey) {
+                        continue;
+                    }
+                    spdlog::info("npc_key_pressed key={} code={} game_thread={}", argKeyName, argKey, ActorCondition::onMainThread());
+                    auto* tasks = SKSE::GetTaskInterface();
+                    if (!tasks) {
+                        spdlog::warn("npc_key_ignored key={} reason=no_task_interface", argKeyName);
+                        continue;
+                    }
+                    tasks->AddTask(argAction);
+                }
+            }));
+        }
+
+        // [Npcs] ActivateKey on the game thread: activates the actor under the crosshair by hand.
+        void activateCrosshairActor() {
+            auto* actor = crosshairActorForKey("activate");
+            auto* ui = RE::UI::GetSingleton();
+            if (actor) {
+                NpcRegistration::activateManually(actor);
+            } else if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible()) {
+                RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
+            }
+        }
+
+        // [Npcs] ResetKey on the game thread: gives the actor under the crosshair back to its own AI. Its
+        // Background Life slot is released now (and further drives refused until the server knows), and
+        // every companion order ends on the next player update, which also shows the notice.
+        void resetCrosshairActor() {
+            auto* actor = crosshairActorForKey("reset");
+            auto* ui = RE::UI::GetSingleton();
+            if (!actor || actor->IsPlayerRef()) {
+                if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible()) {
+                    RE::DebugNotification("CHIM: look at an NPC to reset it.", nullptr, false);
+                }
+                return;
+            }
+            const bool bglReleased = BglDrive::get().releaseByPlayer(*actor);
+            if (!CompanionOrders::get().requestReset(*actor, bglReleased)) {
+                spdlog::info("companion_orders_reset actor={:08X} slots=0 other_released={} orders=unavailable", actor->GetFormID(), bglReleased);
+                const std::string name = actor->GetDisplayFullName();
+                const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
+                RE::DebugNotification(notice.c_str(), nullptr, false);
+            }
         }
 
         // An empty batch may still service pending dialogue work. Process keys first so a
@@ -257,6 +326,8 @@ namespace chim {
                     const bool voice = PushToTalk::get().start();
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
+                    // Background Life drive mode only needs its records and the alias helpers.
+                    BglDrive::get().install();
                     if ((voice || orders || trading) && installVoiceUpdate(voice)) {
                         if (orders) {
                             CompanionOrders::get().enable();
@@ -363,6 +434,7 @@ namespace chim {
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 CompanionOrders::get().onGameStarted(true);
+                BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
@@ -377,6 +449,7 @@ namespace chim {
                 // data is true when the save loaded; after a failed load the game state is unchanged. Either
                 // way the order quest's aliases are cleaned up before another order is offered.
                 CompanionOrders::get().onGameStarted(argMessage->data != nullptr);
+                BglDrive::get().onGameStarted();
                 if (!argMessage->data) {
                     spdlog::warn("game_load_failed");
                     break;
@@ -481,54 +554,17 @@ namespace chim {
         const auto activateKey = static_cast<std::uint32_t>(Config::get().npcActivateKey);
         auto*      input = RE::BSInputDeviceManager::GetSingleton();
         if (activateKey != 0 && input) {
-            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([activateKey](RE::InputEvent* const& argEvents) {
-                for (auto* event = argEvents; event; event = event->next) {
-                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() ||
-                        button->GetIDCode() != activateKey || !ActorCondition::onMainThread()) {
-                        continue;
-                    }
-                    auto* ui = RE::UI::GetSingleton();
-                    if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
-                        continue;
-                    }
-                    auto*      pick = RE::CrosshairPickData::GetSingleton();
-                    const auto target = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
-                    if (auto* actor = target ? target->As<RE::Actor>() : nullptr) {
-                        NpcRegistration::activateManually(actor);
-                    } else {
-                        RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
-                    }
-                }
-            }));
+            addNpcKeySink(*input, activateKey, "activate", activateCrosshairActor);
         }
 
-        // [Npcs] ResetKey: a key-down outside menus ends every companion order CHIM holds on the actor
-        // under the crosshair, so its own packages (a follower framework's too) run again.
+        // [Npcs] ResetKey: a key-down outside menus ends every companion order and Background Life slot
+        // CHIM holds on the actor under the crosshair, so its own packages (a follower framework's too)
+        // run again.
         const auto resetKey = static_cast<std::uint32_t>(Config::get().npcResetKey);
         if (resetKey != 0 && input) {
-            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([resetKey](RE::InputEvent* const& argEvents) {
-                for (auto* event = argEvents; event; event = event->next) {
-                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != resetKey ||
-                        !ActorCondition::onMainThread()) {
-                        continue;
-                    }
-                    auto* ui = RE::UI::GetSingleton();
-                    if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
-                        continue;
-                    }
-                    auto*      pick = RE::CrosshairPickData::GetSingleton();
-                    const auto target = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
-                    auto*      actor = target ? target->As<RE::Actor>() : nullptr;
-                    if (!actor || actor->IsPlayerRef()) {
-                        RE::DebugNotification("CHIM: look at an NPC to reset its orders.", nullptr, false);
-                    } else if (!CompanionOrders::get().requestReset(*actor)) {
-                        RE::DebugNotification("CHIM: companion orders are not available.", nullptr, false);
-                    }
-                }
-            }));
+            addNpcKeySink(*input, resetKey, "reset", resetCrosshairActor);
         }
+        spdlog::info("npc_keys_registered activate={} reset={} input={}", activateKey, resetKey, input != nullptr);
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.

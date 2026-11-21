@@ -33,10 +33,11 @@ global and target only its own quest's alias 1. The legacy plugin keeps its sing
 
 `CHIM.esp` keeps its own records unchanged: `CHIM_MCMQuest` (QUST 0x800) and
 `CHIM_SilentVoiceType` (VTYP 0x801). It stays a light (ESL-flagged) plugin with Skyrim.esm as
-its only master; the order records take the next free light IDs, 0x802 to 0x81A, and the header's
-next object ID becomes 0x81B. A light plugin's own records must use 0x800 to 0xFFF, so 0x81B to
+its only master; the order records take the next free light IDs, 0x802 to 0x81A. The Background
+Life slots follow at 0x81B to 0x86A (see [bgl-drive.md](bgl-drive.md)), and the header's
+next object ID becomes 0x86B. A light plugin's own records must use 0x800 to 0xFFF, so 0x86B to
 0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
-must not use 0x802 to 0x81A: the build refuses a base that already uses them or whose next
+must not use 0x802 to 0x86A: the build refuses a base that already uses them or whose next
 object ID is above 0x802, and the IDs cannot move later without breaking saves.
 
 The Sit package was added after the other four records, so in each set it takes the next free ID
@@ -79,8 +80,9 @@ For `CHIM.esp` (`--base`) it also refuses the result unless:
   PACK group yet, and uses none of 0x802 to 0x806 (next object ID at most 0x802);
 - every base record is present byte for byte, in its original group and order, and every base
   group keeps its header apart from its size;
-- the header differs from the base only in the HEDR record count (+27: five records for each of
-  the five slots and the new GLOB and PACK groups) and next object ID (0x81B);
+- the header differs from the base only in the HEDR record count (+67: five records for each of
+  the five order slots, four for each of the ten Background Life slots and the new GLOB and PACK
+  groups) and next object ID (0x86B);
 - the added records are exactly the bytes the script generates for the CHIM.esp IDs. The order
   quest goes into the existing QUST group; groups are GLOB, QUST, PACK, VTYP, the game's order.
   The packages are Follow, Wait, Sit in the PACK group and in alias 0. Within each group the
@@ -239,7 +241,12 @@ companion comment and game call polling still run only when push-to-talk started
    follower package runs again. A follower quest of priority above 100 is not detected and may
    still outrank CHIM. A plugin generated before this change keeps priority 10 and gets no
    teammate exception: every player teammate is refused there, with or without another quest's
-   alias (see [Records](#records)). Any other NPC another quest holds is never
+   alias (see [Records](#records)). Under a priority-100 quest an NPC another quest holds is
+   offered orders too (a home mod such as My Home Is Your Home keeps its NPCs in an alias):
+   the engine looks for an alias package in the order of the actor's alias list
+   (`ExtraAliasInstanceArray`), not by quest priority (tested in game with Background Life), so
+   CHIM's entry is moved to the front of that list on bind, on every mode change and on each
+   supervision pass (`companion_orders_put_first`). Under priority 10 such an NPC is never
    offered orders.
 3. The server returns at most one `companion_order` (`follow`, `wait` or `release`) on the
    first line of the NPC's reply, with the line's `chain_id`, the NPC's rid and character ID.
@@ -303,8 +310,16 @@ applied are dropped), then on the next player update every slot whose order, pen
 alias or package names that NPC is released (`player_reset`) or, when nothing is active,
 quarantined so its cleanup removes what is left. A slot blocked by state CHIM did not write only
 has its mode turned off. The NPC then chooses its own package again, and a notification says
-whether anything was reset (`companion_orders_reset slots=N`). A key equal to the chat,
+whether anything was reset (`companion_orders_reset slots=N other_released=B`). A key equal to the chat,
 Utilities or activate key is ignored at load.
+
+The key also releases the NPC's Background Life slot at once (`bgl_drive_released
+reason=player_reset`) and marks the NPC, so a drive the server decided earlier (for example one
+refused with `has_order` while it followed) is refused with `player_released` instead of taking
+it again; see `docs/design/bgl-drive.md`. The input sink only matches and logs the key-down
+(`npc_key_pressed key=reset`); the crosshair, the menus and the release are read in a game-thread
+task (`npc_key_target` or `npc_key_ignored reason=paused|confirmation`). The activate key works
+the same way. Load logs `npc_keys_registered activate=N reset=N`.
 
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
 first free slot; with all slots in use the line is offered nothing
@@ -361,7 +376,8 @@ the order goes on with the search below.
 **The walk.** `OrderQuest::sit()` puts the seat in alias 1 and sets the mode to 3; the Sit package
 does the rest. Every 250 ms `SeatOrder` checks the walk:
 
-- the seat was disabled, deleted or unloaded: `seat_gone`;
+- the seat was disabled, deleted or unloaded: `seat_gone` (a point still without its 3D gets 5
+  seconds to load it first, since a ground seat CHIM just placed loads its model a few frames later);
 - no free marker is left for the NPC (someone sat down or reserved it): `seat_taken`;
 - the NPC got no closer by 64 units in `NoProgressSeconds`: `no_progress`;
 - the NPC stands within 128 units and has not sat down after 5 seconds: `not_seated`;
@@ -372,7 +388,9 @@ the NPC to the next seat; alias 0 keeps the NPC. A seat the NPC could not reach 
 searches for 10 minutes. After `MaxAttempts` seats, or when none is left, the NPC sits on the
 ground where it stands: CHIM places Skyrim's `SitCrossLeggedMarker` there, owns and deletes it like
 the Wait marker (`seat_fallback_ground`). If that fails too, or `GroundFallback=0`, the NPC waits
-where it stands (`seat_fallback_wait`). The NPC is never moved by teleport.
+where it stands (`seat_fallback_wait`). The NPC is never moved by teleport. A Sit order that ended
+in Wait does not count as sitting: asking the NPC to sit again starts a new search instead of being
+ignored as `already_sitting`.
 
 **Standing up.** Whatever happens first ends the order (`seat_end`): `DurationGameHours` (6 hours of
 game time, read from the in-game calendar, so waiting or sleeping counts) since the order was
@@ -418,8 +436,8 @@ cleanup.
   NPC behind or takes a load door before the NPC is checked again. Until then, no order is
   offered to anyone; an NPC that is never loaded again keeps orders unavailable for the rest
   of that world.
-- The NPC dies, enters combat or a scene, becomes a commanded actor, or another quest puts it
-  in an alias: CHIM's order ends with the mode set to 0 first, and only CHIM's own alias is
+- The NPC dies, enters combat or a scene, becomes a commanded actor, or (under a priority-10
+  set only) another quest puts it in an alias: CHIM's order ends with the mode set to 0 first, and only CHIM's own alias is
   removed. Under a priority-100 quest a player teammate's other aliases are taken as its follower
   framework's, so becoming or being a teammate does not end it; under a priority-10 set
   becoming a player teammate ends it even with no other quest's alias, and other aliases count
