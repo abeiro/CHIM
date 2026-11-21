@@ -94,10 +94,43 @@ namespace chim {
             }
         }
 
+        // The durations of a line for the server's latency page, in whole milliseconds: how long the
+        // fetch and the audio download took, how long the line then waited before its voice started
+        // (behind earlier lines and while playback was prepared), and how long it played. Durations,
+        // never clock values, so the server need not share this machine's clock. A stage the line did
+        // not reach is left out, and a line without timing gives an empty object.
+        nlohmann::json playbackTiming(const std::shared_ptr<SpeechTiming>& argTiming) {
+            auto timing = nlohmann::json::object();
+            if (!argTiming) {
+                return timing;
+            }
+            const auto milliseconds = [](SpeechTiming::Clock::time_point argFrom, SpeechTiming::Clock::time_point argTo) {
+                return std::max<std::int64_t>(0, std::chrono::duration_cast<std::chrono::milliseconds>(argTo - argFrom).count());
+            };
+            if (argTiming->notified && argTiming->fetched) {
+                timing["fetch_ms"] = milliseconds(*argTiming->notified, *argTiming->fetched);
+            }
+            std::int64_t download = 0;
+            if (argTiming->downloadStarted && argTiming->downloaded) {
+                download = milliseconds(*argTiming->downloadStarted, *argTiming->downloaded);
+                timing["download_ms"] = download;
+            }
+            // The download happens after the line's turn came, so it is taken out of the wait.
+            if (argTiming->fetched && argTiming->started) {
+                timing["queue_wait_ms"] = std::max<std::int64_t>(0, milliseconds(*argTiming->fetched, *argTiming->started) - download);
+            }
+            if (argTiming->started && argTiming->ended) {
+                timing["audio_ms"] = milliseconds(*argTiming->started, *argTiming->ended);
+            }
+            return timing;
+        }
+
         // Sends the ordinary terminal receipt once, adding the exact full-output observation.
-        void postRelationshipOutput(RelationshipOutput proof, std::int64_t message, std::string request, std::string chain) {
+        void postRelationshipOutput(RelationshipOutput proof, std::int64_t message, std::string request, std::string chain,
+            nlohmann::json argTiming = nlohmann::json::object()) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([proof = std::move(proof), message, request = std::move(request), chain = std::move(chain)]() {
+                tasks->AddTask([proof = std::move(proof), message, request = std::move(request), chain = std::move(chain),
+                                   timing = std::move(argTiming)]() {
                     const auto& session = proof.witness.session;
                     if (!LoadEpoch::matches(session)) {
                         return;
@@ -106,6 +139,9 @@ namespace chim {
                         {"session_id", session.sessionId}, {"message_id", message}, {"request_id", request}, {"chain_id", chain},
                         {"status", "spoken"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
                         {"relationship_output", {{"version", 1}, {"outcome", "audio_completed"}, {"grant", proof.witness.grant}}}};
+                    if (!timing.empty()) {
+                        body["timing"] = timing;
+                    }
                     ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [proof](const ApiResponse& response) {
                         acknowledgeRelationshipOutput(proof, response);
                     }, session.localEpoch);
@@ -545,15 +581,21 @@ namespace chim {
             return;
         }
         const auto microphoneEpoch = SpeakerManager::get().microphoneEpoch();
+        // The announcement starts the line's timing; the fetch waits its turn among the API requests.
+        const auto notifiedAt = SpeechTiming::Clock::now();
         ApiClient::get().get(
             MESSAGES_PATH + std::to_string(messageId),
-            [messageId, microphoneEpoch, originEpoch](const ApiResponse& argResponse) { onMessageFetched(messageId, microphoneEpoch, originEpoch, argResponse); },
+            [messageId, microphoneEpoch, originEpoch, notifiedAt](const ApiResponse& argResponse) {
+                onMessageFetched(messageId, microphoneEpoch, originEpoch, notifiedAt, argResponse);
+            },
             originEpoch);
     }
 
-    void DialogueResults::onMessageFetched(std::int64_t argMessageId, std::uint64_t argMicrophoneEpoch, std::uint64_t argOriginEpoch, const ApiResponse& argResponse) {
+    void DialogueResults::onMessageFetched(std::int64_t argMessageId, std::uint64_t argMicrophoneEpoch, std::uint64_t argOriginEpoch,
+        SpeechTiming::Clock::time_point argNotifiedAt, const ApiResponse& argResponse) {
         // 409 means pending or already delivered and 404 cancelled; the line is then not spoken. A
         // reply of a game replaced since is dropped without a report.
+        const auto fetchedAt = SpeechTiming::Clock::now();
         if (argResponse.withdrawn || !LoadEpoch::isReady(argOriginEpoch)) {
             spdlog::info("dialogue_message_dropped message_id={} reason=game_replaced", argMessageId);
             return;
@@ -609,12 +651,16 @@ namespace chim {
                     outcome, subtitleDispatched);
             };
         } else if (!isPlayerLine) {
+            // An NPC line is timed from its announcement; its playback report carries the durations.
+            line->timing = std::make_shared<SpeechTiming>();
+            line->timing->notified = argNotifiedAt;
+            line->timing->fetched = fetchedAt;
             line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId,
-                                relationship, completed = line->relationshipOutputCompleted](SpeechOutcome argOutcome) {
+                                relationship, completed = line->relationshipOutputCompleted, timing = line->timing](SpeechOutcome argOutcome) {
                 if (relationship && completed && completed->load() && argOutcome == SpeechOutcome::SPOKEN) {
-                    postRelationshipOutput(*relationship, argMessageId, requestId, chainId);
+                    postRelationshipOutput(*relationship, argMessageId, requestId, chainId, playbackTiming(timing));
                 } else {
-                    reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
+                    reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId, nullptr, false, timing);
                 }
             };
         }
@@ -690,7 +736,7 @@ namespace chim {
                 };
                 // The receipt is sent once the line starts, with or without audio, so the server can choose
                 // and prepare the next turn while this line still plays.
-                line->onRechatStarted = [playback, argMessageId]() {
+                line->onRechatStarted = [playback, argMessageId, timing = line->timing]() {
                     std::lock_guard lock(rechatMutex);
                     if (!exchange || exchange->line != playback || playback->phase != RechatLine::Phase::Playing ||
                         playback->reported || !LoadEpoch::matches(exchange->session)) {
@@ -701,6 +747,10 @@ namespace chim {
                     auto body = playback->receipt;
                     body.update({{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
                         {"chain_id", playback->chain}, {"request_id", playback->request}, {"message_id", argMessageId}, {"status", "spoken"}});
+                    // This receipt leaves as the line starts, so it carries every duration but the playing time.
+                    if (auto durations = playbackTiming(timing); !durations.empty()) {
+                        body["timing"] = std::move(durations);
+                    }
                     spdlog::info("rechat_receipt_sent message_id={} ordinal={} hearers={}", argMessageId, playback->ordinal,
                         body["rechat_hearers"].size());
                     if (!ApiClient::get().post(SPOKEN_PATH, std::move(body), [playback](const ApiResponse& response) {
@@ -809,7 +859,8 @@ namespace chim {
     }
 
     void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
-        std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation, bool argSubtitleDispatched) {
+        std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation, bool argSubtitleDispatched,
+        const std::shared_ptr<SpeechTiming>& argTiming) {
         // Speaker thread: the playthrough and the game time are read on the game thread, then the
         // request is queued like any other. A report of a replaced game or session never borrows the
         // new one.
@@ -818,7 +869,9 @@ namespace chim {
             return;
         }
         const char* status = (argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED) ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
-        tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId, argPresentation, argSubtitleDispatched]() {
+        // The durations are worked out here, on the thread that just finished with the line.
+        tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId, argPresentation, argSubtitleDispatched,
+                           timing = playbackTiming(argTiming)]() {
             if (!LoadEpoch::matches(argOriginEpoch, argSessionId)) {
                 spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced", argMessageId);
                 return;
@@ -828,6 +881,10 @@ namespace chim {
                 {"gametm", ContextEvents::currentGametm()}};
             if (argPresentation) {
                 body["player_presentation"] = {{"outcome", argPresentation}, {"subtitle_dispatched", argSubtitleDispatched}};
+            }
+            // Optional diagnostics: a server that does not know the field ignores it.
+            if (!timing.empty()) {
+                body["timing"] = timing;
             }
             const auto onAnswer = [argMessageId, status](const ApiResponse& argResponse) {
                 if (argResponse.withdrawn) {
