@@ -23,9 +23,13 @@ namespace chim {
         void onKeyDown(Deliver argDeliver, const DialogueTarget* argExpected = nullptr);
         void cancel();
         void onMenuOpened();
+        // True while a key-press capture or its description request runs. Safe from any thread.
+        bool isBusy() const { return busy.load(); }
+        // True when a menu, a CHIM window, a pause or a loading screen covers gameplay (game thread).
+        // Background vision uses the same rule, so both take frames of gameplay only.
+        static bool inputBlocked();
 
     private:
-        static bool inputBlocked();
         std::atomic_bool busy{false};
         std::mutex stopMutex;
         std::stop_source stop{std::nostopstate};
