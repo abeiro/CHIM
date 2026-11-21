@@ -90,8 +90,9 @@ namespace chim {
         // Worker thread: copies what the window needs out of the server's answer.
         static Answer readAnswer(int argStatus, bool argConnected, bool argWithdrawn, const nlohmann::json& argBody, const std::string& argError);
 
-        // Game thread: applies an answer to the state and tells the window.
-        void onAnswered(std::uint64_t argRequestId, const Answer& argAnswer);
+        // Game thread: applies an answer to the state and tells the window, unless a load happened
+        // since argOriginEpoch; then it only frees the buttons.
+        void onAnswered(std::uint64_t argRequestId, std::uint64_t argOriginEpoch, const Answer& argAnswer);
 
         // The line shown for an answer: what happened, or why the server refused.
         static std::string messageFor(const Answer& argAnswer);

@@ -103,8 +103,15 @@ namespace chim {
     void NamedPlaces::send(nlohmann::json argBody) {
         // 1. One request at a time: a second press while waiting only shows the state again.
         // 2. The position is read here, on the game thread; indoors there is none to send.
-        // 3. The request belongs to the loaded game: after a load it is withdrawn, not sent.
+        // 3. The request belongs to the loaded game: after a load it is withdrawn, not sent, and an
+        //    answer that arrives after a load is not applied.
         if (state.busy) {
+            report();
+            return;
+        }
+        const auto originEpoch = LoadEpoch::ready();
+        if (!LoadEpoch::isReady(originEpoch)) {
+            state.message = "The game is still loading; try again in a moment.";
             report();
             return;
         }
@@ -142,14 +149,14 @@ namespace chim {
         const auto id = ++requestId;
         const auto queued = ApiClient::get().post(
             PLACE_PATH, std::move(argBody),
-            [id](const ApiResponse& argResponse) {
+            [id, originEpoch](const ApiResponse& argResponse) {
                 // Worker thread: only plain values go back to the game thread.
                 auto answer = readAnswer(argResponse.status, argResponse.connected, argResponse.withdrawn, argResponse.body, argResponse.error);
-                if (!onGameThread([id, answer = std::move(answer)]() { NamedPlaces::get().onAnswered(id, answer); })) {
+                if (!onGameThread([id, originEpoch, answer = std::move(answer)]() { NamedPlaces::get().onAnswered(id, originEpoch, answer); })) {
                     spdlog::warn("named_place_answer_dropped reason=no_task_interface");
                 }
             },
-            LoadEpoch::current());
+            originEpoch);
         if (!queued) {
             state.message = "The server connection is not available; check ApiUrl in chim.ini.";
             report();
@@ -187,23 +194,31 @@ namespace chim {
         return answer;
     }
 
-    void NamedPlaces::onAnswered(std::uint64_t argRequestId, const Answer& argAnswer) {
+    void NamedPlaces::onAnswered(std::uint64_t argRequestId, std::uint64_t argOriginEpoch, const Answer& argAnswer) {
         // An accepted answer replaces what the window shows; a refusal keeps the place it showed
-        // and only explains itself. A request withdrawn by a load belongs to a game that is gone.
+        // and only explains itself. An answer to a request made before a load belongs to a game
+        // that is gone: the buttons are freed, but nothing of it is shown in the new game.
         if (argRequestId != requestId) {
             return;
         }
         state.busy = false;
-        if (argAnswer.status == 200 || argAnswer.withdrawn) {
+        if (argAnswer.withdrawn || !LoadEpoch::isReady(argOriginEpoch)) {
+            state.hasPlace = false;
+            state.placeId = 0;
+            state.placeName.clear();
+            state.placeKind.clear();
+            state.message.clear();
+            report();
+            return;
+        }
+        if (argAnswer.status == 200) {
             state.hasPlace = argAnswer.hasPlace;
             state.placeId = argAnswer.hasPlace ? argAnswer.placeId : 0;
             state.placeName = argAnswer.hasPlace ? argAnswer.placeName : std::string();
             state.placeKind = argAnswer.hasPlace ? argAnswer.placeKind : std::string();
-        }
-        if (argAnswer.status == 200) {
             state.count = argAnswer.count;
             state.limit = argAnswer.limit;
-        } else if (!argAnswer.withdrawn) {
+        } else {
             spdlog::warn("named_place_refused status={} error={}", argAnswer.status, argAnswer.error);
         }
         state.message = messageFor(argAnswer);
