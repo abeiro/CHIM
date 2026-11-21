@@ -9,6 +9,7 @@
 #include "features/speech/LipSync.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -28,6 +29,25 @@ namespace chim {
         std::shared_ptr<const WavData> audio;
         std::uint64_t admission;
         std::function<bool()> current;
+    };
+
+    // When one line reached each stage, on the steady clock; a stage it never reached stays empty.
+    // Only durations between these points are ever reported, never the clock values themselves.
+    // Each point is written once by the thread that holds the line at that stage: the API worker
+    // until say() queues it, then the speaker's worker. The queue's lock orders the two, so the
+    // points need no lock of their own.
+    struct SpeechTiming {
+        using Clock = std::chrono::steady_clock;
+        // The server announced the line's message.
+        std::optional<Clock::time_point> notified;
+        // The message was fetched.
+        std::optional<Clock::time_point> fetched;
+        // The audio download began and ended; both stay empty for a text-only line.
+        std::optional<Clock::time_point> downloadStarted;
+        std::optional<Clock::time_point> downloaded;
+        // The voice, or the timed subtitle of a line without audio, started and ended.
+        std::optional<Clock::time_point> started;
+        std::optional<Clock::time_point> ended;
     };
 
     // One line to speak, as the server describes it.
@@ -81,6 +101,9 @@ namespace chim {
         std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.
         std::function<void(const char*, bool)> onPresentation;
+        // Where the line's stage times are noted, for a line whose timing is reported to the server;
+        // empty for every other line. Shared with the line's report callbacks, which read it.
+        std::shared_ptr<SpeechTiming> timing;
 
         // Separate playback path with no actor, mouth, face or subtitle manager.
         std::optional<NarratorPresentation> narrator;
