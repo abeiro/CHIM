@@ -310,8 +310,16 @@ applied are dropped), then on the next player update every slot whose order, pen
 alias or package names that NPC is released (`player_reset`) or, when nothing is active,
 quarantined so its cleanup removes what is left. A slot blocked by state CHIM did not write only
 has its mode turned off. The NPC then chooses its own package again, and a notification says
-whether anything was reset (`companion_orders_reset slots=N`). A key equal to the chat,
+whether anything was reset (`companion_orders_reset slots=N other_released=B`). A key equal to the chat,
 Utilities or activate key is ignored at load.
+
+The key also releases the NPC's Background Life slot at once (`bgl_drive_released
+reason=player_reset`) and marks the NPC, so a drive the server decided earlier (for example one
+refused with `has_order` while it followed) is refused with `player_released` instead of taking
+it again; see `docs/design/bgl-drive.md`. The input sink only matches and logs the key-down
+(`npc_key_pressed key=reset`); the crosshair, the menus and the release are read in a game-thread
+task (`npc_key_target` or `npc_key_ignored reason=paused|confirmation`). The activate key works
+the same way. Load logs `npc_keys_registered activate=N reset=N`.
 
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
 first free slot; with all slots in use the line is offered nothing

@@ -52,8 +52,8 @@ Game calls (`RpcDispatcher::Thread::Game`):
 | Method | Params | Result |
 | --- | --- | --- |
 | `bgl.drive` | `actor` (`plugin` + `refid`, or `rid`), `mode` (`travel` or `stay`), `target`: `{location: {plugin, baseid}}` or `{reference: {plugin, refid}}` | `{slot, target_rid, distance}`; errors below |
-| `bgl.release` | `actor` | `{released: true}`, or `{released: false}` when it held no slot |
-| `bgl.drive.list` | none | `{slots: [{slot, actor_rid, mode, target_rid}]}` |
+| `bgl.release` | `actor` | `{released, player_release_cleared}`: `released` is false when it held no slot; `player_release_cleared` is true when it cleared a reset key mark |
+| `bgl.drive.list` | none | `{available, slots: [{slot, actor_rid, mode, target_rid}], player_released: [rid]}` |
 | `bgl.arrive` | `actor`, `target` (as for `bgl.drive`) | `{moved: true, target_rid}`: the actor is moved (`MoveTo`) to its slot's travel target. Refusals: `not_travelling`, `target_differs`, `actor_loaded`, `target_loaded` |
 
 `bgl.arrive` is for a travel the engine did not finish while game time passed at once (a wait, a
@@ -68,10 +68,17 @@ travel; the server then switches to stay or releases the slot (a return home).
   when the target changed, alias 1. A free slot is taken otherwise; none free gives `no_free_slot`.
 - Refusals: `bad_params`, `actor_not_found`, `actor_unavailable` (dead, disabled, deleted, the
   player), `commanded`, `has_order` (it holds a companion order), `player_teammate` (a follower
-  with the player follows the player, not Background Life), `no_marker`, `target_not_found`, `no_free_slot`,
+  with the player follows the player, not Background Life), `player_released` (the player reset it
+  with the reset key; see below), `no_marker`, `target_not_found`, `no_free_slot`,
   `drive_unavailable`.
 - Companion orders win: when the player gives an order to an NPC in a Background Life slot,
   `CompanionOrders` releases that slot first.
+- The player wins too: `[Npcs] ResetKey` releases the NPC's slot (`reason=player_reset`) and
+  marks the NPC (at most 32, oldest dropped first; a load clears them). While marked, `bgl.drive`
+  refuses it with `player_released`, and `bgl.drive.list` names it under `player_released`. The
+  server records the reset as a release (reason `player`) instead of sending the old drive again,
+  and acknowledges with `bgl.release`, which clears the mark so a later decision can drive the
+  NPC again.
 - Package evaluation is asked again (`EvaluatePackage`) when the actor has a process; an unloaded
   actor picks the package up when the engine next runs its AI.
 - Saves keep the alias fills and mode globals like any quest state. After a load the server asks

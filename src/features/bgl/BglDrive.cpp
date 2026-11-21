@@ -6,6 +6,7 @@
 
 #include "features/references/ReferenceResolver.h"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -300,7 +301,9 @@ namespace chim {
 
     void BglDrive::onGameStarted() {
         // A loaded save has its own quest state; Start() may be needed again in the new world. The quests are
-        // asked to start now, so they run by the time the server sends its first bgl.drive.
+        // asked to start now, so they run by the time the server sends its first bgl.drive. Reset key marks
+        // belong to the old world and are dropped.
+        playerReleased.clear();
         for (auto& slot : slots) {
             slot.startRequested = false;
             if (slot.usable()) {
@@ -333,6 +336,23 @@ namespace chim {
         }
         clear(*slot, argReason);
         return true;
+    }
+
+    bool BglDrive::releaseByPlayer(RE::Actor& argActor) {
+        // The mark is kept even when no slot holds the actor: the server may still have a drive for it
+        // waiting (refused before with has_order), which must not run after the reset. The list is
+        // bounded; the oldest mark goes first.
+        if (!available) {
+            return false;
+        }
+        const auto formId = argActor.GetFormID();
+        if (std::find(playerReleased.begin(), playerReleased.end(), formId) == playerReleased.end()) {
+            if (playerReleased.size() >= PLAYER_RELEASED_MAX) {
+                playerReleased.erase(playerReleased.begin());
+            }
+            playerReleased.push_back(formId);
+        }
+        return releaseFor(argActor, "player_reset");
     }
 
     RE::ObjectRefHandle BglDrive::binding(const Slot& argSlot, std::uint32_t argId) {
@@ -427,6 +447,9 @@ namespace chim {
         if (holdsOrderAlias(*actor, self)) {
             return RpcOutcome::failure("has_order", "The actor holds a companion order.");
         }
+        if (std::find(self.playerReleased.begin(), self.playerReleased.end(), actor->GetFormID()) != self.playerReleased.end()) {
+            return RpcOutcome::failure("player_released", "The player reset this actor; bgl.release acknowledges it first.");
+        }
         std::string targetError;
         auto* target = targetOf(argParams.value("target", nlohmann::json()), targetError);
         if (!target) {
@@ -469,7 +492,8 @@ namespace chim {
     }
 
     RpcOutcome BglDrive::release(const nlohmann::json& argParams) {
-        // An actor that holds no slot is not an error: the server may release twice.
+        // An actor that holds no slot is not an error: the server may release twice. The release is also
+        // the server's acknowledgement of a reset key mark, so the mark is cleared here.
         const auto found = actorOf(argParams.value("actor", nlohmann::json()));
         if (!found) {
             return RpcOutcome::failure("bad_params", "actor needs plugin and refid, or rid.");
@@ -477,7 +501,13 @@ namespace chim {
         if (!*found) {
             return RpcOutcome::failure("actor_not_found", "No actor matches the reference.");
         }
-        return RpcOutcome::success({{"released", get().releaseFor(**found, "server")}});
+        auto& self = get();
+        const auto formId = (*found)->GetFormID();
+        const bool cleared = std::erase(self.playerReleased, formId) > 0;
+        if (cleared) {
+            spdlog::info("bgl_drive_player_release_cleared actor={:08X}", formId);
+        }
+        return RpcOutcome::success({{"released", self.releaseFor(**found, "server")}, {"player_release_cleared", cleared}});
     }
 
     RpcOutcome BglDrive::arrive(const nlohmann::json& argParams) {
@@ -520,7 +550,7 @@ namespace chim {
     }
 
     RpcOutcome BglDrive::list(const nlohmann::json& argParams) {
-        // Every slot with an actor or a target, as the save or the last calls left it.
+        // Every slot with an actor or a target, as the save or the last calls left it, then the reset key marks.
         (void)argParams;
         auto& self = get();
         nlohmann::json used = nlohmann::json::array();
@@ -543,6 +573,10 @@ namespace chim {
                 {"mode", nameOf(static_cast<Mode>(static_cast<int>(slot.mode->value)))},
                 {"target_rid", target ? nlohmann::json(ReferenceResolver::toRid(target->GetFormID())) : nullptr}});
         }
-        return RpcOutcome::success({{"available", self.available}, {"slots", std::move(used)}});
+        nlohmann::json released = nlohmann::json::array();
+        for (const auto formId : self.playerReleased) {
+            released.push_back(ReferenceResolver::toRid(formId));
+        }
+        return RpcOutcome::success({{"available", self.available}, {"slots", std::move(used)}, {"player_released", std::move(released)}});
     }
 }

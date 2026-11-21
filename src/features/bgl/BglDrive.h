@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace chim {
     // Owns the Background Life slots and answers bgl.drive, bgl.release, bgl.drive.list and bgl.arrive.
@@ -55,6 +56,12 @@ namespace chim {
         // argReason is logged. True when a slot held it.
         bool releaseFor(RE::Actor& argActor, const char* argReason);
 
+        // Game thread, from the reset key: empties argActor's slot, if any, and refuses bgl.drive for it
+        // (player_released) until the server answers with bgl.release, so a drive the server decided
+        // before the reset cannot take the NPC again. bgl.drive.list reports these actors under
+        // player_released. True when a slot held it.
+        bool releaseByPlayer(RE::Actor& argActor);
+
     private:
         // One slot's records, found and checked by install().
         struct Slot {
@@ -74,10 +81,12 @@ namespace chim {
         // Game thread. params: actor, mode ("travel" or "stay"), target ({location} or {reference}).
         static RpcOutcome drive(const nlohmann::json& argParams);
 
-        // Game thread. params: actor. Answers {released}.
+        // Game thread. params: actor. Answers {released, player_release_cleared}; the second is true when
+        // the call cleared a reset key mark, so bgl.drive accepts the actor again.
         static RpcOutcome release(const nlohmann::json& argParams);
 
-        // Game thread. Answers {slots: [{slot, actor_rid, mode, target_rid}]} for the slots in use.
+        // Game thread. Answers {slots: [{slot, actor_rid, mode, target_rid}], player_released: [rid]}: the
+        // slots in use, and the actors the reset key marked.
         static RpcOutcome list(const nlohmann::json& argParams);
 
         // Game thread. params: actor, target (as for drive). Moves a travelling actor that is away from the
@@ -105,8 +114,13 @@ namespace chim {
         // Mode off, both aliases emptied, and the actor's AI asked to choose again.
         void clear(Slot& argSlot, const char* argReason);
 
+        // The most actors the reset key may mark before the oldest mark is dropped.
+        static constexpr std::size_t PLAYER_RELEASED_MAX = 32;
+
         std::array<Slot, SLOTS> slots{};
         QuestAliasHelpers::Helpers helpers{};
+        // Actors the player reset, oldest first, until bgl.release or a new world clears them. Game thread only.
+        std::vector<RE::FormID> playerReleased;
         bool available = false;
     };
 }
