@@ -138,7 +138,6 @@ namespace chim {
     void UtilitiesView::setNamedPlace(const NamedPlaceState& argState) {
         // Same rule as the exports: nothing is sent before the page is ready. The place ID goes as
         // text, so the page never rounds a large number.
-        lastNamedPlace = argState;
         if (!prisma || !view || !domReady) {
             return;
         }
@@ -266,13 +265,20 @@ namespace chim {
         } else if (action == "create_place" || action == "rename_place" || action == "remove_place") {
             // Place commands change server data, so they are taken only from the window the player
             // has open now, and their fields must have the right types.
-            if (!isOpen || argGeneration != domGeneration || argGeneration != latestDomGeneration.load() || argEpoch != openEpoch) {
-                // Nothing is sent to the server. A confirmed removal left its question in the status
-                // line, so the page that is open now gets the place it last showed back, with this line.
+            // argEpoch was read on PrismaUI's thread; a load may have begun before this runs, so the
+            // current load must still be the one this opening began in.
+            const auto currentEpoch = LoadEpoch::current();
+            if (!isOpen || argGeneration != domGeneration || argGeneration != latestDomGeneration.load() || argEpoch != openEpoch ||
+                currentEpoch != openEpoch) {
+                // Nothing is sent to the server. When the page open now sent it, the game was loaded
+                // since this opening, and every later press in it is dropped the same way. A confirmed
+                // removal left its question in the status line, so the card is cleared, its buttons are
+                // disabled and the player is told to reopen the window, which asks for the place again.
                 if (isOpen && argGeneration == domGeneration && argGeneration == latestDomGeneration.load()) {
-                    auto shown = lastNamedPlace;
-                    shown.message = "Nothing was changed: the game changed since that press. Check the place and try again.";
-                    setNamedPlace(shown);
+                    NamedPlaceState dropped;
+                    dropped.busy = true;
+                    dropped.message = "Nothing was changed: a game was loaded since this window opened. Close and reopen Utilities.";
+                    setNamedPlace(dropped);
                 }
                 return;
             }

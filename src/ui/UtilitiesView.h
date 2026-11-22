@@ -130,7 +130,5 @@ namespace chim {
         static inline RenamePlaceHandler onRenamePlace;
         static inline RemovePlaceHandler onRemovePlace;
         static inline ActionHandler     onOpen;
-        // The Name this place state last passed to setNamedPlace, sent again when a place command is dropped.
-        static inline NamedPlaceState   lastNamedPlace;
     };
 }
