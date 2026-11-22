@@ -85,8 +85,10 @@ namespace chim {
 
         // Game thread: adds the player's position to argBody and queues it. Says in the window why
         // nothing was sent when the player is indoors, no game is loaded or a request is on its way.
-        // First drops the state and the waiting request of an earlier load.
-        void send(nlohmann::json argBody);
+        // First drops the state and the waiting request of an earlier load. A non-zero
+        // argShownPlaceId is the place a rename or removal was pressed for; nothing is sent unless
+        // it is still the place shown.
+        void send(nlohmann::json argBody, std::int64_t argShownPlaceId = 0);
 
         // Worker thread: copies what the window needs out of the server's answer.
         static Answer readAnswer(int argStatus, bool argConnected, bool argWithdrawn, const nlohmann::json& argBody, const std::string& argError);

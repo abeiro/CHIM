@@ -138,6 +138,7 @@ namespace chim {
     void UtilitiesView::setNamedPlace(const NamedPlaceState& argState) {
         // Same rule as the exports: nothing is sent before the page is ready. The place ID goes as
         // text, so the page never rounds a large number.
+        lastNamedPlace = argState;
         if (!prisma || !view || !domReady) {
             return;
         }
@@ -266,6 +267,13 @@ namespace chim {
             // Place commands change server data, so they are taken only from the window the player
             // has open now, and their fields must have the right types.
             if (!isOpen || argGeneration != domGeneration || argGeneration != latestDomGeneration.load() || argEpoch != openEpoch) {
+                // Nothing is sent to the server. A confirmed removal left its question in the status
+                // line, so the page that is open now gets the place it last showed back, with this line.
+                if (isOpen && argGeneration == domGeneration && argGeneration == latestDomGeneration.load()) {
+                    auto shown = lastNamedPlace;
+                    shown.message = "Nothing was changed: the game changed since that press. Check the place and try again.";
+                    setNamedPlace(shown);
+                }
                 return;
             }
             const auto name = command.find("name");

@@ -89,24 +89,28 @@ namespace chim {
             report();
             return;
         }
-        send({{"action", "rename"}, {"location_id", argPlaceId}, {"name", name}});
+        send({{"action", "rename"}, {"location_id", argPlaceId}, {"name", name}}, argPlaceId);
     }
 
     void NamedPlaces::remove(std::int64_t argPlaceId) {
         // Only a place the server named in an earlier answer can be removed.
         if (argPlaceId <= 0) {
+            state.message = "There is no named place here to remove.";
+            report();
             return;
         }
-        send({{"action", "remove"}, {"location_id", argPlaceId}});
+        send({{"action", "remove"}, {"location_id", argPlaceId}}, argPlaceId);
     }
 
-    void NamedPlaces::send(nlohmann::json argBody) {
+    void NamedPlaces::send(nlohmann::json argBody, std::int64_t argShownPlaceId) {
         // 1. What the window shows belongs to one loaded game: after a load it is dropped, together
         //    with the request still on its way, so a new request can start in the new game.
         // 2. One request at a time: a second press while waiting only shows the state again.
         // 3. The position is read here, on the game thread; indoors there is none to send.
         // 4. The request belongs to the loaded game: after a load it is withdrawn, not sent, and an
         //    answer that arrives after a load is not applied.
+        // 5. A rename or removal names the place it was pressed for; it is sent only while that is
+        //    still the place shown, after the checks above.
         const auto originEpoch = LoadEpoch::ready();
         if (stateEpoch != originEpoch) {
             // A new request ID makes the answer of the older request be ignored when it arrives.
@@ -120,6 +124,13 @@ namespace chim {
         }
         if (!LoadEpoch::isReady(originEpoch)) {
             state.message = "The game is still loading; try again in a moment.";
+            report();
+            return;
+        }
+        if (argShownPlaceId != 0 && (!state.hasPlace || state.placeId != argShownPlaceId)) {
+            // The press was for a place this service no longer shows, such as one from before a load
+            // or an answer that arrived meanwhile: the server is not asked, and the window is corrected.
+            state.message = "The place shown here changed, so nothing was renamed or removed. Check it and try again.";
             report();
             return;
         }
