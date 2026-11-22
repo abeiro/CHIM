@@ -10,6 +10,17 @@
 #include "net/ApiClient.h"
 #include "skyrim/ActorsInView.h"
 
+// The PrismaUI header needs the wide Windows API, as in the CHIM views. NOMINMAX keeps std::max usable.
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+
+#include "ui/PrismaUI_API.h"
+
 #include <algorithm>
 #include <cmath>
 #include <thread>
@@ -43,6 +54,9 @@ namespace chim {
             return;
         }
         spdlog::info("background_vision_enabled check_seconds={}", CHECK_INTERVAL.count());
+        // Kept before the worker starts, so every later check sees it. Without PrismaUI no window of
+        // any plugin can hold the focus, so a missing interface only skips that one test.
+        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         // The worker never touches the game: it only queues the check. It runs for the whole process
         // (detached), as SKSE never unloads plugins and joining during DLL unload is unsafe.
         try {
@@ -76,10 +90,21 @@ namespace chim {
 
     void BackgroundVision::onMenuOpened() {
         // Any menu, even one that does not pause the game, may be drawn into the frame being taken,
-        // so a capture or upload in flight is dropped whenever a menu opens.
-        if (busy.load()) {
-            cancel();
+        // so a capture or upload in flight is dropped whenever a menu opens. Some menus open on a UI
+        // thread: busy and the stop source are read together under the lock that startCapture sets
+        // them under, so the stop always reaches the request that is running, never an older one.
+        // The count goes up first, even when nothing runs: a check that read the scene as quiet before
+        // this menu opened then gives up in startCapture, and a frame already taken is not sent.
+        menuOpenings.fetch_add(1);
+        std::stop_source request{std::nostopstate};
+        {
+            std::lock_guard lock(stopMutex);
+            if (!busy.load()) {
+                return;
+            }
+            request = stop;
         }
+        request.request_stop();
     }
 
     void BackgroundVision::onPlayerCellChanged() {
@@ -101,6 +126,9 @@ namespace chim {
             requestPolicy();
         }
         trackStillness(now);
+        // Read before the scene is judged quiet: a menu that opens from here on, on any thread, stops
+        // this check's capture before it starts or before its frame is sent.
+        const auto menusSeen = menuOpenings.load();
         if (!policy.enabled || busy.load() || Soulgaze::get().isBusy() || now < nextAllowedAt || !sceneIsQuiet(now)) {
             return;
         }
@@ -114,7 +142,7 @@ namespace chim {
         }
         auto subject = chooseSubject();
         if (subject.formId != 0) {
-            startCapture(session, std::move(subject));
+            startCapture(session, std::move(subject), menusSeen);
         }
     }
 
@@ -202,10 +230,15 @@ namespace chim {
 
     bool BackgroundVision::sceneIsQuiet(Clock::time_point argNow) const {
         // Soulgaze's check covers CHIM's own windows, item and dialogue menus, the console, loading and pause.
+        // A focused PrismaUI view of any plugin counts too, as the CHIM windows' own gates count it: such
+        // a window may not pause the game, and it would be in the frame.
         auto*       ui = RE::UI::GetSingleton();
         const auto* player = RE::PlayerCharacter::GetSingleton();
         if (!ui || !player || !player->GetParentCell() || Soulgaze::inputBlocked() || ui->IsMenuOpen(RE::MainMenu::MENU_NAME) ||
             ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) || ui->IsApplicationMenuOpen() || ui->IsModalMenuOpen() || player->IsInCombat()) {
+            return false;
+        }
+        if (prisma && static_cast<PRISMA_UI_API::IVPrismaUI1*>(prisma)->HasAnyActiveFocus()) {
             return false;
         }
         // The Fader Menu stays open for the whole game, so it says nothing about a fade. Scripted fades,
@@ -251,11 +284,27 @@ namespace chim {
         return subject;
     }
 
-    void BackgroundVision::startCapture(const LoadSession& argSession, Subject argSubject) {
+    void BackgroundVision::startCapture(const LoadSession& argSession, Subject argSubject, std::uint64_t argMenusSeen) {
         const auto* window = RE::BSGraphics::Renderer::GetCurrentRenderWindow();
         const auto* tasks = SKSE::GetTaskInterface();
-        if (!window || !window->hWnd || !tasks || busy.exchange(true)) {
+        if (!window || !window->hWnd || !tasks) {
             return;
+        }
+        // busy and this request's stop source are set together under the lock, so a menu that opens
+        // on another thread either finds no capture running or stops this one, never a finished one.
+        // A menu opened since the check read the count, before this lock, may be in the scene judged
+        // quiet: no capture starts. One opened after the lock finds busy set and stops this capture.
+        std::stop_token token;
+        {
+            std::lock_guard lock(stopMutex);
+            if (menuOpenings.load() != argMenusSeen) {
+                return;
+            }
+            if (busy.exchange(true)) {
+                return;
+            }
+            stop = std::stop_source{};
+            token = stop.get_token();
         }
         // Freeze only plain values. The worker never dereferences game objects.
         const auto hwnd = reinterpret_cast<std::uintptr_t>(window->hWnd);
@@ -272,27 +321,22 @@ namespace chim {
             {"X-Chim-Visible-Rids", visible},
             {"X-Chim-Gamets", std::to_string(SaveState::currentGamets())},
         };
-        std::stop_token token;
-        {
-            std::lock_guard lock(stopMutex);
-            stop = std::stop_source{};
-            token = stop.get_token();
-        }
         try {
-            std::thread([this, session = argSession, subject = std::move(argSubject), headers, hwnd, token, tasks] {
+            std::thread([this, session = argSession, subject = std::move(argSubject), headers, hwnd, token, tasks, argMenusSeen] {
                 Outcome outcome;
                 outcome.wait = std::chrono::duration_cast<std::chrono::seconds>(SHORT_RETRY);
                 outcome.result = "not_captured";
                 try {
                     // The frame lives only in this block: it is sent once and released, never written to disk.
+                    // The menu count is compared once more after the capture, before anything is sent.
                     const auto image = captureSkyrimWindow(hwnd, session.localEpoch, token);
-                    if (image && !token.stop_requested() && LoadEpoch::matches(session)) {
+                    if (image && !token.stop_requested() && menuOpenings.load() == argMenusSeen && LoadEpoch::matches(session)) {
                         outcome = readAnswer(ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers));
                     }
                 } catch (...) {
                     spdlog::warn("background_vision_failed reason=worker");
                 }
-                if (token.stop_requested()) {
+                if (token.stop_requested() || menuOpenings.load() != argMenusSeen) {
                     outcome = Outcome{.wait = std::chrono::duration_cast<std::chrono::seconds>(SHORT_RETRY), .result = "cancelled"};
                 }
                 tasks->AddTask([this, session, subject, outcome] {

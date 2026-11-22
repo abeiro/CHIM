@@ -47,7 +47,8 @@ namespace chim {
         void start();
         // Stops a capture or upload in flight; its result is dropped. Safe from any thread.
         void cancel();
-        // Any menu opened (game thread): a frame being captured could show it, so it is dropped.
+        // Any menu opened: a frame being captured could show it, so it is dropped. Safe from any thread,
+        // as some menus open on a UI thread.
         void onMenuOpened();
         // The player entered another cell. Safe from any thread.
         void onPlayerCellChanged();
@@ -99,18 +100,26 @@ namespace chim {
         // Picks the NPC or place to describe, with the registered NPCs in view; formId 0 when none.
         Subject chooseSubject() const;
         // Captures and uploads one frame on its own thread, then reports back to the game thread.
-        void startCapture(const LoadSession& argSession, Subject argSubject);
+        // argMenusSeen is menuOpenings as read before the scene was judged quiet; a menu opened since
+        // then drops the frame before it is captured or sent.
+        void startCapture(const LoadSession& argSession, Subject argSubject, std::uint64_t argMenusSeen);
         // Reads the server's answer into what the capturer does next. Worker thread; no game access.
         static Outcome readAnswer(const ApiResponse& argResponse);
         // Applies the outcome of one frame (game thread).
         void finish(const LoadSession& argSession, const Subject& argSubject, const Outcome& argOutcome);
 
-        // Any thread.
-        std::atomic_bool         checkQueued{false};
-        std::atomic_bool         busy{false};
-        std::atomic<std::int64_t> cellChangedAtMs{0};
-        std::mutex               stopMutex;
-        std::stop_source         stop{std::nostopstate};
+        // Any thread. busy is set together with stop under stopMutex when a capture starts; it is
+        // cleared on the game thread when the capture's result arrives.
+        std::atomic_bool           checkQueued{false};
+        std::atomic_bool           busy{false};
+        std::atomic<std::int64_t>  cellChangedAtMs{0};
+        // How many menus have opened; onMenuOpened counts every one, whether or not a capture runs.
+        std::atomic<std::uint64_t> menuOpenings{0};
+        std::mutex                 stopMutex;
+        std::stop_source           stop{std::nostopstate};
+        // The PrismaUI interface, set once in start() before the worker exists; null without PrismaUI.
+        // A plain pointer, so the SDK header stays out of this one.
+        void*                      prisma = nullptr;
 
         // Game thread only.
         LoadSession                      session;

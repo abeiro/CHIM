@@ -2,8 +2,8 @@
  * CHIM 4 Utilities window behaviour. The window is laid out like the original CHIM master menu:
  * a Tools foldout holds the two exports and Name this place, and the footer shows help for the control in use.
  * The footer keeps one height: a longer help text scrolls inside it one line at a time, with
- * Page Up / Page Down from any control, with the mouse wheel over the footer, or with the arrow
- * keys once Tab reaches the footer.
+ * Page Up / Page Down from any control but the name field and the size picker, with the mouse wheel
+ * over the footer, or with the arrow keys once Tab reaches the footer.
  *
  * Web -> native: window.chim4UtilitiesCommand(json), registered by the plugin, with
  *   {"action": "export_voices"}  the Export game voices button
@@ -12,7 +12,7 @@
  *   {"action": "stop_locations"}    the locations Stop button
  *   {"action": "create_place", "name", "radius", "shared"}  the Name this place button
  *   {"action": "rename_place", "location_id", "name"}        Rename, with the place ID as text
- *   {"action": "remove_place", "location_id"}                Remove
+ *   {"action": "remove_place", "location_id"}                Remove, pressed a second time to confirm
  *   {"action": "close", "opening"}  Esc or the close button
  *   {"action": "menu", "opening"}   the title: the window closes and the CHIM menu opens
  * Native -> web:
@@ -44,6 +44,10 @@
             || data.opening.length < opening.length
             || (data.opening.length === opening.length && data.opening < opening)) {
             return;
+        }
+        if (data.opening !== opening) {
+            // A new opening may follow a load: a removal asked for in the last one is not carried over.
+            disarmRemove(false);
         }
         opening = data.opening;
     };
@@ -78,6 +82,26 @@
     var placeStatus = document.getElementById('place-status');
     // The server ID of the named place the player stands in, as text; '' when there is none.
     var placeId = '';
+    // How that place is shown and whether it is kept for every playthrough, for the confirmation.
+    var placeShown = '';
+    var placeIsShared = false;
+    // Removal cannot be undone, so Remove asks first. The ID of the place a first press asked about;
+    // '' when no removal waits for a second press.
+    var removeArmedFor = '';
+    // When the first press came, so the second click of a double click does not count as the answer.
+    var removeArmedAt = 0;
+    // The status line before Remove asked, shown again when the question is dropped.
+    var statusBeforeRemove = '';
+    // Enter is held down on Remove: its repeats must not answer the question the first press asked.
+    var removeEnterHeld = false;
+    // A mouse button is down; pressKeepsQuestion is true when it started in the question's own area.
+    var pointerPressed = false;
+    var pressKeepsQuestion = false;
+    // The question's own area: the You are at label, Rename and Remove, the place and the status line.
+    var placeReadback = placeStatus.parentNode;
+    var REMOVE_LABEL = 'Remove';
+    var REMOVE_CONFIRM_LABEL = 'Confirm remove';
+    var REMOVE_CONFIRM_DELAY_MS = 400;
 
     // The foldout is open when the window first shows: this window is where the tools are.
     var toolsExpanded = true;
@@ -181,6 +205,19 @@
         return true;
     }
 
+    // Drops a removal that waits for its second press and gives Remove its usual label back.
+    // restoreStatus puts back the status line the question replaced; a new state brings its own.
+    function disarmRemove(restoreStatus) {
+        if (removeArmedFor === '') {
+            return;
+        }
+        removeArmedFor = '';
+        placeRemoveButton.textContent = REMOVE_LABEL;
+        if (restoreStatus) {
+            placeStatus.textContent = statusBeforeRemove;
+        }
+    }
+
     // Shows the export progress: the bar, the counts, the message and which buttons can be used.
     window.chim4UtilitiesSetVoiceExport = function (json) {
         var state;
@@ -242,9 +279,14 @@
         var busy = state.busy === true;
         var hasPlace = state.has_place === true && typeof state.name === 'string' && state.name !== ''
             && typeof state.place_id === 'string' && /^[1-9][0-9]{0,17}$/.test(state.place_id);
+        // Any new state may mean another place, a request under way or a different game: a removal
+        // waiting for its second press is dropped, and Remove must be pressed twice again.
+        disarmRemove(false);
         placeId = hasPlace ? state.place_id : '';
+        placeShown = hasPlace ? state.name : '';
+        placeIsShared = hasPlace && state.kind === 'curated';
         if (hasPlace) {
-            placeHere.textContent = state.name + (state.kind === 'curated' ? ' (every playthrough)' : ' (this playthrough)');
+            placeHere.textContent = state.name + (placeIsShared ? ' (every playthrough)' : ' (this playthrough)');
         } else {
             placeHere.textContent = state.outdoors === true ? 'No named place here.' : 'Not outdoors.';
         }
@@ -260,19 +302,67 @@
     };
 
     placeCreateButton.addEventListener('click', function () {
+        disarmRemove(true);
         sendCommand({action: 'create_place', name: placeName.value, radius: Number(placeSize.value), shared: placeShared.checked === true});
     });
 
     placeRenameButton.addEventListener('click', function () {
+        disarmRemove(true);
         if (placeId !== '') {
             sendCommand({action: 'rename_place', location_id: placeId, name: placeName.value});
         }
     });
 
+    // The first press only asks, in the status line, which screen readers announce. The removal is
+    // sent on a second press for the same place, after a moment, so a double click is not an answer.
     placeRemoveButton.addEventListener('click', function () {
-        if (placeId !== '') {
-            sendCommand({action: 'remove_place', location_id: placeId});
+        if (placeId === '' || placeRemoveButton.disabled) {
+            disarmRemove(true);
+            return;
         }
+        if (removeArmedFor !== placeId) {
+            removeArmedFor = placeId;
+            removeArmedAt = Date.now();
+            statusBeforeRemove = placeStatus.textContent;
+            placeRemoveButton.textContent = REMOVE_CONFIRM_LABEL;
+            placeStatus.textContent = 'Remove ' + placeShown + (placeIsShared ? ' from every playthrough' : '')
+                + '? This cannot be undone. Press ' + REMOVE_CONFIRM_LABEL + ' to remove it, or use any other control to keep it.';
+            // In a short or narrow window the question may sit below the visible part of the content.
+            if (typeof placeStatus.scrollIntoView === 'function') {
+                placeStatus.scrollIntoView({block: 'nearest'});
+            }
+            return;
+        }
+        if (Date.now() - removeArmedAt < REMOVE_CONFIRM_DELAY_MS) {
+            return;
+        }
+        var removedId = removeArmedFor;
+        disarmRemove(false);
+        sendCommand({action: 'remove_place', location_id: removedId});
+    });
+
+    // A held Enter repeats its key press, and each repeat would press the button again: only the first
+    // press counts, so the answer needs Enter released and pressed again. The held state is kept as
+    // well as the repeat flag, for an engine that does not set the flag.
+    placeRemoveButton.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.keyCode !== 13) {
+            return;
+        }
+        if (event.repeat === true || removeEnterHeld) {
+            event.preventDefault();
+        }
+        removeEnterHeld = true;
+    });
+
+    placeRemoveButton.addEventListener('keyup', function (event) {
+        if (event.key === 'Enter' || event.keyCode === 13) {
+            removeEnterHeld = false;
+        }
+    });
+
+    // A key released elsewhere is not seen here, so leaving Remove ends a held Enter.
+    placeRemoveButton.addEventListener('blur', function () {
+        removeEnterHeld = false;
     });
 
     // Enter in the name field names the place, as the button does.
@@ -300,6 +390,7 @@
     });
 
     closeButton.addEventListener('click', function () {
+        disarmRemove(true);
         sendCommand({action: 'close'});
     });
 
@@ -326,9 +417,14 @@
         showHelpFor(null);
     });
 
-    // Keyboard focus on a control shows its help. Focus on the footer changes nothing: it keeps
-    // the text it shows so the arrow keys can scroll it.
+    // Keyboard focus on a control shows its help. Focus on the footer keeps the help it shows, so
+    // the arrow keys can scroll it. Focus moving off Remove, to another control or to the footer,
+    // keeps the place: a waiting removal is dropped. Focus taken by a mouse press is left to the
+    // mouseup below, so the layout does not move under the pointer before its click.
     modal.addEventListener('focusin', function (event) {
+        if (event.target !== placeRemoveButton && !pointerPressed) {
+            disarmRemove(true);
+        }
         if (!helpFooter.contains(event.target)) {
             focusedControl = event.target;
             showHelpFor(event.target);
@@ -345,13 +441,33 @@
         showHelpFor(null);
     });
 
+    // A mouse press outside the question's own area, on another control, the footer or an empty part
+    // of the window, drops a waiting removal. A press inside it keeps the question, as the question
+    // moves Remove a little and a second press may miss it. Rename drops it with its own click.
+    // It is dropped on the release, not the press: the question's longer label and text move the
+    // controls, and the browser has already found the targets that decide where the click goes.
+    document.addEventListener('mousedown', function (event) {
+        pointerPressed = true;
+        pressKeepsQuestion = placeReadback.contains(event.target) && !placeRenameButton.contains(event.target);
+    }, true);
+
+    document.addEventListener('mouseup', function () {
+        if (pointerPressed && !pressKeepsQuestion) {
+            disarmRemove(true);
+        }
+        pointerPressed = false;
+    }, true);
+
     // Esc closes the window anywhere on the page. The key code is checked as well because the
     // in-game browser does not always report the key name for Esc, as in the chat.
     // Page Up and Page Down scroll a help text that is longer than the footer, as the up and down
     // arrows do while the footer has focus; with a short help text the keys keep their usual meaning.
     document.addEventListener('keydown', function (event) {
+        // A key press means the keyboard moves focus from here on, even if a mouse release was missed.
+        pointerPressed = false;
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            disarmRemove(true);
             sendCommand({action: 'close'});
             return;
         }
