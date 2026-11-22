@@ -101,15 +101,23 @@ namespace chim {
     }
 
     void NamedPlaces::send(nlohmann::json argBody) {
-        // 1. One request at a time: a second press while waiting only shows the state again.
-        // 2. The position is read here, on the game thread; indoors there is none to send.
-        // 3. The request belongs to the loaded game: after a load it is withdrawn, not sent, and an
+        // 1. What the window shows belongs to one loaded game: after a load it is dropped, together
+        //    with the request still on its way, so a new request can start in the new game.
+        // 2. One request at a time: a second press while waiting only shows the state again.
+        // 3. The position is read here, on the game thread; indoors there is none to send.
+        // 4. The request belongs to the loaded game: after a load it is withdrawn, not sent, and an
         //    answer that arrives after a load is not applied.
+        const auto originEpoch = LoadEpoch::ready();
+        if (stateEpoch != originEpoch) {
+            // A new request ID makes the answer of the older request be ignored when it arrives.
+            ++requestId;
+            state = State();
+            stateEpoch = originEpoch;
+        }
         if (state.busy) {
             report();
             return;
         }
-        const auto originEpoch = LoadEpoch::ready();
         if (!LoadEpoch::isReady(originEpoch)) {
             state.message = "The game is still loading; try again in a moment.";
             report();
@@ -196,18 +204,15 @@ namespace chim {
 
     void NamedPlaces::onAnswered(std::uint64_t argRequestId, std::uint64_t argOriginEpoch, const Answer& argAnswer) {
         // An accepted answer replaces what the window shows; a refusal keeps the place it showed
-        // and only explains itself. An answer to a request made before a load belongs to a game
-        // that is gone: the buttons are freed, but nothing of it is shown in the new game.
+        // and only explains itself, unless the server says that place no longer exists. An answer
+        // to a request made before a load belongs to a game that is gone: the buttons are freed,
+        // and nothing of that game, its place or its counts, is shown in the new game.
         if (argRequestId != requestId) {
             return;
         }
         state.busy = false;
         if (argAnswer.withdrawn || !LoadEpoch::isReady(argOriginEpoch)) {
-            state.hasPlace = false;
-            state.placeId = 0;
-            state.placeName.clear();
-            state.placeKind.clear();
-            state.message.clear();
+            state = State();
             report();
             return;
         }
@@ -220,6 +225,13 @@ namespace chim {
             state.limit = argAnswer.limit;
         } else {
             spdlog::warn("named_place_refused status={} error={}", argAnswer.status, argAnswer.error);
+            if (argAnswer.status == 404 && argAnswer.error == "unknown_place") {
+                // The shown place was removed on the server, so it can no longer be renamed or removed.
+                state.hasPlace = false;
+                state.placeId = 0;
+                state.placeName.clear();
+                state.placeKind.clear();
+            }
         }
         state.message = messageFor(argAnswer);
         report();

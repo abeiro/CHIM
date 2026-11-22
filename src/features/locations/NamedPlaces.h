@@ -85,13 +85,14 @@ namespace chim {
 
         // Game thread: adds the player's position to argBody and queues it. Says in the window why
         // nothing was sent when the player is indoors, no game is loaded or a request is on its way.
+        // First drops the state and the waiting request of an earlier load.
         void send(nlohmann::json argBody);
 
         // Worker thread: copies what the window needs out of the server's answer.
         static Answer readAnswer(int argStatus, bool argConnected, bool argWithdrawn, const nlohmann::json& argBody, const std::string& argError);
 
         // Game thread: applies an answer to the state and tells the window, unless a load happened
-        // since argOriginEpoch; then it only frees the buttons.
+        // since argOriginEpoch; then it frees the buttons and clears the state.
         void onAnswered(std::uint64_t argRequestId, std::uint64_t argOriginEpoch, const Answer& argAnswer);
 
         // The line shown for an answer: what happened, or why the server refused.
@@ -104,5 +105,8 @@ namespace chim {
         State         state;
         // Changes with every request, so the answer of an older one is ignored.
         std::uint64_t requestId = 0;
+        // The ready LoadEpoch the state belongs to: the one read at the last request, 0 before the
+        // first request or when it was asked during a load.
+        std::uint64_t stateEpoch = 0;
     };
 }
