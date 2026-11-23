@@ -3,6 +3,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "features/context/ContextEvents.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/vision/Soulgaze.h"
@@ -110,6 +111,38 @@ namespace chim {
     void BackgroundVision::onPlayerCellChanged() {
         // Only the time is kept; the next check waits CELL_SETTLE_TIME from it.
         cellChangedAtMs.store(steadyMs());
+    }
+
+    void BackgroundVision::onPartnerEquipmentChanged(RE::FormID argPartner, std::uint64_t argReadyEpoch, std::int64_t argObservedTm) {
+        // Off with the ini switch, like every other part of background vision. The report carries the
+        // session of the exchange's own load, which the server checks against the load it recorded;
+        // nothing is sent once that load is no longer ready, and a load after queueing withdraws it.
+        if (!Config::get().visionBackground || REL::Module::IsVR() || argPartner == 0) {
+            return;
+        }
+        const auto origin = LoadEpoch::sessionOf(argReadyEpoch);
+        if (!origin || origin->playthroughId.empty()) {
+            spdlog::info("background_vision_equipment_skipped reason=stale_load");
+            return;
+        }
+        const auto     rid = ReferenceResolver::toRid(argPartner);
+        nlohmann::json body = {{"type", "vision.equipment"}, {"playthrough_id", origin->playthroughId}, {"session_id", origin->sessionId},
+            {"subject_rid", rid}, {"observed_tm", argObservedTm}};
+        // The answer is only logged; the server keeps what it needs and the capture loop is unchanged.
+        const auto onAnswer = [rid](const ApiResponse& argResponse) {
+            if (argResponse.withdrawn) {
+                return;
+            }
+            std::string outcome;
+            if (argResponse.status == 200 && argResponse.body.is_object()) {
+                const auto found = argResponse.body.find("outcome");
+                outcome = found != argResponse.body.end() && found->is_string() ? found->get<std::string>() : std::string();
+            }
+            spdlog::info("background_vision_equipment rid={} status={} outcome={}", rid, argResponse.status, outcome);
+        };
+        if (!ApiClient::get().post("/api/v1/vision/equipment", std::move(body), onAnswer, argReadyEpoch)) {
+            spdlog::warn("background_vision_equipment_skipped rid={} reason=not_queued", rid);
+        }
     }
 
     void BackgroundVision::check() {
@@ -320,6 +353,9 @@ namespace chim {
             {"X-Chim-Subject-Rid", ReferenceResolver::toRid(argSubject.formId)},
             {"X-Chim-Visible-Rids", visible},
             {"X-Chim-Gamets", std::to_string(SaveState::currentGamets())},
+            // Read before the capture starts, on the clock of the equipment reports, so the frame is
+            // never taken for newer than it is.
+            {"X-Chim-Frame-Tm", std::to_string(ContextEvents::currentGametm())},
         };
         try {
             std::thread([this, session = argSession, subject = std::move(argSubject), headers, hwnd, token, tasks, argMenusSeen] {
@@ -362,7 +398,8 @@ namespace chim {
             const auto reason = argResponse.body.find("reason");
             outcome.result = reason != argResponse.body.end() && reason->is_string() ? reason->get<std::string>() : "skipped";
             // These answers are about the subject itself; the others are limits that pass with time.
-            outcome.counted = outcome.result == "provider_failed" || outcome.result == "not_visible";
+            // outdated_answer means the provider ran; outdated_frame was refused before any call.
+            outcome.counted = outcome.result == "provider_failed" || outcome.result == "not_visible" || outcome.result == "outdated_answer";
             outcome.settled = outcome.counted || outcome.result == "locked" || outcome.result == "fresh" || outcome.result == "unknown_subject";
             outcome.wait = std::chrono::seconds(boundedNumber(argResponse.body, "retry_after_seconds", 0, 3600));
         } else if (argResponse.status == 429) {

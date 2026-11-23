@@ -8,6 +8,8 @@
 #include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
+#include "features/vision/BackgroundVision.h"
 
 #include <algorithm>
 #include <iterator>
@@ -500,18 +502,30 @@ namespace chim {
             ++sent;
         }
 
+        // True when the actor's reconciled change was built and passed to ContextEvents::sendCaptured whole:
+        // at least one fact and none dropped at the limit. sendCaptured returns nothing, so whether the API
+        // queue took a fact is not known here. Items without a name do not matter here.
         const auto equipment = [&](const char* argWhat, const EquipTrail& argTrail, const WornSet& argBefore, const WornSet& argAfter,
                                    const nlohmann::json& argCharacters) {
             std::vector<EquipChange> changes;
             if (const char* reason = reconcile(argTrail, &argBefore, argAfter, changes)) {
                 spdlog::info("item_exchange_equipment_dropped token={} actor={} reason={}", argWindow.token, argWhat, reason);
-                return;
+                return false;
             }
+            const auto sentBefore = sent;
+            const auto droppedBefore = dropped;
             queueEquipment(changes, argCharacters, argWindow.party, argWindow.readyEpoch, gametm, sent, dropped, argWindow.unnamedItems);
+            return sent > sentBefore && dropped == droppedBefore;
         };
         equipment("player", argWindow.playerEquips, argWindow.playerBefore, argPlayerAfter,
             nlohmann::json::array({withRole(player, "actor"), withRole(partner, "witness")}));
-        equipment("partner", argWindow.partnerEquips, argWindow.partnerBefore, argPartnerAfter, nlohmann::json::array({withRole(partner, "actor")}));
+        // Only the follower's proven change makes its stored look out of date; the player's never does.
+        // sendCaptured sends nothing unless the window's load is still ready and a playthrough is known,
+        // so the report is made only under the same two conditions, for the same load and close time.
+        if (equipment("partner", argWindow.partnerEquips, argWindow.partnerBefore, argPartnerAfter, nlohmann::json::array({withRole(partner, "actor")})) &&
+            LoadEpoch::isReady(argWindow.readyEpoch) && !SaveState::playthroughId().empty()) {
+            BackgroundVision::get().onPartnerEquipmentChanged(argWindow.partnerFormId, argWindow.readyEpoch, gametm);
+        }
 
         // addTransferLocked already warned once when the transfers alone passed the limit.
         if (dropped && !argWindow.truncated) {

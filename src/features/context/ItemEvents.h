@@ -13,7 +13,10 @@
 // observed there in native run r5, a single sample, not a guarantee). When the menu closes (on the
 // engine thread, before any later dialogue request) the worn sets are read again. An actor's equipment
 // is reported only when its worn difference is exactly what its in-call receipts imply; otherwise that
-// actor's equipment is dropped with one log line while the transfers are still sent.
+// actor's equipment is dropped with one log line while the transfers are still sent. When the
+// follower's own change is proven and all of its facts were passed to ContextEvents, background
+// vision also reports it (BackgroundVision::onPartnerEquipmentChanged) with the same load and close
+// time, so the server stops using the follower's out-of-date look; the player's change never is.
 //
 // Player InventoryMenu: it opens off the engine thread, where nothing may be read, so the opening only
 // starts a window that collects the player's equip receipts. Each must arrive on the engine thread in
