@@ -63,6 +63,8 @@ To refresh the mod folder on every normal build instead, configure with `-DCHIM_
 
 To deploy somewhere else, for example straight into an MO2 mod folder, reconfigure with `-DCHIM_DEPLOY_DIR=<path>`. A folder outside the build folder is only overwritten, never cleared, so files removed from the repository must be deleted there by hand.
 
+A folder that is not cleared keeps its own `SKSE/Plugins/chim.ini`: when that file already exists, the repository's default is not copied over it and the deploy says so, so compare the two by hand for new settings. A folder without one gets the default, and the cleared default deploy folder always gets the default. Only that exact file in the deploy folder is checked. A `chim.ini` in another MO2 mod, in MO2's overwrite folder or in the game's own `Data` folder is not looked at, and installing the mod again through MO2 from an archive is not covered: its Replace choice replaces the whole mod folder, so back up `chim.ini` first.
+
 ## Papyrus scripts
 
 Every `.psc` in `papyrus/Source` is compiled by the `papyrus` target, which `deploy` depends on, into `..\build\papyrus`. The deploy step copies the `.pex` files to `Scripts` and the sources to `Source/Scripts`. The compiler comes from the Creation Kit; these cache variables point at it and default to a Steam install:
@@ -74,7 +76,7 @@ Every `.psc` in `papyrus/Source` is compiled by the `papyrus` target, which `dep
 | `CHIM_PAPYRUS_IMPORT_DIRS` | `<CHIM_SKYRIM_DIR>/Data/Scripts/Source;<CHIM_SKYRIM_DIR>/Data/Source/Scripts` |
 | `CHIM_PAPYRUS_FLAGS` | `TESV_Papyrus_Flags.flg` (looked up in the import folders) |
 
-`papyrus/Source` is always searched first. The import folders must also hold the sources the scripts extend, such as SkyUI's `SKI_ConfigBase.psc` for `CHIM_MCMConfig`; when SkyUI is installed through MO2, add its source folder to `CHIM_PAPYRUS_IMPORT_DIRS`. A compile error fails the build. When the compiler is not found, configure says so and only the sources are deployed.
+`papyrus/Source` is always searched first. The import folders must also hold the sources the scripts extend, such as SkyUI's `SKI_ConfigBase.psc` for `CHIM_MCMConfig`. That script overrides SkyUI's `OnConfigManagerReady` to give saves made with the earlier placeholder a named MCM entry, and the `SKI_ConfigBase.psc` of SkyUI's SDK leaves that event out, so the folder must hold SkyUI's full script sources (`dist/Data/Scripts/Source` in the SkyUI repository) and come first in `CHIM_PAPYRUS_IMPORT_DIRS`. SkyUI is only needed at script compile time and in the game; `chim.dll` does not link against it. The CHIM MCM is read-only for now: it shows the `chim.ini` values `chim.dll` read at startup through allowlisted `CHIM_Functions` getters, and live status, and never writes `chim.ini`. A compile error fails the build. When the compiler is not found, configure says so and only the sources are deployed.
 
 ## What a build does not prove
 

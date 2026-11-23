@@ -7,7 +7,9 @@
 #                          refused, with nothing changed, when the destination CHIM.esp already
 #                          has the order records.
 #   LICENSE                from the repository root, when it exists
-#   PrismaUI/, SKSE/, ...  the contents of the repository's Data folder, as is
+#   PrismaUI/, SKSE/, ...  the contents of the repository's Data folder, as is, except that a
+#                          SKSE/Plugins/chim.ini already in a folder this script does not clear
+#                          is kept, so a deploy never replaces the player's settings
 #   SKSE/Plugins/chim.dll  the plugin from this build
 #   Scripts/*.pex          Papyrus scripts compiled by this build, when the compiler was found
 #   Source/Scripts/*.psc   their sources, from papyrus/Source
@@ -77,8 +79,14 @@ endif()
 # an existing mod folder never deletes anything there.
 cmake_path(IS_PREFIX CHIM_BINARY_DIR "${CHIM_DEPLOY_DIR}" NORMALIZE deployDirIsInBuildTree)
 cmake_path(COMPARE "${CHIM_BINARY_DIR}" EQUAL "${CHIM_DEPLOY_DIR}" deployDirIsBuildTree)
+# A folder that is not cleared may be an installed mod, and its chim.ini holds the player's
+# settings, so the repository's default chim.ini is not copied over it. A cleared staging folder
+# always gets the default, so every staged deploy is the same.
+set(keepInstalledIni FALSE)
 if(deployDirIsInBuildTree AND NOT deployDirIsBuildTree)
 	file(REMOVE_RECURSE "${CHIM_DEPLOY_DIR}")
+elseif(EXISTS "${CHIM_DEPLOY_DIR}/SKSE/Plugins/chim.ini")
+	set(keepInstalledIni TRUE)
 endif()
 file(MAKE_DIRECTORY "${CHIM_DEPLOY_DIR}")
 
@@ -96,7 +104,11 @@ foreach(rootFile IN LISTS CHIM_DEPLOY_ROOT_FILES)
 endforeach()
 
 # The trailing slash copies the contents of Data, not the Data folder itself.
-if(EXISTS "${CHIM_SOURCE_DIR}/Data")
+if(EXISTS "${CHIM_SOURCE_DIR}/Data" AND keepInstalledIni)
+	# On Windows CMake lower-cases each path before matching it, so the expression is lower case.
+	file(COPY "${CHIM_SOURCE_DIR}/Data/" DESTINATION "${CHIM_DEPLOY_DIR}" REGEX "/data/skse/plugins/chim[.]ini$" EXCLUDE)
+	message(STATUS "Deploy: kept the existing ${CHIM_DEPLOY_DIR}/SKSE/Plugins/chim.ini; compare it with Data/SKSE/Plugins/chim.ini in the repository for new settings.")
+elseif(EXISTS "${CHIM_SOURCE_DIR}/Data")
 	file(COPY "${CHIM_SOURCE_DIR}/Data/" DESTINATION "${CHIM_DEPLOY_DIR}")
 else()
 	message(STATUS "Deploy: the repository has no Data folder yet, skipped.")
