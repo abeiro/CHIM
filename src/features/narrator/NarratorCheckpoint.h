@@ -73,6 +73,29 @@ namespace chim {
             return Operation{*session, generation, token, manifest};
         }
 
+        // Freeze an exclusive edit of one existing ordinary entry, the selected narrator or not. It is admitted
+        // only while argExpectedParent is the applied token and the entry still has exactly argDefinition, so it
+        // can never create an entry, edit a bound object or follow a newer revision.
+        static std::optional<Operation> beginEdit(const LoadSession& argSession, std::string_view argExpectedParent,
+            std::string_view argNarrator, std::string_view argDefinition) {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || recordState == State::Invalid || exclusive || !manifest ||
+                argExpectedParent.empty() || argExpectedParent != token || manifest->token != token) {
+                return std::nullopt;
+            }
+            const auto entry = manifest->narrators.find(std::string(argNarrator));
+            if (entry == manifest->narrators.end() || !entry->is_object() || entry->contains("object")) {
+                return std::nullopt;
+            }
+            const auto definition = entry->find("definition_id");
+            if (definition == entry->end() || !definition->is_string() || definition->get_ref<const std::string&>() != argDefinition ||
+                !advance()) {
+                return std::nullopt;
+            }
+            exclusive = true;
+            return Operation{*session, generation, token, manifest};
+        }
+
         static std::shared_ptr<const Manifest> view(const LoadSession& argSession) {
             std::lock_guard lock(mutex);
             return session && *session == argSession ? manifest : nullptr;
