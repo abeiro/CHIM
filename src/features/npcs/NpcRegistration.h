@@ -11,9 +11,47 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
 
 namespace chim {
+    // Whether an NPC may take part in a group conversation now, and why not. A copy taken on the game
+    // thread for one actor in the current load; nothing updates it afterwards, so it may travel with
+    // queued work. isStillReady() checks it again from any thread.
+    struct NpcReadiness {
+        enum class Reason {
+            READY,              // managed, active, valid character_id, confirmed on the current connection
+            GAME_NOT_READY,     // no load session is ready
+            ACTOR_UNAVAILABLE,  // no actor, the player, dead, disabled, deleted or without loaded 3D
+            NOT_REGISTERED,     // not known to the registry in this load
+            OTHER_ACTOR,        // the rid is registered for another actor (an FF FormID reused by the game)
+            OTHER_SESSION,      // the last npc.add belongs to an earlier load session
+            NOT_SENT,           // known, but npc.add has not reached the server (UNSENT)
+            WAITING,            // npc.add sent in this session on the current connection, no result yet
+            DISCONNECTED,       // the server socket is not connected
+            UNCONFIRMED,        // requested or answered on another connection, not confirmed on the current one
+            REFUSED,            // the server or the HTTP request refused the registration; detail holds why
+            FAILED,             // the server failed the registration
+            NOT_ACTIVE,         // managed, but the server did not activate it; detail holds why
+            INVALID_CHARACTER,  // managed without a positive character_id
+        };
+
+        Reason        reason = Reason::GAME_NOT_READY;
+        bool          ready = false;
+        // The refusal or activation reason the server gave, when there is one.
+        std::string   detail;
+        std::string   rid;
+        std::int64_t  characterId = 0;
+        // The load session, npc.add request and socket connection the answer belongs to, and the native
+        // handle of the queried actor, so game-thread work can find the same actor again without a pointer.
+        LoadSession   session;
+        std::string   requestId;
+        std::uint64_t connectionEpoch = 0;
+        std::uint32_t actorHandle = 0;
+    };
+
     // Turns game actors into agents and keeps their server registration up to date.
     class NpcRegistration {
     public:
@@ -36,6 +74,8 @@ namespace chim {
         // rejected or failed one. request_id is a new UUID for each attempt.
         static constexpr auto SESSION_FIELD = "session_id";
         static constexpr auto REQUEST_FIELD = "request_id";
+        // Reason stored for a REJECTED agent whose npc.add.result status was "failed".
+        static constexpr auto FAILED_REASON = "failed";
 
         // Upper bound on actors waiting to be registered; more are not remembered until a slot frees,
         // and are found again by the next save load scan or interaction.
@@ -84,6 +124,23 @@ namespace chim {
         // lists in chim.ini (game thread).
         static bool isAllowedKind(RE::Actor* argActor);
 
+        // Whether argActor may join a group conversation now (game thread). Ready only when the actor
+        // is present, is the actor registered under its rid (for a run-time FF rid, the same handle, not
+        // only the same name), and its last
+        // npc.add of the ready session was queued and answered managed, active, with a positive
+        // character_id, on the same socket connection, which is still open. Sends nothing and changes
+        // nothing: an attempt or approval of another connection stays UNCONFIRMED until a new request
+        // (manual activation) confirms it.
+        static NpcReadiness readiness(RE::Actor* argActor);
+
+        // True while argReadiness was ready and its load session, npc.add request, character_id and
+        // socket connection are all still current. Safe from any thread; it cannot check
+        // that the actor is still loaded, so game-thread work should call readiness() again.
+        static bool isStillReady(const NpcReadiness& argReadiness);
+
+        // Short lowercase name of argReason for logs and messages, such as "waiting".
+        static std::string_view reasonName(NpcReadiness::Reason argReason);
+
     private:
         // Reads the fields npc.add needs from argActor (game thread). argAnyKind skips the [Npcs] kind
         // policy (manual activation). Returns nothing for the player, dead or nameless actors, and
@@ -95,9 +152,10 @@ namespace chim {
         // again under another name is a new actor that reuses the FormID, so it counts as new too.
         static bool remember(const Agent& argAgent);
 
-        // Socket thread: stores npc.add.result active and activation_reason for the request argRequestId
-        // of argSession, and tells the player the outcome of a manual activation while argSession is
-        // still the ready one and argRequestId is still the agent's last request.
+        // Socket thread, after onResult stored the answer with its activation: logs npc.add.result active
+        // and activation_reason for the request argRequestId of argSession, and tells the player the
+        // outcome of a manual activation while argSession is still the ready one and argRequestId is
+        // still the agent's last request.
         static void reportActivation(const nlohmann::json& argNpc, const std::string& argRid, const LoadSession& argSession, const std::string& argRequestId);
 
         // True when [Npcs] AddDistance is 0 or argActor is within it of the player (game thread). Also

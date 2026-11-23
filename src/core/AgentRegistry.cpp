@@ -51,15 +51,17 @@ namespace chim {
     }
 
     void AgentRegistry::markSent(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId,
-        const std::string& argPreviousName) {
+        const std::string& argPreviousName, std::uint64_t argConnectionEpoch) {
         // Unknown rids are ignored: the session may have been cleared while the request was built. The
-        // new request_id replaces the old one, so answers of every earlier attempt stop matching.
+        // new request_id replaces the old one, so answers of every earlier attempt stop matching. The
+        // connection is stored with the attempt, so a copy never pairs it with another request.
         std::lock_guard lock(mutex);
         if (const auto found = agents.find(argRid); found != agents.end()) {
             found->second.state = Agent::State::SENT;
             found->second.sessionId = argSessionId;
             found->second.requestId = argRequestId;
             found->second.previousName = argPreviousName;
+            found->second.requestConnection = argConnectionEpoch;
         }
     }
 
@@ -74,18 +76,22 @@ namespace chim {
         return true;
     }
 
-    bool AgentRegistry::setResult(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, Agent::State argState,
-        std::int64_t argCharacterId, const std::string& argManagedBy, const std::string& argReason) {
-        // Same request rule as markUnsent. The request is settled, so its previous name is not sent again.
+    bool AgentRegistry::setResult(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, const AgentResult& argResult) {
+        // Same request rule as markUnsent. Every field of the answer changes under one lock, so a copy
+        // never mixes it with an earlier answer. The request is settled, so its previous name is not
+        // sent again.
         std::lock_guard lock(mutex);
         const auto      found = agents.find(argRid);
         if (found == agents.end() || !isLastRequest(found->second, argSessionId, argRequestId)) {
             return false;
         }
-        found->second.state = argState;
-        found->second.characterId = argCharacterId;
-        found->second.managedBy = argManagedBy;
-        found->second.reason = argReason;
+        found->second.state = argResult.state;
+        found->second.characterId = argResult.characterId;
+        found->second.managedBy = argResult.managedBy;
+        found->second.reason = argResult.reason;
+        found->second.active = argResult.active;
+        found->second.activationReason = argResult.activationReason;
+        found->second.resultConnection = argResult.connectionEpoch;
         found->second.previousName.clear();
         return true;
     }
@@ -107,19 +113,6 @@ namespace chim {
         if (const auto found = agents.find(argRid); found != agents.end()) {
             found->second.activation = "manual";
         }
-    }
-
-    bool AgentRegistry::setActivationResult(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, bool argActive,
-        const std::string& argReason) {
-        // Same request rule as markUnsent.
-        std::lock_guard lock(mutex);
-        const auto      found = agents.find(argRid);
-        if (found == agents.end() || !isLastRequest(found->second, argSessionId, argRequestId)) {
-            return false;
-        }
-        found->second.active = argActive;
-        found->second.activationReason = argReason;
-        return true;
     }
 
     std::optional<Agent> AgentRegistry::findRequest(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId) const {

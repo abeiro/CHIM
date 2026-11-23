@@ -38,8 +38,18 @@ namespace chim {
         // "manual" when the player asked to activate this NPC (npc.activation); empty for the server's policy.
         std::string   activation;
         // Whether the server made the NPC AI-driven, and why (npc.add.result active, activation_reason).
+        // Stored together with state by setResult, so both always describe the same answer.
         bool          active = false;
         std::string   activationReason;
+        // ServerSocket connection epoch current when the last attempt was queued. The server pushes a
+        // result to every client open when it is ready, so one that arrives on a later connection is
+        // not proof that the request was made on it.
+        std::uint64_t requestConnection = 0;
+        // ServerSocket connection epoch on which the last result arrived; 0 for an HTTP answer or none.
+        std::uint64_t resultConnection = 0;
+        // Native value of the actor handle read with the agent, a plain number and not a pointer. A new
+        // actor on a reused FF rid has another handle, so readiness never mistakes it for this one.
+        std::uint32_t actorHandle = 0;
         // In-game time the NPC was first seen this session, in the server's gamets scale.
         std::int64_t  gamets = 0;
         State         state = State::UNSENT;
@@ -54,6 +64,18 @@ namespace chim {
         // previous_name the last attempt carried (a rename), kept until the server settled that request,
         // so a resend of a request known not to have been sent still tells the server the old name.
         std::string   previousName;
+    };
+
+    // One settled npc.add answer. setResult stores all of it in a single step, so a reader never sees
+    // the state of one answer next to the activation of an earlier one.
+    struct AgentResult {
+        Agent::State  state = Agent::State::REJECTED;
+        std::int64_t  characterId = 0;
+        std::string   managedBy;
+        std::string   reason;
+        bool          active = false;
+        std::string   activationReason;
+        std::uint64_t connectionEpoch = 0;
     };
 
     // Single shared registry. Every method locks one mutex for a short copy, so it is safe from the
@@ -78,29 +100,24 @@ namespace chim {
         // Returns a copy of the agent with argRid, if known.
         std::optional<Agent> find(const std::string& argRid) const;
 
-        // A new npc.add attempt argRequestId of session argSessionId is about to be queued for argRid:
-        // moves it to SENT and makes this the only request whose answers may change it. Unknown rids are
-        // ignored.
-        void markSent(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, const std::string& argPreviousName);
+        // A new npc.add attempt argRequestId of session argSessionId is about to be queued for argRid on
+        // socket connection argConnectionEpoch: moves it to SENT and makes this the only request whose
+        // answers may change it. Unknown rids are ignored.
+        void markSent(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, const std::string& argPreviousName,
+            std::uint64_t argConnectionEpoch);
 
         // The attempt argRequestId is known not to have reached the server (refused by the queue or
         // withdrawn): moves the agent back to UNSENT, only while that is still its last attempt.
         // Returns whether it changed.
         bool markUnsent(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId);
 
-        // Stores the server answer for argRid (its state, character_id, manager and reason) and clears
-        // its previous name, only while its last attempt is argSessionId and argRequestId. Returns whether
-        // it was stored.
-        bool setResult(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, Agent::State argState,
-            std::int64_t argCharacterId, const std::string& argManagedBy, const std::string& argReason);
+        // Stores the server answer argResult for argRid (state, character_id, manager, reason, activation
+        // and the connection it arrived on) and clears its previous name, only while its last attempt is
+        // argSessionId and argRequestId. Returns whether it was stored.
+        bool setResult(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, const AgentResult& argResult);
 
         // Marks argRid as manually activated, so this and later npc.add requests carry activation "manual".
         void setManualActivation(const std::string& argRid);
-
-        // Stores whether the server activated argRid and its reason, under the same request rule as
-        // setResult. Returns whether it was stored.
-        bool setActivationResult(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, bool argActive,
-            const std::string& argReason);
 
         // Returns a copy of the agent with argRid while its last attempt is argSessionId and argRequestId,
         // so work queued for one request never acts on a later one.
