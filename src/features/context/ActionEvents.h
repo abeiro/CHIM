@@ -6,10 +6,13 @@
 
 #pragma once
 
+#include "core/LoadEpoch.h"
+
 #include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -67,8 +70,17 @@ namespace chim {
         // argActor changed race (werewolf, vampire lord and back).
         static void onRaceSwitched(RE::Actor* argActor);
 
-        // The player picked up argCount of the item argItemId from the world.
-        static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount);
+        // The player picked up argCount of the item argItemId from the world. A positive
+        // argMinimumStackValue skips priced stacks whose total gold value is below it; zero checks no price.
+        static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount, std::int64_t argMinimumStackValue = 0);
+
+        // Game thread, once per session from SaveState's ready handler: the minimum stack value goes
+        // back to zero for argSession and one GET of the pickup policy is queued for it.
+        static void onLoadReady(const LoadSession& argSession);
+
+        // Game thread: the minimum stack value the server set for the session being played, or zero
+        // when it set none, has not answered yet, or the game has moved on since it answered.
+        static std::int64_t pickupMinimum();
 
         // argActivator activated argActivated (TESActivateEvent). Two kinds are reported: the player or
         // a tracked NPC pulling a lever or a pull chain, and the player activating a mount, as in the
@@ -118,5 +130,19 @@ namespace chim {
 
         // Last time each actor + action was sent, for isRepeat. Only the game thread uses it.
         static inline std::unordered_map<std::string, std::chrono::steady_clock::time_point> lastSent;
+
+        // Where the server's pickup policy is read, and the largest minimum it may set.
+        static constexpr const char*  PICKUP_POLICY_PATH = "/api/v1/context/pickup-policy";
+        static constexpr std::int64_t MAX_PICKUP_MINIMUM = 2147483647;
+
+        // The minimum stack value in a pickup policy answer, or nothing when argResponse is not a 200
+        // {"type":"context.pickup_policy"} object with an integer minimum_stack_value of 0 to
+        // MAX_PICKUP_MINIMUM. Plain JSON only, so any thread may call it.
+        static std::optional<std::int64_t> parsePickupPolicy(int argStatus, const nlohmann::json& argBody);
+
+        // The session the pickup policy was asked for and the minimum it answered (zero until then).
+        // Only the game thread uses them; an answer of another session never changes them.
+        static inline LoadSession  pickupPolicySession;
+        static inline std::int64_t pickupMinimumValue = 0;
     };
 }
