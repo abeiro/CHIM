@@ -1482,9 +1482,40 @@ namespace chim {
             bytes += entryBytes;
             items.push_back(std::move(entry));
         }
+
+        // Only then may each listed item carry its base form and the plugin that owns it, read here on
+        // the game thread, while the bytes left allow. Identity never costs a listed item its place.
+        // An object with no FormID, one created while the game runs (FF), or one whose owner is unknown
+        // or not valid text goes without it; an item is never matched to a form by its name.
+        std::size_t identified = 0;
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            const auto formId = snapshot.items[index].formId;
+            if (formId == 0 || ReferenceResolver::isRuntimeForm(formId)) {
+                continue;
+            }
+            const auto plugin = ReferenceResolver::owningPlugin(formId);
+            if (plugin.empty() || plugin.size() > 255) {
+                continue;
+            }
+            try {
+                auto withIdentity = items[index];
+                withIdentity["base_rid"] = ReferenceResolver::toRid(formId);
+                withIdentity["base_plugin"] = plugin;
+                // The strict dump refuses invalid plugin text, which cannot establish the item's owner.
+                const auto extraBytes = withIdentity.dump().size() - compactSize(items[index]);
+                if (bytes + extraBytes > INVENTORY_JSON_BYTES) {
+                    continue;
+                }
+                bytes += extraBytes;
+                items[index] = std::move(withIdentity);
+                ++identified;
+            } catch (const nlohmann::json::type_error&) {
+                // Send the item as before, without a base form.
+            }
+        }
         inventory["truncated"] = truncated;
-        spdlog::info("dialogue_inventory_attached listener={:08X} items={} read={} truncated={} gold_known={} bytes={}", argListener->GetFormID(),
-            items.size(), snapshot.items.size(), truncated, goldKnown, compactSize(inventory));
+        spdlog::info("dialogue_inventory_attached listener={:08X} items={} read={} truncated={} gold_known={} identified={} bytes={}",
+            argListener->GetFormID(), items.size(), snapshot.items.size(), truncated, goldKnown, identified, compactSize(inventory));
         return inventory;
     }
 
