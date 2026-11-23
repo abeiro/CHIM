@@ -8,13 +8,13 @@
 
 #include "core/LoadEpoch.h"
 
-#include <vector>
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace chim {
     struct ApiResponse;

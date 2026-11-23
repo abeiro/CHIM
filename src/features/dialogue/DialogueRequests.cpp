@@ -476,6 +476,7 @@ namespace chim {
             }
         };
         if (!group.empty()) {
+            // The group roster has at most MAX_GROUP_MEMBERS, below the pilot cap.
             for (const auto& member : group) {
                 add(member.handle.get().get(), member.joined);
             }

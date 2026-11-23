@@ -571,11 +571,8 @@ namespace chim {
 
     // Direct targets use the existing path. An ambiguous take transfers ownership to one query.
     bool PushToTalk::startTargeting(Transcript& argLine) {
-        if (std::string_view(argLine.take.target.reason) != "nearest") {
+        if (std::string_view(argLine.take.target.reason) != "nearest" || !targetContextCurrent(argLine.take)) {
             return false;
-        }
-        if (!targetContextCurrent(argLine.take)) {
-            return true;
         }
         auto candidates = DialogueRequests::speechCandidates(argLine.take.target);
         if (candidates.size() < 2 || argLine.text.size() > 600) {
@@ -640,7 +637,7 @@ namespace chim {
                 return;
             }
             const auto now = std::chrono::steady_clock::now();
-            if (!targeting->finished && now < targeting->deadline && targetContextCurrent(targeting->line.take)) {
+            if (!targeting->finished && now < targeting->deadline) {
                 return;
             }
             completed.swap(targeting);
