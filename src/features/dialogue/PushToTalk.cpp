@@ -165,7 +165,8 @@ namespace chim {
             Soulgaze::get().cancel();
         }
         std::string problem;
-        const auto target = DialogueRequests::prepareTarget(problem, true);
+        // Pinned, and limited to the group conversation's members like a typed line.
+        const auto target = DialogueRequests::prepareTarget(problem, true, true);
         if (!target) {
             RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
             return;

@@ -658,6 +658,131 @@ body {
     padding: 4px 8px;
 }
 
+/*
+ * CHIM 4 addition: the group conversation list. Each NPC is a toggle button styled as a target row. The
+ * heading, its member count and the note stay in view while only the roster scrolls, so a full list of
+ * eight never hides the count or pushes Send down. The roster's 4px padding keeps the focus ring inside
+ * its scroll area.
+ */
+.chatbox-group {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+}
+
+.chatbox-group-header {
+    display: flex;
+    flex-shrink: 0;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.chatbox-group-header > .chatbox-control-label {
+    margin-bottom: 0;
+}
+
+.chatbox-group-header > .chatbox-control-label:focus {
+    outline: 1px dotted currentColor;
+    outline-offset: 2px;
+}
+
+.chatbox-group-count {
+    flex-shrink: 0;
+    font-size: 0.72em;
+    font-weight: 600;
+    color: #d6d6de;
+    white-space: nowrap;
+}
+
+.chatbox-group-list {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    margin: -4px;
+    padding: 4px;
+    list-style: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.chatbox-group-list:empty {
+    display: none;
+}
+
+.chatbox-group-member {
+    font: inherit;
+    cursor: pointer;
+}
+
+.chatbox-group-member:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* While a choice waits for the plugin's next list the roster stays focusable but takes no presses. */
+.chatbox-group[aria-busy="true"] .chatbox-group-member {
+    cursor: progress;
+}
+
+.chatbox-group > .chatbox-target-empty {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+/*
+ * Pressed, hover and keyboard focus are scoped by the shell ID so they outrank the theme's own target
+ * row rule and never depend on its colours: a member has a solid bar in the text colour and a filled
+ * badge with a check, unlike the outlined "Current" row, and focus is the theme's white ring and dark
+ * halo. A theme can still restyle these with rules of its own.
+ */
+#focus-chatbox-shell .chatbox-group-member:hover:not(:disabled) {
+    background-image: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.07));
+}
+
+#focus-chatbox-shell .chatbox-group-member[aria-pressed="true"] {
+    background-image: linear-gradient(rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.1));
+    box-shadow: inset 4px 0 0 0 currentColor;
+}
+
+#focus-chatbox-shell .chatbox-group-member[aria-pressed="true"] .chatbox-target-distance {
+    border-color: currentColor;
+    background: #f2f2f2;
+    color: #121216;
+    font-weight: 700;
+}
+
+#focus-chatbox-shell .chatbox-group-member:focus {
+    outline: 2px solid var(--chim-focus, #ffffff);
+    outline-offset: 2px;
+    border-color: var(--chim-focus, #ffffff);
+    box-shadow: 0 0 0 4px var(--chim-focus-halo, rgba(0, 0, 0, 0.9));
+}
+
+#focus-chatbox-shell .chatbox-group-member[aria-pressed="true"]:focus {
+    box-shadow: inset 4px 0 0 0 currentColor, 0 0 0 4px var(--chim-focus-halo, rgba(0, 0, 0, 0.9));
+}
+
+/*
+ * On wide screens the rail's panel is laid over the rail instead of sizing it, so a long roster never
+ * makes the row taller than the chat panel beside it; the roster scrolls within the rail instead.
+ */
+@media (min-width: 921px) {
+    .chatbox-targets-window {
+        position: relative;
+    }
+
+    .chatbox-targets-window > .chatbox-targets-panel {
+        position: absolute;
+        inset: 0;
+    }
+}
+
 .chatbox-target-empty {
     padding: 12px;
     border-radius: 8px;
@@ -1124,7 +1249,40 @@ body {
     .chatbox-targets-window {
         width: 100%;
         flex-basis: auto;
-        max-height: 220px;
+        max-height: 200px;
+    }
+
+    /*
+     * CHIM 4 addition: the narrow rail puts the current target beside the group, whose roster is laid out
+     * in columns and scrolls on its own. The rail above is 200px at most, 20px less than the original, so
+     * at 900x700 Send still ends inside the window with eight NPCs listed.
+     */
+    .chatbox-targets-list {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+        grid-template-rows: minmax(0, 1fr);
+        align-items: start;
+        gap: 12px;
+    }
+
+    .chatbox-group {
+        height: 100%;
+    }
+
+    .chatbox-group-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        align-content: start;
+    }
+
+    .chatbox-group-member {
+        padding: 7px 10px;
+    }
+
+    .chatbox-group > .chatbox-target-empty {
+        padding: 6px 10px;
+        font-size: 0.8em;
+        line-height: 1.3;
     }
 
     .focus-chatbox-panel {

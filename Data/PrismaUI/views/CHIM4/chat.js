@@ -45,6 +45,15 @@
  * chat stays open and the status line says why.
  * Clear Text empties only the message being typed. It sends nothing: a line already sent stays waited on,
  * and its later outcome never clears text typed after the clear.
+ * Group conversation (page version 15): window.chim4ChatSetGroup(json) {"page", "opening", "token", "limit",
+ * "choices": [{"rid", "name", "selected"}], "connection", "cell", "target"} lists the NPCs nearby who can join,
+ * members first, and who would answer now. A list for another page, opening or token is ignored. Each NPC is a
+ * toggle button; pressing it sends {"action": "group", "rid", "selected", "token", "opening", "connection",
+ * "cell"}, with the list's server connection and player cell, and waits for the next list,
+ * which the plugin sends after checking the NPC again. While it waits the group is aria-busy and takes no
+ * presses; with no list after a few seconds the roster takes presses again. A refusal the plugin shows on
+ * the status line during the wait is cleared by a later choice that succeeds, if still shown. Only members answer and follow up; the plugin ends the
+ * group when the player changes cell, the game is loaded or the server connection is replaced.
  */
 (function () {
     'use strict';
@@ -57,7 +66,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 14;
+    window.chim4ChatVersion = 15;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -127,6 +136,180 @@
     var SOULGAZE_UNAVAILABLE = 'Soulgaze is unavailable here.';
     // The opening whose Describe Scene was sent; that opening never sends a second one.
     var soulgazeSentOpening = '';
+
+    var groupBox = document.getElementById('chat-group');
+    var groupLabel = document.getElementById('chat-group-label');
+    var groupCount = document.getElementById('chat-group-count');
+    var groupList = document.getElementById('chat-group-list');
+    var groupNote = document.getElementById('chat-group-note');
+    var GROUP_EMPTY = 'Nobody nearby can join a group conversation.';
+    var GROUP_NO_ANSWER = 'The game did not answer the group choice. Press it again to retry.';
+    var GROUP_SEND_FAILED = 'The group conversation could not be changed. Reopen the chat to try again.';
+    var GROUP_MEMBER_BADGE = '✓ In group';
+    // How long a choice waits for the plugin's next list before the roster takes presses again. A choice
+    // names the state wanted, so pressing again after this only repeats the same request.
+    var GROUP_WAIT_MS = 4000;
+    var RID_PATTERN = /^[0-9A-Fa-f]{1,8}$/;
+    // True from a toggle until the plugin's next list, so one press is never sent twice.
+    var groupBusy = false;
+    var groupWaitTimer = 0;
+    // A status line the plugin showed while a choice waited: its reason for refusing that choice.
+    var groupWaitStatus = '';
+    // The status line last shown for a refused group choice. A later choice that succeeds clears it, but
+    // only while it is still the status shown, so a newer, unrelated status line is never wiped.
+    var groupStatus = '';
+    // The NPC whose button was pressed and its place in the list, for focus when the list is redrawn.
+    var groupFocusRid = '';
+    var groupFocusIndex = -1;
+    // The server connection and player cell of the list shown, sent back with a choice so the plugin can
+    // refuse one made in the list of a replaced connection or another cell.
+    var groupConnection = '';
+    var groupCell = '';
+
+    // Shows the game's target in the Current Target tile and the read-only Targets row.
+    function showTargetName(name) {
+        target.textContent = name || 'No target';
+        target.classList.toggle('no-target', !name);
+        target.title = name;
+        targetRail.textContent = name || 'No target';
+        targetRail.title = name;
+    }
+
+    // Starts or ends the wait for the plugin's answer to a choice. While waiting the group is marked busy,
+    // the count beside its heading says so and the pressed NPC's badge reads Waiting.
+    function setGroupWaiting(waiting, button) {
+        clearTimeout(groupWaitTimer);
+        groupWaitTimer = 0;
+        groupBusy = waiting;
+        groupBox.setAttribute('aria-busy', waiting ? 'true' : 'false');
+        if (waiting) {
+            groupWaitStatus = '';
+            groupCount.dataset.idle = groupCount.textContent;
+            groupCount.textContent = 'Updating...';
+            button.lastChild.textContent = 'Waiting...';
+            groupWaitTimer = setTimeout(groupWaitExpired, GROUP_WAIT_MS);
+        }
+    }
+
+    // No list came back, as when the plugin refuses a choice made after the game changed. The roster takes
+    // presses again as it was drawn; the plugin's reason stays on the status line, or one is shown.
+    function groupWaitExpired() {
+        var reason = groupWaitStatus;
+        setGroupWaiting(false);
+        if (chat.hidden) {
+            return;
+        }
+        groupCount.textContent = groupCount.dataset.idle || '';
+        Array.prototype.forEach.call(groupList.querySelectorAll('.chatbox-group-member'), function (button) {
+            button.lastChild.textContent = button.getAttribute('aria-pressed') === 'true' ? GROUP_MEMBER_BADGE : 'Add';
+        });
+        if (reason === '') {
+            reason = GROUP_NO_ANSWER;
+            showStatus(reason);
+        }
+        groupStatus = reason;
+        groupFocusRid = '';
+        groupFocusIndex = -1;
+    }
+
+    // Settles a group-local status line when the plugin's list answers a choice: a status shown during the
+    // wait was the plugin's refusal and stays; with none the choice succeeded, so an earlier refusal still
+    // on the status line is cleared.
+    function settleGroupStatus() {
+        if (!groupBusy) {
+            return;
+        }
+        if (groupWaitStatus !== '') {
+            groupStatus = groupWaitStatus;
+        } else if (groupStatus !== '') {
+            if (status.textContent === groupStatus) {
+                showStatus('');
+            }
+            groupStatus = '';
+        }
+    }
+
+    // The button to focus after a redraw: the same NPC, else the one now in its place, else the first that
+    // can be pressed, else the group's heading, so focus never falls back to the page.
+    function groupFocusTarget(rid, index) {
+        var buttons = Array.prototype.slice.call(groupList.querySelectorAll('.chatbox-group-member'));
+        var same = buttons.filter(function (button) { return button.dataset.rid === rid && !button.disabled; })[0];
+        if (same) {
+            return same;
+        }
+        if (index >= 0 && index < buttons.length && !buttons[index].disabled) {
+            return buttons[index];
+        }
+        return buttons.filter(function (button) { return !button.disabled; })[0] || groupLabel;
+    }
+
+    // Draws the group list: one toggle button per NPC, pressed for a member. Once the group is full the
+    // other buttons are disabled. The badge repeats the pressed state for sight only. Focus that was in
+    // the list, or left on the page by a press, stays in the list.
+    function showGroup(choices, limit) {
+        var members = choices.filter(function (choice) { return choice.selected; }).length;
+        var active = document.activeElement;
+        var inList = groupList.contains(active);
+        var focusRid = inList && active.dataset.rid ? active.dataset.rid : groupFocusRid;
+        var focusIndex = inList ? Array.prototype.indexOf.call(groupList.children, active.parentNode) : groupFocusIndex;
+        var keepFocus = inList || (groupFocusRid !== '' && (!active || active === document.body));
+        groupList.textContent = '';
+        setGroupWaiting(false);
+        choices.forEach(function (choice, index) {
+            var item = document.createElement('li');
+            var button = document.createElement('button');
+            var name = document.createElement('span');
+            var badge = document.createElement('span');
+            button.type = 'button';
+            button.className = 'chatbox-target-item chatbox-group-member';
+            button.dataset.rid = choice.rid;
+            button.setAttribute('aria-pressed', choice.selected ? 'true' : 'false');
+            button.disabled = !choice.selected && members >= limit;
+            button.title = (choice.selected ? 'Remove ' + choice.name + ' from' : 'Add ' + choice.name + ' to') + ' the group conversation';
+            name.className = 'chatbox-target-name';
+            name.textContent = choice.name;
+            badge.className = 'chatbox-target-distance';
+            badge.setAttribute('aria-hidden', 'true');
+            badge.textContent = choice.selected ? GROUP_MEMBER_BADGE : 'Add';
+            button.appendChild(name);
+            button.appendChild(badge);
+            button.addEventListener('click', function () {
+                chooseGroupMember(button, choice.rid, index, !choice.selected);
+            });
+            item.appendChild(button);
+            groupList.appendChild(item);
+        });
+        groupFocusRid = '';
+        groupFocusIndex = -1;
+        if (keepFocus) {
+            groupFocusTarget(focusRid, focusIndex).focus();
+        }
+        if (choices.length === 0) {
+            groupCount.textContent = '';
+            groupNote.textContent = GROUP_EMPTY;
+        } else {
+            groupCount.textContent = members + ' of ' + limit;
+            groupNote.textContent = (members === 0 ? 'Choose up to ' + limit + ' NPCs.' : members + ' of ' + limit + ' chosen.') +
+                ' Only they answer and follow up; everyone nearby still hears.';
+        }
+    }
+
+    // Asks the plugin to add or remove one NPC. The list stays as it is, marked as waiting, until the plugin
+    // answers with a new one.
+    function chooseGroupMember(button, rid, index, selected) {
+        if (groupBusy) {
+            return;
+        }
+        groupFocusRid = rid;
+        groupFocusIndex = index;
+        setGroupWaiting(true, button);
+        if (sendCommand({action: 'group', rid: rid, selected: selected, token: draftToken, opening: opening,
+            connection: groupConnection, cell: groupCell}) !== 'sent') {
+            groupWaitStatus = GROUP_SEND_FAILED;
+            showStatus(GROUP_SEND_FAILED);
+            groupWaitExpired();
+        }
+    }
 
     function narratorCommand(action, data) {
         if (draftToken === '') {
@@ -626,12 +809,14 @@
             showStatus('');
         }
         // The game's own target, shown in the Current Target tile and the read-only Targets rail.
-        var name = typeof data.name === 'string' && data.name !== '' ? data.name : '';
-        target.textContent = name || 'No target';
-        target.classList.toggle('no-target', !name);
-        target.title = name;
-        targetRail.textContent = name || 'No target';
-        targetRail.title = name;
+        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '');
+        // The list of an earlier opening is never offered; this opening's list follows from the plugin.
+        groupConnection = '';
+        groupCell = '';
+        groupStatus = '';
+        groupFocusRid = '';
+        groupFocusIndex = -1;
+        showGroup([], 0);
         if (pending) {
             queryPending();
         }
@@ -651,10 +836,43 @@
         showNarratorHistory(id, narratorState.definitions[id]);
     };
 
+    // Shows the group conversation list of this opening and game. Anything malformed, or meant for another
+    // page, opening or game token, is ignored, so a late list never replaces a newer one. The NPC target
+    // shown is updated too, since members decide who answers; a narrator target is left as it is.
+    window.chim4ChatSetGroup = function (json) {
+        var data = parse(json);
+        if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken
+            || typeof data.limit !== 'number' || data.limit < 1 || data.limit > 8 || Math.floor(data.limit) !== data.limit
+            || !Array.isArray(data.choices) || data.choices.length > 8
+            || typeof data.connection !== 'string' || !CONTEXT_PATTERN.test(data.connection)
+            || typeof data.cell !== 'string' || !CONTEXT_PATTERN.test(data.cell)) {
+            return;
+        }
+        var valid = data.choices.every(function (choice) {
+            return choice && typeof choice.rid === 'string' && RID_PATTERN.test(choice.rid) && typeof choice.name === 'string'
+                && typeof choice.selected === 'boolean';
+        });
+        if (!valid) {
+            return;
+        }
+        if (draftTarget === 'npc' && typeof data.target === 'string') {
+            showTargetName(data.target);
+        }
+        groupConnection = data.connection;
+        groupCell = data.cell;
+        settleGroupStatus();
+        showGroup(data.choices, data.limit);
+    };
+
     // Shows or hides the status line under the conversation.
     window.chim4ChatSetStatus = function (json) {
         var data = parse(json);
-        showStatus(data && typeof data.text === 'string' ? data.text : '');
+        var text = data && typeof data.text === 'string' ? data.text : '';
+        showStatus(text);
+        // Shown while a group choice waits: the plugin's reason for refusing it, which it sends before its list.
+        if (groupBusy) {
+            groupWaitStatus = text;
+        }
     };
 
     // Settles the line waited on. Only an outcome for this page, this opening and the waited request

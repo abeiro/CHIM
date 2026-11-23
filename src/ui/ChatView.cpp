@@ -28,6 +28,7 @@
 #include <nlohmann/json.hpp>
 #include <chrono>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -790,6 +791,7 @@ namespace chim {
             }
         }
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        publishGroup(currentEpoch);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         openingObject.reset();
         openingObjectReason.clear();
@@ -977,6 +979,31 @@ namespace chim {
             } else {
                 setStatus("The narrator action could not be queued.");
             }
+        } else if (action == "group") {
+            // A choice made in a list shown for another game, or delivered after a load, changes nothing, and
+            // neither does one from the list of a replaced server connection or another player cell. The member
+            // is checked again by DialogueRequests, and the page gets the list as it is now.
+            const auto session = LoadEpoch::isReady(argOriginEpoch) && token == argOriginEpoch ? LoadEpoch::sessionOf(argOriginEpoch) : std::nullopt;
+            const auto rid = readText("rid");
+            const auto selected = command.find("selected");
+            const auto connection = LoadEpoch::parseToken(readText("connection"));
+            const auto cell = LoadEpoch::parseToken(readText("cell"));
+            if (!session) {
+                spdlog::info("chat_command_refused action=group reason=other_game");
+                setStatus("The game changed since the chat opened. Reopen the chat to choose a group.");
+                return;
+            }
+            if (rid.empty() || rid.size() > MAX_RID_LENGTH || selected == command.end() || !selected->is_boolean() ||
+                cell > (std::numeric_limits<RE::FormID>::max)()) {
+                spdlog::warn("chat_command_ignored action=group reason=malformed");
+                publishGroup(argOriginEpoch);
+                return;
+            }
+            std::string problem;
+            if (!DialogueRequests::setGroupMember(rid, selected->get<bool>(), *session, connection, static_cast<RE::FormID>(cell), problem)) {
+                setStatus(problem);
+            }
+            publishGroup(argOriginEpoch);
         } else if (action == "send" || action == "query") {
             // A request is a positive decimal number, unique and increasing within one page.
             const auto page = readText("page");
@@ -1104,6 +1131,21 @@ namespace chim {
         callPage(SEND_RESULT_FUNCTION, nlohmann::json{{"page", argPage}, {"request", std::to_string(argRequest)},
                                            {"opening", std::to_string(openingSequence)}, {"outcome", argOutcome}}
                                            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
+    void ChatView::publishGroup(std::uint64_t argEpoch) {
+        // The page keeps the list only for this page, opening and game token, so a list of an earlier opening
+        // or game can never be clicked. Choosing members can change who answers, so the target goes along.
+        const auto session = LoadEpoch::sessionOf(argEpoch);
+        if (!session) {
+            return;
+        }
+        auto data = DialogueRequests::groupChoices(*session);
+        data["page"] = domPageId;
+        data["opening"] = std::to_string(openingSequence);
+        data["token"] = std::to_string(argEpoch);
+        data["target"] = describeTarget ? describeTarget() : std::string();
+        callPage(SET_GROUP_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
     void ChatView::callPage(const char* argFunction, const std::string& argJson) {

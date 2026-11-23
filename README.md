@@ -22,6 +22,7 @@ Chat and Utilities shortcuts still open their original windows; no binding is ch
 
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).
+- Choosing up to three NPCs in the chat for a group conversation: [docs/design/group-conversations.md](docs/design/group-conversations.md).
 - [Post-combat companion comments](docs/design/companion-comments.md).
 - Follow, Wait, Sit and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
 - Buying one item from the NPC the player speaks to, after a Yes/Cancel box: [docs/design/confirmed-trading.md](docs/design/confirmed-trading.md).
