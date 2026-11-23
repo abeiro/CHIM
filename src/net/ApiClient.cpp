@@ -120,6 +120,15 @@ namespace chim {
         // The link handler hears about every request, before its own callback runs.
         // A request of an older LoadEpoch is withdrawn when it is taken, under the same lock that
         // withdrawStale() uses; its callback hears withdrawn and the link handler hears nothing.
+        // The worker owns one client for its whole life and keeps its connection open between
+        // requests. hostAndPort was set by start() before this thread existed and never changes.
+        // httplib checks a kept socket before each request and opens a new one when the server has
+        // closed it, honours "Connection: close" and drops the socket after any failed request.
+        httplib::Client client(hostAndPort);
+        client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
+        client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
+        client.set_write_timeout(READ_TIMEOUT_SECONDS, 0);
+        client.set_keep_alive(true);
         while (true) {
             Request request;
             bool    withdrawn = false;
@@ -148,7 +157,7 @@ namespace chim {
                 }
                 continue;
             }
-            const auto response = send(request);
+            const auto response = send(request, client);
             if (onLink) {
                 try {
                     onLink(response.connected);
@@ -166,27 +175,23 @@ namespace chim {
         }
     }
 
-    ApiResponse ApiClient::send(const Request& argRequest) const {
-        // A new connection per request keeps the worker free of stale-connection handling; the
-        // request rate is low. Text that is not valid UTF-8 (some game strings) is replaced rather
-        // than failing the request. The response body is parsed as JSON when possible.
-        httplib::Client client(hostAndPort);
-        client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
-        client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
-        client.set_write_timeout(READ_TIMEOUT_SECONDS, 0);
-
+    ApiResponse ApiClient::send(const Request& argRequest, httplib::Client& argClient) const {
+        // Sends once on the worker's kept connection. A failure is reported and never sent again,
+        // because the server may already have acted on it. Text that is not valid UTF-8 (some game
+        // strings) is replaced rather than failing the request. The response body is parsed as JSON
+        // when possible.
         ApiResponse response;
         const auto  path = pathPrefix + argRequest.path;
         const auto  startedAt = std::chrono::steady_clock::now();
         const auto send = [&]() {
             if (argRequest.method == Method::GET) {
-                return client.Get(path);
+                return argClient.Get(path);
             }
             const auto body = argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             if (argRequest.method == Method::PATCH) {
-                return client.Patch(path, body, "application/json");
+                return argClient.Patch(path, body, "application/json");
             }
-            return client.Post(path, body, "application/json");
+            return argClient.Post(path, body, "application/json");
         };
         const auto result = send();
         if (!result) {
