@@ -3,6 +3,7 @@
 
 #include "features/narrator/NarratorCheckpoint.h"
 
+#include <chrono>
 #include <functional>
 #include <nlohmann/json.hpp>
 
@@ -61,5 +62,77 @@ namespace chim {
     private:
         static std::optional<Turn> beginTurn(const LoadSession& argSession, std::string_view argExpectedTarget, std::uint64_t argAdmission, bool argVoice);
         static bool sendInput(Turn argTurn, std::string argText, VoiceCommit argCommit);
+    };
+
+    // Local web narration editing. The player types the code the local browser shows; the plugin then asks
+    // the server for a proof of its current socket and posts proof and code to PAIR_PATH over the configured
+    // HTTP base. Both configured addresses must be this machine. The pairing belongs to that exact socket
+    // and loaded session; a reconnect, load or unpair ends it and nothing moves to a newer one.
+    //
+    // While paired, the server sends these frames over that socket only; each carries id (1 to 64 of
+    // A-Z a-z 0-9 . _ : -) and nonce (32 lowercase hex), and the answer, type + ".response", repeats both:
+    //   narration.probe                                   -> {} (answered only while the pairing is current)
+    //   narration.snapshot                                -> {"ok":true,"snapshot":{"guard","selected","narrators":[...]}}
+    //   narration.stage {"guard","narrator_id","settings"} -> {"ok":true,"operation","state":"awaiting_consent","expires_ms"}
+    //   narration.status {"operation"}                    -> {"ok":true,"operation","state"[,"receipt"]}
+    // Refusals are {"ok":false,"error":code}: session_changed, not_ready, stale_snapshot, unknown_entry,
+    // bad_request, busy. A snapshot lists ordinary entries only, as id, name, settings and selected; the guard
+    // is an opaque name for the applied checkpoint it was read from, and no token or history is sent. Staging
+    // needs all six settings fields and never applies anything: the player confirms in game. The plugin then
+    // asks for a fresh proof of the same socket and posts {"action":"approve","operation","proof"} to
+    // PAIR_PATH; only the exact answer {"ok":true} within APPROVAL_WAIT lets the edit start, and any other
+    // outcome fails it with the checkpoint untouched and no retry. state is awaiting_consent, applying,
+    // applied, failed, declined, expired or unknown; "receipt" appears once, only after the confirmed edit
+    // changed the applied checkpoint. Every method is safe from any thread and never touches game objects.
+    class NarratorWeb {
+    public:
+        static constexpr auto PAIR_PATH = "/api/v1/narrator/web";
+        static constexpr auto PROOF_REQUEST_TYPE = "narration.proof.request";
+        static constexpr auto PROOF_TYPE = "narration.proof";
+        static constexpr auto PROBE_TYPE = "narration.probe";
+        static constexpr auto SNAPSHOT_TYPE = "narration.snapshot";
+        static constexpr auto STAGE_TYPE = "narration.stage";
+        static constexpr auto STATUS_TYPE = "narration.status";
+        // How long the plugin waits for the proof after asking for it.
+        static constexpr auto PROOF_WAIT = std::chrono::seconds(10);
+        static constexpr auto SNAPSHOT_LIFETIME = std::chrono::minutes(10);
+        // The player has this long to confirm a staged edit in game.
+        static constexpr auto CONSENT_LIFETIME = std::chrono::minutes(2);
+        // After the player confirms, the server's approval must arrive within this; a later answer is refused.
+        static constexpr auto APPROVAL_WAIT = std::chrono::seconds(30);
+        // A finished edit's outcome stays readable this long.
+        static constexpr auto OUTCOME_LIFETIME = std::chrono::minutes(2);
+        static constexpr std::size_t MAX_SNAPSHOTS = 4;
+        static constexpr std::size_t MAX_SEEN_REQUESTS = 32;
+
+        enum class PairState { Unpaired, Pairing, Paired };
+        // reason is a short code for the last refusal or failure, empty when there is none.
+        struct PairStatus {
+            PairState state = PairState::Unpaired;
+            std::string reason;
+        };
+        // A staged edit waiting for the player, without any token or history.
+        struct Pending {
+            std::string operation;
+            std::string currentName;
+            nlohmann::json settings;
+            std::chrono::seconds remaining{0};
+        };
+
+        // Starts pairing argSession's current socket with the browser that shows argCode. Returns false,
+        // with the reason in pairStatus(), when the code is malformed, an address is not local, no game is
+        // loaded, the socket is down, a pairing is already current or another attempt is still running.
+        static bool pair(const LoadSession& argSession, std::string_view argCode);
+        // Ends the plugin's side at once; the server forgets it when the socket closes or the browser ends.
+        static void unpair();
+        static PairStatus pairStatus(const LoadSession& argSession);
+        static std::optional<Pending> pending(const LoadSession& argSession);
+        // Asks the server to approve the staged edit after rechecking the socket, load, checkpoint and exact
+        // definition; the edit starts only once that approval arrives. True when the request was sent.
+        static bool confirm(const LoadSession& argSession, std::string_view argOperation);
+        static bool decline(const LoadSession& argSession, std::string_view argOperation);
+
+        // Socket thread: one narration frame from the connection with argConnection.
+        static void onFrame(const nlohmann::json& argFrame, std::uint64_t argConnection);
     };
 }

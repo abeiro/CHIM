@@ -62,6 +62,12 @@ namespace chim {
         return true;
     }
 
+    void ServerSocket::setNarrationHandler(NarrationHandler argOnNarration) {
+        // The reader copies the handler under the same lock, so replacing it never races a call.
+        std::lock_guard lock(mutex);
+        onNarration = std::move(argOnNarration);
+    }
+
     std::string ServerSocket::clientId() const {
         // Copied under the lock, so callers never see a half-written value.
         std::lock_guard lock(mutex);
@@ -155,14 +161,25 @@ namespace chim {
 
     void ServerSocket::onFrame(const std::string& argFrame) {
         // Frames that are not JSON are logged and dropped. A handler that throws is logged and does
-        // not end the connection.
-        spdlog::info("socket_received bytes={} frame={}", argFrame.size(), argFrame.substr(0, MAX_LOGGED_FRAME));
+        // not end the connection. A narration frame is recognised before anything is logged, including
+        // one that is not a JSON object or has a type that is not text, so its proof or settings never
+        // reach the log. A malformed frame with an escape could hide its narration type, so it is kept
+        // out of the log too.
         const auto message = nlohmann::json::parse(argFrame, nullptr, false);
+        const bool textType = message.is_object() && message.contains("type") && message["type"].is_string();
+        const auto type = textType ? message["type"].get<std::string>() : std::string();
+        const bool mentionsNarration = argFrame.find(NARRATION_PREFIX) != std::string::npos;
+        const bool oddType = message.is_object() && message.contains("type") && !textType;
+        if (type.starts_with(NARRATION_PREFIX) || ((oddType || !message.is_object()) && mentionsNarration) ||
+            (!message.is_object() && argFrame.find("\\u") != std::string::npos)) {
+            onNarrationFrame(argFrame, message, type);
+            return;
+        }
+        spdlog::info("socket_received bytes={} frame={}", argFrame.size(), argFrame.substr(0, MAX_LOGGED_FRAME));
         if (message.is_discarded() || !message.is_object()) {
             spdlog::warn("socket_frame_ignored reason=not_a_json_object");
             return;
         }
-        const auto type = message.contains("type") && message["type"].is_string() ? message["type"].get<std::string>() : std::string();
         if (type == "welcome") {
             const auto id = message.contains("client_id") && message["client_id"].is_string() ? message["client_id"].get<std::string>() : std::string();
             setClientId(id);
@@ -177,6 +194,34 @@ namespace chim {
         }
     }
 
+    void ServerSocket::onNarrationFrame(const std::string& argFrame, const nlohmann::json& argMessage, const std::string& argType) {
+        // The type is logged only when it is short lowercase text, so the server cannot smuggle content
+        // into the log through it. The epoch is read here, on the reader, while this frame's connection
+        // is still the published one.
+        const bool plainType = !argType.empty() && argType.size() <= 40 &&
+            std::all_of(argType.begin(), argType.end(), [](char argCharacter) { return (argCharacter >= 'a' && argCharacter <= 'z') || argCharacter == '.'; });
+        spdlog::info("socket_received bytes={} type={}", argFrame.size(), plainType ? argType : std::string("narration.other"));
+        if (!argMessage.is_object()) {
+            spdlog::warn("socket_frame_ignored reason=not_a_json_object");
+            return;
+        }
+        NarrationHandler handler;
+        {
+            std::lock_guard lock(mutex);
+            handler = onNarration;
+        }
+        if (!handler) {
+            spdlog::info("socket_frame_ignored reason=no_narration_handler");
+            return;
+        }
+        try {
+            handler(argMessage, socketEpoch.load());
+        } catch (const std::exception&) {
+            // The message could quote the frame, so only the fact is logged.
+            spdlog::error("socket_narration_handler_failed");
+        }
+    }
+
     void ServerSocket::setClientId(const std::string& argClientId) {
         // The only writer of currentClientId; readers use clientId().
         std::lock_guard lock(mutex);
@@ -186,6 +231,16 @@ namespace chim {
     std::uint64_t ServerSocket::connectionEpoch() const {
         // A copied epoch does not keep the connection alive. The sender checks it at the write.
         return socketEpoch.load();
+    }
+
+    bool ServerSocket::withConnection(std::uint64_t argExpectedEpoch, const std::function<bool()>& argAction) {
+        // setOpenSocket() changes the epoch only under socketMutex, so holding it orders argAction
+        // against every withdrawal and replacement.
+        std::lock_guard lock(socketMutex);
+        if (argExpectedEpoch == 0 || !openSocket || socketEpoch.load() != argExpectedEpoch) {
+            return false;
+        }
+        return argAction();
     }
 
     bool ServerSocket::send(nlohmann::json argMessage, std::uint64_t argExpectedEpoch, std::function<bool()> argCanSend) {

@@ -13,9 +13,17 @@
 #include "features/speech/SpeakerManager.h"
 #include "ui/ChatView.h"
 #include "net/ApiClient.h"
+#include "net/ServerSocket.h"
+#include "core/Config.h"
 
 #include <Windows.h>
 #include <wincrypt.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <deque>
+#include <mutex>
 
 namespace chim {
     namespace {
@@ -319,23 +327,20 @@ namespace chim {
             return queued;
         }
 
-        bool mutate(const LoadSession& argSession, const char* argAction, std::string argNarrator, std::string_view argExpectedParent, Json argSettings = {},
-            Json argObject = nullptr) {
-            if (!Uuid::isValid(argNarrator)) {
-                return false;
-            }
-            const auto operation = NarratorCheckpoint::begin(argSession, true, argExpectedParent);
-            if (!operation) {
-                return false;
-            }
-            setStatus(*operation, {});
+        // Sends one exclusive mutation that has already begun and applies its child. argApply, when set,
+        // replaces NarratorCheckpoint::apply so a caller can check the child and apply it under its own lock;
+        // argDone hears once, on the API worker, whether it was applied. When this returns false nothing was
+        // sent and argDone is never called.
+        bool postMutation(const Operation& argOperation, const char* argAction, std::string argNarrator, Json argSettings, Json argObject,
+            std::function<bool(const Operation&, Manifest)> argApply = {}, std::function<void(bool)> argDone = {}) {
+            setStatus(argOperation, {});
             SpeakerManager::get().stopObsoleteNarrator();
-            if (!operation->parent.empty() && !operation->applied) {
-                NarratorCheckpoint::abandon(*operation);
+            if (!argOperation.parent.empty() && !argOperation.applied) {
+                NarratorCheckpoint::abandon(argOperation);
                 return false;
             }
             const auto id = Uuid::random();
-            auto body = request(*operation, argAction, id);
+            auto body = request(argOperation, argAction, id);
             body["narrator_id"] = std::move(argNarrator);
             if (!argSettings.is_null()) {
                 body["settings"] = std::move(argSettings);
@@ -343,21 +348,39 @@ namespace chim {
             if (!argObject.is_null()) {
                 body["object"] = std::move(argObject);
             }
-            const auto queued = ApiClient::get().post(PATH, std::move(body), [operation = *operation, id](const ApiResponse& argResponse) {
-                if (argResponse.status == 200 && matches(argResponse.body, operation, id)) {
-                    if (auto child = manifestOf(argResponse.body)) {
-                        if (NarratorCheckpoint::apply(operation, std::move(*child))) {
-                            return;
+            const auto queued = ApiClient::get().post(PATH, std::move(body),
+                [operation = argOperation, id, apply = std::move(argApply), done = std::move(argDone)](const ApiResponse& argResponse) {
+                    bool applied = false;
+                    if (argResponse.status == 200 && matches(argResponse.body, operation, id)) {
+                        if (auto child = manifestOf(argResponse.body)) {
+                            applied = apply ? apply(operation, std::move(*child)) : NarratorCheckpoint::apply(operation, std::move(*child));
                         }
                     }
-                }
-                setStatus(operation, "The narrator change could not be saved.");
-                NarratorCheckpoint::abandon(operation);
-            }, argSession.localEpoch);
+                    if (!applied) {
+                        setStatus(operation, "The narrator change could not be saved.");
+                        NarratorCheckpoint::abandon(operation);
+                    }
+                    if (done) {
+                        done(applied);
+                    }
+                }, argOperation.session.localEpoch);
             if (!queued) {
-                NarratorCheckpoint::abandon(*operation);
+                NarratorCheckpoint::abandon(argOperation);
             }
             return queued;
+        }
+
+        bool mutate(const LoadSession& argSession, const char* argAction, std::string argNarrator, std::string_view argExpectedParent, Json argSettings = {},
+            Json argObject = nullptr) {
+            // The chat editor's path: any entry, created when it is new, under the current parent.
+            if (!Uuid::isValid(argNarrator)) {
+                return false;
+            }
+            const auto operation = NarratorCheckpoint::begin(argSession, true, argExpectedParent);
+            if (!operation) {
+                return false;
+            }
+            return postMutation(*operation, argAction, std::move(argNarrator), std::move(argSettings), std::move(argObject));
         }
     }
 
@@ -725,5 +748,816 @@ namespace chim {
 
     bool NarratorDialogue::select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent) {
         return mutate(argSession, "select", std::move(argNarrator), argExpectedParent);
+    }
+
+    namespace {
+        using Clock = std::chrono::steady_clock;
+
+        // The web bridge's state, all under webMutex and never logged. webGeneration changes whenever a
+        // pairing attempt starts or a pairing begins or ends, so a frame or request queued for an older one
+        // is dropped by a lock-free check right before it is written.
+        struct PairAttempt {
+            LoadSession session;
+            std::uint64_t connection = 0;
+            std::uint64_t generation = 0;
+            std::string code;
+            Clock::time_point deadline;
+            bool submitted = false;
+        };
+
+        struct WebPairing {
+            LoadSession session;
+            std::uint64_t connection = 0;
+            std::uint64_t generation = 0;
+        };
+
+        // The guard is a random name for one applied manifest; the browser never sees the manifest's token.
+        struct WebSnapshot {
+            std::string guard;
+            std::shared_ptr<const Manifest> manifest;
+            Clock::time_point expires;
+        };
+
+        // Approving: the player confirmed and the server is asked whether the browser session that staged the
+        // edit still allows it. The browser sees it as applying.
+        enum class EditState { AwaitingConsent, Approving, Applying, Applied, Failed, Declined, Expired };
+
+        // One staged edit, frozen against the snapshot it was staged from: parent token, entry and definition.
+        // While approving, expires is the approval deadline and approvalSent is set once the proof is posted.
+        struct WebEdit {
+            std::string operation;
+            std::string parent;
+            std::string narratorId;
+            std::string definitionId;
+            std::string currentName;
+            Json settings;
+            EditState state = EditState::AwaitingConsent;
+            Clock::time_point expires;
+            std::string receipt;
+            bool receiptSent = false;
+            bool approvalSent = false;
+        };
+
+        std::mutex webMutex;
+        std::atomic<std::uint64_t> webGeneration{0};
+        std::optional<PairAttempt> webAttempt;
+        std::optional<WebPairing> webPairing;
+        std::string pairReason;
+        std::deque<WebSnapshot> webSnapshots;
+        std::optional<WebEdit> webEdit;
+        std::deque<std::string> seenRequests;
+        std::once_flag narrationHandlerInstalled;
+
+        // Lowercase hexadecimal, the only form the relay writes in witnesses and nonces.
+        bool isLowerHex(char argCharacter) {
+            return (argCharacter >= '0' && argCharacter <= '9') || (argCharacter >= 'a' && argCharacter <= 'f');
+        }
+
+        // ASCII digits only, independent of the C locale.
+        bool isDigit(char argCharacter) {
+            return argCharacter >= '0' && argCharacter <= '9';
+        }
+
+        // True when argUrl's host is localhost, 127.0.0.0/8 or [::1]. Any other host, a local name included,
+        // is refused: only these prove that the server the proof and code go to is on this machine.
+        bool isLocalAddress(std::string_view argUrl) {
+            const auto scheme = argUrl.find("://");
+            if (scheme == std::string_view::npos) {
+                return false;
+            }
+            auto authority = argUrl.substr(scheme + 3);
+            authority = authority.substr(0, authority.find_first_of("/?#"));
+            std::string_view host = authority;
+            std::string_view port;
+            if (authority.starts_with('[')) {
+                const auto close = authority.find(']');
+                host = authority.substr(0, close == std::string_view::npos ? authority.size() : close + 1);
+                port = authority.substr(host.size());
+            } else if (const auto colon = authority.find(':'); colon != std::string_view::npos) {
+                host = authority.substr(0, colon);
+                port = authority.substr(colon);
+            }
+            if (!port.empty() && (port.size() < 2 || port[0] != ':' || !std::all_of(port.begin() + 1, port.end(), isDigit))) {
+                return false;
+            }
+            std::string lowered(host);
+            std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char argCharacter) {
+                return static_cast<char>(std::tolower(argCharacter));
+            });
+            if (lowered == "localhost" || lowered == "[::1]") {
+                return true;
+            }
+            // Dotted IPv4 with exactly four parts of at most 255, the first 127.
+            std::array<int, 4> parts{};
+            std::size_t part = 0;
+            std::size_t digits = 0;
+            for (const char character : lowered) {
+                if (character == '.') {
+                    if (digits == 0 || ++part >= parts.size()) {
+                        return false;
+                    }
+                    digits = 0;
+                } else if (isDigit(character) && ++digits <= 3) {
+                    parts[part] = parts[part] * 10 + (character - '0');
+                } else {
+                    return false;
+                }
+            }
+            return part == 3 && digits > 0 && parts[0] == 127 && std::all_of(parts.begin(), parts.end(), [](int argPart) { return argPart <= 255; });
+        }
+
+        // The typed code without dashes or spaces and in upper case: 32 Crockford base 32 characters, else empty.
+        std::string normalCode(std::string_view argCode) {
+            constexpr std::string_view alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+            std::string code;
+            if (argCode.size() > 64) {
+                return {};
+            }
+            for (const char character : argCode) {
+                if (character == '-' || character == ' ' || character == '\t') {
+                    continue;
+                }
+                const char upper = character >= 'a' && character <= 'z' ? static_cast<char>(character - 'a' + 'A') : character;
+                if (alphabet.find(upper) == std::string_view::npos) {
+                    return {};
+                }
+                code.push_back(upper);
+            }
+            return code.size() == 32 ? code : std::string();
+        }
+
+        // The relay's proof shape: "nw" and 32 hex digits, a dot, a millisecond expiry, a dot and a 43-character signature.
+        bool isProof(std::string_view argProof) {
+            const auto first = argProof.find('.');
+            const auto second = first == std::string_view::npos ? first : argProof.find('.', first + 1);
+            if (second == std::string_view::npos) {
+                return false;
+            }
+            const auto witness = argProof.substr(0, first);
+            const auto expires = argProof.substr(first + 1, second - first - 1);
+            const auto signature = argProof.substr(second + 1);
+            return witness.size() == 34 && witness.starts_with("nw") && std::all_of(witness.begin() + 2, witness.end(), isLowerHex) &&
+                   !expires.empty() && expires.size() <= 15 && std::all_of(expires.begin(), expires.end(), isDigit) &&
+                   signature.size() == 43 && std::all_of(signature.begin(), signature.end(), [](char argCharacter) {
+                       return std::isalnum(static_cast<unsigned char>(argCharacter)) || argCharacter == '-' || argCharacter == '_';
+                   });
+        }
+
+        // The relay's request ids are short and plain, so one that is not can be dropped unanswered.
+        bool isRequestId(std::string_view argId) {
+            return !argId.empty() && argId.size() <= 64 && std::all_of(argId.begin(), argId.end(), [](char argCharacter) {
+                return std::isalnum(static_cast<unsigned char>(argCharacter)) || argCharacter == '.' || argCharacter == '_' || argCharacter == ':' ||
+                       argCharacter == '-';
+            });
+        }
+
+        // A nonce is 128 random bits written as 32 lowercase hex digits.
+        bool isNonce(std::string_view argNonce) {
+            return argNonce.size() == 32 && std::all_of(argNonce.begin(), argNonce.end(), isLowerHex);
+        }
+
+        // The browser's settings in the server's exact shape and byte limits, trimmed as the server stores
+        // them; empty when any of the six fields is missing, unknown, of the wrong type or too long, or the
+        // name is blank. A partial edit would blank the missing fields, so it is refused.
+        std::optional<Json> settingsOf(const Json& argSettings) {
+            constexpr std::array<std::pair<const char*, std::size_t>, 5> texts{{{"name", 120}, {"personality", 4000}, {"background", 8000},
+                {"style", 4000}, {"voice", 256}}};
+            // The characters PHP's trim() removes; a NUL byte is refused before trimming.
+            constexpr std::string_view blank = " \t\r\n\v";
+            if (!argSettings.is_object() || argSettings.size() != texts.size() + 1) {
+                return std::nullopt;
+            }
+            Json settings = Json::object();
+            for (const auto& [key, limit] : texts) {
+                const auto value = argSettings.find(key);
+                if (value == argSettings.end() || !value->is_string() || value->get_ref<const std::string&>().size() > limit ||
+                    value->get_ref<const std::string&>().find('\0') != std::string::npos) {
+                    return std::nullopt;
+                }
+                const auto& text = value->get_ref<const std::string&>();
+                const auto first = text.find_first_not_of(blank);
+                settings[key] = first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(blank) - first + 1);
+            }
+            const auto profile = argSettings.find("profile_id");
+            if (profile == argSettings.end() ||
+                (!profile->is_null() &&
+                    (!profile->is_number_integer() || profile->get<std::int64_t>() < 1 || profile->get<std::int64_t>() > 2147483647))) {
+                return std::nullopt;
+            }
+            settings["profile_id"] = *profile;
+            if (settings["name"].get_ref<const std::string&>().empty()) {
+                return std::nullopt;
+            }
+            return settings;
+        }
+
+        // The browser's view of one snapshot: ordinary entries only, with their settings and the selection.
+        Json projectionOf(const WebSnapshot& argSnapshot) {
+            const auto& manifest = *argSnapshot.manifest;
+            const Json empty = Json::object();
+            Json narrators = Json::array();
+            for (const auto& [id, entry] : manifest.narrators.items()) {
+                if (!entry.is_object() || entry.contains("object")) {
+                    continue;
+                }
+                const auto stored = entry.find("settings");
+                const auto& source = stored != entry.end() && stored->is_object() ? *stored : empty;
+                Json settings = Json::object();
+                for (const auto* key : {"name", "personality", "background", "style", "voice"}) {
+                    settings[key] = field(source, key);
+                }
+                const auto profile = source.find("profile_id");
+                settings["profile_id"] = profile != source.end() && profile->is_number_integer() ? *profile : Json(nullptr);
+                narrators.push_back({{"id", id}, {"name", entryName(manifest.narrators, id)}, {"settings", std::move(settings)},
+                    {"selected", id == manifest.narratorId}});
+            }
+            return {{"guard", argSnapshot.guard}, {"selected", manifest.narratorId.empty() ? Json(nullptr) : Json(manifest.narratorId)},
+                {"narrators", std::move(narrators)}};
+        }
+
+        // A refusal answer carries only a short code, never the request's content.
+        Json refusal(std::string_view argCode) {
+            return {{"ok", false}, {"error", argCode}};
+        }
+
+        // The state names the browser reads in stage and status answers.
+        const char* stateName(EditState argState) {
+            switch (argState) {
+                case EditState::AwaitingConsent:
+                    return "awaiting_consent";
+                case EditState::Approving:
+                case EditState::Applying:
+                    return "applying";
+                case EditState::Applied:
+                    return "applied";
+                case EditState::Failed:
+                    return "failed";
+                case EditState::Declined:
+                    return "declined";
+                case EditState::Expired:
+                    return "expired";
+            }
+            return "unknown";
+        }
+
+        // Caller holds webMutex. Ends the pairing and forgets every snapshot, edit and request it had.
+        void endPairingLocked(std::string_view argReason) {
+            webPairing.reset();
+            webSnapshots.clear();
+            webEdit.reset();
+            seenRequests.clear();
+            pairReason = argReason;
+            ++webGeneration;
+        }
+
+        // Caller holds webMutex. A pairing whose socket was replaced or dropped is ended here and now.
+        bool socketCurrentLocked() {
+            if (webPairing && ServerSocket::get().connectionEpoch() != webPairing->connection) {
+                endPairingLocked("connection_changed");
+            }
+            return webPairing.has_value();
+        }
+
+        // Caller holds webMutex. Drops old snapshots, lets an unconfirmed edit expire, fails an approval the
+        // server did not grant in time and forgets an old outcome.
+        void expireLocked(Clock::time_point argNow) {
+            std::erase_if(webSnapshots, [argNow](const WebSnapshot& argSnapshot) { return argSnapshot.expires <= argNow; });
+            if (webEdit && webEdit->expires <= argNow) {
+                if (webEdit->state == EditState::AwaitingConsent) {
+                    webEdit->state = EditState::Expired;
+                    webEdit->expires = argNow + NarratorWeb::OUTCOME_LIFETIME;
+                } else if (webEdit->state == EditState::Approving) {
+                    webEdit->state = EditState::Failed;
+                    webEdit->expires = argNow + NarratorWeb::OUTCOME_LIFETIME;
+                    spdlog::info("narration_edit_approval_refused reason=timeout");
+                } else if (webEdit->state != EditState::Applying) {
+                    webEdit.reset();
+                }
+            }
+        }
+
+        // A short refusal code for a pairing answer; nothing else of the server's body is kept.
+        std::string pairRefusal(const ApiResponse& argResponse) {
+            constexpr std::array<std::string_view, 16> known{"unknown_code", "connection_taken", "already_paired", "bad_proof", "expired_proof",
+                "closed_socket", "loopback_only", "bad_request", "too_large", "busy", "unknown_session", "not_paired", "local_only",
+                "same_origin_only", "relay_unavailable", "relay_not_local"};
+            if (argResponse.withdrawn) {
+                return "connection_changed";
+            }
+            if (argResponse.status == 0) {
+                return "server_unavailable";
+            }
+            const auto error = field(argResponse.body, "error");
+            return std::find(known.begin(), known.end(), error) != known.end() ? error : std::string("refused");
+        }
+
+        // API worker: the server's answer to one pairing post. The pairing counts only for the exact socket
+        // that received the proof and the load that started it.
+        void finishPairing(std::uint64_t argGeneration, std::uint64_t argConnection, const ApiResponse& argResponse) {
+            std::lock_guard lock(webMutex);
+            if (!webAttempt || webAttempt->generation != argGeneration) {
+                return;
+            }
+            const auto session = webAttempt->session;
+            webAttempt.reset();
+            const auto ok = argResponse.body.is_object() ? argResponse.body.find("ok") : argResponse.body.end();
+            const bool accepted = argResponse.status == 200 && argResponse.body.is_object() && ok != argResponse.body.end() && ok->is_boolean() &&
+                                  ok->get<bool>();
+            ++webGeneration;
+            if (accepted && ServerSocket::get().connectionEpoch() == argConnection && LoadEpoch::matches(session)) {
+                webPairing = WebPairing{session, argConnection, webGeneration.load()};
+                seenRequests.clear();
+                pairReason.clear();
+                spdlog::info("narration_pair_accepted");
+                return;
+            }
+            pairReason = !accepted ? pairRefusal(argResponse) : LoadEpoch::matches(session) ? "connection_changed" : "session_changed";
+            spdlog::info("narration_pair_refused reason={}", pairReason);
+        }
+
+        // Socket thread: the proof the server sent for the socket it arrived on. It is posted with the code
+        // only when it answers the waiting attempt on that same socket, in time and for the same load.
+        // Returns false, touching nothing, when no pairing attempt is waiting, so the proof may answer an approval.
+        bool receivePairProof(const std::string& argProof, std::uint64_t argConnection) {
+            Json body;
+            LoadSession session;
+            std::uint64_t generation = 0;
+            {
+                std::lock_guard lock(webMutex);
+                if (!webAttempt) {
+                    return false;
+                }
+                if (webAttempt->submitted || webAttempt->connection != argConnection) {
+                    spdlog::info("narration_frame_dropped type=proof reason=not_requested");
+                    return true;
+                }
+                const char* failure = Clock::now() > webAttempt->deadline ? "timeout"
+                                      : !LoadEpoch::matches(webAttempt->session) ? "session_changed"
+                                      : !isProof(argProof) ? "bad_proof"
+                                                        : nullptr;
+                if (failure) {
+                    webAttempt.reset();
+                    pairReason = failure;
+                    ++webGeneration;
+                    spdlog::info("narration_pair_refused reason={}", failure);
+                    return true;
+                }
+                webAttempt->submitted = true;
+                body = {{"action", "pair"}, {"proof", argProof}, {"code", std::exchange(webAttempt->code, {})}};
+                session = webAttempt->session;
+                generation = webAttempt->generation;
+            }
+            const bool queued = ApiClient::get().post(NarratorWeb::PAIR_PATH, std::move(body),
+                [generation, argConnection](const ApiResponse& argResponse) { finishPairing(generation, argConnection, argResponse); },
+                session.localEpoch,
+                [generation, argConnection] { return webGeneration.load() == generation && ServerSocket::get().connectionEpoch() == argConnection; });
+            if (!queued) {
+                ApiResponse unsent;
+                unsent.withdrawn = true;
+                finishPairing(generation, argConnection, unsent);
+            }
+            return true;
+        }
+
+        // Caller holds webMutex. Names the applied checkpoint of the paired load with a new or recent guard.
+        Json snapshotLocked(const WebPairing& argPairing, Clock::time_point argNow) {
+            auto manifest = NarratorCheckpoint::view(argPairing.session);
+            if (!manifest || manifest->token.empty()) {
+                return refusal("not_ready");
+            }
+            if (webSnapshots.empty() || webSnapshots.back().manifest != manifest) {
+                if (webSnapshots.size() >= NarratorWeb::MAX_SNAPSHOTS) {
+                    webSnapshots.pop_front();
+                }
+                webSnapshots.push_back({Uuid::random(), std::move(manifest), {}});
+            }
+            webSnapshots.back().expires = argNow + NarratorWeb::SNAPSHOT_LIFETIME;
+            return {{"ok", true}, {"snapshot", projectionOf(webSnapshots.back())}};
+        }
+
+        // Caller holds webMutex. Stages one edit of an existing ordinary entry against its snapshot; nothing
+        // is sent to the server and nothing changes until the player confirms it in game.
+        Json stageLocked(const WebPairing& argPairing, const Json& argFrame, Clock::time_point argNow) {
+            const auto guard = field(argFrame, "guard");
+            const auto narrator = field(argFrame, "narrator_id");
+            const auto given = argFrame.find("settings");
+            auto settings = given == argFrame.end() ? std::nullopt : settingsOf(*given);
+            if (!Uuid::isValid(guard) || !Uuid::isValid(narrator) || !settings) {
+                return refusal("bad_request");
+            }
+            if (webEdit && (webEdit->state == EditState::AwaitingConsent || webEdit->state == EditState::Approving ||
+                               webEdit->state == EditState::Applying)) {
+                return refusal("busy");
+            }
+            const auto snapshot = std::find_if(webSnapshots.begin(), webSnapshots.end(), [&guard](const WebSnapshot& argSnapshot) {
+                return argSnapshot.guard == guard;
+            });
+            const auto current = NarratorCheckpoint::view(argPairing.session);
+            if (snapshot == webSnapshots.end() || !current || current->token != snapshot->manifest->token) {
+                return refusal("stale_snapshot");
+            }
+            const auto& narrators = snapshot->manifest->narrators;
+            const auto entry = narrators.find(narrator);
+            if (entry == narrators.end() || !entry->is_object() || entry->contains("object") || !Uuid::isValid(field(*entry, "definition_id"))) {
+                return refusal("unknown_entry");
+            }
+            webEdit = WebEdit{Uuid::random(), snapshot->manifest->token, narrator, field(*entry, "definition_id"), entryName(narrators, narrator),
+                std::move(*settings), EditState::AwaitingConsent, argNow + NarratorWeb::CONSENT_LIFETIME};
+            spdlog::info("narration_edit_staged");
+            return {{"ok", true}, {"operation", webEdit->operation}, {"state", stateName(webEdit->state)},
+                {"expires_ms", std::chrono::duration_cast<std::chrono::milliseconds>(NarratorWeb::CONSENT_LIFETIME).count()}};
+        }
+
+        // Caller holds webMutex. The receipt goes out once, and only for an edit whose apply succeeded.
+        Json statusLocked(const Json& argFrame) {
+            const auto operation = field(argFrame, "operation");
+            if (!Uuid::isValid(operation)) {
+                return refusal("bad_request");
+            }
+            if (!webEdit || webEdit->operation != operation) {
+                return {{"ok", true}, {"operation", operation}, {"state", "unknown"}};
+            }
+            Json reply{{"ok", true}, {"operation", operation}, {"state", stateName(webEdit->state)}};
+            if (webEdit->state == EditState::Applied && !webEdit->receiptSent) {
+                reply["receipt"] = webEdit->receipt;
+                webEdit->receiptSent = true;
+            }
+            return reply;
+        }
+
+        // Caller holds webMutex. Marks argOperation failed while it is still approving or applying, so the
+        // browser reads failed and the edit is never started or applied afterwards.
+        void failEditLocked(const std::string& argOperation, std::string_view argReason) {
+            if (!webEdit || webEdit->operation != argOperation ||
+                (webEdit->state != EditState::Approving && webEdit->state != EditState::Applying)) {
+                return;
+            }
+            webEdit->state = EditState::Failed;
+            webEdit->expires = Clock::now() + NarratorWeb::OUTCOME_LIFETIME;
+            spdlog::info("narration_edit_finished outcome=failed reason={}", argReason);
+        }
+
+        // API worker, or the thread that started the edit when nothing was sent.
+        void failEdit(const std::string& argOperation, std::string_view argReason) {
+            std::lock_guard lock(webMutex);
+            failEditLocked(argOperation, argReason);
+        }
+
+        // True when argChild is exactly the confirmed edit of argParent: the entry is still ordinary, has a new
+        // definition and exactly the confirmed settings, and every other entry, the selection and the selected
+        // narrator's history, private and audio fields included, are unchanged.
+        bool exactEdit(const Manifest& argParent, const Manifest& argChild, const WebEdit& argEdit) {
+            if (argChild.narratorId != argParent.narratorId || argChild.history != argParent.history ||
+                argChild.narrators.size() != argParent.narrators.size()) {
+                return false;
+            }
+            for (const auto& [id, entry] : argParent.narrators.items()) {
+                const auto child = argChild.narrators.find(id);
+                if (child == argChild.narrators.end()) {
+                    return false;
+                }
+                if (id != argEdit.narratorId) {
+                    if (*child != entry) {
+                        return false;
+                    }
+                    continue;
+                }
+                const auto settings = child->find("settings");
+                if (!child->is_object() || child->size() != 2 || child->contains("object") || field(*child, "definition_id") == argEdit.definitionId ||
+                    settings == child->end() || *settings != argEdit.settings) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Starts the approved edit through the checkpoint, which rechecks the load, parent token and exact
+        // definition. The child is applied under the paired socket's guard and then webMutex, so neither a
+        // socket withdrawal or replacement nor an unpair can slip between the last check of the pairing and
+        // the apply, and the receipt is issued in that same step. There is no retry. The API worker holds no
+        // lock here; the guarded step only takes webMutex, the load lock and the checkpoint lock, none of
+        // which is ever held while entering ServerSocket's socket lock.
+        void startEdit(const WebEdit& argEdit, const WebPairing& argPairing) {
+            const auto operation = NarratorCheckpoint::beginEdit(argPairing.session, argEdit.parent, argEdit.narratorId, argEdit.definitionId);
+            if (!operation) {
+                failEdit(argEdit.operation, "stale");
+                return;
+            }
+            const auto apply = [argEdit, argPairing, parent = operation->applied](const Operation& argOperation, Manifest argChild) {
+                if (!exactEdit(*parent, argChild, argEdit)) {
+                    return false;
+                }
+                const bool applied = ServerSocket::get().withConnection(argPairing.connection, [&]() {
+                    std::lock_guard lock(webMutex);
+                    if (webGeneration.load() != argPairing.generation || !webEdit || webEdit->operation != argEdit.operation ||
+                        webEdit->state != EditState::Applying || !LoadEpoch::matches(argPairing.session) ||
+                        !NarratorCheckpoint::apply(argOperation, std::move(argChild))) {
+                        return false;
+                    }
+                    webEdit->state = EditState::Applied;
+                    webEdit->expires = Clock::now() + NarratorWeb::OUTCOME_LIFETIME;
+                    webEdit->receipt = Uuid::random();
+                    return true;
+                });
+                if (applied) {
+                    spdlog::info("narration_edit_finished outcome=applied");
+                }
+                return applied;
+            };
+            const bool queued = postMutation(*operation, "edit", argEdit.narratorId, argEdit.settings, nullptr, apply,
+                [edit = argEdit.operation](bool argApplied) {
+                    if (!argApplied) {
+                        failEdit(edit, "not_applied");
+                    }
+                });
+            if (!queued) {
+                failEdit(argEdit.operation, "not_sent");
+            }
+        }
+
+        // API worker: the server's answer to one approval. Only exactly {"ok":true}, in time, for the same
+        // edit, pairing, socket and load, starts the edit; any other answer fails it and the checkpoint stays
+        // as it was.
+        void finishApproval(const std::string& argOperation, std::uint64_t argGeneration, std::uint64_t argConnection, const ApiResponse& argResponse) {
+            const auto ok = argResponse.body.is_object() ? argResponse.body.find("ok") : argResponse.body.end();
+            const bool granted = !argResponse.withdrawn && argResponse.status == 200 && argResponse.body.size() == 1 && ok != argResponse.body.end() &&
+                                 ok->is_boolean() && ok->get<bool>();
+            WebEdit edit;
+            WebPairing paired;
+            {
+                std::lock_guard lock(webMutex);
+                if (!webEdit || webEdit->operation != argOperation || webEdit->state != EditState::Approving || !webEdit->approvalSent) {
+                    spdlog::info("narration_edit_approval_dropped reason=not_waiting");
+                    return;
+                }
+                const char* failure = argResponse.withdrawn ? "connection_changed"
+                                      : argResponse.status == 0 ? "server_unavailable"
+                                      : !granted ? "refused"
+                                      : Clock::now() > webEdit->expires ? "timeout"
+                                      : !socketCurrentLocked() || webPairing->generation != argGeneration || webPairing->connection != argConnection
+                                          ? "connection_changed"
+                                      : !LoadEpoch::matches(webPairing->session) ? "session_changed"
+                                                                                 : nullptr;
+                if (failure) {
+                    failEditLocked(argOperation, failure);
+                    return;
+                }
+                webEdit->state = EditState::Applying;
+                edit = *webEdit;
+                paired = *webPairing;
+            }
+            spdlog::info("narration_edit_approved");
+            startEdit(edit, paired);
+        }
+
+        // Socket thread: the fresh proof asked for when the player confirmed. It is posted with the staged
+        // operation, never the code, only while that edit is still waiting for it on the same paired socket
+        // and load.
+        void receiveApprovalProof(const std::string& argProof, std::uint64_t argConnection) {
+            Json body;
+            LoadSession session;
+            std::uint64_t generation = 0;
+            std::string operation;
+            {
+                std::lock_guard lock(webMutex);
+                expireLocked(Clock::now());
+                if (!webEdit || webEdit->state != EditState::Approving || webEdit->approvalSent || !socketCurrentLocked() ||
+                    webPairing->connection != argConnection) {
+                    spdlog::info("narration_frame_dropped type=proof reason=not_requested");
+                    return;
+                }
+                const char* failure = !LoadEpoch::matches(webPairing->session) ? "session_changed" : !isProof(argProof) ? "bad_proof" : nullptr;
+                if (failure) {
+                    failEditLocked(webEdit->operation, failure);
+                    return;
+                }
+                webEdit->approvalSent = true;
+                operation = webEdit->operation;
+                session = webPairing->session;
+                generation = webPairing->generation;
+                body = {{"action", "approve"}, {"operation", operation}, {"proof", argProof}};
+            }
+            const bool queued = ApiClient::get().post(NarratorWeb::PAIR_PATH, std::move(body),
+                [operation, generation, argConnection](const ApiResponse& argResponse) {
+                    finishApproval(operation, generation, argConnection, argResponse);
+                },
+                session.localEpoch,
+                [generation, argConnection] { return webGeneration.load() == generation && ServerSocket::get().connectionEpoch() == argConnection; });
+            if (!queued) {
+                ApiResponse unsent;
+                unsent.withdrawn = true;
+                finishApproval(operation, generation, argConnection, unsent);
+            }
+        }
+    }
+
+    bool NarratorWeb::pair(const LoadSession& argSession, std::string_view argCode) {
+        // Refused before anything is sent unless the code is well formed, both configured addresses are this
+        // machine, the load is current and the socket is up. The code is kept only until the proof arrives.
+        std::call_once(narrationHandlerInstalled, [] { ServerSocket::get().setNarrationHandler(&NarratorWeb::onFrame); });
+        auto code = normalCode(argCode);
+        const auto connection = ServerSocket::get().connectionEpoch();
+        const char* refused = code.empty() ? "bad_code"
+                              : !isLocalAddress(Config::get().apiUrl) || !isLocalAddress(Config::get().socketUrl) ? "not_local"
+                              : !LoadEpoch::matches(argSession) ? "not_in_game"
+                              : connection == 0 || ServerSocket::get().clientId().empty() ? "not_connected"
+                                                                                           : nullptr;
+        std::uint64_t generation = 0;
+        {
+            std::lock_guard lock(webMutex);
+            if (socketCurrentLocked() && !LoadEpoch::matches(webPairing->session)) {
+                endPairingLocked({});
+            }
+            // An attempt still waiting for its proof or answer is never replaced; one whose proof never came is dropped.
+            if (webAttempt && !webAttempt->submitted && Clock::now() > webAttempt->deadline) {
+                webAttempt.reset();
+                ++webGeneration;
+            }
+            if (!refused && webPairing) {
+                refused = "already_paired";
+            } else if (!refused && webAttempt) {
+                refused = "busy";
+            }
+            if (refused) {
+                pairReason = refused;
+                spdlog::info("narration_pair_refused reason={}", refused);
+                return false;
+            }
+            generation = ++webGeneration;
+            webAttempt = PairAttempt{argSession, connection, generation, std::move(code), Clock::now() + PROOF_WAIT};
+            pairReason.clear();
+        }
+        // The proof request is bound to the socket read above; a reconnect drops it unsent.
+        if (!ServerSocket::get().send({{"type", PROOF_REQUEST_TYPE}}, connection, [generation] { return webGeneration.load() == generation; })) {
+            std::lock_guard lock(webMutex);
+            if (webAttempt && webAttempt->generation == generation) {
+                webAttempt.reset();
+                pairReason = "not_connected";
+                ++webGeneration;
+            }
+            return false;
+        }
+        spdlog::info("narration_pair_started");
+        return true;
+    }
+
+    void NarratorWeb::unpair() {
+        // The relay keeps its side until the socket closes or the browser ends; until then this plugin
+        // answers nothing for it.
+        std::lock_guard lock(webMutex);
+        webAttempt.reset();
+        endPairingLocked({});
+        spdlog::info("narration_unpaired");
+    }
+
+    NarratorWeb::PairStatus NarratorWeb::pairStatus(const LoadSession& argSession) {
+        // A pairing of another load is reported as such and never shown as this load's.
+        std::lock_guard lock(webMutex);
+        if (socketCurrentLocked()) {
+            if (webPairing->session != argSession || !LoadEpoch::matches(argSession)) {
+                return {PairState::Unpaired, "session_changed"};
+            }
+            return {PairState::Paired, {}};
+        }
+        if (webAttempt && !webAttempt->submitted && Clock::now() > webAttempt->deadline) {
+            webAttempt.reset();
+            pairReason = "timeout";
+            ++webGeneration;
+        }
+        if (webAttempt) {
+            return {PairState::Pairing, {}};
+        }
+        return {PairState::Unpaired, pairReason};
+    }
+
+    std::optional<NarratorWeb::Pending> NarratorWeb::pending(const LoadSession& argSession) {
+        // Only an unconfirmed edit of this load's current pairing is shown.
+        std::lock_guard lock(webMutex);
+        const auto now = Clock::now();
+        expireLocked(now);
+        if (!socketCurrentLocked() || webPairing->session != argSession || !LoadEpoch::matches(argSession) || !webEdit ||
+            webEdit->state != EditState::AwaitingConsent) {
+            return std::nullopt;
+        }
+        const auto remaining = std::chrono::ceil<std::chrono::seconds>(webEdit->expires - now);
+        return Pending{webEdit->operation, webEdit->currentName, webEdit->settings, remaining};
+    }
+
+    bool NarratorWeb::confirm(const LoadSession& argSession, std::string_view argOperation) {
+        // The player's confirmation alone does not start the edit. Every check is made again here (the same
+        // socket and load, the unexpired edit, its parent token and exact definition), and then the server is
+        // asked, with a fresh proof for this same socket, whether the browser session that staged the edit
+        // still allows it. The checkpoint changes only after that answer is exactly yes.
+        std::uint64_t connection = 0;
+        std::uint64_t generation = 0;
+        const std::string operation(argOperation);
+        {
+            std::lock_guard lock(webMutex);
+            const auto now = Clock::now();
+            expireLocked(now);
+            if (!socketCurrentLocked() || webPairing->session != argSession || !LoadEpoch::matches(argSession) || !webEdit ||
+                webEdit->operation != operation || webEdit->state != EditState::AwaitingConsent) {
+                spdlog::info("narration_edit_confirm_refused");
+                return false;
+            }
+            // Read only: a stale edit fails now instead of asking the server for an approval it cannot use.
+            const auto current = NarratorCheckpoint::view(argSession);
+            const auto entry = current ? current->narrators.find(webEdit->narratorId) : Json::const_iterator();
+            if (!current || current->token != webEdit->parent || entry == current->narrators.end() || !entry->is_object() ||
+                entry->contains("object") || field(*entry, "definition_id") != webEdit->definitionId) {
+                webEdit->state = EditState::Failed;
+                webEdit->expires = now + OUTCOME_LIFETIME;
+                spdlog::info("narration_edit_finished outcome=failed reason=stale");
+                return false;
+            }
+            webEdit->state = EditState::Approving;
+            webEdit->expires = now + APPROVAL_WAIT;
+            webEdit->approvalSent = false;
+            connection = webPairing->connection;
+            generation = webPairing->generation;
+        }
+        // The proof request is bound to the paired socket; a reconnect or unpair drops it unsent.
+        if (!ServerSocket::get().send({{"type", PROOF_REQUEST_TYPE}}, connection, [generation] { return webGeneration.load() == generation; })) {
+            std::lock_guard lock(webMutex);
+            failEditLocked(operation, "not_connected");
+            return false;
+        }
+        spdlog::info("narration_edit_approval_requested");
+        return true;
+    }
+
+    bool NarratorWeb::decline(const LoadSession& argSession, std::string_view argOperation) {
+        // Declining needs only the same load; the outcome stays readable for the browser for a while.
+        std::lock_guard lock(webMutex);
+        if (!webEdit || webEdit->operation != argOperation || webEdit->state != EditState::AwaitingConsent || !webPairing ||
+            webPairing->session != argSession) {
+            return false;
+        }
+        webEdit->state = EditState::Declined;
+        webEdit->expires = Clock::now() + OUTCOME_LIFETIME;
+        spdlog::info("narration_edit_declined");
+        return true;
+    }
+
+    void NarratorWeb::onFrame(const Json& argFrame, std::uint64_t argConnection) {
+        // A request counts only from the paired socket, once per id; its answer goes back to that socket
+        // and is dropped unsent if the pairing ends first. Only the frame kind and a reason are logged.
+        const auto type = field(argFrame, "type");
+        if (type == PROOF_TYPE) {
+            const auto proof = field(argFrame, "proof");
+            if (!receivePairProof(proof, argConnection)) {
+                receiveApprovalProof(proof, argConnection);
+            }
+            return;
+        }
+        if (type != PROBE_TYPE && type != SNAPSHOT_TYPE && type != STAGE_TYPE && type != STATUS_TYPE) {
+            spdlog::info("narration_frame_dropped reason=unknown_type");
+            return;
+        }
+        const auto id = field(argFrame, "id");
+        const auto nonce = field(argFrame, "nonce");
+        if (!isRequestId(id) || !isNonce(nonce)) {
+            spdlog::info("narration_frame_dropped type={} reason=bad_request", type);
+            return;
+        }
+        Json reply;
+        std::uint64_t generation = 0;
+        {
+            std::lock_guard lock(webMutex);
+            if (!socketCurrentLocked() || webPairing->connection != argConnection) {
+                spdlog::info("narration_frame_dropped type={} reason=not_paired", type);
+                return;
+            }
+            if (std::find(seenRequests.begin(), seenRequests.end(), id) != seenRequests.end()) {
+                spdlog::info("narration_frame_dropped type={} reason=duplicate", type);
+                return;
+            }
+            seenRequests.push_back(id);
+            if (seenRequests.size() > MAX_SEEN_REQUESTS) {
+                seenRequests.pop_front();
+            }
+            generation = webPairing->generation;
+            const auto now = Clock::now();
+            expireLocked(now);
+            if (!LoadEpoch::matches(webPairing->session)) {
+                if (type == PROBE_TYPE) {
+                    spdlog::info("narration_frame_dropped type={} reason=session_changed", type);
+                    return;
+                }
+                reply = refusal("session_changed");
+            } else if (type == PROBE_TYPE) {
+                reply = Json::object();
+            } else if (type == SNAPSHOT_TYPE) {
+                reply = snapshotLocked(*webPairing, now);
+            } else if (type == STAGE_TYPE) {
+                reply = stageLocked(*webPairing, argFrame, now);
+            } else {
+                reply = statusLocked(argFrame);
+            }
+        }
+        reply["type"] = type + ".response";
+        reply["id"] = id;
+        reply["nonce"] = nonce;
+        ServerSocket::get().send(std::move(reply), argConnection, [generation] { return webGeneration.load() == generation; });
     }
 }
