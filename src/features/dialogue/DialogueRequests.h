@@ -30,6 +30,10 @@ namespace chim {
         LoadSession session;
         // routing.reason: "crosshair" or "nearest".
         const char* reason = "nearest";
+        // The group joining (isGroupMember) of the pinned listener when it was chosen from a group
+        // conversation; 0 when no group was chosen then. A spoken line is only sent while that joining
+        // still holds, or, with 0, while no group conversation leaves the pinned NPC out.
+        std::uint64_t groupJoined = 0;
     };
 
     struct SpeechLine;
@@ -110,7 +114,8 @@ namespace chim {
         static bool isGroupMember(const std::string& argRid, std::uint64_t argJoined);
 
         // Sends argText (input_mode "voice") to argTarget, chosen earlier by prepareTarget. Returns false,
-        // sending nothing, when another load began or that NPC can no longer listen: the line is never
+        // sending nothing, when another load began, that NPC can no longer listen, it is no longer the group
+        // member of the captured joining, or a group conversation now leaves it out: the line is never
         // given to a different NPC or session.
         static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId);
 

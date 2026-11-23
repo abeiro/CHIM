@@ -24,6 +24,10 @@ While a group is chosen:
 - A typed or push-to-talk line goes to the member under the crosshair, or else the nearest member. An
   NPC outside the group never answers a player line. With no group the usual rule applies (crosshair,
   else the nearest managed NPC). Soulgaze, book summaries and action results keep the usual rule.
+- A push-to-talk line keeps the listener chosen at key press. It is sent only if that NPC is still the
+  member of the same joining when the transcript is ready; removed, dropped, chosen again or a group that
+  ended means nothing is sent and the player is told the NPC can no longer hear them. A line pinned without
+  a group is likewise not sent if a group chosen meanwhile leaves that NPC out. It is never given to another NPC.
 - With Rechat on, follow-ups are taken only by members captured with that line. Members added later
   join from the next line. A member removed in the chat or dropped while a line's follow-ups run is
   out of that line's follow-ups for good, even if chosen again at once: each joining is numbered, and

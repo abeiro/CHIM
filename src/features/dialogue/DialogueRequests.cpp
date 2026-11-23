@@ -281,6 +281,17 @@ namespace chim {
             return conversation->group;
         }
 
+        // The joining of argActor in the group conversation of argSession, or 0 when it is not an eligible
+        // member now (or no group is chosen). Game thread only.
+        std::uint64_t groupJoinOf(RE::Actor* argActor, const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
+            for (const auto& member : currentGroup(argSession, argPlayer)) {
+                if (argActor && member.handle.get().get() == argActor) {
+                    return member.joined;
+                }
+            }
+            return 0;
+        }
+
         // Bytes argJson takes once ApiClient writes it: compact, with invalid UTF-8 replaced.
         std::size_t compactSize(const nlohmann::json& argJson) {
             return argJson.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).size();
@@ -387,6 +398,10 @@ namespace chim {
         }
         target.listenerName = Text::from(listener->GetDisplayFullName());
         target.session = *session;
+        // chooseListener only picks a member while a group is chosen, so its joining is captured here.
+        if (auto* player = RE::PlayerCharacter::GetSingleton(); argGroup && player) {
+            target.groupJoined = groupJoinOf(listener, *session, *player);
+        }
         return target;
     }
 
@@ -405,6 +420,20 @@ namespace chim {
             RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId) != listener.get() || listener->IsDeleted() || listener->IsDisabled() ||
             !canListen(listener.get()) || distanceToPlayer(listener.get()) > MAX_LISTENER_DISTANCE) {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
+            return false;
+        }
+        // A listener chosen from the group must still be the member of that very joining; one chosen without
+        // a group is refused if a group chosen since leaves it out. The line is never given to another NPC.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return false;
+        }
+        const auto rid = ReferenceResolver::toRid(argTarget.listenerId);
+        if (argTarget.groupJoined != 0 ? !isGroupMember(rid, argTarget.groupJoined)
+                                       : !currentGroup(argTarget.session, *player).empty() &&
+                                             groupJoinOf(listener.get(), argTarget.session, *player) == 0) {
+            spdlog::info("dialogue_request_dropped reason=group_member_unavailable listener={:08X} joined={}", argTarget.listenerId,
+                argTarget.groupJoined);
             return false;
         }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
