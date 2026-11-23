@@ -30,6 +30,7 @@ Chat and Utilities shortcuts still open their original windows; no binding is ch
 - The shared look of the CHIM pages and how to make a theme pack: [docs/design/prisma-themes.md](docs/design/prisma-themes.md).
 - Push-to-talk speech input: [docs/design/push-to-talk.md](docs/design/push-to-talk.md).
 - Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
+- The server build and protocol check behind `getChimServerVersion()`: [docs/design/server-version-handshake.md](docs/design/server-version-handshake.md).
 
 Save and load sessions: each load or new game starts a new local load epoch (`core/LoadEpoch`) and,
 once the load is set up, a new random `session_id` (`saves/SaveState`). The chat and NPC registration

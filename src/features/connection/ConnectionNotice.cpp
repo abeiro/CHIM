@@ -3,6 +3,7 @@
 #include "features/connection/ConnectionNotice.h"
 
 #include "core/LoadEpoch.h"
+#include "features/connection/ServerHandshake.h"
 #include "net/ServerSocket.h"
 #include "ui/ChatView.h"
 
@@ -15,16 +16,22 @@ namespace chim {
 
     void ConnectionNotice::onSocketConnected() {
         // An open socket also means the server process is up again, so a stale API failure is
-        // cleared too; the next API request will report again if it still fails.
-        std::lock_guard lock(stateMutex);
-        socketDown = false;
-        socketEverOpen = true;
-        apiDown = false;
-        updateLocked();
+        // cleared too; the next API request will report again if it still fails. The handshake
+        // then asks this connection's server which build it runs, outside stateMutex.
+        {
+            std::lock_guard lock(stateMutex);
+            socketDown = false;
+            socketEverOpen = true;
+            apiDown = false;
+            updateLocked();
+        }
+        ServerHandshake::get().onSocketConnected();
     }
 
     void ConnectionNotice::onSocketDisconnected(bool argWasOpen) {
-        // Repeated failed retries keep the state unchanged, so they show nothing new.
+        // Repeated failed retries keep the state unchanged, so they show nothing new. The handshake
+        // forgets the build of the connection that ended.
+        ServerHandshake::get().onSocketDisconnected();
         std::lock_guard lock(stateMutex);
         socketDown = true;
         socketEverOpen = socketEverOpen || argWasOpen;
@@ -32,7 +39,10 @@ namespace chim {
     }
 
     void ConnectionNotice::onApiResult(bool argReachable) {
-        // Called after every request; only a change of the answer can change what is shown.
+        // Called after every request; only a change of the answer can change what is shown. The
+        // handshake hears every result first, outside stateMutex: a failure forgets the server
+        // version even while the socket stays open, and the next reached request asks again.
+        ServerHandshake::get().onApiResult(argReachable);
         std::lock_guard lock(stateMutex);
         if (apiDown == !argReachable) {
             return;
@@ -90,7 +100,13 @@ namespace chim {
         }
         spdlog::info("server_link_check");
         ServerSocket::get().retryNow();
-        ApiClient::get().get(HEALTH_PATH, [this](const ApiResponse&) { onHealthChecked(); });
+        // The same answer refreshes the handshake, but only if no connect, disconnect or API failure
+        // came between this request and its answer.
+        const auto generation = ServerHandshake::get().connectionGeneration();
+        ApiClient::get().get(HEALTH_PATH, [this, generation](const ApiResponse& argResponse) {
+            ServerHandshake::get().onHealthAnswer(generation, argResponse);
+            onHealthChecked();
+        });
     }
 
     void ConnectionNotice::onHealthChecked() {
