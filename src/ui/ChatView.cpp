@@ -792,6 +792,7 @@ namespace chim {
         }
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         publishGroup(currentEpoch);
+        publishNarratorWeb(currentEpoch);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         openingObject.reset();
         openingObjectReason.clear();
@@ -823,6 +824,7 @@ namespace chim {
         openingObjectReason.clear();
         soulgazeListener.reset();
         soulgazeProblem.clear();
+        shownWebOperation.clear();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
         if (prisma && view) {
@@ -883,6 +885,9 @@ namespace chim {
                 }
                 onCancel();
             }
+        } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
+                   action == "narratorWebDecline") {
+            onNarratorWeb(action, command, token, argOriginEpoch);
         } else if (action == "narratorTarget" || action == "narratorSelect" || action == "narratorEdit" || action == "narratorCommentary") {
             if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
                 return;
@@ -1146,6 +1151,102 @@ namespace chim {
         data["token"] = std::to_string(argEpoch);
         data["target"] = describeTarget ? describeTarget() : std::string();
         callPage(SET_GROUP_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
+    void ChatView::publishNarratorWeb(std::uint64_t argEpoch, std::string_view argRefused) {
+        // Only plain pairing state and the staged values go to the page. A pairing or edit of another load
+        // is reported by NarratorWeb as unpaired or absent, so this opening never sees one.
+        shownWebOperation.clear();
+        const auto session = LoadEpoch::sessionOf(argEpoch);
+        if (!session) {
+            return;
+        }
+        const auto pairing = NarratorWeb::pairStatus(*session);
+        const char* state = pairing.state == NarratorWeb::PairState::Paired ? "paired"
+                            : pairing.state == NarratorWeb::PairState::Pairing ? "pairing"
+                                                                               : "unpaired";
+        nlohmann::json data{{"page", domPageId}, {"opening", std::to_string(openingSequence)}, {"token", std::to_string(argEpoch)},
+            {"state", state}, {"reason", Text::limit(pairing.reason, 64)}, {"refused", std::string(argRefused)}, {"pending", nullptr}};
+        if (const auto staged = NarratorWeb::pending(*session); staged && pairing.state == NarratorWeb::PairState::Paired) {
+            // Only the known editable fields are copied; anything else the settings may hold stays native.
+            nlohmann::json settings = nlohmann::json::object();
+            for (const auto* key : {"name", "personality", "background", "style", "voice"}) {
+                const auto value = staged->settings.find(key);
+                settings[key] = value != staged->settings.end() && value->is_string() ? value->get<std::string>() : std::string();
+            }
+            const auto profile = staged->settings.find("profile_id");
+            settings["profile_id"] = profile != staged->settings.end() && profile->is_number_integer() ? *profile : nlohmann::json(nullptr);
+            data["pending"] = {{"operation", staged->operation}, {"current", Text::limit(staged->currentName, MAX_LABEL_LENGTH)},
+                {"settings", std::move(settings)}, {"remaining", (std::max)(staged->remaining.count(), static_cast<std::chrono::seconds::rep>(0))}};
+            shownWebOperation = staged->operation;
+            shownWebOpening = openingSequence;
+        }
+        callPage(SET_NARRATOR_WEB_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
+    void ChatView::onNarratorWeb(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+        // Every web action is the player's own press in this focused opening of the game being played. The
+        // pairing code is passed on once and never logged; only the action and a short outcome are.
+        const auto readText = [&argCommand](const char* argKey) {
+            const auto found = argCommand.find(argKey);
+            return found != argCommand.end() && found->is_string() ? found->get<std::string>() : std::string();
+        };
+        const auto session = ActorCondition::onMainThread() && LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch
+                                 ? LoadEpoch::sessionOf(argOriginEpoch)
+                                 : std::nullopt;
+        if (!session) {
+            spdlog::info("chat_command_refused action={} reason=other_game", argAction);
+            setStatus("The game changed since the chat opened. Reopen the chat to use the web editor.");
+            // The page is told only that its press was refused, so it stops showing the action as under way.
+            if (ActorCondition::onMainThread()) {
+                callPage(SET_NARRATOR_WEB_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                    {"token", std::to_string(argToken)}, {"refused", "other_game"}}.dump());
+            }
+            return;
+        }
+        if (argAction == "narratorWebRefresh") {
+            publishNarratorWeb(argOriginEpoch);
+            return;
+        }
+        if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
+            spdlog::info("chat_command_refused action={} reason=not_focused", argAction);
+            setStatus("The web editor needs the chat in front with no other menu open.");
+            // The current state, with the shown edit still answerable, replaces the page's pressed state.
+            publishNarratorWeb(argOriginEpoch, "not_focused");
+            return;
+        }
+        if (argAction == "narratorPair") {
+            // NarratorWeb refuses a malformed code with the reason the page shows; an oversized one is not passed on.
+            auto code = readText("code");
+            code.resize((std::min)(code.size(), MAX_PAIR_CODE_LENGTH + 1));
+            const bool started = NarratorWeb::pair(*session, code);
+            code.assign(code.size(), '\0');
+            spdlog::info("chat_narrator_web action=pair outcome={}", started ? "started" : "refused");
+        } else if (argAction == "narratorUnpair") {
+            NarratorWeb::unpair();
+        } else {
+            // Only the edit this opening was shown can be answered, once; the backend checks expiry and staleness again.
+            const auto operation = readText("operation");
+            const bool shown = !operation.empty() && operation.size() <= MAX_OPERATION_LENGTH && shownWebOpening == openingSequence &&
+                               operation == shownWebOperation;
+            shownWebOperation.clear();
+            if (!shown) {
+                spdlog::info("chat_command_refused action={} reason=not_shown", argAction);
+                setStatus("That web edit is no longer the one shown. Review it again before answering.");
+            } else if (argAction == "narratorWebConfirm") {
+                if (NarratorWeb::confirm(*session, operation)) {
+                    // As with a saved definition, the chat closes so the next opening shows the new narrator.
+                    // Queued is not applied: the backend still checks the edit is current before it applies it.
+                    setStatus("Approval sent. CHIM applies the web edit only if it is still current.");
+                    close();
+                    return;
+                }
+                setStatus("The web edit was not applied: it expired, changed or was already answered.");
+            } else {
+                setStatus(NarratorWeb::decline(*session, operation) ? "The web edit was declined." : "The web edit had already expired or been answered.");
+            }
+        }
+        publishNarratorWeb(argOriginEpoch);
     }
 
     void ChatView::callPage(const char* argFunction, const std::string& argJson) {

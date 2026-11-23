@@ -54,6 +54,17 @@
  * presses; with no list after a few seconds the roster takes presses again. A refusal the plugin shows on
  * the status line during the wait is cleared by a later choice that succeeds, if still shown. Only members answer and follow up; the plugin ends the
  * group when the player changes cell, the game is loaded or the server connection is replaced.
+ * Local web editor (page version 16): window.chim4ChatSetNarratorWeb(json) {"page", "opening", "token", "state":
+ * "unpaired" | "pairing" | "paired", "reason", "refused", "pending"} shows this game's pairing with the web editor on
+ * this computer. The plugin sends it when the window opens, when the narrator popover opens and after each web action,
+ * a refused one included; refused names why the last press was refused ("not_focused") or is empty. A press refused
+ * because the game changed gets only {"page", "opening", "token", "refused": "other_game"}, with no state.
+ * pending is null or {"operation", "current", "settings": {"name", "personality", "background", "style", "voice",
+ * "profile_id"}, "remaining"} (seconds left to answer). Web -> native: {"action": "narratorPair", "code", "token",
+ * "opening"}, {"action": "narratorUnpair" | "narratorWebRefresh", "token", "opening"} and {"action":
+ * "narratorWebConfirm" | "narratorWebDecline", "operation", "token", "opening"}. The code is sent once, never logged
+ * and cleared from the page. A staged edit changes nothing until the player presses Approve, and each shown edit is
+ * answered at most once. Nothing is polled in the background: the player presses Refresh to check again.
  */
 (function () {
     'use strict';
@@ -66,7 +77,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 15;
+    window.chim4ChatVersion = 16;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -130,6 +141,57 @@
     var narratorTalkObject = document.getElementById('narrator-talk-object');
     var narratorFields = ['name', 'personality', 'background', 'style', 'voice'];
     var narratorState = null;
+
+    var narratorToggleWeb = document.getElementById('narrator-toggle-web');
+    var webSection = document.getElementById('narrator-web');
+    var webStatus = document.getElementById('narrator-web-status');
+    var webPairForm = document.getElementById('narrator-web-pair');
+    var webCode = document.getElementById('narrator-web-code');
+    var webPaired = document.getElementById('narrator-web-paired');
+    var webReview = document.getElementById('narrator-web-review');
+    var webReviewCurrent = document.getElementById('narrator-web-review-current');
+    var webReviewExpiry = document.getElementById('narrator-web-review-expiry');
+    var webReviewValues = document.getElementById('narrator-web-review-values');
+    var webApprove = document.getElementById('narrator-web-approve');
+    var webDecline = document.getElementById('narrator-web-decline');
+    var WEB_STATES = ['unpaired', 'pairing', 'paired'];
+    // The 32-character code the web editor shows, once dashes and spaces between its groups are removed.
+    var WEB_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{32}$/;
+    var WEB_OPERATION_PATTERN = /^[0-9A-Za-z-]{1,64}$/;
+    var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
+        ['voice', 'Voice'], ['profile_id', 'Profile ID']];
+    var WEB_NO_GAME = 'Load a game to pair the web editor.';
+    var WEB_REASONS = {
+        bad_code: 'That is not a pairing code. Check it and try again.',
+        unknown_code: 'The web editor did not recognise that code. Check it or get a new one.',
+        not_local: 'Web pairing works only while the CHIM server addresses are on this computer.',
+        loopback_only: 'Web pairing works only from this computer.',
+        not_in_game: 'Load a game before pairing.',
+        not_connected: 'CHIM is not connected to its server.',
+        server_unavailable: 'The CHIM server did not answer. Try again.',
+        already_paired: 'A web editor is already paired. Unpair it first.',
+        connection_taken: 'Another game connection is already paired with that web editor.',
+        timeout: 'The server did not answer in time. Try again.',
+        bad_proof: 'The server pairing answer was not accepted. Try again.',
+        expired_proof: 'The pairing took too long. Try again.',
+        closed_socket: 'The server connection closed while pairing. Try again.',
+        session_changed: 'The pairing belonged to another game load. Pair again.',
+        connection_changed: 'The server connection changed, so the pairing ended. Pair again.',
+        unknown_session: 'The web editor session ended. Get a new code and pair again.',
+        not_paired: 'The web editor is no longer paired. Pair again.',
+        busy: 'The server is busy. Try again in a moment.'
+    };
+    // Why the plugin refused the last web press; nothing was sent to the web editor or the server.
+    var WEB_REFUSALS = {
+        not_focused: 'That press was not used: the chat must be in front with no other menu open. Try again.',
+        other_game: 'That press was not used: the game changed since the chat opened. Reopen the chat.'
+    };
+    // A staged value longer than this, or with this many lines, is taken to scroll until it can be measured.
+    var WEB_VALUE_SCROLL_LENGTH = 200;
+    var WEB_VALUE_SCROLL_LINES = 5;
+    // The staged edit this opening shows, or null; answered turns true at the first Approve or Decline.
+    var webPending = null;
+    var webExpiryTimer = 0;
 
     var soulgazeButton = document.getElementById('chat-soulgaze');
     var soulgazeNote = document.getElementById('chat-soulgaze-note');
@@ -404,11 +466,228 @@
         populateNarratorDefinition();
     }
 
+    // Marks the web editor as waiting for the plugin. The controls that wait are aria-busy; the status line
+    // is not, so what it says while waiting is still announced.
+    function setWebBusy(busy) {
+        var value = busy ? 'true' : 'false';
+        webSection.setAttribute('data-busy', value);
+        webPairForm.setAttribute('aria-busy', value);
+        webPaired.setAttribute('aria-busy', value);
+        webReview.setAttribute('aria-busy', value);
+    }
+
+    // Sends one local web editor command of this opening and game. Returns false, with the reason shown in the
+    // web editor section, when there is no game or the command did not reach CHIM.
+    function webCommand(action, data) {
+        if (draftToken === '') {
+            webStatus.textContent = WEB_NO_GAME;
+            return false;
+        }
+        var result = sendCommand(Object.assign({action: action, token: draftToken, opening: opening}, data));
+        if (result !== 'sent') {
+            webStatus.textContent = result === 'missing' ? 'The chat is not connected to the game.' : 'The web editor action did not reach CHIM. Try again.';
+            setWebBusy(false);
+            return false;
+        }
+        setWebBusy(true);
+        return true;
+    }
+
+    // Empties the pairing code field, so a code never stays in the page.
+    function clearWebCode() {
+        webCode.value = '';
+    }
+
+    // Shows one staged value. An empty one is marked as such, since the edit replaces every field.
+    function addWebValue(label, value) {
+        var term = document.createElement('dt');
+        var detail = document.createElement('dd');
+        term.textContent = label;
+        detail.textContent = value === '' ? '(empty)' : value;
+        detail.classList.toggle('empty', value === '');
+        // Until it can be measured, a long or many-line value is taken to scroll.
+        detail.setAttribute('data-likely-scrolls', value.length > WEB_VALUE_SCROLL_LENGTH ||
+            value.split('\n').length >= WEB_VALUE_SCROLL_LINES ? 'true' : 'false');
+        webReviewValues.appendChild(term);
+        webReviewValues.appendChild(detail);
+    }
+
+    // Lets every staged value that scrolls inside its box take keyboard focus, so a keyboard or controller
+    // player can read all of it before approving. A shown value is measured; a hidden one keeps its estimate.
+    function markScrollingWebValues() {
+        Array.prototype.forEach.call(webReviewValues.querySelectorAll('dd'), function (detail) {
+            var measured = detail.clientHeight > 0;
+            var scrolls = measured ? detail.scrollHeight > detail.clientHeight + 1 : detail.getAttribute('data-likely-scrolls') === 'true';
+            if (scrolls) {
+                detail.tabIndex = 0;
+                detail.setAttribute('aria-label', detail.previousElementSibling.textContent + ', scrolls: ' + detail.textContent);
+            } else if (detail !== document.activeElement) {
+                detail.removeAttribute('tabindex');
+                detail.removeAttribute('aria-label');
+            }
+        });
+    }
+
+    // Ends the shown edit's buttons here: it expired, or it was answered once already. The text also goes to
+    // the status line, a live region, so a screen reader announces it.
+    function closeWebReview(text) {
+        clearTimeout(webExpiryTimer);
+        webExpiryTimer = 0;
+        webApprove.disabled = true;
+        webDecline.disabled = true;
+        webReviewExpiry.textContent = text;
+        webStatus.textContent = text;
+    }
+
+    // The selected narrator's name as the popover knows it, or '' when none is selected.
+    function selectedNarratorName() {
+        var entry = narratorState && typeof narratorState.selected === 'string' ? narratorState.definitions[narratorState.selected] : null;
+        return entry && entry.settings && typeof entry.settings.name === 'string' ? entry.settings.name : '';
+    }
+
+    // Draws the pairing state and the staged edit; null shows the state before the plugin answered. Focus
+    // left on a control now hidden or disabled goes to the status line, never back to the page.
+    function showWeb(data) {
+        var active = document.activeElement;
+        var hadFocus = webSection.contains(active);
+        clearTimeout(webExpiryTimer);
+        webExpiryTimer = 0;
+        setWebBusy(false);
+        webPending = null;
+        webReviewValues.textContent = '';
+        var state = data ? data.state : '';
+        if (!data) {
+            webStatus.textContent = draftToken === '' ? WEB_NO_GAME : 'Open this popover or press Refresh to check the web editor.';
+        } else if (state === 'paired') {
+            webStatus.textContent = 'Paired with the web editor for this game. Edits it stages wait here for your approval.';
+        } else if (state === 'pairing') {
+            webStatus.textContent = 'Pairing with the web editor... Press Refresh to check.';
+        } else if (data.reason !== '') {
+            webStatus.textContent = WEB_REASONS[data.reason] || 'Pairing did not succeed. Try again.';
+        } else {
+            webStatus.textContent = 'Not paired. Open the CHIM web editor on this computer and enter the code it shows.';
+        }
+        webPairForm.hidden = state !== 'unpaired';
+        webPaired.hidden = state !== 'paired' && state !== 'pairing';
+        if (webPairForm.hidden) {
+            clearWebCode();
+        }
+        var edit = state === 'paired' ? data.pending : null;
+        if (edit) {
+            webPending = {operation: edit.operation, answered: false};
+            // The edit may be of any narrator entry, so the one it changes is named apart from the selected one.
+            var selectedName = selectedNarratorName();
+            webReviewCurrent.textContent = 'Edits narrator: ' + (edit.current || 'Unnamed') + '. ' +
+                (selectedName === '' ? 'No narrator is selected. ' : 'Your selected narrator: ' + selectedName +
+                    (selectedName === edit.current ? '. ' : ' (a different narrator). ')) +
+                'The web editor proposes the values below. Nothing changes unless you approve.';
+            WEB_FIELDS.forEach(function (field) {
+                var value = edit.settings[field[0]];
+                addWebValue(field[1], field[0] === 'profile_id' ? (value === null ? 'Default' : String(value)) : value);
+            });
+            webApprove.disabled = false;
+            webDecline.disabled = false;
+            var deadline = new Date(Date.now() + edit.remaining * 1000);
+            webReviewExpiry.textContent = 'Approve or decline by ' + deadline.toLocaleTimeString('en-US', {hour12: false}) +
+                '. After that the edit expires.';
+            // One local timer for this edit, so an expired edit cannot be pressed; the plugin refuses it too.
+            webExpiryTimer = setTimeout(function () {
+                closeWebReview('This edit expired. Press Refresh to check for a new one.');
+            }, edit.remaining * 1000);
+        }
+        webReview.hidden = !webPending;
+        markScrollingWebValues();
+        narratorToggleWeb.hidden = !webPending;
+        narratorToggleWeb.textContent = webPending ? 'Web edit waiting' : '';
+        if (hadFocus && (active.disabled || !active.isConnected || active.closest('[hidden]'))) {
+            webStatus.focus();
+        }
+        // A refused press is written last, so it is what the status line announces.
+        if (data && data.refused !== '') {
+            webStatus.textContent = WEB_REFUSALS[data.refused] || 'That press was not used. Try again.';
+        }
+    }
+
+    // A press refused before CHIM could check the game: the page stops waiting and keeps what it shows. An
+    // answered edit stays closed; reopening the chat shows it again.
+    function showWebRefusal(reason) {
+        setWebBusy(false);
+        if (webPending && webPending.answered) {
+            closeWebReview('Your answer was not used. Reopen the chat to review the edit again.');
+        }
+        webStatus.textContent = WEB_REFUSALS[reason] || 'That press was not used. Try again.';
+    }
+
+    // The plugin's web editor state when it is well formed and meant for this page, opening and game; else null.
+    function readWeb(data) {
+        if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken) {
+            return null;
+        }
+        var refused = data.refused === undefined ? '' : data.refused;
+        if (typeof refused !== 'string' || refused.length > 64) {
+            return null;
+        }
+        if (data.state === undefined && refused !== '') {
+            return {refusalOnly: true, refused: refused};
+        }
+        if (WEB_STATES.indexOf(data.state) < 0 || typeof data.reason !== 'string' || data.reason.length > 64) {
+            return null;
+        }
+        data.refused = refused;
+        var edit = data.pending;
+        if (edit === null) {
+            return data;
+        }
+        var valid = !!edit && typeof edit === 'object' && typeof edit.operation === 'string' && WEB_OPERATION_PATTERN.test(edit.operation) &&
+            typeof edit.current === 'string' && !!edit.settings && typeof edit.settings === 'object' &&
+            Number.isSafeInteger(edit.remaining) && edit.remaining >= 0 && edit.remaining <= 3600 &&
+            (edit.settings.profile_id === null || Number.isSafeInteger(edit.settings.profile_id)) &&
+            WEB_FIELDS.every(function (field) { return field[0] === 'profile_id' || typeof edit.settings[field[0]] === 'string'; });
+        return valid ? data : null;
+    }
+
+    // Sends the typed or pasted code once, after a local format check, and clears it from the field. A code
+    // that fails the check stays only so the player can correct it.
+    function pairWeb() {
+        var code = webCode.value.replace(/[-\s]+/g, '').toUpperCase();
+        if (!WEB_CODE_PATTERN.test(code)) {
+            webStatus.textContent = WEB_REASONS.bad_code;
+            webCode.focus();
+            return;
+        }
+        clearWebCode();
+        if (webCommand('narratorPair', {code: code})) {
+            webStatus.textContent = 'Pairing with the web editor...';
+        }
+        code = '';
+    }
+
+    // Answers the shown staged edit once. The plugin checks again that it is this opening's edit, unexpired and
+    // still matching the narrator; a second press of either button is ignored here.
+    function answerWeb(approve) {
+        if (!webPending || webPending.answered || webApprove.disabled) {
+            return;
+        }
+        webPending.answered = true;
+        // Focus moves first, so the status text written next is announced. Sent is not applied: CHIM checks
+        // that the edit is still current before it applies it.
+        webStatus.focus();
+        closeWebReview(approve ? 'Approval sent for this edit only. CHIM applies it only if it is still current.' :
+            'Decline sent for this edit.');
+        if (!webCommand(approve ? 'narratorWebConfirm' : 'narratorWebDecline', {operation: webPending.operation})) {
+            closeWebReview('Your answer did not reach CHIM. Press Refresh to review the edit again.');
+        }
+    }
+
     // Opens or closes the CHIM 4 private narrator popover. Closing by keyboard or its close button gives
     // focus back to the Current Target sub-button; an outside click leaves focus where the player clicked.
     function setNarratorPanelOpen(open, returnFocus) {
         narratorPanel.hidden = !open;
         narratorToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        // A pairing code typed but not sent does not outlive the popover.
+        if (!open) {
+            clearWebCode();
+        }
         if (!open && returnFocus) {
             narratorToggle.focus();
         }
@@ -492,6 +771,8 @@
         chat.hidden = true;
         setContextPlacement(false);
         showNarrator(null);
+        clearWebCode();
+        showWeb(null);
         acknowledgeCueOffer();
     };
 
@@ -802,6 +1083,9 @@
         }
         opening = data.opening;
         showNarrator(data.narrator);
+        // The web editor state of an earlier opening is never shown or answered; the plugin sends this one's next.
+        clearWebCode();
+        showWeb(null);
         showSoulgaze(data.soulgaze);
         if (data.narratorStatus) {
             showStatus(data.narratorStatus, true);
@@ -862,6 +1146,16 @@
         groupCell = data.cell;
         settleGroupStatus();
         showGroup(data.choices, data.limit);
+    };
+
+    // Shows the local web editor's pairing and any staged edit of this opening and game.
+    window.chim4ChatSetNarratorWeb = function (json) {
+        var data = readWeb(parse(json));
+        if (data && data.refusalOnly) {
+            showWebRefusal(data.refused);
+        } else if (data) {
+            showWeb(data);
+        }
     };
 
     // Shows or hides the status line under the conversation.
@@ -958,9 +1252,40 @@
         }
     });
 
-    // The Current Target sub-button opens the private narrator popover, or closes it when open.
+    // The Current Target sub-button opens the private narrator popover, or closes it when open. Opening it
+    // checks the web editor once; focus stays on the sub-button as before.
     narratorToggle.addEventListener('click', function () {
-        setNarratorPanelOpen(narratorPanel.hidden, false);
+        var opened = narratorPanel.hidden;
+        setNarratorPanelOpen(opened, false);
+        if (opened) {
+            // Values drawn while the popover was closed can be measured only now that it shows.
+            markScrollingWebValues();
+        }
+        if (opened && draftToken !== '') {
+            webCommand('narratorWebRefresh', {});
+        }
+    });
+    // The web editor's own controls. Pair sends the code once, Clear code empties it, and Approve or Decline
+    // answers only the staged edit shown; none of them is the narrator form's Save or Select.
+    webPairForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        pairWeb();
+    });
+    document.getElementById('narrator-web-clear').addEventListener('click', function () {
+        clearWebCode();
+        webCode.focus();
+    });
+    document.getElementById('narrator-web-refresh').addEventListener('click', function () {
+        webCommand('narratorWebRefresh', {});
+    });
+    document.getElementById('narrator-web-unpair').addEventListener('click', function () {
+        webCommand('narratorUnpair', {});
+    });
+    webApprove.addEventListener('click', function () {
+        answerWeb(true);
+    });
+    webDecline.addEventListener('click', function () {
+        answerWeb(false);
     });
     // The popover's close button closes it and returns focus to the sub-button that opened it.
     document.getElementById('narrator-close').addEventListener('click', function () {
