@@ -15,6 +15,7 @@
 #include "features/trading/ConfirmedTrading.h"
 #include "features/vision/Soulgaze.h"
 #include "net/ApiClient.h"
+#include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
 #include "ui/ConfirmationView.h"
@@ -181,7 +182,10 @@ namespace chim {
             }
             takeId = ++currentTake;
             heldTake = takeId;
-            pending = Take{takeId, *target, std::nullopt, maxLength};
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto* cell = player ? player->GetParentCell() : nullptr;
+            pending = Take{takeId, *target, std::nullopt, maxLength,
+                ServerSocket::get().connectionEpoch(), cell ? cell->GetFormID() : 0};
             transcript.reset();
             notice.clear();
         }
@@ -232,6 +236,7 @@ namespace chim {
         std::uint64_t    cancelledTake = 0;
         bool             active = false;
         std::stop_source upload{std::nostopstate};
+        std::stop_source decision{std::nostopstate};
         {
             std::lock_guard lock(mutex);
             // A new first press can recover when focus loss swallowed the cancelled take's key-up.
@@ -245,7 +250,7 @@ namespace chim {
             if (argReserveNarrator) {
                 narratorPress = cancelledTake + 1;
             }
-            active = pending.has_value() || transcript.has_value() || (activeTake != 0 && activeTake == cancelledTake);
+            active = pending.has_value() || transcript.has_value() || targeting.has_value() || (activeTake != 0 && activeTake == cancelledTake);
             heldTake = 0;
             if (narratorTakeAdmission != 0) {
                 NarratorDialogue::retireVoiceStatus(cancelledTake);
@@ -255,9 +260,14 @@ namespace chim {
             transcript.reset();
             notice.clear();
             upload = uploadStop;
+            if (targeting) {
+                decision = targeting->stop;
+                targeting.reset();
+            }
         }
         wakeUp.notify_all();
         upload.request_stop();
+        decision.request_stop();
         if (active) {
             spdlog::info("push_to_talk_cancelled take={} reason={}", cancelledTake, argReason);
         }
@@ -271,13 +281,28 @@ namespace chim {
         Microphone::logCaptureDevices(Config::get().voice.microphoneDeviceId);
         while (true) {
             Take take;
+            std::string decisionBody;
+            std::stop_token decisionStop;
+            std::uint64_t decisionTake = 0;
+            std::chrono::steady_clock::time_point decisionDeadline;
             {
                 std::unique_lock lock(mutex);
                 activeTake = 0;
-                wakeUp.wait(lock, [this]() { return pending.has_value(); });
-                take = std::move(*pending);
-                pending.reset();
-                activeTake = take.id;
+                wakeUp.wait(lock, [this]() { return pending || (targeting && !targeting->request.empty()); });
+                if (pending) {
+                    take = std::move(*pending);
+                    pending.reset();
+                    activeTake = take.id;
+                } else {
+                    decisionBody.swap(targeting->request);
+                    decisionStop = targeting->stop.get_token();
+                    decisionTake = targeting->line.take.id;
+                    decisionDeadline = targeting->deadline;
+                }
+            }
+            if (decisionTake != 0) {
+                askForTarget(decisionTake, decisionBody, decisionStop, decisionDeadline);
+                continue;
             }
             try {
                 process(take);
@@ -501,7 +526,7 @@ namespace chim {
                 return;
             }
             takeId = currentTake.load();
-            active = pending.has_value() || (activeTake != 0 && activeTake == takeId);
+            active = pending.has_value() || targeting.has_value() || (activeTake != 0 && activeTake == takeId);
             completed.swap(transcript);
             message.swap(notice);
         }
@@ -523,12 +548,108 @@ namespace chim {
             cancel(focusLost ? "focus_lost" : "menu");
             return;
         }
+        finishTargeting();
         if (!completed || !isCurrent(completed->take.id) || std::chrono::steady_clock::now() >= completed->expires) {
+            return;
+        }
+        if (startTargeting(*completed)) {
             return;
         }
         const auto& take = completed->take;
         if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id)) {
             RE::DebugNotification(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
+        }
+    }
+
+    // Check the take's exact origin on the game thread before querying or using a result.
+    bool PushToTalk::targetContextCurrent(const Take& argTake) const {
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* cell = player ? player->GetParentCell() : nullptr;
+        return isCurrent(argTake.id) && LoadEpoch::matches(argTake.target.session) &&
+            ServerSocket::get().connectionEpoch() == argTake.connection && cell && cell->GetFormID() == argTake.cell;
+    }
+
+    // Direct targets use the existing path. An ambiguous take transfers ownership to one query.
+    bool PushToTalk::startTargeting(Transcript& argLine) {
+        if (std::string_view(argLine.take.target.reason) != "nearest" || !targetContextCurrent(argLine.take)) {
+            return false;
+        }
+        auto candidates = DialogueRequests::speechCandidates(argLine.take.target);
+        if (candidates.size() < 2 || argLine.text.size() > 600) {
+            return false;
+        }
+
+        auto offered = nlohmann::json::array();
+        for (const auto& candidate : candidates) {
+            offered.push_back({{"id", ReferenceResolver::toRid(candidate.formId)}, {"name", candidate.name}, {"distance", candidate.distance}});
+        }
+        const auto& session = argLine.take.target.session;
+        const nlohmann::json request = {{"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
+            {"text", argLine.text}, {"candidates", std::move(offered)}};
+        auto body = request.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        if (body.size() > 4096) {
+            return false;
+        }
+
+        {
+            std::lock_guard lock(mutex);
+            if (!isCurrent(argLine.take.id)) {
+                return true;
+            }
+            targeting.emplace(Targeting{std::move(argLine), std::move(candidates), std::move(body),
+                std::chrono::steady_clock::now() + std::chrono::seconds(2), std::stop_source{}, false, {}});
+        }
+        wakeUp.notify_all();
+        return true;
+    }
+
+    // The worker publishes at most one answer for a still-current take and never resolves actors.
+    void PushToTalk::askForTarget(std::uint64_t argId, const std::string& argBody, std::stop_token argStop,
+        std::chrono::steady_clock::time_point argDeadline) {
+        std::string selected;
+        try {
+            if (!argStop.stop_requested() && isCurrent(argId) && std::chrono::steady_clock::now() < argDeadline) {
+                const auto response = ApiClient::get().postSpeechTarget(argBody, argStop);
+                if (response.status == 200 && response.body.is_object() && response.body.size() == 2 &&
+                    response.body.contains("type") && response.body["type"] == "speech.target" &&
+                    response.body.contains("id") && response.body["id"].is_string()) {
+                    selected = response.body["id"].get<std::string>();
+                }
+            }
+        } catch (const std::exception&) {
+            // A failed decision falls back locally. Provider responses are never logged.
+        }
+        std::lock_guard lock(mutex);
+        if (targeting && targeting->line.take.id == argId && isCurrent(argId)) {
+            if (std::chrono::steady_clock::now() < targeting->deadline) {
+                targeting->selected = std::move(selected);
+            }
+            targeting->finished = true;
+        }
+    }
+
+    // Consume the result once on the game thread, even when the network worker answers late.
+    void PushToTalk::finishTargeting() {
+        std::optional<Targeting> completed;
+        {
+            std::lock_guard lock(mutex);
+            if (!targeting) {
+                return;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (!targeting->finished && now < targeting->deadline) {
+                return;
+            }
+            completed.swap(targeting);
+        }
+        completed->stop.request_stop();
+        const auto& take = completed->line.take;
+        if (!targetContextCurrent(take) || std::chrono::steady_clock::now() >= completed->deadline + DELIVERY_TIMEOUT) {
+            return;
+        }
+        const auto target = DialogueRequests::resolveSpeechTarget(take.target, completed->candidates, completed->selected);
+        if (!target || !DialogueRequests::sendPlayerLine(completed->line.text, *target, take.id)) {
+            RE::DebugNotification("CHIM: Nobody is close enough to hear you.", nullptr, false);
         }
     }
 

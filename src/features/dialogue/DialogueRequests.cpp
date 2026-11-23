@@ -442,6 +442,114 @@ namespace chim {
         return true;
     }
 
+    std::vector<DialogueRequests::SpeechCandidate> DialogueRequests::speechCandidates(const DialogueTarget& argOrigin) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !LoadEpoch::matches(argOrigin.session) || std::string_view(argOrigin.reason) != "nearest") {
+            return {};
+        }
+        const auto& group = currentGroup(argOrigin.session, *player);
+        if ((argOrigin.groupJoined != 0) != !group.empty() ||
+            (argOrigin.groupJoined != 0 && !isGroupMember(ReferenceResolver::toRid(argOrigin.listenerId), argOrigin.groupJoined))) {
+            return {};
+        }
+
+        constexpr std::size_t MAX_CANDIDATES = 8;
+        std::vector<SpeechCandidate> candidates;
+        const auto add = [&](RE::Actor* argActor, std::uint64_t argJoined) {
+            if (!canListen(argActor) || argActor->IsDeleted() || argActor->IsDisabled()) {
+                return;
+            }
+            const auto distance = distanceToPlayer(argActor);
+            if (!(distance <= MAX_LISTENER_DISTANCE)) {
+                return;
+            }
+            const auto id = argActor->GetFormID();
+            if (RE::TESForm::LookupByID<RE::Actor>(id) != argActor ||
+                std::ranges::any_of(candidates, [id](const SpeechCandidate& argCandidate) { return argCandidate.formId == id; })) {
+                return;
+            }
+            RE::ActorHandle handle(argActor);
+            const auto readiness = NpcRegistration::readiness(argActor);
+            if (handle && readiness.ready && LoadEpoch::matches(readiness.session)) {
+                candidates.push_back({id, handle, argJoined, readiness.requestId, readiness.characterId,
+                    Text::limit(Text::from(argActor->GetDisplayFullName()), 96), distance});
+            }
+        };
+        if (!group.empty()) {
+            // The group roster has at most MAX_GROUP_MEMBERS, below the pilot cap.
+            for (const auto& member : group) {
+                add(member.handle.get().get(), member.joined);
+            }
+        } else if (auto* processes = RE::ProcessLists::GetSingleton()) {
+            for (const auto& handle : processes->highActorHandles) {
+                add(handle.get().get(), 0);
+                if (candidates.size() > MAX_CANDIDATES) {
+                    return {};
+                }
+            }
+        }
+        return candidates;
+    }
+
+    std::optional<DialogueTarget> DialogueRequests::resolveSpeechTarget(const DialogueTarget& argOrigin,
+        const std::vector<SpeechCandidate>& argCandidates, const std::string& argSelected) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !LoadEpoch::matches(argOrigin.session)) {
+            return std::nullopt;
+        }
+        const auto& group = currentGroup(argOrigin.session, *player);
+        if (argOrigin.groupJoined == 0 && !group.empty()) {
+            return std::nullopt;
+        }
+
+        std::optional<DialogueTarget> nearest;
+        auto nearestDistance = MAX_LISTENER_DISTANCE;
+        for (const auto& candidate : argCandidates) {
+            const auto actor = candidate.handle.get();
+            if (!actor || actor->GetFormID() != candidate.formId ||
+                RE::TESForm::LookupByID<RE::Actor>(candidate.formId) != actor.get() ||
+                !canListen(actor.get()) || actor->IsDeleted() || actor->IsDisabled()) {
+                continue;
+            }
+            const auto distance = distanceToPlayer(actor.get());
+            if (!(distance <= MAX_LISTENER_DISTANCE) ||
+                (candidate.joined != 0 && groupJoinOf(actor.get(), argOrigin.session, *player) != candidate.joined)) {
+                continue;
+            }
+            auto target = argOrigin;
+            target.listenerId = candidate.formId;
+            target.listenerHandle = candidate.handle;
+            target.listenerName = candidate.name;
+            target.groupJoined = candidate.joined;
+            const auto readiness = NpcRegistration::readiness(actor.get());
+            if (!readiness.ready || !LoadEpoch::matches(readiness.session) ||
+                readiness.requestId != candidate.registration || readiness.characterId != candidate.characterId) {
+                continue;
+            }
+            if (ReferenceResolver::toRid(candidate.formId) == argSelected) {
+                return target;
+            }
+            if (distance < nearestDistance || (!nearest && distance <= nearestDistance)) {
+                nearestDistance = distance;
+                nearest = std::move(target);
+            }
+        }
+        if (argOrigin.groupJoined == 0) {
+            // Ordinary voice retains the existing nearest scan on fallback.
+            auto* actor = nearestListener();
+            if (actor && !actor->IsDeleted() && !actor->IsDisabled()) {
+                auto target = argOrigin;
+                target.listenerId = actor->GetFormID();
+                target.listenerHandle = RE::ActorHandle(actor);
+                target.listenerName = Text::from(actor->GetDisplayFullName());
+                if (target.listenerHandle) {
+                    return target;
+                }
+            }
+        }
+        return nearest;
+    }
+
     bool DialogueRequests::sendScene(const DialogueTarget& argTarget, const std::string& argDescription) {
         auto* listener = RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId);
         // A target that carries a pinned actor is only served while that very actor still owns the

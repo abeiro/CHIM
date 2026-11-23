@@ -7,6 +7,7 @@
 #include <httplib.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <chrono>
 #include <mutex>
 #include <string_view>
@@ -243,8 +244,12 @@ namespace chim {
         return postBinary(argPath, argImage, "image/jpeg", argStop, argHeaders);
     }
 
+    ApiResponse ApiClient::postSpeechTarget(const std::string& argBody, std::stop_token argStop) const {
+        return postBinary("/api/v1/speech/target", argBody, "application/json", argStop, {}, std::chrono::milliseconds(1800), 1024);
+    }
+
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
-        std::stop_token argStop, const Headers& argHeaders) const {
+        std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that
         // comes before the whole body is written only sets a flag, and the upload progress callback
         // abandons the request; once the body is written the lock is free and stop() closes the
@@ -258,11 +263,11 @@ namespace chim {
             return response;
         }
         httplib::Client client(hostAndPort);
-        client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
-        client.set_read_timeout(UPLOAD_TIMEOUT_SECONDS, 0);
-        client.set_write_timeout(UPLOAD_TIMEOUT_SECONDS, 0);
-        client.set_max_timeout(std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS));
-        client.set_payload_max_length(MAX_UPLOAD_ANSWER_BYTES);
+        client.set_connection_timeout(std::min(argTimeout, std::chrono::milliseconds(CONNECT_TIMEOUT_SECONDS * 1000)));
+        client.set_read_timeout(argTimeout);
+        client.set_write_timeout(argTimeout);
+        client.set_max_timeout(argTimeout);
+        client.set_payload_max_length(argMaxAnswer);
 
         std::mutex cancelMutex;
         bool       stopRequested = false;
@@ -300,7 +305,7 @@ namespace chim {
             // The same reading of a failure as send(), against this upload's own time limit.
             response.error = httplib::to_string(result.error());
             const auto error = result.error();
-            const bool timedOut = std::chrono::steady_clock::now() - startedAt >= std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS);
+            const bool timedOut = std::chrono::steady_clock::now() - startedAt >= argTimeout;
             response.connected = error != httplib::Error::Connection && error != httplib::Error::ConnectionTimeout && (error != httplib::Error::Read || timedOut);
             spdlog::warn("api_upload_failed path={} error={}", argPath, response.error);
             return response;
