@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,8 +38,12 @@ namespace chim {
         // cancel's acknowledgement passes to releaseOlderReplies().
         static std::uint64_t holdOlderReplies();
 
-        // Captures the original registered audience at player input and opts this request in.
-        static void beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder);
+        // Captures the original registered audience at player input and opts this request in. argGroup holds
+        // the group conversation captured for this line, rid to the number of its joining: when it is not
+        // empty only those members may follow up (rechat_roster), and only while each is still that same
+        // joining, while the audience and its hearers stay everyone who can hear.
+        static void beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder,
+            const std::map<std::string, std::uint64_t>& argGroup = {});
 
         // Samples active Rechat hearing and queues a confirmed child from the guarded input poll.
         static void onInputPoll();

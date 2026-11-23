@@ -40,8 +40,10 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -83,35 +85,83 @@ namespace chim {
         std::shared_ptr<JournalTurn> journalTurn;
         std::atomic_bool journalUpdateReady{false};
 
-        // The ordinary player conversation that typed and spoken lines join. It lasts while the load session,
-        // the server connection and the player's cell stay the same, and is never saved. Only sendTo reads or
-        // writes it, on the game thread, so it needs no lock.
+        // One NPC the player chose for the group conversation, kept by its registered handle and registration.
+        struct GroupMember {
+            RE::FormID      formId = 0;
+            RE::ActorHandle handle;
+            std::string     rid;
+            std::int64_t    characterId = 0;
+            std::string     registration;
+            std::string     name;
+            // Which joining this is: a member removed or dropped and chosen again gets a new one, so a chain
+            // that captured the earlier joining never lets it answer again.
+            std::uint64_t   joined = 0;
+        };
+
+        // The ordinary player conversation that typed and spoken lines join, and the group members the player
+        // chose for it in the chat. It lasts while the load session, the server connection and the player's
+        // cell stay the same, and is never saved. It is read and written on the game thread only, so it needs
+        // no lock; groupSelected only tells other threads whether a cell change is worth checking.
         struct PlayerConversation {
-            std::uint64_t localEpoch = 0;
-            std::string   sessionId;
-            std::uint64_t connection = 0;
-            RE::FormID    cell = 0;
-            std::string   id;
+            std::uint64_t            localEpoch = 0;
+            std::string              sessionId;
+            std::uint64_t            connection = 0;
+            RE::FormID               cell = 0;
+            std::string              id;
+            std::vector<GroupMember> group;
         };
         PlayerConversation playerConversation;
+        std::atomic_bool   groupSelected{false};
+        // The last GroupMember::joined handed out. Game thread only.
+        std::uint64_t groupJoins = 0;
+
+        // Shows argText in the chat as a system line, such as why a line was not sent.
+        void tellPlayer(const std::string& argText) {
+            ChatView::addLine({}, argText, "system");
+        }
+
+        // Returns the player conversation of argSession, the current server connection and the player's cell.
+        // When any of them changed, a fresh conversation without an ID or members replaces the stored one, and
+        // a group that was chosen is visibly ended. nullptr, with nothing stored, without a connection or cell.
+        // Game thread only.
+        PlayerConversation* liveConversation(const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
+            const auto* cell = argPlayer.GetParentCell();
+            const auto  connection = ServerSocket::get().connectionEpoch();
+            const bool  usable = cell && connection != 0 && !argSession.sessionId.empty();
+            auto&       current = playerConversation;
+            if (usable && current.localEpoch == argSession.localEpoch && current.sessionId == argSession.sessionId &&
+                current.connection == connection && current.cell == cell->GetFormID()) {
+                return &current;
+            }
+            if (!current.group.empty()) {
+                spdlog::info("dialogue_group_ended reason=scene_changed conversation_id={} members={}", current.id, current.group.size());
+                tellPlayer("The group conversation ended.");
+            }
+            groupSelected = false;
+            current = {};
+            if (!usable) {
+                return nullptr;
+            }
+            current.localEpoch = argSession.localEpoch;
+            current.sessionId = argSession.sessionId;
+            current.connection = connection;
+            current.cell = cell->GetFormID();
+            return &current;
+        }
 
         // Returns the conversation_id of a direct player line in argSession. A changed session, connection or
         // player cell starts a new conversation; with no connection or cell the line joins none and the stored
         // one is dropped. Game thread only.
         std::string conversationFor(const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
-            const auto* cell = argPlayer.GetParentCell();
-            const auto  connection = ServerSocket::get().connectionEpoch();
-            if (!cell || connection == 0 || argSession.sessionId.empty()) {
-                playerConversation = {};
+            auto* current = liveConversation(argSession, argPlayer);
+            if (!current) {
                 return {};
             }
-            auto& current = playerConversation;
-            if (current.id.empty() || current.localEpoch != argSession.localEpoch || current.sessionId != argSession.sessionId ||
-                current.connection != connection || current.cell != cell->GetFormID()) {
-                current = {argSession.localEpoch, argSession.sessionId, connection, cell->GetFormID(), Uuid::random()};
-                spdlog::info("dialogue_conversation_started conversation_id={} session_id={}", current.id, current.sessionId);
+            if (current->id.empty()) {
+                current->id = Uuid::random();
+                spdlog::info("dialogue_conversation_started conversation_id={} session_id={}", current->id, current->sessionId);
             }
-            return current.id;
+            return current->id;
         }
 
         // A replacement or cancellation drops the one stored snapshot and fences queued replies.
@@ -156,9 +206,90 @@ namespace chim {
                 Clock::now() - turn.validatedAt.load() < std::chrono::milliseconds(250);
         }
 
-        // Shows argText in the chat as a system line, such as why a line was not sent.
-        void tellPlayer(const std::string& argText) {
-            ChatView::addLine({}, argText, "system");
+        // How far a group member may be from the player: close enough to answer a line and to be listed
+        // in actors.present, so selection never names an NPC the request does not show as present.
+        float groupRange() {
+            return std::min(DialogueRequests::MAX_LISTENER_DISTANCE, Config::get().listenDistance);
+        }
+
+        // argActor as a group member for argSession, or nothing unless it is a loaded, living NPC within
+        // groupRange() that the server registered and made active in this session. Game thread only.
+        std::optional<GroupMember> groupCandidate(RE::Actor* argActor, const LoadSession& argSession) {
+            if (!canListen(argActor) || argActor->IsDeleted() || argActor->IsDisabled() || !(distanceToPlayer(argActor) <= groupRange())) {
+                return std::nullopt;
+            }
+            RE::ActorHandle handle(argActor);
+            const auto      rid = ReferenceResolver::toRid(argActor->GetFormID());
+            const auto      agent = AgentRegistry::get().find(rid);
+            if (!handle || !agent || !agent->active || agent->state != Agent::State::MANAGED || agent->characterId <= 0 ||
+                agent->sessionId != argSession.sessionId || agent->requestId.empty()) {
+                return std::nullopt;
+            }
+            return GroupMember{argActor->GetFormID(), handle, rid, agent->characterId, agent->requestId,
+                Text::limit(Text::from(argActor->GetDisplayFullName()), 128)};
+        }
+
+        // Every NPC nearby that could join the group now, nearest first. Game thread only.
+        std::vector<GroupMember> groupCandidates(const LoadSession& argSession) {
+            std::vector<std::pair<float, GroupMember>> found;
+            if (auto* processLists = RE::ProcessLists::GetSingleton()) {
+                for (auto& handle : processLists->highActorHandles) {
+                    const auto actor = handle.get();
+                    if (auto member = groupCandidate(actor.get(), argSession)) {
+                        found.emplace_back(distanceToPlayer(actor.get()), std::move(*member));
+                    }
+                }
+            }
+            std::sort(found.begin(), found.end(), [](const auto& argLeft, const auto& argRight) { return argLeft.first < argRight.first; });
+            std::vector<GroupMember> members;
+            for (auto& [distance, member] : found) {
+                members.push_back(std::move(member));
+            }
+            return members;
+        }
+
+        // True while argMember is still the same registered, active actor, alive, loaded and within
+        // groupRange() of the player. Game thread only.
+        bool groupMemberCurrent(const GroupMember& argMember, const LoadSession& argSession) {
+            const auto actor = argMember.handle.get();
+            if (!actor || actor->GetFormID() != argMember.formId || RE::TESForm::LookupByID<RE::Actor>(argMember.formId) != actor.get() ||
+                actor->IsDeleted() || actor->IsDisabled() || !canListen(actor.get()) || !(distanceToPlayer(actor.get()) <= groupRange())) {
+                return false;
+            }
+            const auto agent = AgentRegistry::get().findRequest(argMember.rid, argSession.sessionId, argMember.registration);
+            return agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId == argMember.characterId;
+        }
+
+        // The members of the group conversation still eligible in argSession. The group of another session,
+        // connection or player cell is ended first, and each member that left is dropped with a chat line, so
+        // one who comes back has to be chosen again. Game thread only; the result lives until the next change.
+        const std::vector<GroupMember>& currentGroup(const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
+            static const std::vector<GroupMember> none;
+            auto* conversation = liveConversation(argSession, argPlayer);
+            if (!conversation) {
+                return none;
+            }
+            std::erase_if(conversation->group, [&](const GroupMember& argMember) {
+                if (groupMemberCurrent(argMember, argSession)) {
+                    return false;
+                }
+                spdlog::info("dialogue_group_member_left rid={} conversation_id={}", argMember.rid, conversation->id);
+                tellPlayer(argMember.name + " left the group conversation.");
+                return true;
+            });
+            groupSelected = !conversation->group.empty();
+            return conversation->group;
+        }
+
+        // The joining of argActor in the group conversation of argSession, or 0 when it is not an eligible
+        // member now (or no group is chosen). Game thread only.
+        std::uint64_t groupJoinOf(RE::Actor* argActor, const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
+            for (const auto& member : currentGroup(argSession, argPlayer)) {
+                if (argActor && member.handle.get().get() == argActor) {
+                    return member.joined;
+                }
+            }
+            return 0;
         }
 
         // Bytes argJson takes once ApiClient writes it: compact, with invalid UTF-8 replaced.
@@ -236,7 +367,7 @@ namespace chim {
             return false;
         }
         const char* reason = "nearest";
-        auto*       listener = chooseListener(reason);
+        auto*       listener = chooseListener(reason, true);
         if (!listener) {
             tellPlayer("Nobody is close enough to hear you.");
             return false;
@@ -244,7 +375,7 @@ namespace chim {
         return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
-    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener) {
+    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup) {
         // Same choice and wording as a typed line, kept with the session it was made in.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session) {
@@ -252,7 +383,7 @@ namespace chim {
             return std::nullopt;
         }
         DialogueTarget target;
-        auto*          listener = chooseListener(target.reason);
+        auto*          listener = chooseListener(target.reason, argGroup);
         if (!listener) {
             argProblem = "Nobody is close enough to hear you.";
             return std::nullopt;
@@ -267,6 +398,10 @@ namespace chim {
         }
         target.listenerName = Text::from(listener->GetDisplayFullName());
         target.session = *session;
+        // chooseListener only picks a member while a group is chosen, so its joining is captured here.
+        if (auto* player = RE::PlayerCharacter::GetSingleton(); argGroup && player) {
+            target.groupJoined = groupJoinOf(listener, *session, *player);
+        }
         return target;
     }
 
@@ -285,6 +420,20 @@ namespace chim {
             RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId) != listener.get() || listener->IsDeleted() || listener->IsDisabled() ||
             !canListen(listener.get()) || distanceToPlayer(listener.get()) > MAX_LISTENER_DISTANCE) {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
+            return false;
+        }
+        // A listener chosen from the group must still be the member of that very joining; one chosen without
+        // a group is refused if a group chosen since leaves it out. The line is never given to another NPC.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return false;
+        }
+        const auto rid = ReferenceResolver::toRid(argTarget.listenerId);
+        if (argTarget.groupJoined != 0 ? !isGroupMember(rid, argTarget.groupJoined)
+                                       : !currentGroup(argTarget.session, *player).empty() &&
+                                             groupJoinOf(listener.get(), argTarget.session, *player) == 0) {
+            spdlog::info("dialogue_request_dropped reason=group_member_unavailable listener={:08X} joined={}", argTarget.listenerId,
+                argTarget.groupJoined);
             return false;
         }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
@@ -389,11 +538,17 @@ namespace chim {
         const std::string_view inputMode(argInputMode);
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
         // Only ordinary typed and spoken lines join the player conversation; a Soulgaze scene never does.
-        std::string conversationId;
+        // The group members still eligible now are captured for this chain alone: a member added later
+        // joins from the next line, and one that leaves can no longer follow up.
+        std::string                          conversationId;
+        std::map<std::string, std::uint64_t> groupRids;
         if (directPlayerLine && ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
             conversationId = conversationFor(argSession, *player);
             if (!conversationId.empty()) {
                 body["conversation_id"] = conversationId;
+                for (const auto& member : currentGroup(argSession, *player)) {
+                    groupRids.emplace(member.rid, member.joined);
+                }
             }
         }
         if (directPlayerLine) {
@@ -488,7 +643,7 @@ namespace chim {
             ConfirmedTrading::get().cancelPending("new_line");
         }
         if (directPlayerLine) {
-            DialogueResults::beginRechat(body, argSession, argListener);
+            DialogueResults::beginRechat(body, argSession, argListener, groupRids);
         } else {
             DialogueResults::resetRechat();
         }
@@ -670,8 +825,8 @@ namespace chim {
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (*queued) {
-            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={}", argListener->GetFormID(), chainId,
-                conversationId, argSession.sessionId);
+            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} group={}", argListener->GetFormID(),
+                chainId, conversationId, argSession.sessionId, groupRids.size());
             if (!scene) {
                 ChatView::addLine(playerName, argText, "player");
             }
@@ -860,6 +1015,105 @@ namespace chim {
         if (actorId == SpeechLine::PLAYER_ID || (actorId != 0 && actorId == nearbyObserver.load())) {
             ++nearbySceneGeneration;
         }
+        // A player cell change ends a chosen group conversation. This signal may arrive off the game thread,
+        // so the group is checked, and visibly ended when the cell really changed, in a game-thread task.
+        if (actorId == SpeechLine::PLAYER_ID && groupSelected.load()) {
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([]() {
+                    auto*      player = RE::PlayerCharacter::GetSingleton();
+                    const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+                    if (player && session) {
+                        static_cast<void>(currentGroup(*session, *player));
+                    }
+                });
+            }
+        }
+    }
+
+    nlohmann::json DialogueRequests::groupChoices(const LoadSession& argSession) {
+        // Members first, so a full list still shows every one of them, then the nearest other candidates.
+        auto          choices = nlohmann::json::array();
+        auto*         player = RE::PlayerCharacter::GetSingleton();
+        std::uint64_t connection = 0;
+        RE::FormID    cell = 0;
+        if (player) {
+            const auto& group = currentGroup(argSession, *player);
+            // The conversation the list belongs to: a choice from it counts only while both stay the same.
+            connection = playerConversation.connection;
+            cell = playerConversation.cell;
+            for (const auto& member : group) {
+                choices.push_back({{"rid", member.rid}, {"name", member.name}, {"selected", true}});
+            }
+            for (const auto& candidate : groupCandidates(argSession)) {
+                if (choices.size() >= MAX_GROUP_CHOICES) {
+                    break;
+                }
+                if (std::ranges::none_of(group, [&candidate](const GroupMember& argMember) { return argMember.rid == candidate.rid; })) {
+                    choices.push_back({{"rid", candidate.rid}, {"name", candidate.name}, {"selected", false}});
+                }
+            }
+        }
+        return {{"limit", MAX_GROUP_MEMBERS}, {"choices", std::move(choices)}, {"connection", std::to_string(connection)},
+            {"cell", std::to_string(cell)}};
+    }
+
+    bool DialogueRequests::setGroupMember(const std::string& argRid, bool argSelected, const LoadSession& argSession, std::uint64_t argConnection,
+        RE::FormID argCell, std::string& argProblem) {
+        // A choice made in the chat is checked again here: the list it came from may be out of date, or
+        // belong to a server connection or player cell that has since been replaced.
+        auto*       player = RE::PlayerCharacter::GetSingleton();
+        const auto* conversation = player ? liveConversation(argSession, *player) : nullptr;
+        if (!conversation) {
+            argProblem = "A group conversation needs a connected game.";
+            return false;
+        }
+        if (conversation->connection != argConnection || conversation->cell != argCell) {
+            spdlog::info("chat_command_refused action=group reason=other_conversation rid={}", argRid);
+            argProblem = "The group list was out of date. Choose again.";
+            return false;
+        }
+        static_cast<void>(currentGroup(argSession, *player));
+        auto&      group = playerConversation.group;
+        const auto found = std::ranges::find(group, argRid, &GroupMember::rid);
+        if (!argSelected) {
+            if (found != group.end()) {
+                spdlog::info("dialogue_group_member_removed rid={} conversation_id={}", argRid, playerConversation.id);
+                group.erase(found);
+            }
+            groupSelected = !group.empty();
+            return true;
+        }
+        if (found != group.end()) {
+            return true;
+        }
+        if (group.size() >= MAX_GROUP_MEMBERS) {
+            argProblem = "A group conversation has at most three NPCs.";
+            return false;
+        }
+        auto       candidates = groupCandidates(argSession);
+        const auto candidate = std::ranges::find(candidates, argRid, &GroupMember::rid);
+        if (candidate == candidates.end()) {
+            argProblem = "That NPC can no longer join the conversation.";
+            return false;
+        }
+        spdlog::info("dialogue_group_member_added rid={} conversation_id={} members={}", argRid, playerConversation.id, group.size() + 1);
+        candidate->joined = ++groupJoins;
+        group.push_back(std::move(*candidate));
+        groupSelected = true;
+        return true;
+    }
+
+    bool DialogueRequests::isGroupMember(const std::string& argRid, std::uint64_t argJoined) {
+        // Read against the game being played now; a group of an earlier game or cell is ended here. Only the
+        // same joining counts, so a member removed and chosen again mid-chain stays out of that chain.
+        auto*      player = RE::PlayerCharacter::GetSingleton();
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!player || !session) {
+            return false;
+        }
+        return std::ranges::any_of(currentGroup(*session, *player), [&](const GroupMember& argMember) {
+            return argMember.rid == argRid && argMember.joined == argJoined;
+        });
     }
 
     void DialogueRequests::onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const LoadSession& argSession) {
@@ -952,12 +1206,35 @@ namespace chim {
     std::string DialogueRequests::describeTarget() {
         // Shown in the chat header when it opens.
         const char* reason = nullptr;
-        auto*       listener = chooseListener(reason);
+        auto*       listener = chooseListener(reason, true);
         return listener ? Text::from(listener->GetDisplayFullName()) : std::string("nobody nearby");
     }
 
-    RE::Actor* DialogueRequests::chooseListener(const char*& argReason) {
-        // The NPC the player is looking at answers; without one, the nearest NPC does.
+    RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup) {
+        // The NPC the player is looking at answers; without one, the nearest NPC does. A group conversation
+        // applies the same rule to its members only, so a line never goes to an NPC the player left out.
+        auto*      player = RE::PlayerCharacter::GetSingleton();
+        const auto session = argGroup ? LoadEpoch::sessionOf(LoadEpoch::ready()) : std::nullopt;
+        if (player && session) {
+            const auto& group = currentGroup(*session, *player);
+            if (!group.empty()) {
+                const auto* pick = RE::CrosshairPickData::GetSingleton();
+                const auto  looked = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+                RE::Actor*  nearest = nullptr;
+                for (const auto& member : group) {
+                    const auto actor = member.handle.get();
+                    if (looked && looked.get() == actor.get()) {
+                        argReason = "crosshair";
+                        return actor.get();
+                    }
+                    if (!nearest || distanceToPlayer(actor.get()) < distanceToPlayer(nearest)) {
+                        nearest = actor.get();
+                    }
+                }
+                argReason = "nearest";
+                return nearest;
+            }
+        }
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             const auto target = pick->target.get();
             auto*      actor = target ? target->As<RE::Actor>() : nullptr;

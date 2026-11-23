@@ -6,7 +6,7 @@
     under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer keep their
     place but are disabled and never send anything. The private narrator editor is a CHIM 4 addition,
     opened from the Current Target tile. The window's title is a button that opens the CHIM menu, also
-    a CHIM 4 addition. Of the original Soulgaze menu only Describe Scene is offered, by the Soulgaze button
+    a CHIM 4 addition, and so is the group conversation list in the Targets rail. Of the original Soulgaze menu only Describe Scene is offered, by the Soulgaze button
     itself; Clear Text clears only the message being typed. Behaviour is in chat.js; the element IDs are part of its wiring.
 -->
 <html lang="en">
@@ -50,7 +50,15 @@
                                 </span>
                                 <span class="chatbox-target-distance">Current</span>
                             </div>
-                            <div class="chatbox-target-empty">Choosing between nearby targets is not available in CHIM 4. The game picks who answers.</div>
+                            <!-- CHIM 4 addition: the group conversation. Each nearby NPC is a toggle button; chat.js fills the list. -->
+                            <div id="chat-group" class="chatbox-group" role="group" aria-labelledby="chat-group-label" aria-describedby="chat-group-note">
+                                <div class="chatbox-group-header">
+                                    <div id="chat-group-label" class="chatbox-control-label" tabindex="-1">Group conversation</div>
+                                    <span id="chat-group-count" class="chatbox-group-count" aria-hidden="true"></span>
+                                </div>
+                                <ul id="chat-group-list" class="chatbox-group-list"></ul>
+                                <p id="chat-group-note" class="chatbox-target-empty">Nobody nearby can join a group conversation.</p>
+                            </div>
                         </div>
                     </div>
                 </div>

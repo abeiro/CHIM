@@ -1,6 +1,8 @@
 // Sends the player's typed lines to the server as dialogue.request. Until a real listener policy
-// exists, the NPC under the crosshair answers, or else the nearest NPC the plugin manages. The reply comes back through
-// DialogueResults (message_available, then GET /api/v1/messages/{id}).
+// exists, the NPC under the crosshair answers, or else the nearest NPC the plugin manages. While the player has chosen
+// a group conversation in the chat, typed and spoken lines go to one of its members, and only members may follow up
+// (see docs/design/group-conversations.md). The reply comes back through DialogueResults (message_available, then
+// GET /api/v1/messages/{id}).
 
 #pragma once
 
@@ -28,6 +30,10 @@ namespace chim {
         LoadSession session;
         // routing.reason: "crosshair" or "nearest".
         const char* reason = "nearest";
+        // The group joining (isGroupMember) of the pinned listener when it was chosen from a group
+        // conversation; 0 when no group was chosen then. A spoken line is only sent while that joining
+        // still holds, or, with 0, while no group conversation leaves the pinned NPC out.
+        std::uint64_t groupJoined = 0;
     };
 
     struct SpeechLine;
@@ -78,11 +84,38 @@ namespace chim {
 
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
         // ready epoch. Nothing when no game is ready or nobody can listen; argProblem then says why, for
-        // the player.
-        static std::optional<DialogueTarget> prepareTarget(std::string& argProblem, bool argPinListener = false);
+        // the player. argGroup limits a spoken line's listener to the group conversation, as for a typed line.
+        static std::optional<DialogueTarget> prepareTarget(std::string& argProblem, bool argPinListener = false, bool argGroup = false);
+
+        // Group conversation: at most this many NPCs the player chose in the chat, and at most this many
+        // nearby NPCs offered there to choose from. Each member keeps the number of its joining
+        // (isGroupMember), and a list names the server connection and player cell it was made for.
+        static constexpr std::size_t MAX_GROUP_MEMBERS = 3;
+        static constexpr std::size_t MAX_GROUP_CHOICES = 8;
+
+        // Game thread. The chat's group list for argSession: {"limit", "choices": [{"rid", "name", "selected"}],
+        // "connection", "cell"}, the members first, then other eligible NPCs nearby by distance, with the
+        // conversation's connection epoch and player cell as decimal text. Members that left are dropped first,
+        // and a group of another session, server connection or player cell is ended, with a chat line each.
+        static nlohmann::json groupChoices(const LoadSession& argSession);
+
+        // Game thread. Adds the NPC argRid to the group conversation of argSession (argSelected true) or
+        // removes it. argConnection and argCell are those of the list the choice was made in; a choice from
+        // the list of a replaced connection or another cell changes nothing. Adding rechecks that the NPC is
+        // nearby, registered and active now. Returns false, with argProblem for the player, when the list is
+        // out of date, the NPC cannot join or the group is full.
+        static bool setGroupMember(const std::string& argRid, bool argSelected, const LoadSession& argSession, std::uint64_t argConnection,
+            RE::FormID argCell, std::string& argProblem);
+
+        // Game thread. True while argRid is still an eligible member of the current group conversation by
+        // the joining argJoined captured with a chain; a member that left is dropped here, with a chat line.
+        // A member removed or dropped and chosen again has a new joining, so it is false for that chain.
+        // Membership is never saved.
+        static bool isGroupMember(const std::string& argRid, std::uint64_t argJoined);
 
         // Sends argText (input_mode "voice") to argTarget, chosen earlier by prepareTarget. Returns false,
-        // sending nothing, when another load began or that NPC can no longer listen: the line is never
+        // sending nothing, when another load began, that NPC can no longer listen, it is no longer the group
+        // member of the captured joining, or a group conversation now leaves it out: the line is never
         // given to a different NPC or session.
         static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId);
 
@@ -143,8 +176,9 @@ namespace chim {
         static void onRefused(const ApiResponse& argResponse, const std::string& argListenerName, const LoadSession& argSession);
 
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.
-        // argReason becomes "crosshair" or "nearest" (routing.reason).
-        static RE::Actor* chooseListener(const char*& argReason);
+        // argReason becomes "crosshair" or "nearest" (routing.reason). With argGroup and a group
+        // conversation, only its members are chosen: the one under the crosshair, else the nearest.
+        static RE::Actor* chooseListener(const char*& argReason, bool argGroup = false);
 
         // Nearest living, loaded NPC of a managed kind within MAX_LISTENER_DISTANCE, or nullptr.
         static RE::Actor* nearestListener();

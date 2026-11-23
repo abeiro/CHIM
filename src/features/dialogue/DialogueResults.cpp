@@ -204,6 +204,10 @@ namespace chim {
             std::shared_ptr<RechatLine> line;
             std::shared_ptr<RechatLine> pendingParent;
             std::string pendingResponder;
+            // The group members captured with the root line, by rid with the number of their joining (see
+            // DialogueRequests::isGroupMember); empty outside a group conversation. Only they may answer, while
+            // the audience above still says who can hear. One removed or dropped since never answers again.
+            std::map<std::string, std::uint64_t> roster;
             // Set when no further turn may be asked for (the player sneaks); the playing line still finishes.
             bool stopped = false;
 
@@ -373,6 +377,18 @@ namespace chim {
                     }
                 }
             }
+            // A group follow-up starts only while its speaker is still the member captured with the chain: one
+            // removed or dropped since, even if chosen again, or a group ended by a cell, load or connection
+            // change, stops its queued line here, before anything plays or is reported as spoken.
+            if (starting && line.ordinal > 0 && !argExchange.roster.empty()) {
+                const auto member = argExchange.roster.find(line.speaker);
+                if (member == argExchange.roster.end() || !DialogueRequests::isGroupMember(member->first, member->second)) {
+                    spdlog::info("rechat_sample result=failed reason=group_member_left rid={} ordinal={}", line.speaker, line.ordinal);
+                    line.phase = RechatLine::Phase::Failed;
+                    rechatReady.notify_all();
+                    return;
+                }
+            }
             std::erase_if(line.hearers, [&](const std::string& rid) {
                 const auto hearer = currentRechatActor(argExchange, rid);
                 const char* failure = hearingFailure(speaker.get(), hearer.get());
@@ -418,7 +434,8 @@ namespace chim {
         return ++repliesHeld;
     }
 
-    void DialogueResults::beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder) {
+    void DialogueResults::beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder,
+        const std::map<std::string, std::uint64_t>& argGroup) {
         // Capture stable handles only on the main thread. Ordinary dialogue still proceeds on failure.
         resetRechat();
         const auto& mode = Config::get().rechatMode;
@@ -458,6 +475,15 @@ namespace chim {
             }
         };
         capture(argResponder);
+        // Group members go in before the other present actors, so the audience limit never leaves one out.
+        // Only the members present in actors.present are captured; the audience stays a truthful hearing list.
+        for (const auto& row : argRequest["actors"]["present"]) {
+            const auto rid = text(row, "rid");
+            const auto id = formId(rid);
+            if (id != 0 && argGroup.contains(rid)) {
+                capture(RE::TESForm::LookupByID<RE::Actor>(id));
+            }
+        }
         for (const auto& row : argRequest["actors"]["present"]) {
             if (fresh.audience.size() >= MAX_RECHAT_AUDIENCE) {
                 break;
@@ -472,6 +498,23 @@ namespace chim {
                 fresh.audience.size());
             return;
         }
+        // A group conversation needs its answering member and at least one other member who can hear.
+        auto roster = nlohmann::json::array();
+        if (!argGroup.empty()) {
+            for (const auto& [rid, joined] : argGroup) {
+                if (fresh.audience.contains(rid)) {
+                    fresh.roster.emplace(rid, joined);
+                }
+            }
+            if (!fresh.roster.contains(fresh.responder) || fresh.roster.size() < 2) {
+                spdlog::info("rechat_not_started reason={} members={}", fresh.roster.contains(fresh.responder) ? "group_too_small" : "responder_not_in_group",
+                    fresh.roster.size());
+                return;
+            }
+            for (const auto& [rid, joined] : fresh.roster) {
+                roster.push_back({{"rid", rid}, {"character_id", fresh.audience.at(rid).characterId}});
+            }
+        }
         auto audience = nlohmann::json::array();
         for (const auto& [rid, identity] : fresh.audience) {
             audience.push_back({{"rid", rid}, {"character_id", identity.characterId}});
@@ -484,6 +527,9 @@ namespace chim {
             // This plugin accepts reply lines before their count is known. The server applies it to the
             // follow-ups too; an older server ignores it and still sends counted lines.
             argRequest["rechat_streaming"] = true;
+            if (!roster.empty()) {
+                argRequest["rechat_roster"] = std::move(roster);
+            }
             exchange = std::move(fresh);
         }
     }
@@ -519,6 +565,17 @@ namespace chim {
         // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
         if (!ui || ui->GameIsPaused() || !player || !speaker || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
             exchange->isLastTurn(parent->ordinal)) {
+            closeServerRechat();
+            clearRechat();
+            return;
+        }
+        // In a group conversation the responder must still be the member captured with the chain: one who
+        // left or was removed was dropped from the group, and choosing it again starts a new joining that
+        // counts from the next line only, so a departure narrows who may answer and the exchange ends here.
+        const auto member = exchange->roster.find(exchange->pendingResponder);
+        if (!exchange->roster.empty() &&
+            (member == exchange->roster.end() || !DialogueRequests::isGroupMember(member->first, member->second))) {
+            spdlog::info("rechat_ended reason=group_member_left rid={} ordinal={}", exchange->pendingResponder, parent->ordinal);
             closeServerRechat();
             clearRechat();
             return;
@@ -774,6 +831,13 @@ namespace chim {
                             const auto actor = exchange->audience.find(rid);
                             const auto id = next->find("character_id");
                             if (actor == exchange->audience.end() || id == next->end() || *id != actor->second.characterId) {
+                                clearRechat();
+                                return;
+                            }
+                            // A group conversation lets only its captured members answer, whoever else heard.
+                            if (!exchange->roster.empty() && !exchange->roster.contains(rid)) {
+                                spdlog::info("rechat_next_refused reason=not_in_group rid={} ordinal={}", rid, playback->ordinal + 1);
+                                closeServerRechat();
                                 clearRechat();
                                 return;
                             }

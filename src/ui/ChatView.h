@@ -26,6 +26,9 @@ namespace chim {
         static constexpr auto SEND_RESULT_FUNCTION = "chim4ChatSendResult";
         static constexpr auto CLEAR_CONTEXT_FUNCTION = "chim4ChatClearContext";
         static constexpr auto SET_CONTEXT_VISIBLE_FUNCTION = "chim4ChatSetContextVisible";
+        static constexpr auto SET_GROUP_FUNCTION = "chim4ChatSetGroup";
+        // Longest rid a group command may carry; a longer one is malformed and ignored.
+        static constexpr std::size_t MAX_RID_LENGTH = 16;
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
         // Longest page id a send or query may carry; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
@@ -33,7 +36,7 @@ namespace chim {
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "14";
+        static constexpr auto PAGE_VERSION = "15";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -123,7 +126,9 @@ namespace chim {
 
         // A command from the page (game thread): {"action":"send","text","token","page","request","opening"},
         // {"action":"query","page","request","opening"}, {"action":"cancel","token","opening"},
-        // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu) or
+        // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu),
+        // {"action":"group","rid","selected","token","opening","connection","cell"} (add or remove a group
+        // conversation member; connection and cell are those of the list it was chosen in) or
         // {"action":"soulgaze","token","opening"} (Describe Scene). A command of an earlier opening or page is ignored. argOriginEpoch
         // is LoadEpoch::ready() and argGeneration the newest page load when PrismaUI delivered it. Any
         // command counts only if no page load was reported since or is still waiting to be taken in; a
@@ -148,6 +153,10 @@ namespace chim {
         // Tells the page the outcome of its request: "accepted" (queued for the server), "not_ready",
         // "not_sent", "other_game" or "not_received".
         static void reportOutcome(const std::string& argPage, std::uint64_t argRequest, const std::string& argOutcome);
+
+        // Sends the group conversation list of the ready game argEpoch, and who would answer now, to this
+        // opening of the page (game thread). Nothing is sent once argEpoch is no longer the ready game.
+        static void publishGroup(std::uint64_t argEpoch);
 
         // Calls a page function with a JSON argument, once the page is ready.
         static void callPage(const char* argFunction, const std::string& argJson);
