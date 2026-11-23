@@ -62,6 +62,11 @@ namespace chim {
         return file ? std::string(file->GetFilename()) : std::string();
     }
 
+    RE::FormID ReferenceResolver::localFormId(RE::FormID argFormId) {
+        // Same split as owningPlugin(): FE xxx yyy keeps yyy, any other prefix keeps the low six digits.
+        return (argFormId >> 24) == 0xFE ? (argFormId & 0xFFF) : (argFormId & 0xFFFFFF);
+    }
+
     bool ReferenceResolver::isRuntimeForm(RE::FormID argFormId) {
         // FF is the load order slot the engine reserves for forms it creates, such as PlaceAtMe copies.
         return (argFormId >> 24) == 0xFF;

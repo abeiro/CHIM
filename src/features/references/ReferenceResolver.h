@@ -33,6 +33,10 @@ namespace chim {
         // or an unknown prefix. Call on the game's main thread.
         static std::string owningPlugin(RE::FormID argFormId);
 
+        // Returns argFormId with its load order digits zeroed, as the server stores a placed reference
+        // of a plugin: the low 12 bits for a light plugin (FE prefix), the low 24 bits otherwise.
+        static RE::FormID localFormId(RE::FormID argFormId);
+
         // True for forms created while the game runs (FF prefix), which no plugin owns. The server
         // identifies such an actor by its rid alone.
         static bool isRuntimeForm(RE::FormID argFormId);

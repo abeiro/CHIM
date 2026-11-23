@@ -126,6 +126,8 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
+		src/features/npcs/NpcActivation.cpp src/features/npcs/NpcActivation.h
+		src/features/npcs/NpcActivationChoice.cpp src/features/npcs/NpcActivationChoice.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
