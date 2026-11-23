@@ -597,10 +597,19 @@ namespace chim {
         exchange->priorSpeaker = parent->speaker;
         ++exchange->ordinal;
         const auto& actor = exchange->audience.at(exchange->responder);
+        // Read once, so the responder's voice state carries exactly the request's game times.
+        const auto gamets = SaveState::currentGamets();
+        const auto gametm = ContextEvents::currentGametm();
         nlohmann::json body = {{"type", "dialogue.rechat"}, {"playthrough_id", exchange->session.playthroughId},
             {"session_id", exchange->session.sessionId}, {"chain_id", chain}, {"parent_request_id", parent->request},
             {"responder_rid", exchange->responder}, {"responder_character_id", actor.characterId},
-            {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
+            {"gamets", gamets}, {"gametm", gametm}};
+        // The responder was pinned above; its state is read only when this poll runs on the main thread
+        // (an SKSE task may not), and older servers ignore the key.
+        if (auto state = DialogueRequests::voiceState(responder.get(), exchange->session, chain, gamets, gametm);
+            !state.is_null() && state["owner_rid"] == exchange->responder) {
+            body["responder_voice_state"] = std::move(state);
+        }
         auto relationship = RelationshipCheckpoint::requestContext(exchange->session, chain);
         if (!relationship.is_null()) {
             body["relationship_context"] = std::move(relationship);

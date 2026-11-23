@@ -173,6 +173,14 @@ namespace chim {
         // A player or observed actor cell transition retires that scene's item sample.
         static void invalidateNearbyScene(RE::FormID actorId);
 
+        // listener_voice_state or responder_voice_state: the state argSpeaker speaks in, read once with
+        // ActorCondition right before it is asked to speak, with the session_id, chain_id, gamets and
+        // gametm of the request it goes in. form is left out when the race is unknown. Null when the
+        // state cannot be read or the session is no longer played; the server then keeps the saved voice
+        // preset. Game thread only; the result is plain JSON that holds no game object.
+        static nlohmann::json voiceState(RE::Actor* argSpeaker, const LoadSession& argSession, const std::string& argChainId,
+            std::int64_t argGamets, std::int64_t argGametm);
+
     private:
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
         // fence up to argTicket; any other answer leaves it up (logged). argOriginEpoch is the

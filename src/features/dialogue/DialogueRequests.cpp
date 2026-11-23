@@ -870,6 +870,13 @@ namespace chim {
             }
         }
 
+        // The state the listener answers in, read once for this line; older servers ignore the key.
+        if (directPlayerLine) {
+            if (auto state = voiceState(argListener, argSession, chainId, gamets, gametm); !state.is_null()) {
+                body["listener_voice_state"] = std::move(state);
+            }
+        }
+
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             if (const auto target = pick->target.get()) {
                 const auto* base = target->GetBaseObject();
@@ -1560,5 +1567,30 @@ namespace chim {
             return nullptr;
         }
         return snapshot;
+    }
+
+    nlohmann::json DialogueRequests::voiceState(RE::Actor* argSpeaker, const LoadSession& argSession, const std::string& argChainId,
+        std::int64_t argGamets, std::int64_t argGametm) {
+        // Read only on the main thread and within the session the request belongs to; anything else
+        // sends no state, which leaves the speaker on its saved voice preset.
+        if (!ActorCondition::onMainThread() || !argSpeaker || !LoadEpoch::matches(argSession)) {
+            return nullptr;
+        }
+        const auto ownerRid = ReferenceResolver::toRid(argSpeaker->GetFormID());
+        const auto reading = ActorCondition::readVoiceState(argSpeaker);
+        if (!reading || argSpeaker->GetFormID() == 0 || ownerRid.empty() || argChainId.empty()) {
+            return nullptr;
+        }
+        nlohmann::json state = {{"owner_rid", ownerRid}, {"session_id", argSession.sessionId}, {"chain_id", argChainId},
+            {"gamets", argGamets}, {"gametm", argGametm}, {"in_combat", reading->inCombat}, {"sneaking", reading->sneaking},
+            {"resting", reading->resting}};
+        if (reading->form == ActorForm::Werewolf) {
+            state["form"] = "werewolf";
+        } else if (reading->form == ActorForm::VampireLord) {
+            state["form"] = "vampire_lord";
+        } else if (reading->form == ActorForm::Normal) {
+            state["form"] = "normal";
+        }
+        return state;
     }
 }
