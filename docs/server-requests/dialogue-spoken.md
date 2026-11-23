@@ -51,6 +51,33 @@ Server behaviour:
 - Answer `200 {"type":"dialogue.spoken.recorded"}`; `404` for an unknown message; `409
   inactive_playthrough` as in ContextManager.
 
+## Optional timing (added 2026-11-20)
+
+The report of an NPC line may carry how long the game took with it, for the server's latency page:
+
+```json
+"timing": {"fetch_ms": 42, "download_ms": 118, "queue_wait_ms": 30, "audio_ms": 3410}
+```
+
+| Field | From | To |
+|---|---|---|
+| `fetch_ms` | the `message_available` frame arriving | the message fetched |
+| `download_ms` | the audio download starting | the audio downloaded (left out for a text-only line) |
+| `queue_wait_ms` | the message fetched | the voice starting, without the download: waiting behind earlier lines and preparing playback |
+| `audio_ms` | the voice starting | the line ending (played, or stopped part way) |
+
+- Whole milliseconds, measured on the steady clock. They are durations, never clock times, so the
+  server may run on another machine with a different clock.
+- `fetch_ms + queue_wait_ms + download_ms` is the time from the announcement to the voice starting.
+- A stage the line did not reach is left out; a line that never started has no `queue_wait_ms` or
+  `audio_ms`. With nothing to report, `timing` itself is left out.
+- A Rechat line's receipt leaves as the line starts, so it carries no `audio_ms`.
+- The player's own line and narrator lines send no `timing`.
+- The points are kept in `SpeechTiming` (`features/speech/SpeakerManager.h`) and turned into
+  durations by `playbackTiming()` in `DialogueResults.cpp`.
+- A server that does not know `timing` ignores it; a server that does stores what is usable and
+  never refuses the report because of it.
+
 ## Needed on the server for this to work
 
 1. Record the player's line and each NPC reply as `dialogue` context events from `dialogue/request`

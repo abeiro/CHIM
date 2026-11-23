@@ -19,6 +19,11 @@ namespace chim {
         // persistent actor still has a saved cell and position, so it is read the same way.
         static nlohmann::json read(const RE::Actor& argActor, std::int64_t argGamets);
 
+        // Returns where argActor stands on its worldspace, {"worldspace_rid", "x", "y", "z"}, as the
+        // server's location observation reads it. Null indoors, without a worldspace or when the
+        // game gives a position that is not a number, so a caller never sends a guess.
+        static nlohmann::json mapPosition(const RE::Actor& argActor);
+
         // Returns the name of a package procedure, such as "Sandbox" or "Sleep", or an empty view
         // for a value outside the documented range.
         static std::string_view procedureName(RE::PACKAGE_PROCEDURE_TYPE argProcedure);

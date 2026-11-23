@@ -156,7 +156,7 @@ namespace chim {
         static nlohmann::json actorsAround();
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
-        // them; unknown keys are left out (game thread).
+        // them, plus position {worldspace_rid, x, y, z} outdoors; unknown keys are left out (game thread).
         static nlohmann::json location();
 
         // listener_inventory: what argListener carries now, read once with ActorInventory and reduced to

@@ -128,6 +128,32 @@ namespace chim {
         api(prisma)->InteropCall(view, SET_LOCATION_EXPORT_FUNCTION, json.c_str());
     }
 
+    void UtilitiesView::setPlaceActions(CreatePlaceHandler argOnCreate, RenamePlaceHandler argOnRename, RemovePlaceHandler argOnRemove) {
+        // Kept apart from init() so each tool wires its own buttons.
+        onCreatePlace = std::move(argOnCreate);
+        onRenamePlace = std::move(argOnRename);
+        onRemovePlace = std::move(argOnRemove);
+    }
+
+    void UtilitiesView::setNamedPlace(const NamedPlaceState& argState) {
+        // Same rule as the exports: nothing is sent before the page is ready. The place ID goes as
+        // text, so the page never rounds a large number.
+        if (!prisma || !view || !domReady) {
+            return;
+        }
+        const auto json = nlohmann::json{{"busy", argState.busy},
+            {"outdoors", argState.outdoors},
+            {"has_place", argState.hasPlace},
+            {"place_id", std::to_string(argState.placeId)},
+            {"name", Text::limit(argState.placeName, 400)},
+            {"kind", argState.placeKind},
+            {"count", argState.count},
+            {"limit", argState.limit},
+            {"message", Text::limit(argState.message, 1000)}}
+                              .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_NAMED_PLACE_FUNCTION, json.c_str());
+    }
+
     void UtilitiesView::toggle() {
         // Ignored while a game menu is open, like the chat key.
         if (isOpen) {
@@ -235,6 +261,50 @@ namespace chim {
         } else if (action == "stop_locations") {
             if (onStopLocations) {
                 onStopLocations();
+            }
+        } else if (action == "create_place" || action == "rename_place" || action == "remove_place") {
+            // Place commands change server data, so they are taken only from the window the player
+            // has open now, and their fields must have the right types.
+            // argEpoch was read on PrismaUI's thread; a load may have begun before this runs, so the
+            // current load must still be the one this opening began in.
+            const auto currentEpoch = LoadEpoch::current();
+            if (!isOpen || argGeneration != domGeneration || argGeneration != latestDomGeneration.load() || argEpoch != openEpoch ||
+                currentEpoch != openEpoch) {
+                // Nothing is sent to the server. When the page open now sent it, the game was loaded
+                // since this opening, and every later press in it is dropped the same way. A confirmed
+                // removal left its question in the status line, so the card is cleared, its buttons are
+                // disabled and the player is told to reopen the window, which asks for the place again.
+                if (isOpen && argGeneration == domGeneration && argGeneration == latestDomGeneration.load()) {
+                    NamedPlaceState dropped;
+                    dropped.busy = true;
+                    dropped.message = "Nothing was changed: a game was loaded since this window opened. Close and reopen Utilities.";
+                    setNamedPlace(dropped);
+                }
+                return;
+            }
+            const auto name = command.find("name");
+            const auto nameText = name != command.end() && name->is_string() ? name->get<std::string>() : std::string();
+            const auto id = command.find("location_id");
+            std::int64_t placeId = 0;
+            if (id != command.end() && id->is_string()) {
+                // Sent as text by the page; anything that is not a whole positive number stays 0.
+                const auto text = id->get<std::string>();
+                if (!text.empty() && text.size() <= 18 && text.find_first_not_of("0123456789") == std::string::npos) {
+                    placeId = std::stoll(text);
+                }
+            }
+            if (action == "create_place") {
+                const auto radius = command.find("radius");
+                const auto shared = command.find("shared");
+                if (onCreatePlace && radius != command.end() && radius->is_number()) {
+                    onCreatePlace(nameText, radius->get<double>(), shared != command.end() && shared->is_boolean() && shared->get<bool>());
+                }
+            } else if (action == "rename_place") {
+                if (onRenamePlace && placeId > 0) {
+                    onRenamePlace(placeId, nameText);
+                }
+            } else if (onRemovePlace && placeId > 0) {
+                onRemovePlace(placeId);
             }
         } else {
             spdlog::warn("utilities_command_ignored action={}", action);
