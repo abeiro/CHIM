@@ -15,3 +15,18 @@ bool function sendActionObservation(Actor npc, Actor target, String actionId) Gl
 ; Sends that observation to the server, so npc comments on it, and ends the action. False when
 ; nothing was sent.
 bool function requestActionDialogue(Actor npc, String actionId) Global Native
+
+; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM
+; MCM. setting is "Section.Key" as in chim.ini, for example "Chat.ToggleKey". Only an allowlisted set
+; of settings is readable (see Papyrus.cpp); any other name is logged and gives -1.0, false or "".
+float function getConfigNumber(String setting) Global Native
+bool function getConfigFlag(String setting) Global Native
+String function getConfigText(String setting) Global Native
+
+; Live status for the CHIM MCM. "version (commit)" of the running chim.dll; "" means chim.dll is not
+; loaded, because a missing native function returns "".
+String function getPluginVersion() Global Native
+; True while the server socket is open and the server's welcome message arrived.
+bool function isServerConnected() Global Native
+; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
+bool function isDependencyLoaded(String dependency) Global Native

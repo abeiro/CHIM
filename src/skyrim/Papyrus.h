@@ -15,6 +15,8 @@ namespace chim {
         static constexpr auto SCRIPT_NAME = "CHIM_Functions";
         // Returned by getChimServerVersion until the plugin learns the server version.
         static constexpr auto UNKNOWN_SERVER_VERSION = "unknown";
+        // Returned by getConfigNumber for a setting name that is not on its allowlist.
+        static constexpr float UNKNOWN_SETTING_NUMBER = -1.0f;
 
         // Asks SKSE to call registerFunctions when the virtual machine is ready. Must be called from
         // the plugin entry point. Returns false, and logs why, when SKSE has no Papyrus interface;
@@ -57,5 +59,30 @@ namespace chim {
         // CHIM_Functions.requestActionDialogue(npc, actionId): asks the server for npc's comment on what it
         // saw (DialogueActions::requestDialogue) and ends the action. False when nothing was sent.
         static bool requestActionDialogue(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId);
+
+        // CHIM_Functions.getConfigNumber(setting): the value chim.dll uses for one allowlisted numeric
+        // chim.ini setting, named "Section.Key" (for example "Chat.ToggleKey"). Logs and returns
+        // UNKNOWN_SETTING_NUMBER for any other name. Reads only Config, so it never touches game state.
+        static float getConfigNumber(RE::StaticFunctionTag*, std::string argSetting);
+
+        // CHIM_Functions.getConfigFlag(setting): the same for an allowlisted on/off setting; false for
+        // an unknown name, which is logged.
+        static bool getConfigFlag(RE::StaticFunctionTag*, std::string argSetting);
+
+        // CHIM_Functions.getConfigText(setting): the same for an allowlisted text setting, such as the
+        // effective server addresses; empty for an unknown name, which is logged.
+        static std::string getConfigText(RE::StaticFunctionTag*, std::string argSetting);
+
+        // CHIM_Functions.getPluginVersion(): "version (commit)" of the running chim.dll. Scripts read an
+        // empty result as chim.dll not being loaded, because a missing native function returns "".
+        static std::string getPluginVersion(RE::StaticFunctionTag*);
+
+        // CHIM_Functions.isServerConnected(): true while the server socket is open and its welcome
+        // message arrived (ServerSocket::clientId is set). Safe from any thread.
+        static bool isServerConnected(RE::StaticFunctionTag*);
+
+        // CHIM_Functions.isDependencyLoaded(name): true when the allowlisted optional mod ("PrismaUI"
+        // or "BetterFacialAnimations") has its DLL loaded in the game. Unknown names are logged.
+        static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
     };
 }
