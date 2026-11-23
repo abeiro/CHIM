@@ -18,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+namespace httplib {
+    class Client;
+}
+
 namespace chim {
     // Outcome of one request. status is 0 when no HTTP answer arrived (connection or timeout
     // failure); body is null when the answer was not JSON.
@@ -125,11 +129,12 @@ namespace chim {
 
         ApiClient() = default;
 
-        // Worker loop: waits for requests and sends them one at a time.
+        // Worker loop: waits for requests and sends them one at a time over one kept connection.
         void run();
 
-        // Sends one request and turns the HTTP result into an ApiResponse.
-        ApiResponse send(const Request& argRequest) const;
+        // Sends one request on the worker's argClient and turns the HTTP result into an ApiResponse.
+        // A failed request is never sent again.
+        ApiResponse send(const Request& argRequest, httplib::Client& argClient) const;
 
         std::mutex              mutex;
         std::condition_variable wakeUp;
