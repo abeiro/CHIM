@@ -4,6 +4,7 @@
 
 #include "core/BuildInfo.h"
 #include "core/Config.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/speech/BFA_API.h"
 #include "net/ServerSocket.h"
@@ -194,10 +195,10 @@ namespace chim {
         return DialogueActions::get().requestDialogue(argNpc, argActionId);
     }
 
-    // Placeholder until the server reports its version, for example in a future handshake;
-    // scripts can already call it and check for "unknown".
+    // The version the current connection's server reported in its health answer; "unknown" while
+    // offline, before the answer, or when the server is older or answered something invalid.
     std::string Papyrus::getChimServerVersion(RE::StaticFunctionTag*) {
-        return UNKNOWN_SERVER_VERSION;
+        return ServerHandshake::get().serverVersion();
     }
 
     // Config is loaded before the virtual machine exists and never written afterwards, so any thread

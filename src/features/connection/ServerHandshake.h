@@ -1,0 +1,119 @@
+// Learns which CHIM server build the plugin is connected to and whether both speak a compatible
+// protocol. Each time the WebSocket connects, and once when the API answers again after a failed
+// request, the server's health route is asked; its "server" fields (version, protocol,
+// min_client_protocol) are checked and the outcome is logged. Nothing is refused because of a
+// mismatch. CHIM_Functions.getChimServerVersion() reads the version kept here. The rules are
+// described in docs/design/server-version-handshake.md.
+
+#pragma once
+
+#include "net/ApiClient.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <string>
+
+namespace chim {
+    // Shared handshake state for the current socket connection. Safe from any thread.
+    class ServerHandshake {
+    public:
+        // Protocol this plugin speaks with the server, and the oldest server protocol it supports.
+        static constexpr int CLIENT_PROTOCOL = 1;
+        static constexpr int MIN_SERVER_PROTOCOL = 1;
+        // Larger protocol numbers are not believed; they point at a broken answer.
+        static constexpr int MAX_PROTOCOL = 1000000;
+        // Same bound as the server's build version: 1 to 64 letters, digits and . _ + -.
+        static constexpr std::size_t MAX_VERSION_LENGTH = 64;
+        // Returned while no valid server fields are known for the current connection.
+        static constexpr auto UNKNOWN_VERSION = "unknown";
+
+        // What the last health answer of the current connection said.
+        enum class State {
+            // Connected, and the health answer has not arrived yet.
+            Pending,
+            Compatible,
+            // Valid server fields whose protocol numbers do not fit this plugin.
+            Mismatch,
+            // The server answered {"status":"ok"} without build fields: an older server.
+            Legacy,
+            // An HTTP answer that is neither a valid health answer nor a legacy one.
+            Malformed,
+            // No connection, an API request failed since the last answer, or the health request got
+            // no HTTP answer at all.
+            Offline,
+        };
+
+        // One classified health answer. version and the protocol numbers are set only for Compatible
+        // and Mismatch.
+        struct Result {
+            State       state = State::Offline;
+            std::string version = UNKNOWN_VERSION;
+            int         protocol = 0;
+            int         minClientProtocol = 0;
+        };
+
+        // Returns the shared instance. It lives for the whole process.
+        static ServerHandshake& get();
+
+        // Sorts one health answer into a State without changing anything. Only valid explicit
+        // fields next to "status":"ok" can give Mismatch; anything doubtful is Legacy, Malformed or
+        // Offline.
+        static Result classify(const ApiResponse& argResponse);
+
+        // Socket thread: a connection opened. Forgets the previous connection's answer and asks the
+        // health route once for this one.
+        void onSocketConnected();
+
+        // Socket thread: a connection attempt failed or an open link dropped. Answers still on the
+        // way for the old connection are ignored when they arrive.
+        void onSocketDisconnected();
+
+        // API worker, from ConnectionNotice::onApiResult after every queued request and before that
+        // request's own callback. While the socket is open, a failure forgets the version and fences
+        // every health answer still on its way; the first request that reaches the server again
+        // asks the health route once.
+        void onApiResult(bool argReachable);
+
+        // Returns the current generation, for a health request made by someone else
+        // (ConnectionNotice::checkNow) whose answer should be offered to onHealthAnswer().
+        std::uint64_t connectionGeneration() const;
+
+        // API worker: a health answer arrived for generation argGeneration. It is kept only while
+        // that generation is still the current one and the socket is open.
+        void onHealthAnswer(std::uint64_t argGeneration, const ApiResponse& argResponse);
+
+        // Any thread: the server version for CHIM_Functions.getChimServerVersion(). Returns the
+        // version only when the current connection gave valid server fields, else UNKNOWN_VERSION.
+        std::string serverVersion() const;
+
+        // Name of argState as written in the log.
+        static const char* stateName(State argState);
+
+    private:
+        ServerHandshake() = default;
+
+        // Queues one health request whose answer counts for argGeneration. argRecheck marks the
+        // request onApiResult() queued after a recovery. Call without stateMutex.
+        static void requestHealth(std::uint64_t argGeneration, bool argRecheck);
+
+        // API worker: the recheck itself did not reach the server. Disarms the recheck, so failed
+        // rechecks never repeat by themselves.
+        void onRecheckFailed();
+
+        // Writes argResult to the log when it differs from what was logged before. stateMutex held.
+        void logChangeLocked(const Result& argResult);
+
+        mutable std::mutex stateMutex;
+        // Raised by every connect, disconnect and API failure, so an answer can be matched to the
+        // state it was asked in.
+        std::uint64_t      generation = 0;
+        bool               socketOpen = false;
+        // An API request failed on the open socket and no request has reached the server since.
+        bool               apiDown = false;
+        Result             current;
+        // The outcome last written to the log, so a repeated check does not log it again.
+        Result             logged;
+        bool               anythingLogged = false;
+    };
+}

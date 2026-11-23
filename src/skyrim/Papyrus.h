@@ -13,8 +13,6 @@ namespace chim {
     public:
         // Papyrus script that declares the native functions. Must match its Scriptname line.
         static constexpr auto SCRIPT_NAME = "CHIM_Functions";
-        // Returned by getChimServerVersion until the plugin learns the server version.
-        static constexpr auto UNKNOWN_SERVER_VERSION = "unknown";
         // Returned by getConfigNumber for a setting name that is not on its allowlist.
         static constexpr float UNKNOWN_SETTING_NUMBER = -1.0f;
 
@@ -48,8 +46,9 @@ namespace chim {
         // while the game starts. Returns false when the virtual machine is missing.
         static bool registerFunctions(RE::BSScript::IVirtualMachine* argVm);
 
-        // CHIM_Functions.getChimServerVersion(). Stub for now: the server does not report its version
-        // to the plugin yet, so it always returns UNKNOWN_SERVER_VERSION.
+        // CHIM_Functions.getChimServerVersion(). Returns the version the server of the current
+        // connection reported (ServerHandshake::serverVersion), or "unknown"
+        // (ServerHandshake::UNKNOWN_VERSION).
         static std::string getChimServerVersion(RE::StaticFunctionTag*);
 
         // CHIM_Functions.sendActionObservation(npc, target, actionId): reads what npc sees of target for the

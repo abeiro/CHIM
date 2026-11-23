@@ -22,7 +22,8 @@ namespace chim {
         static constexpr auto API_UNREACHABLE = "CHIM: the server is not answering.";
         static constexpr auto LINK_DISABLED = "CHIM: server connection disabled, check chim.ini.";
         static constexpr auto LINK_RESTORED = "CHIM: connected to the server again.";
-        // Cheap server route used by checkNow(); it answers {"status":"ok"} without the database.
+        // Cheap server route used by checkNow() and ServerHandshake; it answers {"status":"ok"} and
+        // the server's build fields without the database.
         static constexpr auto HEALTH_PATH = "/api/v1/health";
         // The same text is not shown again within this time, so a check that confirms a notice
         // just shown does not repeat it.
@@ -37,7 +38,8 @@ namespace chim {
         // Socket thread: a connection attempt failed (argWasOpen false) or an open link dropped.
         void onSocketDisconnected(bool argWasOpen);
 
-        // API worker: a queued request found the server up (true) or down (false).
+        // API worker: a queued request found the server up (true) or down (false). ServerHandshake
+        // hears every result too, before the request's own callback runs.
         void onApiResult(bool argReachable);
 
         // Plugin load: the socket client refused to start (bad URL in chim.ini), so that link stays
@@ -58,7 +60,7 @@ namespace chim {
 
         // Game thread: the player opened the chat. Reports a known outage at once, wakes the socket
         // so it retries now and asks the server's health route; the answer is reported if the
-        // server turns out to be down.
+        // server turns out to be down, and is also given to ServerHandshake.
         void checkNow();
 
     private:

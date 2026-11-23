@@ -1,0 +1,252 @@
+// ServerHandshake implementation. See ServerHandshake.h.
+
+#include "features/connection/ServerHandshake.h"
+
+#include "features/connection/ConnectionNotice.h"
+
+#include <spdlog/spdlog.h>
+
+#include <cctype>
+
+namespace chim {
+    namespace {
+        // True when argValue is a whole JSON number from 1 to MAX_PROTOCOL. JSON true and false are
+        // not numbers here.
+        bool isProtocolNumber(const nlohmann::json& argValue) {
+            if (!argValue.is_number_integer()) {
+                return false;
+            }
+            const auto value = argValue.get<std::int64_t>();
+            return value >= 1 && value <= ServerHandshake::MAX_PROTOCOL;
+        }
+
+        // True when argText is a version the server may send: 1 to 64 letters, digits and . _ + -,
+        // starting with a letter or digit. Anything else may not reach the log or Papyrus.
+        bool isVersionText(const std::string& argText) {
+            if (argText.empty() || argText.size() > ServerHandshake::MAX_VERSION_LENGTH) {
+                return false;
+            }
+            for (std::size_t index = 0; index < argText.size(); ++index) {
+                const auto character = static_cast<unsigned char>(argText[index]);
+                const bool alphanumeric = character < 0x80 && std::isalnum(character);
+                if (!alphanumeric && (index == 0 || (character != '.' && character != '_' && character != '+' && character != '-'))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    ServerHandshake& ServerHandshake::get() {
+        // Heap allocated and never deleted, like the network clients that report to it.
+        static auto* instance = new ServerHandshake();
+        return *instance;
+    }
+
+    ServerHandshake::Result ServerHandshake::classify(const ApiResponse& argResponse) {
+        // Checked from the least to the most specific: no HTTP answer, an answer that is not a
+        // health answer, an older server without the fields, then the fields themselves. A read
+        // timeout leaves status 0 but connected true, which the link notices count as reached; it
+        // still told nothing about the build, so it is Offline here.
+        Result result;
+        if (!argResponse.connected || argResponse.status == 0) {
+            return result;
+        }
+        result.state = State::Malformed;
+        if (argResponse.status < 200 || argResponse.status > 299 || !argResponse.body.is_object()) {
+            return result;
+        }
+        // Both a legacy and an enriched answer carry exactly "status":"ok"; without it the build
+        // fields are not believed.
+        const auto& body = argResponse.body;
+        const auto  status = body.find("status");
+        if (status == body.end() || !status->is_string() || status->get<std::string>() != "ok") {
+            return result;
+        }
+        const auto server = body.find("server");
+        if (server == body.end()) {
+            result.state = State::Legacy;
+            return result;
+        }
+        if (!server->is_object()) {
+            return result;
+        }
+        const auto version = server->find("version");
+        const auto protocol = server->find("protocol");
+        const auto minClient = server->find("min_client_protocol");
+        if (version == server->end() || !version->is_string() || !isVersionText(version->get<std::string>())
+            || protocol == server->end() || !isProtocolNumber(*protocol)
+            || minClient == server->end() || !isProtocolNumber(*minClient)
+            || minClient->get<std::int64_t>() > protocol->get<std::int64_t>()) {
+            return result;
+        }
+        result.version = version->get<std::string>();
+        result.protocol = protocol->get<int>();
+        result.minClientProtocol = minClient->get<int>();
+        const bool compatible = result.protocol >= MIN_SERVER_PROTOCOL && result.minClientProtocol <= CLIENT_PROTOCOL;
+        result.state = compatible ? State::Compatible : State::Mismatch;
+        return result;
+    }
+
+    void ServerHandshake::onSocketConnected() {
+        // The new connection may lead to a restarted or different server build, so the old answer
+        // and any earlier API failure are dropped before the request is queued.
+        std::uint64_t requestGeneration = 0;
+        {
+            std::lock_guard lock(stateMutex);
+            ++generation;
+            socketOpen = true;
+            apiDown = false;
+            current = Result{};
+            current.state = State::Pending;
+            requestGeneration = generation;
+        }
+        requestHealth(requestGeneration, false);
+    }
+
+    void ServerHandshake::onApiResult(bool argReachable) {
+        // A failure on the open socket may mean the server process restarted with another build, so
+        // the version is forgotten and the generation raised. That also fences the failed request's
+        // own callback, which ApiClient runs right after this. Only a request that reached the
+        // server again asks once more; a failed recheck does not arm another (onRecheckFailed). With
+        // the socket down there is nothing to do: the next connect asks anyway.
+        std::uint64_t probeGeneration = 0;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!socketOpen) {
+                return;
+            }
+            if (!argReachable) {
+                ++generation;
+                apiDown = true;
+                current = Result{};
+                logChangeLocked(current);
+                return;
+            }
+            if (!apiDown) {
+                return;
+            }
+            apiDown = false;
+            current = Result{};
+            current.state = State::Pending;
+            probeGeneration = generation;
+        }
+        spdlog::info("server_handshake_recheck reason=api_reachable");
+        requestHealth(probeGeneration, true);
+    }
+
+    void ServerHandshake::requestHealth(std::uint64_t argGeneration, bool argRecheck) {
+        // Goes through the shared API queue in order with the other requests. It is never withdrawn
+        // by a game load, because the server build does not belong to a save.
+        const bool queued = ApiClient::get().get(ConnectionNotice::HEALTH_PATH, [argGeneration, argRecheck](const ApiResponse& argResponse) {
+            auto& handshake = ServerHandshake::get();
+            if (argRecheck && !argResponse.withdrawn && !argResponse.connected) {
+                handshake.onRecheckFailed();
+            }
+            handshake.onHealthAnswer(argGeneration, argResponse);
+        });
+        if (!queued) {
+            spdlog::warn("server_handshake_skipped reason=request_refused");
+        }
+    }
+
+    void ServerHandshake::onRecheckFailed() {
+        // ApiClient told onApiResult() about this same failure just before this callback, on the same
+        // worker, so the mark it set is this request's own. Clearing it means the next reached
+        // request does not ask again; a socket connect, the chat check or a later failure of another
+        // request still do.
+        std::lock_guard lock(stateMutex);
+        apiDown = false;
+        spdlog::info("server_handshake_recheck_failed next=connect_or_chat_check");
+    }
+
+    void ServerHandshake::onSocketDisconnected() {
+        // Every failed retry lands here too; only the first one after a connection changes the log.
+        std::lock_guard lock(stateMutex);
+        ++generation;
+        socketOpen = false;
+        apiDown = false;
+        current = Result{};
+        logChangeLocked(current);
+    }
+
+    std::uint64_t ServerHandshake::connectionGeneration() const {
+        // Read under the lock so the value always belongs to a finished connect, disconnect or API
+        // failure.
+        std::lock_guard lock(stateMutex);
+        return generation;
+    }
+
+    void ServerHandshake::onHealthAnswer(std::uint64_t argGeneration, const ApiResponse& argResponse) {
+        // A withdrawn request reached nothing and says nothing. An answer asked before the last
+        // connect, disconnect or API failure, or one that arrives while the socket is down, would
+        // describe a server that may be gone.
+        if (argResponse.withdrawn) {
+            return;
+        }
+        const auto result = classify(argResponse);
+        std::lock_guard lock(stateMutex);
+        if (argGeneration != generation || !socketOpen) {
+            spdlog::debug("server_handshake_answer_ignored reason=stale_answer");
+            return;
+        }
+        current = result;
+        logChangeLocked(current);
+    }
+
+    std::string ServerHandshake::serverVersion() const {
+        // A mismatching server still told its version truthfully, so it is returned as well.
+        std::lock_guard lock(stateMutex);
+        if (current.state == State::Compatible || current.state == State::Mismatch) {
+            return current.version;
+        }
+        return UNKNOWN_VERSION;
+    }
+
+    const char* ServerHandshake::stateName(State argState) {
+        // Lower-case words, as the other log keys of the plugin.
+        switch (argState) {
+            case State::Pending:
+                return "pending";
+            case State::Compatible:
+                return "compatible";
+            case State::Mismatch:
+                return "mismatch";
+            case State::Legacy:
+                return "legacy";
+            case State::Malformed:
+                return "malformed";
+            case State::Offline:
+                return "offline";
+        }
+        return "unknown";
+    }
+
+    void ServerHandshake::logChangeLocked(const Result& argResult) {
+        // The chat check asks again on every opening; an unchanged outcome is not logged again. A
+        // mismatch is a warning because features may then fail in ways the server cannot explain.
+        if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
+            && logged.minClientProtocol == argResult.minClientProtocol) {
+            return;
+        }
+        anythingLogged = true;
+        logged = argResult;
+        switch (argResult.state) {
+            case State::Compatible:
+                spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={}", argResult.version,
+                    argResult.protocol, argResult.minClientProtocol);
+                break;
+            case State::Mismatch:
+                spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "
+                             "min_server_protocol={}",
+                    argResult.version, argResult.protocol, argResult.minClientProtocol, CLIENT_PROTOCOL, MIN_SERVER_PROTOCOL);
+                break;
+            case State::Malformed:
+                spdlog::warn("server_handshake state=malformed version={}", UNKNOWN_VERSION);
+                break;
+            default:
+                spdlog::info("server_handshake state={} version={}", stateName(argResult.state), UNKNOWN_VERSION);
+                break;
+        }
+    }
+}

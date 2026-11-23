@@ -1,0 +1,99 @@
+# Server version handshake
+
+The plugin learns which CHIM server build it is connected to and whether both speak a compatible
+protocol. `CHIM_Functions.getChimServerVersion()` returns that version to Papyrus. The server side
+is described in chevo `api/v1/HEALTH.md`.
+
+## What is asked, and when
+
+`GET /api/v1/health` answers `{"status":"ok","server":{"version":...,"protocol":N,"min_client_protocol":M}}`.
+`features/connection/ServerHandshake` asks it:
+
+- once each time the WebSocket connects (`ConnectionNotice::onSocketConnected`),
+- once when the API answers again after a failed request while the socket stayed open (see
+  "API failures on an open socket"), and
+- with the existing connection check when the chat opens (`ConnectionNotice::checkNow`), which
+  already sends this request; its answer is now also given to the handshake.
+
+There is no timer, polling or extra route. The request goes through the shared `ApiClient` queue, in order
+with the other requests, and is not withdrawn by a game load: the server build does not belong to a
+save.
+
+## Protocol numbers
+
+The plugin speaks protocol `ServerHandshake::CLIENT_PROTOCOL` (1) and supports servers from
+`MIN_SERVER_PROTOCOL` (1). A server is compatible when its `protocol` is at least
+`MIN_SERVER_PROTOCOL` and its `min_client_protocol` is at most `CLIENT_PROTOCOL`. Raise these only
+for a change one side can no longer follow; added fields and routes do not raise them.
+
+## Outcomes
+
+| Answer | State | `getChimServerVersion()` |
+| --- | --- | --- |
+| 2xx, `"status":"ok"`, valid `server` fields, compatible | `compatible` | the server's version |
+| 2xx, `"status":"ok"`, valid `server` fields, not compatible | `mismatch` (a warning) | the server's version |
+| 2xx JSON object with `"status":"ok"` and no `server` | `legacy`: an older server | `"unknown"` |
+| `server` with missing or wrong fields, `status` missing or anything but exactly `"ok"`, a body that is not a JSON object, a non-2xx answer | `malformed` (a warning) | `"unknown"` |
+| Socket down, an API request failed since the last answer, or no HTTP answer at all (refused, connect or read timeout, closed, proxy 502/503/504) | `offline` | `"unknown"` |
+| Connected, answer not arrived yet | `pending` | `"unknown"` |
+
+A read timeout still counts as "server reached" for the link notices (`ApiResponse::connected`),
+as before; only the handshake treats its missing answer as `offline`.
+
+Valid fields are a `version` of 1 to 64 letters, digits and `. _ + -` starting with a letter or
+digit (the server's own `"unknown"` is valid and returned as is), and whole-number `protocol` and
+`min_client_protocol` from 1 to 1000000 with `min_client_protocol` not above `protocol`. Only valid
+fields can give a mismatch.
+
+Each change is logged once as `server_handshake state=<state> version=<version>` with the protocol
+numbers when known; a repeated check with the same outcome logs nothing. A mismatch is only
+reported in the log: nothing is refused, dialogue and every other request work as before, and no
+on-screen notice or chat line is added. The existing link notices of `ConnectionNotice` are
+unchanged.
+
+## Connections and late answers
+
+Every socket connect and disconnect raises a connection number under the handshake's lock. A health
+answer is kept only when it was asked on the current connection and the socket is still open, so an
+answer that arrives after the link dropped, after a retry, or after a reconnect to a restarted
+server never overwrites the newer state. A disconnect sets `offline` at once.
+
+## API failures on an open socket
+
+The WebSocket can stay open while the HTTP API fails, for example when Apache or PHP is restarted
+with another build behind a socket server that keeps running. `ConnectionNotice::onApiResult` is
+`ApiClient`'s link handler; it passes every result to `ServerHandshake::onApiResult` before its own
+notice logic:
+
+- A failed request (`connected` false) while the socket is open raises the connection number,
+  sets `offline` and marks the API down. Every health answer asked before that, queued or on the
+  wire, is ignored when it arrives.
+- The next request that reaches the server (`connected` true) clears the mark and queues one
+  health request with the new number (`server_handshake_recheck reason=api_reachable`).
+
+The `ApiClient` worker calls the link handler before the request's own callback, so the failed
+request's callback, if it was a health request, already sees the raised number and is ignored. A
+recheck that itself fails clears the mark again from its own callback, which runs right after the
+link handler on the same worker (`server_handshake_recheck_failed`). The version then stays
+`"unknown"` until the next socket connect or chat check, or until another request fails and a later
+one reaches the server, so the plugin never loops on its own probes. When
+the request that brings the API back is itself the chat check's health request, its answer and the
+recheck's answer both count and give the same state. With the socket down the API result is
+ignored, because the next connect asks anyway. The socket connect and disconnect handling is
+unchanged.
+
+## Scope
+
+`chim.ini` gives the API address and the socket address (by default derived from the API address);
+both are read once when the plugin loads and `ApiClient` and `ServerSocket` start once, so they do
+not change while the game runs. The version is the one the server behind the API address reports;
+the socket only marks when a connection starts and ends. If the two addresses lead to different
+servers, the version describes the API server.
+
+`getChimServerVersion()` reads the state under the same lock and may be called from any thread;
+Papyrus calls it in step with the game's main thread.
+
+## Older plugins and older servers
+
+An older plugin ignores the new health fields. An older server answers `{"status":"ok"}` only; the
+plugin then logs `legacy` and returns `"unknown"`, as it did before.

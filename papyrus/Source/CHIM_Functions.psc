@@ -3,8 +3,8 @@
 ; Every function declared here must be registered in Papyrus::registerFunctions, and the other way round.
 Scriptname CHIM_Functions
 
-; Version of the CHIM server the plugin talks to. Stub: returns "unknown" until the server
-; reports its version to the plugin.
+; Version of the CHIM server the plugin is connected to, as the server reported it. Returns "unknown"
+; while offline, before the server answered, or when the server is older or answered something invalid.
 String function getChimServerVersion() Global Native
 
 ; Dialogue actions that finish in the game (see docs/design/dialogue-actions.md). actionId is the one
