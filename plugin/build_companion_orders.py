@@ -56,20 +56,26 @@ read, never written.
 
 Consolidated mode also writes BGL_SLOTS Background Life slots after the order slots (see
 docs/design/bgl-drive.md). Each slot is one NPC driven by the server: a block of BGL_BLOCK light IDs,
-of which four are written now and the rest stay free for later packages:
+of which six are written now and the rest stay free for later packages:
 
-  +0 CHIM_BglMode{n}    GLOB  0 = off, 1 = travel, 2 = stay. chim.dll sets it.
-  +1 CHIM_BglQuest{n}   QUST  Alias 0 "BglActor" (optional, actors only) carries the two packages.
+  +0 CHIM_BglMode{n}    GLOB  0 = off, 1 = travel, 2 = stay, 3 = sleep, 4 = eat. chim.dll sets it.
+  +1 CHIM_BglQuest{n}   QUST  Alias 0 "BglActor" (optional, actors only) carries the four packages.
                               Alias 1 "BglTarget" (optional) holds the destination marker.
   +2 CHIM_BglTravel{n}  PACK  Travel to alias 1. Runs only while CHIM_BglMode{n} is 1.
   +3 CHIM_BglStay{n}    PACK  Sandbox within 512 units of alias 1. Runs only while the mode is 2.
+  +4 CHIM_BglSleep{n}   PACK  Sleep in a bed within 2048 units of alias 1. Runs only while the mode is 3.
+  +5 CHIM_BglEat{n}     PACK  Eat (at a chair when one is free) within 2048 units of alias 1. Mode 4.
 
 Slot 1 starts at 0x81B, slot n at 0x81B + BGL_BLOCK * (n - 1); the header's next object ID follows
 the last block. The quest has priority BGL_QUEST_PRIORITY, below the order quest, so a companion order
-always wins. The two packages are copied the same way from two more stock packages:
+always wins. The four packages are copied the same way from four more stock packages:
 
   DA05RunilStart  (00035EBB) for Travel (Travel template), with its location changed to alias 1.
   HildeLoiter8x12 (0008B828) for Stay (Sandbox template), with its location changed to alias 1, radius 512.
+  HroggarSleep0x7 (000EAB3E) for Sleep (Sleep template), location alias 1, radius 2048. Its bed
+                  selector (any bed furniture, object type 1A) is kept.
+  EmbryEat7x1     (0008AFC5) for Eat (Eat template), location alias 1, radius 2048. Its food and chair
+                  selectors (object types 0F and 1B) are kept.
 
 Usage: python build_companion_orders.py <Skyrim.esm> <output .esp> (--base <CHIM.esp> | --legacy)
 """
@@ -110,11 +116,13 @@ CONSOLIDATED_SLOTS = [slot(number) for number in range(1, SLOTS + 1)]
 
 
 class BglSet(NamedTuple):
-    # The FormIDs of the four records of one Background Life slot in CHIM.esp, and its editor ID suffix.
+    # The FormIDs of the six records of one Background Life slot in CHIM.esp, and its editor ID suffix.
     mode: int
     quest: int
     travel: int
     stay: int
+    sleep: int
+    eat: int
     suffix: str
 
 
@@ -127,26 +135,38 @@ BGL_FIRST = 0x0100081B
 def bgl_slot(number):
     # The record set of Background Life slot number (1 to BGL_SLOTS).
     base = BGL_FIRST + BGL_BLOCK * (number - 1)
-    return BglSet(base, base + 1, base + 2, base + 3, str(number))
+    return BglSet(base, base + 1, base + 2, base + 3, base + 4, base + 5, str(number))
 
 
 BGL_SET = [bgl_slot(number) for number in range(1, BGL_SLOTS + 1)]
 # The next object ID of CHIM.esp: after the last reserved ID of the last Background Life slot.
 CONSOLIDATED_NEXT_OBJECT_ID = (BGL_FIRST + BGL_BLOCK * BGL_SLOTS) & 0xFFFFFF
 # The Background Life modes each package runs in, and the Stay radius.
-BGL_TRAVEL_MODE, BGL_STAY_MODE = 1, 2
+BGL_TRAVEL_MODE, BGL_STAY_MODE, BGL_SLEEP_MODE, BGL_EAT_MODE = 1, 2, 3, 4
 BGL_STAY_RADIUS = 512
+# Beds and tables are inside: the search reaches through a house or an inn around the target marker.
+BGL_SLEEP_RADIUS = 2048
+BGL_EAT_RADIUS = 2048
 # Below the order quest (100): a companion order outranks Background Life.
 BGL_QUEST_PRIORITY = 99
 # PKCU of the two copies: input count, template, version.
 TRAVEL_PKCU = struct.pack("<III", 3, 0x00016FAA, 3)
 STAY_PKCU = struct.pack("<III", 12, 0x0001C254, 10)
+SLEEP_PKCU = struct.pack("<III", 17, 0x00019717, 6)
+EAT_PKCU = struct.pack("<III", 21, 0x00019714, 8)
+# Target selectors (PTDA) Sleep and Eat keep: any reference of an object type (2), the bed (1A) for
+# Sleep, the food (0F) and the chair (1B) for Eat. A specific reference is never allowed.
+TARGET_OBJECT_TYPE = 2
+SLEEP_TARGETS = [struct.pack("<III", TARGET_OBJECT_TYPE, 0x1A, 0)]
+EAT_TARGETS = [struct.pack("<III", TARGET_OBJECT_TYPE, 0x0F, 0), struct.pack("<III", TARGET_OBJECT_TYPE, 0x1B, 0)]
 LEGACY_NEXT_OBJECT_ID = 0x805
 FOLLOW_TEMPLATE = 0x0010ACD1
 WAIT_TEMPLATE = 0x000A6854
 SIT_TEMPLATE = 0x000659E6
 TRAVEL_TEMPLATE = 0x00035EBB
 STAY_TEMPLATE = 0x0008B828
+SLEEP_TEMPLATE = 0x000EAB3E
+EAT_TEMPLATE = 0x0008AFC5
 # SHA-256 of each template's uncompressed record data, as the Skyrim.esm of Skyrim SE 1.6 has it.
 TEMPLATE_SHA256 = {
     FOLLOW_TEMPLATE: "783b5b4ee0cfdfa494aa77a106fce586ee4424157f8cae6d13336c3e8dcbcaf4",
@@ -154,6 +174,8 @@ TEMPLATE_SHA256 = {
     SIT_TEMPLATE: "424018c9d742c8287ee58c15059cb2393ec3b5db72f96fe21003722d62e27cfd",
     TRAVEL_TEMPLATE: "12e6c918fa16961129a68e3f86e2835e2e5df94876bb02e9e5bc4e4cbe2915c9",
     STAY_TEMPLATE: "c6773fb649a615b4dc9e7493def2ae2b1c8ceec524e5969fbef5ecdcb96b601f",
+    SLEEP_TEMPLATE: "7e7ba3f9418804d0920361454148b5da13f59aebce8a16284eaa61417a85bbc1",
+    EAT_TEMPLATE: "674e3f6314671f203be367ff95f3e8ef61d287ff7815180cff2a5007c73b6f22",
 }
 # The package kinds the generator writes, and the order mode each one runs in.
 FOLLOW_KIND, WAIT_KIND, SIT_KIND = 1, 2, 3
@@ -243,7 +265,7 @@ def stock_packages(master):
                 break
             offset += size if tag == b"GRUP" else size + 24
     if set(packages) != wanted:
-        raise ValueError("A stock Follow, Hold, Sit, Travel or Sandbox template package is missing from Skyrim.esm")
+        raise ValueError("A stock Follow, Hold, Sit, Travel, Sandbox, Sleep or Eat template package is missing from Skyrim.esm")
     return packages
 
 
@@ -286,7 +308,7 @@ def package(stock, ids, name, kind):
 
 
 def bgl_package(stock, ids, name, mode, radius):
-    # A copy of a stock Travel or Sandbox package owned by a Background Life quest, gated on its mode,
+    # A copy of a stock Travel, Sandbox, Sleep or Eat package owned by a Background Life quest, gated on its mode,
     # with its location changed to alias 1 within radius.
     output = text(b"EDID", name)
     for tag, value in stock[1:]:
@@ -309,17 +331,19 @@ def bgl_package(stock, ids, name, mode, radius):
 
 
 def bgl_records(stock, ids):
-    # The four records of one Background Life slot, as whole records keyed by group label.
+    # The six records of one Background Life slot, as whole records keyed by group label.
     mode = text(b"EDID", "CHIM_BglMode" + ids.suffix) + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
     quest = (text(b"EDID", "CHIM_BglQuest" + ids.suffix)
              + field(b"DNAM", struct.pack("<HBBII", 8, BGL_QUEST_PRIORITY, 0, 0, 0))
              + field(b"NEXT", b"") + field(b"ANAM", struct.pack("<I", 2))
-             + alias(0, "BglActor", ACTOR_ALIAS_FLAGS, ids.travel, ids.stay)
+             + alias(0, "BglActor", ACTOR_ALIAS_FLAGS, ids.travel, ids.stay, ids.sleep, ids.eat)
              + alias(1, "BglTarget", MARKER_ALIAS_FLAGS))
     return {
         b"GLOB": record(b"GLOB", ids.mode, mode),
         b"PACK": (record(b"PACK", ids.travel, bgl_package(stock[TRAVEL_TEMPLATE], ids, "CHIM_BglTravel" + ids.suffix, BGL_TRAVEL_MODE, 0))
-                  + record(b"PACK", ids.stay, bgl_package(stock[STAY_TEMPLATE], ids, "CHIM_BglStay" + ids.suffix, BGL_STAY_MODE, BGL_STAY_RADIUS))),
+                  + record(b"PACK", ids.stay, bgl_package(stock[STAY_TEMPLATE], ids, "CHIM_BglStay" + ids.suffix, BGL_STAY_MODE, BGL_STAY_RADIUS))
+                  + record(b"PACK", ids.sleep, bgl_package(stock[SLEEP_TEMPLATE], ids, "CHIM_BglSleep" + ids.suffix, BGL_SLEEP_MODE, BGL_SLEEP_RADIUS))
+                  + record(b"PACK", ids.eat, bgl_package(stock[EAT_TEMPLATE], ids, "CHIM_BglEat" + ids.suffix, BGL_EAT_MODE, BGL_EAT_RADIUS))),
         b"QUST": record(b"QUST", ids.quest, quest),
     }
 
@@ -328,7 +352,7 @@ def bgl_ids():
     # Every written FormID of the Background Life slots, by record type.
     found = {}
     for ids in BGL_SET:
-        found.update({ids.mode: b"GLOB", ids.quest: b"QUST", ids.travel: b"PACK", ids.stay: b"PACK"})
+        found.update({ids.mode: b"GLOB", ids.quest: b"QUST", ids.travel: b"PACK", ids.stay: b"PACK", ids.sleep: b"PACK", ids.eat: b"PACK"})
     return found
 
 
@@ -561,14 +585,18 @@ def verify_slot(found, ids):
 
 
 def verify_bgl_slot(found, ids):
-    # The four records of one Background Life slot: its global, its two packages and its quest.
+    # The six records of one Background Life slot: its global, its four packages and its quest.
     mode = found[ids.mode][1]
     if only(mode, b"FNAM") != b"f" or only(mode, b"FLTV") != bytes(4):
         raise ValueError("A Background Life mode global differs")
-    for package_id, mode_value, pkcu, radius in ((ids.travel, BGL_TRAVEL_MODE, TRAVEL_PKCU, 0), (ids.stay, BGL_STAY_MODE, STAY_PKCU, BGL_STAY_RADIUS)):
+    for package_id, mode_value, pkcu, radius, targets in (
+            (ids.travel, BGL_TRAVEL_MODE, TRAVEL_PKCU, 0, []), (ids.stay, BGL_STAY_MODE, STAY_PKCU, BGL_STAY_RADIUS, []),
+            (ids.sleep, BGL_SLEEP_MODE, SLEEP_PKCU, BGL_SLEEP_RADIUS, SLEEP_TARGETS), (ids.eat, BGL_EAT_MODE, EAT_PKCU, BGL_EAT_RADIUS, EAT_TARGETS)):
         values = found[package_id][1]
-        if not {tag for tag, _ in values} <= PACKAGE_FIELDS or b"PTDA" in {tag for tag, _ in values}:
+        if not {tag for tag, _ in values} <= PACKAGE_FIELDS:
             raise ValueError("A Background Life package holds an unexpected field")
+        if [value for tag, value in values if tag == b"PTDA"] != targets:
+            raise ValueError("A Background Life package has an unexpected target")
         pkdt = only(values, b"PKDT")
         if len(pkdt) != 12 or struct.unpack_from("<I", pkdt)[0] != 0 or pkdt[4] != 0x12 or struct.unpack_from("<H", pkdt, 8)[0] != 0:
             raise ValueError("Background Life package flags are not neutral")
@@ -594,7 +622,7 @@ def verify_bgl_slot(found, ids):
         elif aliases and tag == b"ALPC":
             aliases[-1]["ALPC"].append(value)
     expected = [
-        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", ids.travel), struct.pack("<I", ids.stay)],
+        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", value) for value in (ids.travel, ids.stay, ids.sleep, ids.eat)],
          "flags": struct.pack("<I", ACTOR_ALIAS_FLAGS)},
         {"id": struct.pack("<I", 1), "ALPC": [], "flags": struct.pack("<I", MARKER_ALIAS_FLAGS)},
     ]
@@ -626,8 +654,8 @@ def verify_consolidated(plugin, base, stock):
     changed = [index for index in range(len(header[2])) if index >= len(base_header[2]) or header[2][index] != base_header[2][index]]
     if len(header[2]) != len(base_header[2]) or hedr != base_hedr or version != base_version or any(index < hedr + 4 or index >= hedr + 12 for index in changed):
         raise ValueError("The CHIM.esp header differs from the base beyond its counts")
-    # Five order records per order slot, four per Background Life slot and the two new groups (GLOB and PACK).
-    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 5 * SLOTS + 4 * BGL_SLOTS + 2:
+    # Five order records per order slot, six per Background Life slot and the two new groups (GLOB and PACK).
+    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 5 * SLOTS + 6 * BGL_SLOTS + 2:
         raise ValueError("The CHIM.esp header count is wrong")
     if next_id != CONSOLIDATED_NEXT_OBJECT_ID:
         raise ValueError("The CHIM.esp next object ID is wrong")

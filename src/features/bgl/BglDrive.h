@@ -27,13 +27,14 @@ namespace chim {
         static constexpr auto ARRIVE_METHOD = "bgl.arrive";
         static constexpr auto PLUGIN = "CHIM.esp";
         // The slots of CHIM.esp: slot n (from 1) starts at FIRST_ID + BLOCK * (n - 1), with its mode
-        // global, quest, Travel package and Stay package in that order (plugin/build_companion_orders.py).
+        // global, quest, Travel, Stay, Sleep and Eat packages in that order (plugin/build_companion_orders.py).
+        // A CHIM.esp generated before Sleep and Eat has only the first four; its slots drive travel and stay.
         static constexpr std::size_t SLOTS = 10;
         static constexpr RE::FormID FIRST_ID = 0x81B;
         static constexpr RE::FormID BLOCK = 8;
 
         // The value of a slot's mode global, which selects the package that may run.
-        enum class Mode : std::uint8_t { NONE = 0, TRAVEL = 1, STAY = 2 };
+        enum class Mode : std::uint8_t { NONE = 0, TRAVEL = 1, STAY = 2, SLEEP = 3, EAT = 4 };
 
         // The one instance for the process.
         static BglDrive& get();
@@ -72,13 +73,17 @@ namespace chim {
             RE::BGSRefAlias* targetAlias = nullptr;
             RE::TESPackage* travel = nullptr;
             RE::TESPackage* stay = nullptr;
+            // Null when this CHIM.esp has no Sleep or Eat package (generated before them).
+            RE::TESPackage* sleep = nullptr;
+            RE::TESPackage* eat = nullptr;
             bool startRequested = false;
 
             // True once install() accepted the slot.
             bool usable() const { return quest != nullptr; }
         };
 
-        // Game thread. params: actor, mode ("travel" or "stay"), target ({location} or {reference}).
+        // Game thread. params: actor, mode ("travel", "stay", "sleep" or "eat"), target ({location} or
+        // {reference}). Sleep and eat are refused with mode_unavailable when CHIM.esp lacks their packages.
         static RpcOutcome drive(const nlohmann::json& argParams);
 
         // Game thread. params: actor. Answers {released, player_release_cleared}; the second is true when
@@ -95,7 +100,8 @@ namespace chim {
         // target_differs (not the slot's target), actor_loaded or target_loaded (the player could see it).
         static RpcOutcome arrive(const nlohmann::json& argParams);
 
-        // Checks the four records of one slot and fills argSlot when they are exactly the generated ones.
+        // Checks the records of one slot and fills argSlot when they are exactly the generated ones. The
+        // Sleep and Eat packages are optional together: absent, the slot drives travel and stay only.
         bool qualify(Slot& argSlot, std::uint32_t argNumber, const RE::TESFile& argFile);
 
         // The slot whose actor alias holds argActor, or nullptr.
@@ -122,5 +128,7 @@ namespace chim {
         // Actors the player reset, oldest first, until bgl.release or a new world clears them. Game thread only.
         std::vector<RE::FormID> playerReleased;
         bool available = false;
+        // True when every usable slot has its Sleep and Eat packages.
+        bool sleepAndEat = false;
     };
 }
