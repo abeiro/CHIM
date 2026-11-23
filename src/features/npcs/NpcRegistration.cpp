@@ -10,6 +10,7 @@
 #include "features/saves/SaveState.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
+#include "net/ServerSocket.h"
 
 #include <algorithm>
 #include <atomic>
@@ -238,31 +239,43 @@ namespace chim {
             spdlog::info("npc_result_ignored rid={} reason=other_session session_id={} request_id={}", rid, sessionId, requestId);
             return;
         }
-        auto&      registry = AgentRegistry::get();
-        const auto status = text(argData, "status");
+        // 3. The activation and the connection this result arrived on are stored with the state in one
+        // step. onResult runs on the socket thread between the connection's publication and withdrawal,
+        // so the epoch read here is the one of the connection that carried the result.
+        auto&       registry = AgentRegistry::get();
+        const auto  status = text(argData, "status");
+        AgentResult result;
+        result.active = npc->value("active", false);
+        result.activationReason = text(*npc, "activation_reason");
+        result.connectionEpoch = ServerSocket::get().connectionEpoch();
         if (status == "managed") {
             const auto id = npc->find("character_id");
-            const auto characterId = id != npc->end() && id->is_number_integer() ? id->get<std::int64_t>() : 0;
-            if (!registry.setResult(rid, sessionId, requestId, Agent::State::MANAGED, characterId, text(*npc, "managed_by"), {})) {
+            result.state = Agent::State::MANAGED;
+            result.characterId = id != npc->end() && id->is_number_integer() ? id->get<std::int64_t>() : 0;
+            result.managedBy = text(*npc, "managed_by");
+            if (!registry.setResult(rid, sessionId, requestId, result)) {
                 spdlog::info("npc_result_ignored rid={} reason=not_last_request request_id={}", rid, requestId);
                 return;
             }
-            spdlog::info("npc_managed rid={} character_id={} created={} request_id={}", rid, characterId, npc->value("created", false), requestId);
+            spdlog::info("npc_managed rid={} character_id={} created={} request_id={}", rid, result.characterId, npc->value("created", false), requestId);
             reportActivation(*npc, rid, *session, requestId);
         } else if (status == "rejected") {
-            const auto reason = text(argData, "reason");
-            if (!registry.setResult(rid, sessionId, requestId, Agent::State::REJECTED, 0, {}, reason)) {
+            result.reason = text(argData, "reason");
+            if (!registry.setResult(rid, sessionId, requestId, result)) {
                 spdlog::info("npc_result_ignored rid={} reason=not_last_request request_id={}", rid, requestId);
                 return;
             }
             reportActivation(*npc, rid, *session, requestId);
             // received_plugin is what the DLL sent; reported_plugin is the manifest owner of the rid.
-            spdlog::warn("npc_rejected rid={} reason={} received_plugin={} reported_plugin={}", rid, reason, text(*npc, "received_plugin"),
+            spdlog::warn("npc_rejected rid={} reason={} received_plugin={} reported_plugin={}", rid, result.reason, text(*npc, "received_plugin"),
                 text(*npc, "reported_plugin"));
         } else if (status == "failed") {
             // A server error is a known outcome, but the write may have been partly applied, so it is
-            // not sent again automatically; a manual activation sends a new request.
-            if (registry.setResult(rid, sessionId, requestId, Agent::State::REJECTED, 0, {}, "failed")) {
+            // not sent again automatically; a manual activation sends a new request. It never counts as
+            // an activation, whatever the result carries.
+            result.reason = FAILED_REASON;
+            result.active = false;
+            if (registry.setResult(rid, sessionId, requestId, result)) {
                 spdlog::warn("npc_registration_failed rid={} request_id={}", rid, requestId);
             } else {
                 spdlog::info("npc_result_ignored rid={} reason=not_last_request request_id={}", rid, requestId);
@@ -320,15 +333,12 @@ namespace chim {
     }
 
     void NpcRegistration::reportActivation(const nlohmann::json& argNpc, const std::string& argRid, const LoadSession& argSession, const std::string& argRequestId) {
-        // Socket thread: stored at once; only a manual request is answered on screen, from the game
-        // thread. The task checks again, as a later attempt or a new actor on this FF rid may replace
-        // the request before it runs; attempts are only started on the game thread, so the check holds
-        // while the notice is shown.
+        // Socket thread: onResult already stored the activation with the state; only a manual request
+        // is answered on screen, from the game thread. The task checks again, as a later attempt or a
+        // new actor on this FF rid may replace the request before it runs; attempts are only started
+        // on the game thread, so the check holds while the notice is shown.
         const auto active = argNpc.value("active", false);
         const auto reason = text(argNpc, "activation_reason");
-        if (!AgentRegistry::get().setActivationResult(argRid, argSession.sessionId, argRequestId, active, reason)) {
-            return;
-        }
         spdlog::info("npc_activation rid={} active={} reason={} request_id={}", argRid, active, reason, argRequestId);
         const auto agent = AgentRegistry::get().findRequest(argRid, argSession.sessionId, argRequestId);
         const auto* tasks = SKSE::GetTaskInterface();
@@ -364,6 +374,7 @@ namespace chim {
 
         Agent agent;
         agent.rid = ReferenceResolver::toRid(formId);
+        agent.actorHandle = argActor->GetHandle().native_handle();
         agent.baseRid = ReferenceResolver::toRid(base->GetFormID());
         agent.plugin = plugin;
         agent.name = Text::limit(name, MAX_NAME_LENGTH);
@@ -426,6 +437,134 @@ namespace chim {
         return false;
     }
 
+    NpcReadiness NpcRegistration::readiness(RE::Actor* argActor) {
+        // Game thread. The checks go from the game to the actor to the server answer, and the first
+        // that fails is the reason reported. The agent is one locked registry copy, so its state,
+        // activation and connection always belong to the same answer.
+        // A refusal or failure is reported even while disconnected, as it is the server's known outcome;
+        // a pending or approved request needs the socket that carries its result to still be open.
+        NpcReadiness readiness;
+        const auto   session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session) {
+            return readiness;
+        }
+        readiness.session = *session;
+        if (!argActor || argActor->IsPlayerRef() || argActor->IsDead() || argActor->IsDeleted() || argActor->IsDisabled() || !argActor->Is3DLoaded()) {
+            readiness.reason = NpcReadiness::Reason::ACTOR_UNAVAILABLE;
+            return readiness;
+        }
+        readiness.rid = ReferenceResolver::toRid(argActor->GetFormID());
+        readiness.actorHandle = argActor->GetHandle().native_handle();
+        const auto agent = AgentRegistry::get().find(readiness.rid);
+        if (!agent) {
+            readiness.reason = NpcReadiness::Reason::NOT_REGISTERED;
+            return readiness;
+        }
+        // A plugin rid is always the same character, even when the game rebuilds its reference with a
+        // new handle; only a run-time (FF) rid is given to another actor, which the handle tells apart.
+        if (ReferenceResolver::isRuntimeForm(argActor->GetFormID()) && (agent->actorHandle == 0 || agent->actorHandle != readiness.actorHandle)) {
+            readiness.reason = NpcReadiness::Reason::OTHER_ACTOR;
+            return readiness;
+        }
+        readiness.requestId = agent->requestId;
+        if (agent->state == Agent::State::UNSENT) {
+            readiness.reason = NpcReadiness::Reason::NOT_SENT;
+            return readiness;
+        }
+        if (agent->sessionId != session->sessionId) {
+            readiness.reason = NpcReadiness::Reason::OTHER_SESSION;
+            return readiness;
+        }
+        if (agent->state == Agent::State::REJECTED) {
+            readiness.reason = agent->reason == FAILED_REASON ? NpcReadiness::Reason::FAILED : NpcReadiness::Reason::REFUSED;
+            readiness.detail = agent->reason;
+            return readiness;
+        }
+
+        // The client_id is read before the epoch: it is cleared before a connection is withdrawn, so a
+        // matching epoch read afterwards is still the welcomed connection. The server pushes a result
+        // to every open client, so only a request queued on the live connection can be confirmed on it.
+        const auto& socket = ServerSocket::get();
+        if (socket.clientId().empty()) {
+            readiness.reason = NpcReadiness::Reason::DISCONNECTED;
+            return readiness;
+        }
+        const auto liveConnection = socket.connectionEpoch();
+        const auto requestedHere = agent->requestConnection != 0 && agent->requestConnection == liveConnection;
+        if (agent->state == Agent::State::SENT) {
+            // An attempt of an earlier connection is never sent again; its result cannot be confirmed.
+            readiness.reason = requestedHere ? NpcReadiness::Reason::WAITING : NpcReadiness::Reason::UNCONFIRMED;
+            return readiness;
+        }
+        readiness.characterId = agent->characterId;
+        readiness.connectionEpoch = agent->resultConnection;
+        if (agent->characterId <= 0) {
+            readiness.reason = NpcReadiness::Reason::INVALID_CHARACTER;
+        } else if (!agent->active) {
+            readiness.reason = NpcReadiness::Reason::NOT_ACTIVE;
+            readiness.detail = agent->activationReason;
+        } else if (!requestedHere || agent->resultConnection != agent->requestConnection) {
+            // The server may have restarted while the link was down; nothing asks it again here.
+            readiness.reason = NpcReadiness::Reason::UNCONFIRMED;
+        } else {
+            readiness.reason = NpcReadiness::Reason::READY;
+            readiness.ready = true;
+        }
+        return readiness;
+    }
+
+    bool NpcRegistration::isStillReady(const NpcReadiness& argReadiness) {
+        // Any thread: the load session first, then one locked copy of the agent while the same request
+        // is still its last, then the connection. Every field must still be the one that was ready, so
+        // a later load, attempt, answer or reconnection ends it. An actor that takes over the rid
+        // replaces the agent, and with it the request, so findRequest no longer matches. The client_id
+        // is read before the epoch, as in readiness(), so the moment between its withdrawal and the
+        // epoch change already counts as disconnected.
+        if (!argReadiness.ready || !LoadEpoch::matches(argReadiness.session)) {
+            return false;
+        }
+        const auto agent = AgentRegistry::get().findRequest(argReadiness.rid, argReadiness.session.sessionId, argReadiness.requestId);
+        return agent && agent->state == Agent::State::MANAGED && agent->active && agent->characterId > 0 &&
+            agent->characterId == argReadiness.characterId && agent->requestConnection == argReadiness.connectionEpoch &&
+            agent->resultConnection == argReadiness.connectionEpoch && !ServerSocket::get().clientId().empty() &&
+            argReadiness.connectionEpoch == ServerSocket::get().connectionEpoch();
+    }
+
+    std::string_view NpcRegistration::reasonName(NpcReadiness::Reason argReason) {
+        // Stable names for logs; every reason has one.
+        switch (argReason) {
+            case NpcReadiness::Reason::READY:
+                return "ready";
+            case NpcReadiness::Reason::GAME_NOT_READY:
+                return "game_not_ready";
+            case NpcReadiness::Reason::ACTOR_UNAVAILABLE:
+                return "actor_unavailable";
+            case NpcReadiness::Reason::NOT_REGISTERED:
+                return "not_registered";
+            case NpcReadiness::Reason::OTHER_ACTOR:
+                return "other_actor";
+            case NpcReadiness::Reason::OTHER_SESSION:
+                return "other_session";
+            case NpcReadiness::Reason::NOT_SENT:
+                return "not_sent";
+            case NpcReadiness::Reason::WAITING:
+                return "waiting";
+            case NpcReadiness::Reason::DISCONNECTED:
+                return "disconnected";
+            case NpcReadiness::Reason::UNCONFIRMED:
+                return "unconfirmed";
+            case NpcReadiness::Reason::REFUSED:
+                return "refused";
+            case NpcReadiness::Reason::FAILED:
+                return "failed";
+            case NpcReadiness::Reason::NOT_ACTIVE:
+                return "not_active";
+            case NpcReadiness::Reason::INVALID_CHARACTER:
+                return "invalid_character";
+        }
+        return "unknown";
+    }
+
     bool NpcRegistration::send(const Agent& argAgent, const std::string& argPreviousName) {
         // A 202 only means accepted; the result arrives over the WebSocket and onResult stores it.
         // gamets is when the NPC was met, so a repeated request places it at the same moment.
@@ -472,8 +611,9 @@ namespace chim {
             return false;
         }
         const auto requestId = Uuid::random();
-        // Recorded before queuing, as the worker may answer before post() returns.
-        AgentRegistry::get().markSent(rid, session->sessionId, requestId, argPreviousName);
+        // Recorded before queuing, as the worker may answer before post() returns. The connection is the
+        // one open now, welcomed or not; readiness only trusts a result that arrives on that same one.
+        AgentRegistry::get().markSent(rid, session->sessionId, requestId, argPreviousName, ServerSocket::get().connectionEpoch());
         const auto onAnswer = [rid, requestSession = *session, requestId](const ApiResponse& argResponse) {
             // Withdrawn requests never reached the server, so they may be sent again. Any 2xx waits for
             // npc.add.result. A 4xx is the server refusing the request. Anything else (no answer, 5xx)
@@ -488,7 +628,9 @@ namespace chim {
             if (argResponse.status >= 400 && argResponse.status < 500) {
                 const auto error = argResponse.body.is_object() && argResponse.body.contains("error") ? argResponse.body["error"].dump() : "";
                 const auto reason = argResponse.status == 400 ? std::string("bad_request") : std::format("http_{}", argResponse.status);
-                if (AgentRegistry::get().setResult(rid, requestSession.sessionId, requestId, Agent::State::REJECTED, 0, {}, reason)) {
+                AgentResult refused;
+                refused.reason = reason;
+                if (AgentRegistry::get().setResult(rid, requestSession.sessionId, requestId, refused)) {
                     spdlog::warn("npc_add_rejected rid={} status={} error={} request_id={}", rid, argResponse.status, error, requestId);
                 }
                 return;
