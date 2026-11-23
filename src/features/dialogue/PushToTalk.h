@@ -83,6 +83,8 @@ namespace chim {
             DialogueTarget            target;
             std::optional<NarratorDialogue::Turn> narrator;
             std::chrono::milliseconds maxLength{0};
+            std::uint64_t             connection = 0;
+            RE::FormID                cell = 0;
         };
 
         struct QueuedPress {
@@ -97,6 +99,24 @@ namespace chim {
             std::string text;
             std::chrono::steady_clock::time_point expires;
         };
+
+        // The game thread owns the actors. The worker moves only the serialized request and publishes an ID.
+        struct Targeting {
+            Transcript line;
+            std::vector<DialogueRequests::SpeechCandidate> candidates;
+            std::string request;
+            std::chrono::steady_clock::time_point deadline;
+            std::stop_source stop;
+            bool finished = false;
+            std::string selected;
+        };
+
+        // Queues one targeting query and later consumes its accepted selection or local fallback.
+        bool startTargeting(Transcript& argLine);
+        void finishTargeting();
+        void askForTarget(std::uint64_t argId, const std::string& argBody, std::stop_token argStop,
+            std::chrono::steady_clock::time_point argDeadline);
+        bool targetContextCurrent(const Take& argTake) const;
 
         PushToTalk() = default;
 
@@ -136,6 +156,7 @@ namespace chim {
         std::uint64_t           keyEdge = 0;
         std::optional<Take>     pending;
         std::optional<Transcript> transcript;
+        std::optional<Targeting>  targeting;
         std::string             notice;
         std::uint64_t           heldTake = 0;
         std::uint64_t           activeTake = 0;

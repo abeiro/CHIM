@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <nlohmann/json.hpp>
 
 #include <condition_variable>
@@ -108,9 +109,14 @@ namespace chim {
         // Uploads one bounded image without delaying queued game events.
         ApiResponse postJpeg(const std::string& argPath, const std::string& argImage, std::stop_token argStop, const Headers& argHeaders) const;
 
+        // Sends a short JSON request independently of the ordered dialogue queue.
+        ApiResponse postSpeechTarget(const std::string& argBody, std::stop_token argStop) const;
+
     private:
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
-            std::stop_token argStop, const Headers& argHeaders) const;
+            std::stop_token argStop, const Headers& argHeaders,
+            std::chrono::milliseconds argTimeout = std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS),
+            std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES) const;
         enum class Method { GET, POST, PATCH };
 
         struct Request {

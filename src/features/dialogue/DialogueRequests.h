@@ -8,6 +8,7 @@
 
 #include "core/LoadEpoch.h"
 
+#include <vector>
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -118,6 +119,23 @@ namespace chim {
         // member of the captured joining, or a group conversation now leaves it out: the line is never
         // given to a different NPC or session.
         static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId);
+
+        struct SpeechCandidate {
+            RE::FormID formId;
+            RE::ActorHandle handle;
+            std::uint64_t joined;
+            std::string registration;
+            std::int64_t characterId;
+            std::string name;
+            float distance;
+        };
+
+        // Freeze the eligible identities in the original listener scope, on the game thread.
+        static std::vector<SpeechCandidate> speechCandidates(const DialogueTarget& argOrigin);
+
+        // Resolve the selected live identity, or nearest eligible fallback in the original scope.
+        static std::optional<DialogueTarget> resolveSpeechTarget(const DialogueTarget& argOrigin,
+            const std::vector<SpeechCandidate>& argCandidates, const std::string& argSelected);
 
         // Queues a non-spoken scene observation for the frozen NPC and session. When argTarget has a
         // pinned actor (listenerHandle), nothing is sent unless that actor still owns the form.

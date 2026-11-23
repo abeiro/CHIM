@@ -256,3 +256,18 @@ Not verified before or since:
 - Visual lip sync of voiced replies.
 - A paid or commercial STT provider.
 - The busy-server limit above (429 for up to 20 seconds).
+
+## Ambiguous targeting pilot
+
+Ordinary push-to-talk can ask the server who the player is addressing after
+transcription. This is attempted only for nearest-listener takes with two to
+eight eligible candidates. An active group limits the offered candidates to
+its current roster. Crosshair and other pinned targets keep their existing path.
+
+The game sends one short request on the voice worker, outside the ordered
+dialogue queue. The server setting speech.target_connector_id is unset by
+default. Without an accepted result, the game uses local nearest-listener
+routing within the original scope. The normal dialogue request still uses the
+full transcript. The offered actor and group joining must still match when a
+choice arrives. New input, cancellation, another load, connection replacement
+or a player cell change cancel the pending result.
