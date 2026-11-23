@@ -63,6 +63,9 @@ namespace chim {
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
+        // [Npcs] ChoiceKey: opens the box that saves, for this playthrough, whether the NPC under the crosshair
+        // is Automatic, Always enabled or Excluded (76 = Numpad 5; 0 = no key). It gives way to every other key.
+        float npcChoiceKey = 76.0f;
 
         // [Dialogue] RechatMode: off, tight or conversational.
         std::string rechatMode = "off";
