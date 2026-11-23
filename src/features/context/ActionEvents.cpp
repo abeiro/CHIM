@@ -8,6 +8,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
+#include "net/ApiClient.h"
 
 #include <algorithm>
 #include <cctype>
@@ -266,7 +267,7 @@ namespace chim {
         sendAction(argActor, "transform", std::format("{} transforms into a {}.", nameOf(argActor), raceName), {{"race", raceName}});
     }
 
-    void ActionEvents::onItemPickedUp(RE::FormID argItemId, std::int32_t argCount) {
+    void ActionEvents::onItemPickedUp(RE::FormID argItemId, std::int32_t argCount, std::int64_t argMinimumStackValue) {
         // An item without a name is nothing the NPCs could mention. The short repeat window only
         // stops a mod that picks up many copies at once from flooding the context.
         auto*       player = RE::PlayerCharacter::GetSingleton();
@@ -276,11 +277,86 @@ namespace chim {
             spdlog::info("item_pickup_ignored reason=no_name base={:08X}", argItemId);
             return;
         }
+        // A positive minimum skips stacks worth less than it in total. The check runs before
+        // isRepeat, so a skipped cheap stack does not hold back a valuable one of the same name.
+        // A price of zero or below is kept: -1 means the form has no price, and a 0 from the
+        // engine's value lookup cannot be told apart from an item it has no value for.
+        if (argMinimumStackValue > 0) {
+            const auto unitValue = static_cast<std::int64_t>(item->GetGoldValue());
+            const auto stackValue = static_cast<std::int64_t>(argCount) * unitValue;
+            if (unitValue > 0 && stackValue < argMinimumStackValue) {
+                spdlog::debug("item_pickup_ignored reason=below_minimum_value base={:08X} value={} minimum={}", argItemId, stackValue, argMinimumStackValue);
+                return;
+            }
+        }
         if (isRepeat(player, "pick_up_item:" + itemName, PICK_UP_REPEAT)) {
             return;
         }
         const auto description = argCount > 1 ? std::format("The player picks up {} x{}.", itemName, argCount) : std::format("The player picks up {}.", itemName);
         sendAction(player, "pick_up_item", description, {{"item_name", itemName}, {"item_rid", ReferenceResolver::toRid(argItemId)}, {"count", argCount}});
+    }
+
+    void ActionEvents::onLoadReady(const LoadSession& argSession) {
+        // Every load starts without a minimum, so an old server (404) or a lost answer keeps the
+        // historical behaviour of reporting every named pickup.
+        pickupPolicySession = argSession;
+        pickupMinimumValue = 0;
+        // The answer comes on the API worker and is carried to the game thread, which owns the cache.
+        // It is kept only while its session is still the one asked for and still being played.
+        const auto origin = argSession;
+        const bool queued = ApiClient::get().get(PICKUP_POLICY_PATH, [origin](const ApiResponse& argResponse) {
+            if (argResponse.withdrawn) {
+                return;
+            }
+            const auto minimum = parsePickupPolicy(argResponse.status, argResponse.body);
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                return;
+            }
+            tasks->AddTask([origin, minimum, status = argResponse.status]() {
+                if (origin != pickupPolicySession || !LoadEpoch::matches(origin)) {
+                    return;
+                }
+                if (!minimum) {
+                    spdlog::info("pickup_policy_default status={} minimum=0", status);
+                    return;
+                }
+                pickupMinimumValue = *minimum;
+                spdlog::info("pickup_policy minimum={}", pickupMinimumValue);
+            });
+        }, origin.localEpoch);
+        if (!queued) {
+            spdlog::warn("pickup_policy_not_queued minimum=0");
+        }
+    }
+
+    std::int64_t ActionEvents::pickupMinimum() {
+        // The cached value is checked against the session being played, so a value of an earlier load
+        // is never used before this load's ready handler reset it.
+        return LoadEpoch::matches(pickupPolicySession) ? pickupMinimumValue : 0;
+    }
+
+    std::optional<std::int64_t> ActionEvents::parsePickupPolicy(int argStatus, const nlohmann::json& argBody) {
+        // Exact shape only: a missing, fractional, boolean or out-of-range minimum is refused, never
+        // clamped, so the caller keeps zero.
+        if (argStatus != 200 || !argBody.is_object()) {
+            return std::nullopt;
+        }
+        const auto type = argBody.find("type");
+        if (type == argBody.end() || !type->is_string() || type->get_ref<const std::string&>() != "context.pickup_policy") {
+            return std::nullopt;
+        }
+        const auto value = argBody.find("minimum_stack_value");
+        if (value == argBody.end() || !value->is_number_integer()) {
+            return std::nullopt;
+        }
+        // An unsigned JSON number is compared as unsigned, so one above the int64 range cannot wrap.
+        if (value->is_number_unsigned()) {
+            const auto number = value->get<std::uint64_t>();
+            return number <= static_cast<std::uint64_t>(MAX_PICKUP_MINIMUM) ? std::optional<std::int64_t>(static_cast<std::int64_t>(number)) : std::nullopt;
+        }
+        const auto number = value->get<std::int64_t>();
+        return number >= 0 && number <= MAX_PICKUP_MINIMUM ? std::optional<std::int64_t>(number) : std::nullopt;
     }
 
     bool ActionEvents::isTracked(RE::Actor* argActor) {
