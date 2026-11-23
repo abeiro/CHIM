@@ -1,7 +1,9 @@
 // Captures a frame now and then while the player stands idle, so the server can describe what an NPC
 // or the place looks like and keep that text for later replies. Off unless chim.ini has
 // [Vision] Background=1 and the server's policy allows it. The frame stays in memory, is sent to the
-// server once and is never written to disk.
+// server once and is never written to disk. A follower's proven change of worn equipment is also
+// reported, so the server stops using a look that no longer matches; every frame carries the time it
+// was taken, so the server can tell a frame of the old look from one of the new.
 
 #pragma once
 
@@ -52,6 +54,13 @@ namespace chim {
         void onMenuOpened();
         // The player entered another cell. Safe from any thread.
         void onPlayerCellChanged();
+        // ItemEvents proved that argPartner's worn equipment changed in a follower exchange whose
+        // equipment facts it passed to ContextEvents, closed at argObservedTm (ContextEvents::currentGametm) in the load
+        // argReadyEpoch. Tells the server, so the follower's described look is skipped in that load
+        // until a frame taken afterwards is stored. Asks for no frame and changes no limit. Sends
+        // nothing unless [Vision] Background is on and argReadyEpoch is still the ready load.
+        // Engine thread; reads only plain values.
+        void onPartnerEquipmentChanged(RE::FormID argPartner, std::uint64_t argReadyEpoch, std::int64_t argObservedTm);
 
     private:
         using Clock = std::chrono::steady_clock;
