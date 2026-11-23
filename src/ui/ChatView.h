@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <string_view>
 
@@ -27,6 +28,10 @@ namespace chim {
         static constexpr auto CLEAR_CONTEXT_FUNCTION = "chim4ChatClearContext";
         static constexpr auto SET_CONTEXT_VISIBLE_FUNCTION = "chim4ChatSetContextVisible";
         static constexpr auto SET_GROUP_FUNCTION = "chim4ChatSetGroup";
+        static constexpr auto SET_NARRATOR_WEB_FUNCTION = "chim4ChatSetNarratorWeb";
+        // Longest pairing code or staged operation id a narrator web command may carry; longer is malformed.
+        static constexpr std::size_t MAX_PAIR_CODE_LENGTH = 64;
+        static constexpr std::size_t MAX_OPERATION_LENGTH = 64;
         // Longest rid a group command may carry; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_RID_LENGTH = 16;
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
@@ -36,7 +41,7 @@ namespace chim {
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "15";
+        static constexpr auto PAGE_VERSION = "16";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -129,7 +134,10 @@ namespace chim {
         // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu),
         // {"action":"group","rid","selected","token","opening","connection","cell"} (add or remove a group
         // conversation member; connection and cell are those of the list it was chosen in) or
-        // {"action":"soulgaze","token","opening"} (Describe Scene). A command of an earlier opening or page is ignored. argOriginEpoch
+        // {"action":"soulgaze","token","opening"} (Describe Scene), or a narrator web command:
+        // {"action":"narratorPair","code","token","opening"}, {"action":"narratorUnpair","token","opening"},
+        // {"action":"narratorWebRefresh","token","opening"} and {"action":"narratorWebConfirm"|"narratorWebDecline",
+        // "operation","token","opening"}. A command of an earlier opening or page is ignored. argOriginEpoch
         // is LoadEpoch::ready() and argGeneration the newest page load when PrismaUI delivered it. Any
         // command counts only if no page load was reported since or is still waiting to be taken in; a
         // send or cancel also needs that epoch and the page's token to be the game still being played.
@@ -158,6 +166,16 @@ namespace chim {
         // opening of the page (game thread). Nothing is sent once argEpoch is no longer the ready game.
         static void publishGroup(std::uint64_t argEpoch);
 
+        // Sends the local web editor's pairing state, and a staged edit waiting for approval, of the ready game
+        // argEpoch to this opening (game thread). The code, checkpoint, token and history are never sent.
+        // Remembers the shown edit so only this opening can approve or decline exactly that edit. argRefused,
+        // when not empty, names why the page's last web press was refused (for example "not_focused").
+        static void publishNarratorWeb(std::uint64_t argEpoch, std::string_view argRefused = {});
+
+        // Handles a narrator web command of the current opening (game thread): pairing, unpairing, a status
+        // refresh, or the player's approval or refusal of the staged edit this opening was shown.
+        static void onNarratorWeb(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch);
+
         // Calls a page function with a JSON argument, once the page is ready.
         static void callPage(const char* argFunction, const std::string& argJson);
 
@@ -183,6 +201,9 @@ namespace chim {
         static inline std::string         receiptPage;
         static inline std::uint64_t       receiptRequest = 0;
         static inline std::string         receiptOutcome;
+        // The staged web edit shown to an opening, game thread only; cleared once answered or the chat closes.
+        static inline std::string         shownWebOperation;
+        static inline std::uint64_t       shownWebOpening = 0;
         static inline std::uint32_t       toggleKey = 0;
         static inline SubmitHandler       onSubmit;
         static inline TargetHandler       describeTarget;

@@ -79,9 +79,10 @@
                                     </div>
                                     <div class="chatbox-profile-inline">
                                         <div id="narrator-toggle-label" class="chatbox-control-label">Private narrator</div>
-                                        <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode" title="Open the CHIM 4 private narrator">
+                                        <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode narrator-toggle-web" title="Open the CHIM 4 private narrator">
                                             <span id="narrator-toggle-name" class="chatbox-profile-name">None selected</span>
                                             <span id="narrator-toggle-mode" class="profile-mode-dot">NPCs</span>
+                                            <span id="narrator-toggle-web" class="profile-mode-dot web-pending" hidden></span>
                                         </button>
                                     </div>
                                 </div>
@@ -134,6 +135,39 @@
                                         <button type="button" id="narrator-comment" class="focus-btn focus-btn-compact">Comment on this scene</button>
                                     </div>
                                 </div>
+
+                                <!-- CHIM 4 addition: pairing with the local web editor and the player's approval of an edit it staged.
+                                     Nothing here applies on its own; Approve and Decline answer only the edit shown in this opening. -->
+                                <section id="narrator-web" class="profile-menu-section narrator-web" aria-labelledby="narrator-web-title" data-busy="false">
+                                    <div class="narrator-web-header">
+                                        <div id="narrator-web-title" class="profile-menu-label">Local web editor</div>
+                                        <button type="button" id="narrator-web-refresh" class="focus-btn focus-btn-compact" title="Check the pairing and any staged edit again">Refresh</button>
+                                    </div>
+                                    <p id="narrator-web-status" class="narrator-web-status" role="status" aria-live="polite" tabindex="-1">Load a game to pair the web editor.</p>
+                                    <form id="narrator-web-pair" class="narrator-web-pair" autocomplete="off" hidden>
+                                        <label class="profile-menu-label">Pairing code
+                                            <input id="narrator-web-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" aria-describedby="narrator-web-code-note">
+                                        </label>
+                                        <p id="narrator-web-code-note" class="narrator-web-note">Paste or type the code the web editor on this computer shows, then press Pair. The code is sent once and cleared.</p>
+                                        <div class="narrator-actions">
+                                            <button type="submit" id="narrator-web-pair-button" class="focus-btn focus-btn-compact">Pair</button>
+                                            <button type="button" id="narrator-web-clear" class="focus-btn focus-btn-compact">Clear code</button>
+                                        </div>
+                                    </form>
+                                    <div id="narrator-web-paired" class="narrator-actions" hidden>
+                                        <button type="button" id="narrator-web-unpair" class="focus-btn focus-btn-compact">Unpair</button>
+                                    </div>
+                                    <div id="narrator-web-review" class="narrator-web-review" role="group" aria-labelledby="narrator-web-review-title" aria-describedby="narrator-web-review-expiry" hidden>
+                                        <div id="narrator-web-review-title" class="profile-menu-label">Staged web edit</div>
+                                        <p id="narrator-web-review-current" class="narrator-web-note"></p>
+                                        <p id="narrator-web-review-expiry" class="narrator-web-note"></p>
+                                        <dl id="narrator-web-review-values" class="narrator-web-values"></dl>
+                                        <div class="narrator-actions">
+                                            <button type="button" id="narrator-web-approve" class="focus-btn focus-btn-compact focus-btn-primary">Approve edit</button>
+                                            <button type="button" id="narrator-web-decline" class="focus-btn focus-btn-compact focus-btn-danger">Decline edit</button>
+                                        </div>
+                                    </div>
+                                </section>
 
                                 <form id="narrator-form" class="profile-menu-section narrator-form">
                                     <div class="narrator-definition-controls">
