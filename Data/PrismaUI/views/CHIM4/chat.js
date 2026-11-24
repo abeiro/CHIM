@@ -67,6 +67,9 @@
  * answered at most once. Nothing is polled in the background: the player presses Refresh to check again.
  * Welcome review (page version 18): pending settings also carry "welcome_enabled" (boolean or null) and
  * "welcome_cooldown" (whole minutes 1-1440 or null); null is shown as not reported. An older page would hide them.
+ * Book review: pending settings may also carry "book_mode" ("auto" or "stop") and "book_lines_per_batch" (a whole
+ * number above 0). Either may be missing or null when an older CHIM build staged the edit; the review then says it
+ * was not reported and names the default (Auto, 8 lines). A reported value of any other form hides the edit.
  */
 (function () {
     'use strict';
@@ -79,7 +82,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 18;
+    window.chim4ChatVersion = 19;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -165,9 +168,14 @@
     // does not report them sends neither, and the review then says so instead of guessing their values.
     var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
         ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
-        ['welcome_cooldown', 'Welcome cooldown']];
+        ['welcome_cooldown', 'Welcome cooldown'], ['book_mode', 'Book reading'],
+        ['book_lines_per_batch', 'Book lines per batch']];
     var WEB_WELCOME_COOLDOWN_MIN = 1;
     var WEB_WELCOME_COOLDOWN_MAX = 1440;
+    // Book reading modes the plugin may report, with the player-facing text for each.
+    var WEB_BOOK_MODES = {auto: 'Auto (keep reading)', stop: 'Stop after each batch'};
+    var WEB_BOOK_MODE_DEFAULT = 'auto';
+    var WEB_BOOK_LINES_DEFAULT = 8;
     var WEB_NOT_REPORTED = 'Not reported by this CHIM version';
     var WEB_NO_GAME = 'Load a game to pair the web editor.';
     var WEB_REASONS = {
@@ -535,6 +543,13 @@
             return value === undefined || value === null ||
                 (Number.isSafeInteger(value) && value >= WEB_WELCOME_COOLDOWN_MIN && value <= WEB_WELCOME_COOLDOWN_MAX);
         }
+        if (key === 'book_mode') {
+            return value === undefined || value === null ||
+                (typeof value === 'string' && Object.prototype.hasOwnProperty.call(WEB_BOOK_MODES, value));
+        }
+        if (key === 'book_lines_per_batch') {
+            return value === undefined || value === null || (Number.isSafeInteger(value) && value >= 1);
+        }
         return typeof value === 'string';
     }
 
@@ -549,6 +564,14 @@
         if (key === 'welcome_cooldown') {
             return typeof value === 'number' ? welcomeCooldownText(value) : WEB_NOT_REPORTED;
         }
+        if (key === 'book_mode') {
+            return typeof value === 'string' ? WEB_BOOK_MODES[value] :
+                WEB_NOT_REPORTED + ' (default: ' + WEB_BOOK_MODES[WEB_BOOK_MODE_DEFAULT] + ')';
+        }
+        if (key === 'book_lines_per_batch') {
+            return typeof value === 'number' ? bookLinesText(value) :
+                WEB_NOT_REPORTED + ' (default: ' + bookLinesText(WEB_BOOK_LINES_DEFAULT) + ')';
+        }
         return value;
     }
 
@@ -560,6 +583,11 @@
     // The welcome cooldown in whole minutes, with the singular for one minute.
     function welcomeCooldownText(minutes) {
         return minutes.toLocaleString('en-US') + (minutes === 1 ? ' minute' : ' minutes');
+    }
+
+    // The book batch size in whole lines, with the singular for one line.
+    function bookLinesText(lines) {
+        return lines.toLocaleString('en-US') + (lines === 1 ? ' line' : ' lines');
     }
 
     // Lets every staged value that scrolls inside its box take keyboard focus, so a keyboard or controller

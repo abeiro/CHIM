@@ -40,8 +40,9 @@ namespace chim {
         // Longest NPC name the Soulgaze button shows.
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
-        // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "18";
+        // check script gets the page load's generation appended when it is run. Version 19 adds the book
+        // reading cadence to the web edit review.
+        static constexpr auto PAGE_VERSION = "19";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -105,6 +106,10 @@ namespace chim {
         static bool narratorAdmissionCurrent(std::uint64_t argGeneration);
         static std::uint64_t narratorVoiceAdmission();
         static bool narratorVoiceAdmissionCurrent(std::uint64_t argGeneration);
+        // Any thread: the admission generation as it is now, even while a menu blocks narration, or 0 while the
+        // game window is not owned. Work frozen behind a menu compares it later: any menu that opened, focus
+        // loss or load since then has changed it.
+        static std::uint64_t narratorAdmissionWitness();
         static bool withNarratorAdmission(std::uint64_t argGeneration, bool argVoice, const std::function<bool()>& argWork);
 
         // Speaker worker only. A cue receipt attests to the page's render step, not audio output.

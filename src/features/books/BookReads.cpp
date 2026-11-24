@@ -6,22 +6,51 @@
 #include "core/Text.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 
 #include <nlohmann/json.hpp>
 
+#include <mutex>
 #include <utility>
 
 namespace chim {
+    namespace {
+        // The newest read sent, and whether the server stored it. Only a recorded book of the load being
+        // played can be read by the narrator; the API worker writes it and the game thread reads it. The
+        // capture generation tells two reads of the same book in the same load apart, so an older answer
+        // cannot mark a newer read recorded.
+        struct SentRead {
+            std::uint64_t epoch = 0;
+            std::uint64_t capture = 0;
+            std::string rid;
+            bool recorded = false;
+        };
+
+        std::mutex sentMutex;
+        SentRead sentRead;
+        // Last capture generation handed out, guarded by sentMutex; never reused while the plugin runs.
+        std::uint64_t lastCapture = 0;
+    }
+
     void BookReads::onBookMenuOpened() {
         // The UI event only says the menu opened; the book is read in a task so the menu's target is set.
+        // The previous read stops counting as recorded now, before that task runs, so a press in between
+        // can never use it, even when the same book is opened again. The task and its answer carry this
+        // capture and may record the read only while it is still the newest.
+        std::uint64_t capture;
+        {
+            std::lock_guard lock(sentMutex);
+            capture = ++lastCapture;
+            sentRead = SentRead{0, capture, {}, false};
+        }
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("book_read_skipped reason=no_task_interface");
             return;
         }
-        tasks->AddTask([]() { reportOpenBook(); });
+        tasks->AddTask([capture]() { reportOpenBook(capture); });
     }
 
     bool BookReads::onChatKey() {
@@ -37,13 +66,46 @@ namespace chim {
             spdlog::warn("book_summary_skipped reason=no_target_book");
             return true;
         }
+        // Asking an NPC about the book is a newer request than a narrator reading still waiting to start.
+        NarratorDialogue::retireBook("book_summary");
         if (DialogueRequests::sendBookSummary(ReferenceResolver::toRid(book->GetFormID()))) {
             spdlog::info("book_summary_queued title=\"{}\"", Text::from(book->GetName()));
         }
         return true;
     }
 
-    void BookReads::reportOpenBook() {
+    bool BookReads::onNarratorReadKey() {
+        // The narrator reads only the exact book the menu shows, and only after the server stored its text
+        // for this load, so the server reads it from the stored row and never from a guess. The reading
+        // itself waits until every menu has closed.
+        auto* ui = RE::UI::GetSingleton();
+        if (!ui || !ui->IsMenuOpen(RE::BookMenu::MENU_NAME)) {
+            return false;
+        }
+        const auto* book = RE::BookMenu::GetTargetForm();
+        if (!book) {
+            spdlog::warn("narrator_book_refused reason=no_target_book");
+            return true;
+        }
+        const auto rid = ReferenceResolver::toRid(book->GetFormID());
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        bool recorded;
+        {
+            std::lock_guard lock(sentMutex);
+            recorded = epoch != 0 && sentRead.epoch == epoch && sentRead.rid == rid && sentRead.recorded;
+        }
+        if (!session || !recorded) {
+            spdlog::info("narrator_book_refused reason=not_recorded");
+            return true;
+        }
+        if (NarratorDialogue::requestBook(*session, rid)) {
+            spdlog::info("narrator_book_pressed title=\"{}\"", Text::from(book->GetName()));
+        }
+        return true;
+    }
+
+    void BookReads::reportOpenBook(std::uint64_t argCapture) {
         // The menu has a target reference only for a book read where it lies; from the inventory there is
         // none. The server only accepts reads for the playthrough it follows, so nothing is sent while a
         // save is still loading.
@@ -74,19 +136,38 @@ namespace chim {
         nlohmann::json body = {{"type", "book.read"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
             {"gametm", ContextEvents::currentGametm()}, {"read_from", fromWorld ? "world" : "inventory"}, {"party", ContextEvents::party()},
             {"book", std::move(details)}};
-        if (ApiClient::get().post(READ_PATH, std::move(body), onRecorded, originEpoch)) {
+        auto rid = ReferenceResolver::toRid(book->GetFormID());
+        {
+            // Names the book only while no newer menu opening has taken a capture since. A stale task still
+            // sends its read, as every opening always has, but can never make it usable by the narrator.
+            std::lock_guard lock(sentMutex);
+            if (sentRead.capture == argCapture) {
+                sentRead = SentRead{originEpoch, argCapture, rid, false};
+            }
+        }
+        const auto recorded = [originEpoch, argCapture, rid = std::move(rid)](const ApiResponse& argResponse) {
+            onRecorded(argResponse, originEpoch, argCapture, rid);
+        };
+        if (ApiClient::get().post(READ_PATH, std::move(body), recorded, originEpoch)) {
             spdlog::info("book_read_queued title=\"{}\" read_from={}", title, fromWorld ? "world" : "inventory");
         }
     }
 
-    void BookReads::onRecorded(const ApiResponse& argResponse) {
-        // Nothing waits for the answer: a lost read is only missing from the server and the NPCs' context.
+    void BookReads::onRecorded(const ApiResponse& argResponse, std::uint64_t argEpoch, std::uint64_t argCapture, const std::string& argRid) {
+        // Nothing waits for the answer: a lost read is only missing from the server and the NPCs' context,
+        // and the narrator cannot read that book until it is opened and recorded again.
         if (argResponse.withdrawn) {
             return;
         }
         if (argResponse.status != 200 || !argResponse.body.is_object()) {
             spdlog::warn("book_read_failed status={} error={} answer={}", argResponse.status, argResponse.error, argResponse.body.dump());
             return;
+        }
+        {
+            std::lock_guard lock(sentMutex);
+            if (sentRead.epoch == argEpoch && sentRead.capture == argCapture && sentRead.rid == argRid) {
+                sentRead.recorded = true;
+            }
         }
         spdlog::info("book_read_recorded book_id={} event_id={}", argResponse.body.value("book_id", nlohmann::json()).dump(),
             argResponse.body.value("event_id", nlohmann::json()).dump());

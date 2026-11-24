@@ -461,6 +461,12 @@ namespace chim {
         return cuePage.voiceAllowed() && cuePage.admissionCurrent(argGeneration);
     }
 
+    // Read under the same lock that increments it on every blocking menu, focus loss and hook shutdown.
+    std::uint64_t ChatView::narratorAdmissionWitness() {
+        std::lock_guard lock(cuePage.mutex);
+        return cuePage.foregroundHook && cuePage.foregroundOwned && PushToTalk::gameInForeground() ? cuePage.admission : 0;
+    }
+
     void ChatView::onDomReady(std::uint64_t argGeneration) {
         // Only the newest reported load is taken in. An older one arriving late, or one replaced before
         // its turn, changes nothing: the newer load's own task does the work.
@@ -688,8 +694,10 @@ namespace chim {
         if (openFromMenu()) {
             return;
         }
-        // While a book is open, the key asks the nearest NPC to summarize it instead.
-        if (BookReads::onChatKey()) {
+        // While a book is open, the key asks the nearest NPC to summarize it instead; with Shift held it asks
+        // the selected narrator to read the book. Shift is sampled now, on the key's own event.
+        const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+        if (shift ? BookReads::onNarratorReadKey() : BookReads::onChatKey()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();
@@ -1083,6 +1091,8 @@ namespace chim {
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
             if (!text.empty() && session) {
                 if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
+                    // An NPC turn is newer than a narrator reading still waiting to start.
+                    NarratorDialogue::retireBook("npc_turn");
                     outcome = "accepted";
                 } else if (!argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);
@@ -1185,6 +1195,20 @@ namespace chim {
             const bool cooldownValid = welcomeCooldown != staged->settings.end() && welcomeCooldown->is_number_integer() &&
                                        welcomeCooldown->get<std::int64_t>() >= 1 && welcomeCooldown->get<std::int64_t>() <= 1440;
             settings["welcome_cooldown"] = cooldownValid ? *welcomeCooldown : nlohmann::json(nullptr);
+            // The book cadence goes only as "auto" or "stop" and a whole number of lines from 1 to JavaScript's
+            // largest exact integer; anything else, or a missing value, goes as null and shows as not reported.
+            const auto bookMode = staged->settings.find("book_mode");
+            const bool modeValid = bookMode != staged->settings.end() && bookMode->is_string() &&
+                                   (bookMode->get_ref<const std::string&>() == "auto" || bookMode->get_ref<const std::string&>() == "stop");
+            settings["book_mode"] = modeValid ? *bookMode : nlohmann::json(nullptr);
+            const auto bookLines = staged->settings.find("book_lines_per_batch");
+            constexpr std::int64_t JS_MAX_SAFE_INTEGER = 9007199254740991;
+            const bool linesValid = bookLines != staged->settings.end() && bookLines->is_number_integer() &&
+                                    (bookLines->is_number_unsigned()
+                                            ? bookLines->get<std::uint64_t>() >= 1 &&
+                                                  bookLines->get<std::uint64_t>() <= static_cast<std::uint64_t>(JS_MAX_SAFE_INTEGER)
+                                            : bookLines->get<std::int64_t>() >= 1 && bookLines->get<std::int64_t>() <= JS_MAX_SAFE_INTEGER);
+            settings["book_lines_per_batch"] = linesValid ? *bookLines : nlohmann::json(nullptr);
             data["pending"] = {{"operation", staged->operation}, {"current", Text::limit(staged->currentName, MAX_LABEL_LENGTH)},
                 {"settings", std::move(settings)}, {"remaining", (std::max)(staged->remaining.count(), static_cast<std::chrono::seconds::rep>(0))}};
             shownWebOperation = staged->operation;

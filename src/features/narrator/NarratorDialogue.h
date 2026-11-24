@@ -30,12 +30,25 @@ namespace chim {
         enum class LoadOrigin { ChatRetry, LoadReady };
         // An armed welcome begins within this long of the restore, or never.
         static constexpr auto WELCOME_WINDOW = std::chrono::seconds(60);
+        // A requested book reading, or its next item, begins within this long of being armed, or never.
+        static constexpr auto BOOK_WINDOW = std::chrono::seconds(120);
 
         // Resolves the exact co-save token after the ordinary save synchronization is queued.
         static void onLoad(const LoadSession& argSession, LoadOrigin argOrigin = LoadOrigin::ChatRetry);
         // Game thread, from the player update: begins the armed welcome once the closed game world is safe
         // and no other narrator or speech work is running; retires it when expired or superseded.
         static void pollWelcome();
+        // Game thread, with the book menu showing argRid, a book this load already recorded: freezes the
+        // selected ordinary narrator, its definition, the applied parent and the current admission, and arms
+        // one reading request. It starts, or resumes a reading the applied checkpoint reports as waiting, only
+        // once every menu has closed under that same admission. Returns false when nothing was armed.
+        static bool requestBook(const LoadSession& argSession, const std::string& argRid);
+        // Any thread: drops an armed book request or continuation, logging argReason. A pending reply or
+        // playback is left to the checkpoint's own cancellation.
+        static void retireBook(const char* argReason);
+        // Game thread, from the player update: begins the armed book item once the closed game world is safe
+        // under its frozen admission and nothing else began since; retires it when expired or superseded.
+        static void pollBook();
         // Any thread: a narrator reply is still being generated.
         static bool hasPendingReply();
 
@@ -86,10 +99,11 @@ namespace chim {
     // Refusals are {"ok":false,"error":code}: session_changed, not_ready, stale_snapshot, unknown_entry,
     // bad_request, busy. A snapshot lists ordinary entries only, as id, name, settings and selected; the guard
     // is an opaque name for the applied checkpoint it was read from, and no token or history is sent. Snapshot
-    // settings always add welcome_enabled (boolean, default false) and welcome_cooldown (whole minutes 1 to
-    // 1440, default 10). Staging needs all six settings fields; either welcome setting is optional, and one
-    // left out keeps its stored value, so the edit sent to the server always holds all eight. Staging never
-    // applies anything: the player confirms in game. The plugin then
+    // settings always add welcome_enabled (boolean, default false), welcome_cooldown (whole minutes 1 to
+    // 1440, default 10), book_mode ("auto" or "stop", default "auto") and book_lines_per_batch (a whole
+    // number from 1 to 9007199254740991, default 8). Staging needs all six settings fields; each of the four optional settings may
+    // be left out, and one left out keeps its stored value, so the edit sent to the server always holds all
+    // ten. Staging never applies anything: the player confirms in game. The plugin then
     // asks for a fresh proof of the same socket and posts {"action":"approve","operation","proof"} to
     // PAIR_PATH; only the exact answer {"ok":true} within APPROVAL_WAIT lets the edit start, and any other
     // outcome fails it with the checkpoint untouched and no retry. state is awaiting_consent, applying,

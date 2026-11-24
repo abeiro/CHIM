@@ -15,7 +15,8 @@ namespace chim {
     class NarratorCheckpoint {
     public:
         // narratorId, definitionId and name describe the selected narrator and are empty when only objects
-        // exist. addressedId names the bound object whose private history the server returned, if any.
+        // exist. addressedId names the bound object whose private history the server returned, if any. book
+        // is the private narrator reading this exact token reports, {"rid","status"}, or null when it names none.
         struct Manifest {
             std::string token;
             std::string narratorId;
@@ -25,6 +26,7 @@ namespace chim {
             nlohmann::json history;
             std::string addressedId;
             nlohmann::json addressedHistory;
+            nlohmann::json book;
         };
 
         struct Operation {
