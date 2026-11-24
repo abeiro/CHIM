@@ -95,6 +95,8 @@ namespace chim {
             result.actorPowerObservation = power != capabilities->end() && power->is_boolean() && power->get<bool>();
             const auto bark = capabilities->find("combat_bark");
             result.combatBark = bark != capabilities->end() && bark->is_boolean() && bark->get<bool>();
+            const auto notes = capabilities->find("director_scene_notes");
+            result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
         }
         return result;
     }
@@ -229,6 +231,14 @@ namespace chim {
         // with no API failure since, counts.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.combatBark) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::directorSceneNotesGeneration() const {
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorSceneNotes) {
             return std::nullopt;
         }
         return generation;

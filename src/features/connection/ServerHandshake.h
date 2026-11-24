@@ -55,6 +55,7 @@ namespace chim {
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
             bool        combatBark = false;
+            bool        directorSceneNotes = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -102,6 +103,9 @@ namespace chim {
         // means no bark is chosen or sent. A server may advertise combat_bark only once it binds a
         // bark result to its live speaker at playback and can cancel a bark on its own.
         std::optional<std::uint64_t> combatBarkGeneration() const;
+
+        // Identifies the current connection only if it explicitly accepts scene note text.
+        std::optional<std::uint64_t> directorSceneNotesGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);
