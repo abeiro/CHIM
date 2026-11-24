@@ -1,4 +1,4 @@
-# Background Life drive mode: Travel and Stay (phase 5a)
+# Background Life drive mode: Travel, Stay, Sleep and Eat (phase 5)
 
 Status: built (records, game side); server side in progress. Background: `docs/design/background-life.md` (roster, package watcher,
 positions) and chevo `managers/BglManager/PLAN.md` (sections 4, 4a, 4b and the roadmap).
@@ -15,11 +15,13 @@ Eat, Work, Find) can be added without moving any ID:
 
 | Offset | Record | Type | Purpose |
 | --- | --- | --- | --- |
-| +0 | `CHIM_BglMode{n}` | GLOB | 0 off, 1 travel, 2 stay. chim.dll sets it. |
-| +1 | `CHIM_BglQuest{n}` | QUST | Alias 0 `BglActor` (optional, actors only) carries the packages; alias 1 `BglTarget` (optional) holds the destination marker. Priority 99: below the order quest (100), so a companion order always wins, and above other mods' quests that keep an NPC in an alias (`My Home Is Your Home` uses 98). Its packages run only while the mode global is 1 or 2, so with the mode off the other quest drives the NPC again. The priority alone is not enough: the engine looks for an alias package in the order of the actor's alias list (`ExtraAliasInstanceArray`), and a mod that filled its alias first won (tested in game: `My Home Is Your Home` kept its Sandbox until its quest was stopped). So `bgl.drive` moves the slot's entry to the front of that list before `EvaluatePackage`, and `bgl.drive.list` (each `bgl-track` pass) moves it back to the front and re-evaluates when a load or another mod put it behind (`bgl_drive_put_first`). |
+| +0 | `CHIM_BglMode{n}` | GLOB | 0 off, 1 travel, 2 stay, 3 sleep, 4 eat. chim.dll sets it. |
+| +1 | `CHIM_BglQuest{n}` | QUST | Alias 0 `BglActor` (optional, actors only) carries the packages; alias 1 `BglTarget` (optional) holds the destination marker. Priority 99: below the order quest (100), so a companion order always wins, and above other mods' quests that keep an NPC in an alias (`My Home Is Your Home` uses 98). Its packages run only while the mode global is 1 to 4, so with the mode off the other quest drives the NPC again. The priority alone is not enough: the engine looks for an alias package in the order of the actor's alias list (`ExtraAliasInstanceArray`), and a mod that filled its alias first won (tested in game: `My Home Is Your Home` kept its Sandbox until its quest was stopped). So `bgl.drive` moves the slot's entry to the front of that list before `EvaluatePackage`, and `bgl.drive.list` (each `bgl-track` pass) moves it back to the front and re-evaluates when a load or another mod put it behind (`bgl_drive_put_first`). |
 | +2 | `CHIM_BglTravel{n}` | PACK | Travel to alias 1 while the mode is 1. Copied from `DA05RunilStart` (00035EBB, Travel template 00016FAA, 3 inputs). |
 | +3 | `CHIM_BglStay{n}` | PACK | Sandbox within 512 units of alias 1 while the mode is 2. Copied from `HildeLoiter8x12` (0008B828, Sandbox template 0001C254, 12 inputs). |
-| +4 to +7 | reserved | | Not written. |
+| +4 | `CHIM_BglSleep{n}` | PACK | Sleep in a bed within 2048 units of alias 1 while the mode is 3. Copied from `HroggarSleep0x7` (000EAB3E, Sleep template 00019717, 17 inputs). Its bed selector (PTDA: any reference of object type 1A, a bed) is kept. |
+| +5 | `CHIM_BglEat{n}` | PACK | Eat within 2048 units of alias 1 while the mode is 4. Copied from `EmbryEat7x1` (0008AFC5, Eat template 00019714, 21 inputs). Its food and chair selectors (object types 0F and 1B) are kept. |
+| +6, +7 | reserved | | Not written. |
 
 Slot 1 starts at 0x81B (the first free ID after the order slots), slot n at 0x81B + 8 × (n − 1);
 slot 10 ends at 0x86A and the header's next object ID becomes 0x86B. Both templates are pinned by
@@ -27,14 +29,23 @@ the SHA-256 of their uncompressed record data, as the order templates are:
 
 - `DA05RunilStart`: `12e6c918fa16961129a68e3f86e2835e2e5df94876bb02e9e5bc4e4cbe2915c9`
 - `HildeLoiter8x12`: `c6773fb649a615b4dc9e7493def2ae2b1c8ceec524e5969fbef5ecdcb96b601f`
+- `HroggarSleep0x7`: `7e7ba3f9418804d0920361454148b5da13f59aebce8a16284eaa61417a85bbc1`
+- `EmbryEat7x1`: `674e3f6314671f203be367ff95f3e8ef61d287ff7815180cff2a5007c73b6f22`
+
+The four were chosen among the stock packages of their template for having no conditions, owner
+quest, script, idle or topic.
 
 Each copy gets what the order packages get: general and interrupt flags cleared, the "any time"
 schedule, CHIM's owner quest and exactly three conditions (`GetGlobalValue(CHIM_BglMode{n}) == mode`,
 not in combat, not in a scene). Its location input (PLDT) becomes alias 1: `(8, 1, 0)` for Travel,
-`(8, 1, 512)` for Stay. The verifier checks the new records like the order records: template,
-input count, PLDT, conditions, aliases and flags, and that every order record and base record is
-unchanged. A `CHIM.esp` generated before the Background Life slots has none of them; chim.dll then
-logs `bgl_drive_unavailable reason=records_missing` and drive mode is off.
+`(8, 1, 512)` for Stay, `(8, 1, 2048)` for Sleep and Eat. The verifier checks the new records like
+the order records: template, input count, PLDT, conditions, aliases and flags, and that every order
+record and base record is unchanged. Travel and Stay have no target (PTDA); Sleep and Eat have exactly
+their object-type selectors, never a specific reference. A `CHIM.esp` generated before the Background Life slots has none of them; chim.dll then
+logs `bgl_drive_unavailable reason=records_missing` and drive mode is off. One generated before
+Sleep and Eat has no record at +4 and +5: its slots still drive travel and stay, `bgl_drive_qualified`
+logs `sleep_eat=false`, and `bgl.drive` answers `mode_unavailable` to sleep and eat (the server then
+sends a plain stay).
 
 ## Game side: `BglDrive`
 
@@ -51,7 +62,7 @@ Game calls (`RpcDispatcher::Thread::Game`):
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `bgl.drive` | `actor` (`plugin` + `refid`, or `rid`), `mode` (`travel` or `stay`), `target`: `{location: {plugin, baseid}}` or `{reference: {plugin, refid}}` | `{slot, target_rid, distance}`; errors below |
+| `bgl.drive` | `actor` (`plugin` + `refid`, or `rid`), `mode` (`travel`, `stay`, `sleep` or `eat`), `target`: `{location: {plugin, baseid}}` or `{reference: {plugin, refid}}` | `{slot, target_rid, distance}`; errors below |
 | `bgl.release` | `actor` | `{released, player_release_cleared}`: `released` is false when it held no slot; `player_release_cleared` is true when it cleared a reset key mark |
 | `bgl.drive.list` | none | `{available, slots: [{slot, actor_rid, mode, target_rid}], player_released: [rid]}` |
 | `bgl.arrive` | `actor`, `target` (as for `bgl.drive`) | `{moved: true, target_rid}`: the actor is moved (`MoveTo`) to its slot's travel target. Refusals: `not_travelling`, `target_differs`, `actor_loaded`, `target_loaded` |
@@ -70,7 +81,7 @@ travel; the server then switches to stay or releases the slot (a return home).
   player), `commanded`, `has_order` (it holds a companion order), `player_teammate` (a follower
   with the player follows the player, not Background Life), `player_released` (the player reset it
   with the reset key; see below), `no_marker`, `target_not_found`, `no_free_slot`,
-  `drive_unavailable`.
+  `drive_unavailable`, `mode_unavailable` (sleep or eat without their packages).
 - Companion orders win: when the player gives an order to an NPC in a Background Life slot,
   `CompanionOrders` releases that slot first.
 - The player wins too: `[Npcs] ResetKey` releases the NPC's slot (`reason=player_reset`) and
