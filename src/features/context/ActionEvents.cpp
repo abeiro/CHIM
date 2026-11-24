@@ -9,6 +9,7 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
+#include "skyrim/ActorCondition.h"
 
 #include <algorithm>
 #include <cctype>
@@ -86,7 +87,14 @@ namespace chim {
             return;
         }
         if (argKiller && argKiller != argVictim) {
-            sendAction(argKiller, "killed", std::format("{} killed {}.", nameOf(argKiller), nameOf(argVictim)), nlohmann::json::object(), argVictim);
+            auto details = nlohmann::json::object();
+            // Classify only deaths whose participants and party status can be read at the event.
+            if (ActorCondition::onMainThread() && !argKiller->IsPlayerRef() && !argVictim->IsPlayerRef()
+                && !argKiller->IsPlayerTeammate() && !argVictim->IsPlayerTeammate()
+                && !argKiller->IsCommandedActor() && !argVictim->IsCommandedActor()) {
+                details["ambient_combat"] = true;
+            }
+            sendAction(argKiller, "killed", std::format("{} killed {}.", nameOf(argKiller), nameOf(argVictim)), std::move(details), argVictim);
         } else {
             sendAction(argVictim, "died", nameOf(argVictim) + " died.");
         }
