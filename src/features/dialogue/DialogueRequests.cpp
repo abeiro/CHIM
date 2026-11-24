@@ -14,6 +14,7 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
@@ -845,6 +846,12 @@ namespace chim {
                 body["nearby_equipped_items"] = std::move(equipment);
             }
         }
+        // The equipped gear of the NPC this direct line is routed to, by its exact RID and this line's
+        // stamps; DialogueTargetEquipment checks its own capability, thread and load.
+        std::optional<DialogueTargetEquipment::Turn> targetEquipment;
+        if (directPlayerLine) {
+            targetEquipment = DialogueTargetEquipment::attach(body, argListener, listenerRef, argSession, chainId, gamets, gametm);
+        }
         // Only ordinary typed and spoken lines join the player conversation; a Soulgaze scene never does.
         // The group members still eligible now are captured for this chain alone: a member added later
         // joins from the next line, and one that leaves can no longer follow up.
@@ -1139,6 +1146,15 @@ namespace chim {
                     argBody.erase("nearby_equipped_items");
                     spdlog::info("nearby_equipped_items_dropped reason=server_capability_changed");
                 }
+            };
+        }
+        // dialogue_target_equipment has its own check, run after the ones above on the same worker step.
+        if (targetEquipment) {
+            preparePower = [previous = std::move(preparePower), turn = std::move(*targetEquipment)](nlohmann::json& argBody) {
+                if (previous) {
+                    previous(argBody);
+                }
+                DialogueTargetEquipment::prepare(argBody, turn);
             };
         }
         std::optional<bool> queued;

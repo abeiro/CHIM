@@ -97,6 +97,10 @@ namespace chim {
             result.nearbyEquippedItems = equipment != capabilities->end() && equipment->is_boolean() && equipment->get<bool>();
             const auto bark = capabilities->find("combat_bark");
             result.combatBark = bark != capabilities->end() && bark->is_boolean() && bark->get<bool>();
+            // The addressed NPC's own equipment is a separate field with its own flag.
+            const auto targetEquipment = capabilities->find("dialogue_target_equipment");
+            result.dialogueTargetEquipment = targetEquipment != capabilities->end() && targetEquipment->is_boolean() &&
+                targetEquipment->get<bool>();
             const auto notes = capabilities->find("director_scene_notes");
             result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
         }
@@ -247,6 +251,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::dialogueTargetEquipmentGeneration() const {
+        // The same rule as actorPowerObservationGeneration(), for the dialogue_target_equipment capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.dialogueTargetEquipment) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::directorSceneNotesGeneration() const {
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorSceneNotes) {
@@ -279,7 +292,8 @@ namespace chim {
         // mismatch is a warning because features may then fail in ways the server cannot explain.
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
-            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark) {
+            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark
+            && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment) {
             return;
         }
         anythingLogged = true;
@@ -287,9 +301,9 @@ namespace chim {
         switch (argResult.state) {
             case State::Compatible:
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
-                             "nearby_equipped_items={} combat_bark={}",
+                             "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
-                    argResult.nearbyEquippedItems, argResult.combatBark);
+                    argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "
