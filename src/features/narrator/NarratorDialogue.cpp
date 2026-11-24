@@ -51,6 +51,13 @@ namespace chim {
         // The definition switch that gives the plain chat key in the book menu to the selected narrator. It is
         // never filled with a default: absent reads as false and stays absent, as the server keeps it.
         constexpr auto BOOKS_ONLY_NARRATOR = "books_only_narrator";
+        // The optional prompt texts of an ordinary narrator, with the server's byte limits. The server sends them apart
+        // from the settings, in a manifest's narrator_context, and manifestOf merges them into their entries' settings, so
+        // the web snapshot and exactEdit see one definition. None is ever filled with a default: an absent text stays
+        // absent and an empty one stays empty, as the server keeps them.
+        constexpr std::array<std::pair<const char*, std::size_t>, 7> CONTEXT_TEXTS{{{"prompt_head", 2000}, {"goals", 1000},
+            {"oghma_knowledge_tags", 500}, {"welcome_prompt", 600}, {"random_prompt", 600}, {"bored_prompt", 600},
+            {"quest_comment_prompt", 600}}};
         constexpr auto BOOK_READING = "reading";
         constexpr auto BOOK_WAITING = "waiting";
         constexpr auto BOOK_FINISHED = "finished";
@@ -202,6 +209,20 @@ namespace chim {
             return settings == entry->end() ? std::string() : field(*settings, "name");
         }
 
+        // A prompt text is a string of at most argLimit bytes without a NUL byte; an empty one is valid.
+        bool isContextText(const Json& argValue, std::size_t argLimit) {
+            return argValue.is_string() && argValue.get_ref<const std::string&>().size() <= argLimit &&
+                   argValue.get_ref<const std::string&>().find('\0') == std::string::npos;
+        }
+
+        // The byte limit of one prompt text key, or nothing when argKey is not one.
+        std::optional<std::size_t> contextLimit(std::string_view argKey) {
+            const auto found = std::find_if(CONTEXT_TEXTS.begin(), CONTEXT_TEXTS.end(), [argKey](const auto& argText) {
+                return argKey == argText.first;
+            });
+            return found == CONTEXT_TEXTS.end() ? std::nullopt : std::optional<std::size_t>(found->second);
+        }
+
         // A reported reading is exactly {"rid","status"}: the rid as BookReads sends it, 8 uppercase hexadecimal
         // digits, and one of the three reading states.
         bool isBookState(const Json& argBook) {
@@ -216,7 +237,8 @@ namespace chim {
 
         // The selection may be null when only bound objects exist. Every entry, its optional binding and the
         // optional history of one addressed object are bounded and checked before anything is kept. An optional
-        // book names the reading at this token; a malformed one refuses the whole manifest.
+        // book names the reading at this token; a malformed one refuses the whole manifest. So does a malformed
+        // optional narrator_context, whose prompt texts are merged into their ordinary entries' settings.
         std::optional<Manifest> manifestOf(const Json& argBody) {
             if (!argBody.is_object()) {
                 return std::nullopt;
@@ -238,7 +260,32 @@ namespace chim {
                     return std::nullopt;
                 }
             }
-            Manifest manifest{token, {}, {}, {}, *narrators, *history, {}, Json::array()};
+            // Each context names an ordinary entry of this manifest and holds only known prompt texts within their
+            // limits, never one the entry's settings already have. A server that predates them sends none.
+            Json merged = *narrators;
+            const auto context = argBody.find("narrator_context");
+            const bool promptTexts = context != argBody.end() && !context->is_null();
+            if (promptTexts) {
+                if (!context->is_object()) {
+                    return std::nullopt;
+                }
+                for (const auto& [id, texts] : context->items()) {
+                    const auto entry = merged.find(id);
+                    if (entry == merged.end() || entry->contains("object") || !texts.is_object()) {
+                        return std::nullopt;
+                    }
+                    auto& settings = (*entry)["settings"];
+                    for (const auto& [key, value] : texts.items()) {
+                        const auto limit = contextLimit(key);
+                        if (!limit || !isContextText(value, *limit) || settings.contains(key)) {
+                            return std::nullopt;
+                        }
+                        settings[key] = value;
+                    }
+                }
+            }
+            Manifest manifest{token, {}, {}, {}, std::move(merged), *history, {}, Json::array()};
+            manifest.promptTexts = promptTexts;
             if (selected->is_string()) {
                 // An object entry can never be the selected narrator.
                 manifest.narratorId = selected->get<std::string>();
@@ -1606,15 +1653,22 @@ namespace chim {
                    argValue.get<std::int64_t>() <= QUEST_COOLDOWN_MAX;
         }
 
-        // Copies each valid quest comment setting and the books-only switch stored in argStored into argSettings
-        // wherever argSettings lacks it, as the server carries a stored one forward on edit. An absent or malformed
-        // stored value stays absent.
-        void carryUndefaulted(Json& argSettings, const Json& argStored) {
+        // Copies each valid quest comment setting, the books-only switch and each prompt text stored in argStored into
+        // argSettings wherever argSettings lacks it, as the server carries a stored one forward on edit. An absent or
+        // malformed stored value stays absent, and an empty prompt text stays empty. Prompt texts are carried only when
+        // argPromptTexts says the manifest's server stores them.
+        void carryUndefaulted(Json& argSettings, const Json& argStored, bool argPromptTexts) {
             const std::array<std::pair<const char*, bool (*)(const Json&)>, 4> kept{{{QUEST_COMMENT_ENABLED, isTriggerEnabled},
                 {QUEST_COMMENT_CHANCE, isQuestChance}, {QUEST_COMMENT_COOLDOWN, isQuestCooldown}, {BOOKS_ONLY_NARRATOR, isTriggerEnabled}}};
             for (const auto& [key, valid] : kept) {
                 const auto value = argStored.is_object() ? argStored.find(key) : argStored.end();
                 if (!argSettings.contains(key) && value != argStored.end() && valid(*value)) {
+                    argSettings[key] = *value;
+                }
+            }
+            for (const auto& [key, limit] : CONTEXT_TEXTS) {
+                const auto value = argStored.is_object() ? argStored.find(key) : argStored.end();
+                if (argPromptTexts && !argSettings.contains(key) && value != argStored.end() && isContextText(*value, limit)) {
                     argSettings[key] = *value;
                 }
             }
@@ -1660,8 +1714,9 @@ namespace chim {
         // The browser's settings in the server's exact shape and byte limits, trimmed as the server stores
         // them; empty when any of the six fields is missing, unknown, of the wrong type or too long, or the
         // name is blank. A partial edit would blank the missing fields, so it is refused. The two welcome, two
-        // book, five trigger and three quest comment settings and the books-only switch are optional and strictly
-        // typed; a missing one is carried from the stored definition later, so an older web page leaves them unchanged.
+        // book, five trigger and three quest comment settings, the books-only switch and the seven prompt texts are
+        // optional and strictly typed; a missing one is carried from the stored definition later, so an older web page
+        // leaves them unchanged. A prompt text is trimmed like the six fields, and an empty one is kept to clear it.
         std::optional<Json> settingsOf(const Json& argSettings) {
             constexpr std::array<std::pair<const char*, std::size_t>, 5> texts{{{"name", 120}, {"personality", 4000}, {"background", 8000},
                 {"style", 4000}, {"voice", 256}}};
@@ -1672,6 +1727,10 @@ namespace chim {
                 {QUEST_COMMENT_CHANCE, isQuestChance}, {QUEST_COMMENT_COOLDOWN, isQuestCooldown}, {BOOKS_ONLY_NARRATOR, isTriggerEnabled}}};
             // The characters PHP's trim() removes; a NUL byte is refused before trimming.
             constexpr std::string_view blank = " \t\r\n\v";
+            const auto trimmed = [blank](const std::string& argText) {
+                const auto first = argText.find_first_not_of(blank);
+                return first == std::string::npos ? std::string() : argText.substr(first, argText.find_last_not_of(blank) - first + 1);
+            };
             if (!argSettings.is_object()) {
                 return std::nullopt;
             }
@@ -1680,6 +1739,15 @@ namespace chim {
                 const auto value = argSettings.find(key);
                 if (value != argSettings.end()) {
                     if (!valid(*value)) {
+                        return std::nullopt;
+                    }
+                    ++optionalCount;
+                }
+            }
+            for (const auto& [key, limit] : CONTEXT_TEXTS) {
+                const auto value = argSettings.find(key);
+                if (value != argSettings.end()) {
+                    if (!isContextText(*value, limit)) {
                         return std::nullopt;
                     }
                     ++optionalCount;
@@ -1695,9 +1763,7 @@ namespace chim {
                     value->get_ref<const std::string&>().find('\0') != std::string::npos) {
                     return std::nullopt;
                 }
-                const auto& text = value->get_ref<const std::string&>();
-                const auto first = text.find_first_not_of(blank);
-                settings[key] = first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(blank) - first + 1);
+                settings[key] = trimmed(value->get_ref<const std::string&>());
             }
             const auto profile = argSettings.find("profile_id");
             if (profile == argSettings.end() ||
@@ -1712,6 +1778,11 @@ namespace chim {
             for (const auto& entry : optional) {
                 if (const auto value = argSettings.find(entry.first); value != argSettings.end()) {
                     settings[entry.first] = *value;
+                }
+            }
+            for (const auto& [key, limit] : CONTEXT_TEXTS) {
+                if (const auto value = argSettings.find(key); value != argSettings.end()) {
+                    settings[key] = trimmed(value->get_ref<const std::string&>());
                 }
             }
             return settings;
@@ -1735,15 +1806,21 @@ namespace chim {
                 const auto profile = source.find("profile_id");
                 settings["profile_id"] = profile != source.end() && profile->is_number_integer() ? *profile : Json(nullptr);
                 // Always all nine optional welcome, book and trigger settings, defaults included, so the browser
-                // compares complete values. A stored quest comment or books-only setting is added as stored; an absent
-                // one stays absent.
+                // compares complete values. A stored quest comment or books-only setting or prompt text is added as
+                // stored; an absent one stays absent.
                 fillOptional(settings, source);
-                carryUndefaulted(settings, source);
+                carryUndefaulted(settings, source, manifest.promptTexts);
                 narrators.push_back({{"id", id}, {"name", entryName(manifest.narrators, id)}, {"settings", std::move(settings)},
                     {"selected", id == manifest.narratorId}});
             }
-            return {{"guard", argSnapshot.guard}, {"selected", manifest.narratorId.empty() ? Json(nullptr) : Json(manifest.narratorId)},
+            Json projection{{"guard", argSnapshot.guard}, {"selected", manifest.narratorId.empty() ? Json(nullptr) : Json(manifest.narratorId)},
                 {"narrators", std::move(narrators)}};
+            // Only a server that stores the prompt texts is advertised, so the browser offers them even before any is
+            // set; a pre-v24 snapshot has no such key and keeps its exact earlier shape.
+            if (manifest.promptTexts) {
+                projection["prompt_texts"] = true;
+            }
+            return projection;
         }
 
         // A refusal answer carries only a short code, never the request's content.
@@ -1927,17 +2004,24 @@ namespace chim {
             if (snapshot == webSnapshots.end() || !current || current->token != snapshot->manifest->token) {
                 return refusal("stale_snapshot");
             }
+            // A server from before the prompt texts would drop them and the edit would fail after consent, so it is
+            // refused here, before the player is asked.
+            if (!snapshot->manifest->promptTexts && std::any_of(CONTEXT_TEXTS.begin(), CONTEXT_TEXTS.end(), [&settings](const auto& argText) {
+                    return settings->contains(argText.first);
+                })) {
+                return refusal("bad_request");
+            }
             const auto& narrators = snapshot->manifest->narrators;
             const auto entry = narrators.find(narrator);
             if (entry == narrators.end() || !entry->is_object() || entry->contains("object") || !Uuid::isValid(field(*entry, "definition_id"))) {
                 return refusal("unknown_entry");
             }
             // The server receives complete settings: a welcome, book or trigger value the browser left out stays as stored.
-            // A quest comment or books-only value it left out is carried only when stored, as the server carries it
-            // into the child.
+            // A quest comment, books-only or prompt text value it left out is carried only when stored, as the server
+            // carries it into the child.
             const auto stored = entry->find("settings");
             fillOptional(*settings, stored != entry->end() ? *stored : Json(nullptr));
-            carryUndefaulted(*settings, stored != entry->end() ? *stored : Json(nullptr));
+            carryUndefaulted(*settings, stored != entry->end() ? *stored : Json(nullptr), snapshot->manifest->promptTexts);
             webEdit = WebEdit{Uuid::random(), snapshot->manifest->token, narrator, field(*entry, "definition_id"), entryName(narrators, narrator),
                 std::move(*settings), EditState::AwaitingConsent, argNow + NarratorWeb::CONSENT_LIFETIME};
             spdlog::info("narration_edit_staged");
@@ -1984,7 +2068,8 @@ namespace chim {
         // definition and exactly the confirmed settings, and every other entry, the selection and the selected
         // narrator's history, private and audio fields included, are unchanged. An optional welcome, book or trigger
         // setting the child omits reads as its default, so it matches only when the confirmed value was that
-        // default.
+        // default. The child's prompt texts are those manifestOf merged from its narrator_context, never defaulted,
+        // so an absent, empty or changed one matches only exactly.
         bool exactEdit(const Manifest& argParent, const Manifest& argChild, const WebEdit& argEdit) {
             if (argChild.narratorId != argParent.narratorId || argChild.history != argParent.history ||
                 argChild.narrators.size() != argParent.narrators.size()) {
