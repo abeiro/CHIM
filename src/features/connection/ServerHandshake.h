@@ -48,7 +48,8 @@ namespace chim {
         // One classified health answer. version and the protocol numbers are set only for Compatible
         // and Mismatch. actorPowerObservation, nearbyEquippedItems and combatBark are true only for
         // Compatible with server.capabilities.actor_power_observation, nearby_equipped_items or
-        // combat_bark respectively exactly JSON true.
+        // combat_bark respectively exactly JSON true. dialogueTargetEquipment follows the same rule for
+        // server.capabilities.dialogue_target_equipment, independently of the others.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -57,6 +58,7 @@ namespace chim {
             bool        actorPowerObservation = false;
             bool        nearbyEquippedItems = false;
             bool        combatBark = false;
+            bool        dialogueTargetEquipment = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -109,6 +111,12 @@ namespace chim {
         // means no bark is chosen or sent. A server may advertise combat_bark only once it binds a
         // bark result to its live speaker at playback and can cancel a bark on its own.
         std::optional<std::uint64_t> combatBarkGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts dialogue_target_equipment, else nothing. DialogueTargetEquipment asks before and after
+        // it reads the addressed NPC's items and again right before sending, as
+        // actorPowerObservationGeneration().
+        std::optional<std::uint64_t> dialogueTargetEquipmentGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

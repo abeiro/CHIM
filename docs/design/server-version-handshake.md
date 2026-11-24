@@ -131,7 +131,22 @@ As with every queued request, the check happens before the write: a connection t
 the body is already being written is not recalled, and the next connect raises the number for
 every later bark.
 
-The compatible log line also shows `actor_power_observation=true|false` and `combat_bark=true|false`,
+`dialogue_target_equipment` allows the `dialogue_target_equipment` field of an original typed or
+spoken direct `dialogue.request`: the items the addressed NPC (the line's `listener_rid`) has equipped,
+read with `NearbyEquippedItems` as `{name, base_rid, base_plugin}` with the line's `owner_rid`,
+`session_id`, `chain_id`, `gamets` and `gametm`. It is independent of every other capability:
+
+- It is read by the same rule as `actor_power_observation`, and
+  `ServerHandshake::dialogueTargetEquipmentGeneration()` returns the connection number under the same
+  conditions.
+- `DialogueTargetEquipment` asks before it reads, on the game thread in the line's load, and again
+  after the read; an empty reading adds no field.
+- The prepare step on the `ApiClient` worker removes only this field when the number, the load, or
+  the line's routing or stamps changed (`dialogue_target_equipment_dropped reason=...`); the line is
+  still sent. No item is logged.
+
+The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`
+and `dialogue_target_equipment=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

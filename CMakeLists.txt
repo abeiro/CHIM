@@ -151,6 +151,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
+		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
