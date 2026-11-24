@@ -1,5 +1,6 @@
 // Private narrator turns. See NarratorDialogue.h. Object turns freeze their entry and binding when they
 // begin; engine reads happen only on the game thread, and network or audio callbacks use plain witnesses.
+#include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
@@ -1069,6 +1070,7 @@ namespace chim {
     // Voice deliberately omits scene. Input applies under the original admission before generating.
     bool NarratorDialogue::sendInput(Turn argTurn, std::string argText, VoiceCommit argCommit) {
         DialogueRequests::invalidateCompanionComment();
+        CombatBark::get().invalidate("narrator_line");
         ConfirmedTrading::get().cancelPending("narrator_line");
         const bool voice = static_cast<bool>(argCommit);
         auto& operation = argTurn.checkpoint;

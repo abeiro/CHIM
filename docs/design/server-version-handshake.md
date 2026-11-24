@@ -84,10 +84,10 @@ unchanged.
 
 ## Server capabilities
 
-A compatible answer may also carry `server.capabilities`. The only capability read today is
+A compatible answer may also carry `server.capabilities`. Two capabilities are read today:
 `actor_power_observation`, which allows the `actor_power_observation` field of a direct
-`dialogue.request` (actor levels). An older server stores unknown dialogue fields, so the levels
-are sent only to a server that has confirmed it understands them:
+`dialogue.request` (actor levels), and `combat_bark` (see below). An older server stores unknown
+dialogue fields, so the levels are sent only to a server that has confirmed it understands them:
 
 - The capability counts only when the state is `compatible`, `capabilities` is a JSON object and
   `actor_power_observation` is the JSON boolean `true`. A missing key, `false`, `1`, `"true"`, a
@@ -105,8 +105,35 @@ are sent only to a server that has confirmed it understands them:
   load-epoch and `canSend` checks and never touches game objects; if it throws, the request is
   withdrawn instead of sent with the field.
 
-The compatible log line also shows `actor_power_observation=true|false`, and a change of the
-capability alone is logged once. The protocol numbers do not change for an added capability.
+`combat_bark` allows `dialogue.combat_bark` requests from `CombatBark`. A server without that route
+would handle the request as ordinary dialogue, so a server that does not advertise it receives no
+combat bark traffic at all:
+
+- It is read by the same rule as `actor_power_observation` (compatible state, `capabilities` an
+  object, `combat_bark` exactly JSON `true`) and `ServerHandshake::combatBarkGeneration()` returns
+  the connection number under the same conditions.
+- `CombatBark` asks before it reads the actor list; without the capability no speaker is chosen.
+  The number is kept with the chosen speaker and must be unchanged at the recheck on the next player
+  update, and again in the request's `canSend` check on the `ApiClient` worker right before the
+  POST is written. A missing or different answer at either point drops the bark unsent (the queued
+  request is withdrawn and frees the bark slot). Unlike the levels, there is no reduced request to
+  fall back to.
+- A server may advertise `combat_bark` only once it binds a bark result to the live speaker at
+  playback and can cancel a bark without cancelling other dialogue. `DialogueResults` plays a
+  `combat_bark` result only when `CombatBark::bind` ties it to the one outstanding request (chain,
+  load, speaker RID and form, character, claimed once); any other bark result is reported skipped.
+  The `dialogue.spoken` receipt is the ordinary one (message, request and chain IDs, session); the
+  server ties it to the bark through the stored message. A typed, Director, push-to-talk or narrator
+  line, the chat's cancel, a load, a new game and a disconnect retire an outstanding bark with a
+  bark-only cancel (`combat_bark_only`) while its load is still current.
+
+As with every queued request, the check happens before the write: a connection that drops while
+the body is already being written is not recalled, and the next connect raises the number for
+every later bark.
+
+The compatible log line also shows `actor_power_observation=true|false` and `combat_bark=true|false`,
+and a change of a capability alone is logged once. The protocol numbers do not change for an added
+capability.
 
 ## Scope
 
