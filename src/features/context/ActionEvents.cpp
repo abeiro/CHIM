@@ -18,7 +18,6 @@
 #include <format>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -176,18 +175,19 @@ namespace chim {
         // Two decimals are enough for the text the server writes ("2.5 hours", "40 minutes").
         const auto     rounded = std::round(hours * 100.0) / 100.0;
         nlohmann::json payload = {{"cause", argCause}, {"hours", rounded}, {"interrupted", argInterrupted}};
-        if (std::string_view(argCause) != "wait" || argInterrupted) {
+        if (argInterrupted) {
             ContextEvents::send("time.skip", {{player, "actor"}}, std::move(payload));
             return;
         }
-        // A wait that ran to its end gets one request_id, made here and never again, with the session the
-        // wait began in, so the server can tell this wait from a repeat of it. The audience is the same as
-        // send() reads: the player as actor and the loaded party, with no bystanders added.
+        // A wait or a sleep that ran to its end gets one request_id, made here and never again, with the
+        // session it began in, so the server can tell this skip from a repeat of it (a full night's sleep
+        // may be what the server writes a diary entry for). The audience is the same as send() reads: the
+        // player as actor and the loaded party, with no bystanders added.
         std::optional<ContextEvents::EventIdentity> identity;
         if (const auto session = LoadEpoch::sessionOf(start.epoch)) {
             identity = ContextEvents::EventIdentity{Uuid::random(), *session};
         } else {
-            spdlog::info("time_skip_identity_omitted cause=wait reason=no_session");
+            spdlog::info("time_skip_identity_omitted cause={} reason=no_session", argCause);
         }
         auto characters = nlohmann::json::array();
         characters.push_back({{"rid", ReferenceResolver::toRid(player->GetFormID())}, {"role", "actor"}});
