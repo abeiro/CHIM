@@ -92,6 +92,8 @@ namespace chim {
         if (compatible && capabilities != server->end() && capabilities->is_object()) {
             const auto power = capabilities->find("actor_power_observation");
             result.actorPowerObservation = power != capabilities->end() && power->is_boolean() && power->get<bool>();
+            const auto equipment = capabilities->find("nearby_equipped_items");
+            result.nearbyEquippedItems = equipment != capabilities->end() && equipment->is_boolean() && equipment->get<bool>();
         }
         return result;
     }
@@ -221,6 +223,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::nearbyEquippedItemsGeneration() const {
+        // The same rule as actorPowerObservationGeneration(), for the nearby_equipped_items capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.nearbyEquippedItems) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -244,15 +255,18 @@ namespace chim {
         // The chat check asks again on every opening; an unchanged outcome is not logged again. A
         // mismatch is a warning because features may then fail in ways the server cannot explain.
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
-            && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation) {
+            && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
+            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems) {
             return;
         }
         anythingLogged = true;
         logged = argResult;
         switch (argResult.state) {
             case State::Compatible:
-                spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={}",
-                    argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation);
+                spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
+                             "nearby_equipped_items={}",
+                    argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
+                    argResult.nearbyEquippedItems);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

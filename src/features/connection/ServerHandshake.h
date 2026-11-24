@@ -47,13 +47,15 @@ namespace chim {
 
         // One classified health answer. version and the protocol numbers are set only for Compatible
         // and Mismatch. actorPowerObservation is true only for Compatible with
-        // server.capabilities.actor_power_observation exactly JSON true.
+        // server.capabilities.actor_power_observation exactly JSON true, and nearbyEquippedItems
+        // only for Compatible with server.capabilities.nearby_equipped_items exactly JSON true.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
             int         protocol = 0;
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
+            bool        nearbyEquippedItems = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -94,6 +96,11 @@ namespace chim {
         // accepts actor_power_observation, else nothing. A sender asks before reading levels and asks
         // again right before sending; a different answer means the field must be left out.
         std::optional<std::uint64_t> actorPowerObservationGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts nearby_equipped_items, else nothing. Asked before reading equipment and again right
+        // before sending, as actorPowerObservationGeneration().
+        std::optional<std::uint64_t> nearbyEquippedItemsGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

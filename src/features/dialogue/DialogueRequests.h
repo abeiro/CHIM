@@ -72,6 +72,13 @@ namespace chim {
         static constexpr std::size_t INVENTORY_JSON_BYTES = 16384;
         // condition_snapshot limit, the same one the server checks, in bytes of compact JSON.
         static constexpr std::size_t CONDITION_JSON_BYTES = 1024;
+        // nearby_equipped_items limits: at most this many present NPCs are read, each row keeps at most
+        // this many items, and the whole field stays within this many bytes of compact JSON. The server
+        // allows 16384 bytes of its own encoding, which escapes "/" and U+2028/U+2029 and so is at most
+        // twice as long; half of that bound minus a margin holds whatever the text is.
+        static constexpr std::size_t MAX_EQUIPMENT_READS = 8;
+        static constexpr std::size_t MAX_EQUIPMENT_ITEMS = 8;
+        static constexpr std::size_t EQUIPMENT_JSON_BYTES = 8000;
 
         // Sends argText as said by the player to the NPC under the crosshair, or else the nearest NPC,
         // in argSession: LoadEpoch::sessionOf() the epoch captured when the line was typed. When nobody
@@ -220,7 +227,13 @@ namespace chim {
         // distance and dead/hostile/in_combat flags; far is true beyond [Context] ListenDistance, out of earshot.
         // If argPowerTargets is supplied, collect levels from the player speaker and up to 16 total
         // distinct targets in the scene, excluding the actor identified by argObserverRef.
-        static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine);
+        // If argEquipmentTargets is supplied, the first MAX_EQUIPMENT_READS present rows with a non-blank
+        // name, other than argObserverRef, are read with NearbyEquippedItems in the same pass, and each
+        // with a confirmed item adds {rid, items: [{name, base_rid, base_plugin}]}; a rid present twice
+        // adds no row.
+        // Equipped means equipped now: it says nothing about what is visible or covered.
+        static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine,
+            nlohmann::json* argEquipmentTargets = nullptr);
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
         // them, plus position {worldspace_rid, x, y, z} outdoors; unknown keys are left out (game thread).

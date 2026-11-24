@@ -33,11 +33,13 @@
 #include "skyrim/ActorPosition.h"
 #include "skyrim/ActorSpells.h"
 #include "skyrim/ActorSkills.h"
+#include "skyrim/NearbyEquippedItems.h"
 #include "skyrim/QuestJournal.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -696,10 +698,16 @@ namespace chim {
         const auto observerLevel = powerGeneration && LoadEpoch::matches(argSession) ?
             ActorCondition::readLevel(argListener) : std::nullopt;
         auto powerTargets = nlohmann::json::array();
+        // Equipped gear of other present NPCs is read only for a direct line of the session still played,
+        // and only while the current server has confirmed nearby_equipped_items, checked again before sending.
+        const auto equipmentGeneration = directPlayerLine ? ServerHandshake::get().nearbyEquippedItemsGeneration() : std::nullopt;
+        const bool readEquipment = equipmentGeneration && ActorCondition::onMainThread() && LoadEpoch::matches(argSession);
+        auto equipmentTargets = nlohmann::json::array();
 
         nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"gamets", gamets}, {"gametm", gametm},
-            {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround(observerLevel ? &powerTargets : nullptr, listenerRef, directPlayerLine)},
+            {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround(observerLevel ? &powerTargets : nullptr, listenerRef, directPlayerLine,
+                readEquipment ? &equipmentTargets : nullptr)},
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
@@ -727,6 +735,30 @@ namespace chim {
             body["actor_power_observation"] = {{"owner_rid", ReferenceResolver::toRid(listenerRef)},
                 {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
                 {"observer_level", *observerLevel}, {"targets", std::move(powerTargets)}};
+        }
+        // nearby_equipped_items carries the same stamps as actor_power_observation. Rows are added whole
+        // while the compact JSON stays within EQUIPMENT_JSON_BYTES; a row that does not fit is skipped
+        // and the rows already added stay valid.
+        if (readEquipment && !equipmentTargets.empty() && LoadEpoch::matches(argSession)) {
+            nlohmann::json equipment = {{"owner_rid", ReferenceResolver::toRid(listenerRef)},
+                {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
+                {"targets", nlohmann::json::array()}};
+            auto& targets = equipment["targets"];
+            auto bytes = compactSize(equipment);
+            std::size_t skipped = 0;
+            for (auto& target : equipmentTargets) {
+                const auto rowBytes = compactSize(target) + (targets.empty() ? 0 : 1);
+                if (bytes + rowBytes > EQUIPMENT_JSON_BYTES) {
+                    ++skipped;
+                    continue;
+                }
+                bytes += rowBytes;
+                targets.push_back(std::move(target));
+            }
+            spdlog::debug("nearby_equipped_items targets={} skipped={} bytes={}", targets.size(), skipped, bytes);
+            if (!targets.empty()) {
+                body["nearby_equipped_items"] = std::move(equipment);
+            }
         }
         // Only ordinary typed and spoken lines join the player conversation; a Soulgaze scene never does.
         // The group members still eligible now are captured for this chain alone: a member added later
@@ -1007,12 +1039,20 @@ namespace chim {
         }
         // A reconnect, disconnect or API failure while the line waits in the queue changes the
         // generation; the line is then still sent, only without the levels.
+        // nearby_equipped_items is dropped the same way when its own capability answer changes.
         ApiClient::PrepareBody preparePower;
-        if (body.contains("actor_power_observation")) {
-            preparePower = [generation = *powerGeneration](nlohmann::json& argBody) {
-                if (ServerHandshake::get().actorPowerObservationGeneration() != generation) {
+        const bool sendsPower = body.contains("actor_power_observation");
+        const bool sendsEquipment = body.contains("nearby_equipped_items");
+        if (sendsPower || sendsEquipment) {
+            preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
+                               equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt](nlohmann::json& argBody) {
+                if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
                     argBody.erase("actor_power_observation");
                     spdlog::info("actor_power_observation_dropped reason=server_capability_changed");
+                }
+                if (equipmentGeneration && ServerHandshake::get().nearbyEquippedItemsGeneration() != equipmentGeneration) {
+                    argBody.erase("nearby_equipped_items");
+                    spdlog::info("nearby_equipped_items_dropped reason=server_capability_changed");
                 }
             };
         }
@@ -1479,7 +1519,8 @@ namespace chim {
         return nearest;
     }
 
-    nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine) {
+    nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine,
+        nlohmann::json* argEquipmentTargets) {
         // Every managed-kind actor within the listen distance; companions are the player's teammates.
         // nearby holds the other loaded actors within [Context] NearbyDistance (creatures, other kinds,
         // the dead, managed NPCs too far to listen), so a player line can name one, such as a giant to
@@ -1513,6 +1554,7 @@ namespace chim {
             }
         };
         addPowerTarget(player);
+        std::size_t equipmentReads = 0;
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
             if (!actor || actor->IsPlayerRef() || !actor->Is3DLoaded()) {
@@ -1536,9 +1578,13 @@ namespace chim {
                 }
                 continue;
             }
-            const auto rid = ReferenceResolver::toRid(actor->GetFormID());
+            const auto ref = actor->GetFormID();
+            const auto rid = ReferenceResolver::toRid(ref);
             const auto agent = AgentRegistry::get().find(rid);
-            nlohmann::json row = {{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}, {"distance", std::round(distance * 100.0f) / 100.0f},
+            auto actorName = Text::from(actor->GetDisplayFullName());
+            // An actor whose name is blank cannot be told apart in the prompt, so its gear is not read.
+            const bool namedActor = actorName.find_first_not_of(" \t\r\n") != std::string::npos;
+            nlohmann::json row = {{"rid", rid}, {"name", std::move(actorName)}, {"distance", std::round(distance * 100.0f) / 100.0f},
                 {"is_creature", !actor->HasKeywordString("ActorTypeNPC")}, {"managed", agent && agent->state == Agent::State::MANAGED}};
             // A direct player line also says whether this actor is fighting, read here with its rid so
             // the two always describe the same actor at the same moment. Other turns leave the key out.
@@ -1547,9 +1593,58 @@ namespace chim {
             }
             present.push_back(std::move(row));
             addPowerTarget(actor.get());
+            // The equipped gear of this same row's actor, read in the same pass, never of the responder.
+            // Every attempted read counts against the limit, whether or not it yields a row.
+            if (argEquipmentTargets && namedActor && ref != argObserverRef && equipmentReads < MAX_EQUIPMENT_READS) {
+                ++equipmentReads;
+                if (const auto reading = NearbyEquippedItems::read(actor.get(), ref)) {
+                    auto items = nlohmann::json::array();
+                    for (const auto& item : *reading) {
+                        // A name the cleanup leaves empty is skipped rather than given a placeholder.
+                        const auto name = inventoryName(item.name);
+                        if (items.size() >= MAX_EQUIPMENT_ITEMS || name == "Unnamed item" || item.plugin.size() > 255) {
+                            continue;
+                        }
+                        nlohmann::json entry = {{"name", name}, {"base_rid", ReferenceResolver::toRid(item.baseId)},
+                            {"base_plugin", item.plugin}};
+                        try {
+                            // The strict dump refuses plugin text that is not valid UTF-8.
+                            (void)entry.dump();
+                        } catch (const nlohmann::json::type_error&) {
+                            continue;
+                        }
+                        items.push_back(std::move(entry));
+                    }
+                    // An actor with no confirmed item gets no row, so absence never reads as wearing nothing.
+                    if (!items.empty()) {
+                        argEquipmentTargets->push_back({{"rid", rid}, {"items", std::move(items)}});
+                    }
+                }
+            }
             if (actor->IsPlayerTeammate()) {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});
             }
+        }
+        // A rid present twice cannot name one actor, so its equipment row is dropped. Only the at most
+        // MAX_EQUIPMENT_READS sampled rids are counted, against each present row once.
+        if (argEquipmentTargets && !argEquipmentTargets->empty()) {
+            std::array<std::size_t, MAX_EQUIPMENT_READS> seen{};
+            const auto sampled = std::min(argEquipmentTargets->size(), MAX_EQUIPMENT_READS);
+            for (const auto& row : present) {
+                const auto& rid = row.at("rid").get_ref<const std::string&>();
+                for (std::size_t index = 0; index < sampled; ++index) {
+                    if ((*argEquipmentTargets)[index].at("rid").get_ref<const std::string&>() == rid) {
+                        ++seen[index];
+                    }
+                }
+            }
+            auto kept = nlohmann::json::array();
+            for (std::size_t index = 0; index < sampled; ++index) {
+                if (seen[index] == 1) {
+                    kept.push_back(std::move((*argEquipmentTargets)[index]));
+                }
+            }
+            *argEquipmentTargets = std::move(kept);
         }
         return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
     }
