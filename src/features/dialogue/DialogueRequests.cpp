@@ -9,6 +9,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueResults.h"
@@ -376,6 +377,75 @@ namespace chim {
         return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
+    bool DialogueRequests::sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
+        if (!argSession || !ActorCondition::onMainThread() || !LoadEpoch::matches(*argSession)) {
+            return false;
+        }
+        if (argText.empty() || argText.size() > 1000) {
+            tellPlayer("Keep your Director instruction under 1,000 bytes.");
+            return false;
+        }
+        const char* reason = "nearest";
+        auto* listener = chooseListener(reason, true);
+        const auto chainId = Uuid::random();
+        if (!listener || !CompanionOrders::get().offer(*listener, *argSession, chainId)) {
+            tellPlayer("Director Mode needs an eligible companion nearby.");
+            return false;
+        }
+        auto& orders = CompanionOrders::get();
+        const auto rid = ReferenceResolver::toRid(listener->GetFormID());
+        const auto agent = AgentRegistry::get().find(rid);
+        if (!agent || agent->characterId <= 0 || !LoadEpoch::matches(*argSession)) {
+            orders.withdrawOffer(chainId);
+            return false;
+        }
+        invalidateCompanionComment();
+        invalidateObservation();
+        DialogueResults::resetRechat(true);
+        ConfirmedTrading::get().cancelPending("director_order");
+        nlohmann::json body = {{"type", "dialogue.director"}, {"playthrough_id", argSession->playthroughId},
+            {"session_id", argSession->sessionId}, {"chain_id", chainId}, {"gamets", SaveState::currentGamets()},
+            {"gametm", ContextEvents::currentGametm()}, {"listener_rid", rid}, {"listener_character_id", agent->characterId}, {"text", argText}};
+        if (orders.supportsSit()) {
+            body["seat_orders"] = 1;
+        }
+        const auto ticket = DialogueResults::olderRepliesTicket();
+        const auto onAnswer = [chainId, ticket, session = *argSession](const ApiResponse& argResponse) {
+            if (!LoadEpoch::matches(session) || argResponse.withdrawn) {
+                return;
+            }
+            if (argResponse.status == 202) {
+                DialogueResults::releaseOlderReplies(ticket);
+                return;
+            }
+            if (!CompanionOrders::get().withdrawOffer(chainId)) {
+                return;
+            }
+            std::string problem = "The Director instruction could not be sent.";
+            if (argResponse.status == 404) {
+                problem = "Update the server to use Director Mode.";
+            } else if (argResponse.status == 409 && argResponse.body.is_object()) {
+                const auto error = argResponse.body.find("error");
+                if (error != argResponse.body.end() && error->is_string()) {
+                    problem = Text::limit(error->get<std::string>(), 200);
+                }
+            }
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([session, problem = std::move(problem)]() {
+                    if (LoadEpoch::matches(session)) {
+                        tellPlayer(problem);
+                    }
+                });
+            }
+        };
+        if (ApiClient::get().post("/api/v1/dialogue/director", std::move(body), onAnswer, argSession->localEpoch)) {
+            return true;
+        }
+        orders.withdrawOffer(chainId);
+        tellPlayer("The server queue is full. Try Direct again.");
+        return false;
+    }
+
     std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup) {
         // Same choice and wording as a typed line, kept with the session it was made in.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -618,9 +688,18 @@ namespace chim {
         const auto gamets = SaveState::currentGamets();
         const auto gametm = ContextEvents::currentGametm();
 
+        const std::string_view inputMode(argInputMode);
+        const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        // Levels are read only while the current server has confirmed it accepts them; an older
+        // server would keep the unknown field. The same answer is checked again just before sending.
+        const auto powerGeneration = directPlayerLine ? ServerHandshake::get().actorPowerObservationGeneration() : std::nullopt;
+        const auto observerLevel = powerGeneration && LoadEpoch::matches(argSession) ?
+            ActorCondition::readLevel(argListener) : std::nullopt;
+        auto powerTargets = nlohmann::json::array();
+
         nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"gamets", gamets}, {"gametm", gametm},
-            {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround()},
+            {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround(observerLevel ? &powerTargets : nullptr, listenerRef)},
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
@@ -644,8 +723,11 @@ namespace chim {
         if (auto condition = conditionSnapshot(player, argListener, argSession, gamets, gametm); !condition.is_null()) {
             body["condition_snapshot"] = std::move(condition);
         }
-        const std::string_view inputMode(argInputMode);
-        const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        if (observerLevel && !powerTargets.empty()) {
+            body["actor_power_observation"] = {{"owner_rid", ReferenceResolver::toRid(listenerRef)},
+                {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
+                {"observer_level", *observerLevel}, {"targets", std::move(powerTargets)}};
+        }
         // Only ordinary typed and spoken lines join the player conversation; a Soulgaze scene never does.
         // The group members still eligible now are captured for this chain alone: a member added later
         // joins from the next line, and one that leaves can no longer follow up.
@@ -870,6 +952,13 @@ namespace chim {
             }
         }
 
+        // The state the listener answers in, read once for this line; older servers ignore the key.
+        if (directPlayerLine) {
+            if (auto state = voiceState(argListener, argSession, chainId, gamets, gametm); !state.is_null()) {
+                body["listener_voice_state"] = std::move(state);
+            }
+        }
+
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             if (const auto target = pick->target.get()) {
                 const auto* base = target->GetBaseObject();
@@ -916,9 +1005,20 @@ namespace chim {
                 body["relationship_context"] = std::move(relationship);
             }
         }
+        // A reconnect, disconnect or API failure while the line waits in the queue changes the
+        // generation; the line is then still sent, only without the levels.
+        ApiClient::PrepareBody preparePower;
+        if (body.contains("actor_power_observation")) {
+            preparePower = [generation = *powerGeneration](nlohmann::json& argBody) {
+                if (ServerHandshake::get().actorPowerObservationGeneration() != generation) {
+                    argBody.erase("actor_power_observation");
+                    spdlog::info("actor_power_observation_dropped reason=server_capability_changed");
+                }
+            };
+        }
         std::optional<bool> queued;
         if (argVoiceTakeId != 0) {
-            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
+            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId, std::move(preparePower));
             if (!queued) {
                 CompanionOrders::get().withdrawOffer(chainId);
                 ConfirmedTrading::get().withdrawOffer(chainId);
@@ -929,7 +1029,8 @@ namespace chim {
             }
         } else {
             SpeakerManager::get().setReadingChain(chainId);
-            queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
+            queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch, {},
+                std::move(preparePower));
         }
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
@@ -1378,7 +1479,7 @@ namespace chim {
         return nearest;
     }
 
-    nlohmann::json DialogueRequests::actorsAround() {
+    nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef) {
         // Every managed-kind actor within the listen distance; companions are the player's teammates.
         // nearby holds the other loaded actors within [Context] NearbyDistance (creatures, other kinds,
         // the dead, managed NPCs too far to listen), so a player line can name one, such as a giant to
@@ -1393,6 +1494,25 @@ namespace chim {
         if (!processLists || !player) {
             return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
         }
+        // The direct player speaker is first, followed by sent scene rows in process-list order.
+        const auto addPowerTarget = [argPowerTargets, argObserverRef](RE::Actor* argActor) {
+            constexpr std::size_t MAX_POWER_TARGETS = 16;
+            if (!argPowerTargets || argPowerTargets->size() >= MAX_POWER_TARGETS) {
+                return;
+            }
+            const auto ref = argActor->GetFormID();
+            if (ref == 0 || ref == argObserverRef) {
+                return;
+            }
+            const auto rid = ReferenceResolver::toRid(ref);
+            if (std::ranges::any_of(*argPowerTargets, [&rid](const auto& argRow) { return argRow["rid"] == rid; })) {
+                return;
+            }
+            if (const auto level = ActorCondition::readLevel(argActor)) {
+                argPowerTargets->push_back({{"rid", rid}, {"level", *level}});
+            }
+        };
+        addPowerTarget(player);
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
             if (!actor || actor->IsPlayerRef() || !actor->Is3DLoaded()) {
@@ -1412,6 +1532,7 @@ namespace chim {
                         {"distance", std::round(distance * 100.0f) / 100.0f}, {"is_creature", !actor->HasKeywordString("ActorTypeNPC")},
                         {"dead", actor->IsDead()}, {"hostile", actor->IsHostileToActor(player)}, {"in_combat", actor->IsInCombat()},
                         {"far", distance > radius}});
+                    addPowerTarget(actor.get());
                 }
                 continue;
             }
@@ -1419,6 +1540,7 @@ namespace chim {
             const auto agent = AgentRegistry::get().find(rid);
             present.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}, {"distance", std::round(distance * 100.0f) / 100.0f},
                 {"is_creature", !actor->HasKeywordString("ActorTypeNPC")}, {"managed", agent && agent->state == Agent::State::MANAGED}});
+            addPowerTarget(actor.get());
             if (actor->IsPlayerTeammate()) {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});
             }
@@ -1482,9 +1604,40 @@ namespace chim {
             bytes += entryBytes;
             items.push_back(std::move(entry));
         }
+
+        // Only then may each listed item carry its base form and the plugin that owns it, read here on
+        // the game thread, while the bytes left allow. Identity never costs a listed item its place.
+        // An object with no FormID, one created while the game runs (FF), or one whose owner is unknown
+        // or not valid text goes without it; an item is never matched to a form by its name.
+        std::size_t identified = 0;
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            const auto formId = snapshot.items[index].formId;
+            if (formId == 0 || ReferenceResolver::isRuntimeForm(formId)) {
+                continue;
+            }
+            const auto plugin = ReferenceResolver::owningPlugin(formId);
+            if (plugin.empty() || plugin.size() > 255) {
+                continue;
+            }
+            try {
+                auto withIdentity = items[index];
+                withIdentity["base_rid"] = ReferenceResolver::toRid(formId);
+                withIdentity["base_plugin"] = plugin;
+                // The strict dump refuses invalid plugin text, which cannot establish the item's owner.
+                const auto extraBytes = withIdentity.dump().size() - compactSize(items[index]);
+                if (bytes + extraBytes > INVENTORY_JSON_BYTES) {
+                    continue;
+                }
+                bytes += extraBytes;
+                items[index] = std::move(withIdentity);
+                ++identified;
+            } catch (const nlohmann::json::type_error&) {
+                // Send the item as before, without a base form.
+            }
+        }
         inventory["truncated"] = truncated;
-        spdlog::info("dialogue_inventory_attached listener={:08X} items={} read={} truncated={} gold_known={} bytes={}", argListener->GetFormID(),
-            items.size(), snapshot.items.size(), truncated, goldKnown, compactSize(inventory));
+        spdlog::info("dialogue_inventory_attached listener={:08X} items={} read={} truncated={} gold_known={} identified={} bytes={}",
+            argListener->GetFormID(), items.size(), snapshot.items.size(), truncated, goldKnown, identified, compactSize(inventory));
         return inventory;
     }
 
@@ -1529,5 +1682,30 @@ namespace chim {
             return nullptr;
         }
         return snapshot;
+    }
+
+    nlohmann::json DialogueRequests::voiceState(RE::Actor* argSpeaker, const LoadSession& argSession, const std::string& argChainId,
+        std::int64_t argGamets, std::int64_t argGametm) {
+        // Read only on the main thread and within the session the request belongs to; anything else
+        // sends no state, which leaves the speaker on its saved voice preset.
+        if (!ActorCondition::onMainThread() || !argSpeaker || !LoadEpoch::matches(argSession)) {
+            return nullptr;
+        }
+        const auto ownerRid = ReferenceResolver::toRid(argSpeaker->GetFormID());
+        const auto reading = ActorCondition::readVoiceState(argSpeaker);
+        if (!reading || argSpeaker->GetFormID() == 0 || ownerRid.empty() || argChainId.empty()) {
+            return nullptr;
+        }
+        nlohmann::json state = {{"owner_rid", ownerRid}, {"session_id", argSession.sessionId}, {"chain_id", argChainId},
+            {"gamets", argGamets}, {"gametm", argGametm}, {"in_combat", reading->inCombat}, {"sneaking", reading->sneaking},
+            {"resting", reading->resting}};
+        if (reading->form == ActorForm::Werewolf) {
+            state["form"] = "werewolf";
+        } else if (reading->form == ActorForm::VampireLord) {
+            state["form"] = "vampire_lord";
+        } else if (reading->form == ActorForm::Normal) {
+            state["form"] = "normal";
+        }
+        return state;
     }
 }

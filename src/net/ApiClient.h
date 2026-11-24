@@ -59,6 +59,9 @@ namespace chim {
         // Called on the worker thread after every queued request with ApiResponse::connected. Must
         // return quickly.
         using LinkHandler = std::function<void(bool argReachable)>;
+        // Called on the worker right before a queued POST body is written, to remove a field that is
+        // no longer allowed. It must not touch game objects; if it throws, the request is withdrawn.
+        using PrepareBody = std::function<void(nlohmann::json& argBody)>;
         // Extra request headers for postWav(), as name and value pairs.
         using Headers = std::vector<std::pair<std::string, std::string>>;
 
@@ -75,7 +78,9 @@ namespace chim {
         // false when the client is not running or the queue is full; argCallback is then not called.
         // A non-zero argOriginEpoch ties the request to that LoadEpoch: if a newer epoch starts
         // before the worker takes it, it is withdrawn instead of sent (ApiResponse::withdrawn).
-        bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr, std::uint64_t argOriginEpoch = 0, std::function<bool()> argCanSend = {});
+        // argPrepareBody, when set, runs after those checks and immediately before the body is sent.
+        bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr, std::uint64_t argOriginEpoch = 0, std::function<bool()> argCanSend = {},
+            PrepareBody argPrepareBody = {});
 
         // Queues a settings update with the same load and send admission checks as POST.
         bool patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
@@ -128,6 +133,8 @@ namespace chim {
             std::uint64_t  originEpoch = 0;
             // Optional thread-safe check immediately before sending a request with a shorter lifetime.
             std::function<bool()> canSend;
+            // Optional POST body change made after canSend and before the body is written.
+            PrepareBody    prepareBody;
         };
 
         // Adds argRequest to the queue unless the client is stopped or the queue is full.

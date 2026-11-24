@@ -1,9 +1,10 @@
-// Reads an actor's health, stamina and magicka into plain numbers that can leave the game thread. Any
-// feature that needs to know how an actor is doing uses it (dialogue requests today); it knows nothing
-// about how the result is sent.
+// Reads an actor's health, stamina and magicka, and the state its voice may be shaped by (beast form,
+// combat, sneaking, resting), into plain values that can leave the game thread. Any feature that needs to
+// know how an actor is doing uses it (dialogue requests today); it knows nothing about how the result is sent.
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 namespace chim {
@@ -20,6 +21,21 @@ namespace chim {
         std::optional<ConditionValue> magicka;
     };
 
+    // The stock beast form an actor's race shows, when that race could be read.
+    enum class ActorForm {
+        Normal,
+        Werewolf,
+        VampireLord
+    };
+
+    // One reading of the state an actor speaks in. form is empty when the actor has no race to compare.
+    struct ActorVoiceState {
+        std::optional<ActorForm> form;
+        bool inCombat = false;
+        bool sneaking = false;
+        bool resting = false;
+    };
+
     // Reads actor conditions.
     class ActorCondition {
     public:
@@ -30,11 +46,24 @@ namespace chim {
         // unknown too.
         static ActorConditionReading read(RE::Actor* argActor, bool argWithMagicka);
 
+        // Reads the state argActor speaks in now, or nothing unless this runs on the engine's main thread
+        // and the actor is present, enabled, not deleted, loaded and has an AI process. A dead actor is
+        // still read, so that it counts as resting. form compares the race with the stock races only:
+        // Skyrim.esm's WerewolfBeastRace and Dawnguard.esm's DLC1VampireBeastRace, by plugin and local FormID.
+        static std::optional<ActorVoiceState> readVoiceState(RE::Actor* argActor);
+
+        // Returns a positive current level for a live, enabled, loaded actor with an AI process.
+        // Returns nothing off the game thread or when the actor or level is unavailable.
+        static std::optional<std::uint16_t> readLevel(RE::Actor* argActor);
+
         // True only on the thread the engine names as its main thread (RE::Main::threadID).
         static bool onMainThread();
 
     private:
         // One value of an actor known to be readable, or nothing when its numbers cannot be trusted.
         static std::optional<ConditionValue> readValue(RE::Actor* argActor, RE::ActorValue argValue);
+
+        // The stock beast form argRace is, or Normal for any other race.
+        static ActorForm formOf(const RE::TESRace& argRace);
     };
 }

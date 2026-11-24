@@ -80,6 +80,9 @@ namespace chim {
         // queued for the server (not that the server answered).
         static bool sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession);
 
+        // Sends a typed instruction for the current eligible NPC, without entering dialogue.
+        static bool sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession);
+
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
 
@@ -173,6 +176,14 @@ namespace chim {
         // A player or observed actor cell transition retires that scene's item sample.
         static void invalidateNearbyScene(RE::FormID actorId);
 
+        // listener_voice_state or responder_voice_state: the state argSpeaker speaks in, read once with
+        // ActorCondition right before it is asked to speak, with the session_id, chain_id, gamets and
+        // gametm of the request it goes in. form is left out when the race is unknown. Null when the
+        // state cannot be read or the session is no longer played; the server then keeps the saved voice
+        // preset. Game thread only; the result is plain JSON that holds no game object.
+        static nlohmann::json voiceState(RE::Actor* argSpeaker, const LoadSession& argSession, const std::string& argChainId,
+            std::int64_t argGamets, std::int64_t argGametm);
+
     private:
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
         // fence up to argTicket; any other answer leaves it up (logged). argOriginEpoch is the
@@ -205,7 +216,9 @@ namespace chim {
         // actors.nearby: the other loaded actors within [Context] NearbyDistance (creatures, unmanaged
         // kinds, the dead, managed NPCs out of listening range), at most MAX_NEARBY_ACTORS, with name,
         // distance and dead/hostile/in_combat flags; far is true beyond [Context] ListenDistance, out of earshot.
-        static nlohmann::json actorsAround();
+        // If argPowerTargets is supplied, collect levels from the player speaker and up to 16 total
+        // distinct targets in the scene, excluding the actor identified by argObserverRef.
+        static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef);
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
         // them, plus position {worldspace_rid, x, y, z} outdoors; unknown keys are left out (game thread).

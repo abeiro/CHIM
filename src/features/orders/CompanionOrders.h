@@ -75,7 +75,7 @@ namespace chim {
         bool offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId);
 
         // The request of argChainId was not queued, so no reply can bring its order.
-        void withdrawOffer(const std::string& argChainId);
+        bool withdrawOffer(const std::string& argChainId);
 
         // API worker: takes the order of an NPC reply when it matches the open offer exactly, and closes
         // that offer. Nothing when the reply has no order, or it does not match. Never throws on a

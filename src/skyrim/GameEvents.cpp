@@ -358,10 +358,11 @@ namespace chim {
                 // game-thread queue, looked up here synchronously on the game thread.
                 ChatView::init(
                     static_cast<std::uint32_t>(Config::get().chatToggleKey),
-                    [](const std::string& argText, std::uint64_t argOriginEpoch) {
+                    [](const std::string& argText, std::uint64_t argOriginEpoch, bool argDirector) {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("typed_line");
-                        return DialogueRequests::sendPlayerLine(argText, LoadEpoch::sessionOf(argOriginEpoch));
+                        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+                        return argDirector ? DialogueRequests::sendDirectorLine(argText, session) : DialogueRequests::sendPlayerLine(argText, session);
                     },
                     DialogueRequests::describeTarget,
                     []() {
@@ -412,7 +413,10 @@ namespace chim {
                 // queued: the manifest first, so the server knows the load order before any rid, then the
                 // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
-                    if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
+                    // Read once: SaveState changes the ready session only on this thread, so it holds
+                    // for the whole handler.
+                    const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+                    if (session) {
                         NarratorDialogue::onLoad(*session);
                     }
                     ReferenceResolver::sendPluginManifest();
@@ -420,6 +424,11 @@ namespace chim {
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
                     BglRoster::synchronize();
+                    // Last, so the policy GET never delays the manifest or the NPCs; until it answers
+                    // every named pickup is reported as before.
+                    if (session) {
+                        ActionEvents::onLoadReady(*session);
+                    }
                 });
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
@@ -750,12 +759,23 @@ namespace chim {
                 spdlog::info("item_added_without_reference base={:08X} count={}", argEvent.baseObj, argEvent.itemCount);
                 return;
             }
+            // The ready epoch is taken here and checked again in the task, so a pickup queued before a
+            // load is never measured against the next load's threshold nor sent into its session.
+            const auto originEpoch = LoadEpoch::ready();
+            if (originEpoch == 0) {
+                return;
+            }
             const auto* tasks = SKSE::GetTaskInterface();
             if (!tasks) {
                 spdlog::warn("item_pickup_dropped reason=no_task_interface base={:08X}", argEvent.baseObj);
                 return;
             }
-            tasks->AddTask([itemId = argEvent.baseObj, count = argEvent.itemCount]() { ActionEvents::onItemPickedUp(itemId, count); });
+            tasks->AddTask([itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
+                if (!LoadEpoch::isReady(originEpoch)) {
+                    return;
+                }
+                ActionEvents::onItemPickedUp(itemId, count, ActionEvents::pickupMinimum());
+            });
         });
         // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
         listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) { ItemEvents::get().onEquip(argEvent); });

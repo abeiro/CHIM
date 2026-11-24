@@ -43,6 +43,14 @@ plugin never waits for them, reads them back or resends them. A save message tha
 down, an error answer or a full queue) is not replayed, so the server's timeline can stay behind the
 game until a later save or load is delivered; the plugin adds no wait or retry for this.
 
+When relationship checkpoints are available, `save/loaded` also carries the co-save's
+`relationship_checkpoint` record (version 1) and, beside it, `relationship_retention: true`. The
+server's reply must echo the sent token, `playthrough_id` and `session_id` with a UUID `grant`. It may
+add `retained_token`, a different lowercase UUID, when the server keeps a newer token for this
+playthrough; the plugin then adopts that token with the grant, so later saves write it and later
+requests send it. Without `retained_token` the saved token stays. A malformed `retained_token`, or a
+reply for an older load, is refused whole and the load gets no grant.
+
 `dialogue.request` and `npc.add` carry the `session_id` of the session the work began in, copied when
 the line was typed, push-to-talk started or the NPC was sent, never replaced by a later session. The
 server echoes it in every `dialogue.result` (player lines, NPC and narrator replies) and in every

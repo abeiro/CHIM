@@ -1009,7 +1009,7 @@ namespace chim {
                 setStatus(problem);
             }
             publishGroup(argOriginEpoch);
-        } else if (action == "send" || action == "query") {
+        } else if (action == "send" || action == "direct" || action == "query") {
             // A request is a positive decimal number, unique and increasing within one page.
             const auto page = readText("page");
             const auto request = LoadEpoch::parseToken(readText("request"));
@@ -1017,8 +1017,8 @@ namespace chim {
                 spdlog::warn("chat_command_ignored action={} reason=bad_request", action);
                 return;
             }
-            if (action == "send") {
-                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch);
+            if (action != "query") {
+                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct");
             } else {
                 onQuery(page, request);
             }
@@ -1059,7 +1059,7 @@ namespace chim {
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-        std::uint64_t argOriginEpoch) {
+        std::uint64_t argOriginEpoch, bool argDirector) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
         if (argPage == receiptPage && argRequest <= receiptRequest) {
@@ -1075,16 +1075,16 @@ namespace chim {
         // The game must be confirmed both when PrismaUI delivered the line and now, and be the one the
         // text was typed for. The same load, only not confirmed yet (or suspended), keeps the draft and
         // the window; another load closes it, and the next opening clears the old text.
-        const auto text = Text::limit(argText, MAX_LINE_LENGTH);
+        const auto text = argDirector ? argText : Text::limit(argText, MAX_LINE_LENGTH);
         std::string outcome;
         std::string refusal;
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
             outcome = "not_sent";
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
             if (!text.empty() && session) {
-                if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch)) {
+                if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
                     outcome = "accepted";
-                } else if (!argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
+                } else if (!argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);
                     if (operation) {
                         PushToTalk::get().cancel("typed_narrator_line");
