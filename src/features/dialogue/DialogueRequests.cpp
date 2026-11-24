@@ -9,6 +9,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueResults.h"
@@ -687,9 +688,18 @@ namespace chim {
         const auto gamets = SaveState::currentGamets();
         const auto gametm = ContextEvents::currentGametm();
 
+        const std::string_view inputMode(argInputMode);
+        const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        // Levels are read only while the current server has confirmed it accepts them; an older
+        // server would keep the unknown field. The same answer is checked again just before sending.
+        const auto powerGeneration = directPlayerLine ? ServerHandshake::get().actorPowerObservationGeneration() : std::nullopt;
+        const auto observerLevel = powerGeneration && LoadEpoch::matches(argSession) ?
+            ActorCondition::readLevel(argListener) : std::nullopt;
+        auto powerTargets = nlohmann::json::array();
+
         nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"gamets", gamets}, {"gametm", gametm},
-            {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround()},
+            {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround(observerLevel ? &powerTargets : nullptr, listenerRef)},
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
@@ -713,8 +723,11 @@ namespace chim {
         if (auto condition = conditionSnapshot(player, argListener, argSession, gamets, gametm); !condition.is_null()) {
             body["condition_snapshot"] = std::move(condition);
         }
-        const std::string_view inputMode(argInputMode);
-        const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        if (observerLevel && !powerTargets.empty()) {
+            body["actor_power_observation"] = {{"owner_rid", ReferenceResolver::toRid(listenerRef)},
+                {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
+                {"observer_level", *observerLevel}, {"targets", std::move(powerTargets)}};
+        }
         // Only ordinary typed and spoken lines join the player conversation; a Soulgaze scene never does.
         // The group members still eligible now are captured for this chain alone: a member added later
         // joins from the next line, and one that leaves can no longer follow up.
@@ -992,9 +1005,20 @@ namespace chim {
                 body["relationship_context"] = std::move(relationship);
             }
         }
+        // A reconnect, disconnect or API failure while the line waits in the queue changes the
+        // generation; the line is then still sent, only without the levels.
+        ApiClient::PrepareBody preparePower;
+        if (body.contains("actor_power_observation")) {
+            preparePower = [generation = *powerGeneration](nlohmann::json& argBody) {
+                if (ServerHandshake::get().actorPowerObservationGeneration() != generation) {
+                    argBody.erase("actor_power_observation");
+                    spdlog::info("actor_power_observation_dropped reason=server_capability_changed");
+                }
+            };
+        }
         std::optional<bool> queued;
         if (argVoiceTakeId != 0) {
-            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
+            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId, std::move(preparePower));
             if (!queued) {
                 CompanionOrders::get().withdrawOffer(chainId);
                 ConfirmedTrading::get().withdrawOffer(chainId);
@@ -1005,7 +1029,8 @@ namespace chim {
             }
         } else {
             SpeakerManager::get().setReadingChain(chainId);
-            queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
+            queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch, {},
+                std::move(preparePower));
         }
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
@@ -1454,7 +1479,7 @@ namespace chim {
         return nearest;
     }
 
-    nlohmann::json DialogueRequests::actorsAround() {
+    nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef) {
         // Every managed-kind actor within the listen distance; companions are the player's teammates.
         // nearby holds the other loaded actors within [Context] NearbyDistance (creatures, other kinds,
         // the dead, managed NPCs too far to listen), so a player line can name one, such as a giant to
@@ -1469,6 +1494,25 @@ namespace chim {
         if (!processLists || !player) {
             return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
         }
+        // The direct player speaker is first, followed by sent scene rows in process-list order.
+        const auto addPowerTarget = [argPowerTargets, argObserverRef](RE::Actor* argActor) {
+            constexpr std::size_t MAX_POWER_TARGETS = 16;
+            if (!argPowerTargets || argPowerTargets->size() >= MAX_POWER_TARGETS) {
+                return;
+            }
+            const auto ref = argActor->GetFormID();
+            if (ref == 0 || ref == argObserverRef) {
+                return;
+            }
+            const auto rid = ReferenceResolver::toRid(ref);
+            if (std::ranges::any_of(*argPowerTargets, [&rid](const auto& argRow) { return argRow["rid"] == rid; })) {
+                return;
+            }
+            if (const auto level = ActorCondition::readLevel(argActor)) {
+                argPowerTargets->push_back({{"rid", rid}, {"level", *level}});
+            }
+        };
+        addPowerTarget(player);
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
             if (!actor || actor->IsPlayerRef() || !actor->Is3DLoaded()) {
@@ -1488,6 +1532,7 @@ namespace chim {
                         {"distance", std::round(distance * 100.0f) / 100.0f}, {"is_creature", !actor->HasKeywordString("ActorTypeNPC")},
                         {"dead", actor->IsDead()}, {"hostile", actor->IsHostileToActor(player)}, {"in_combat", actor->IsInCombat()},
                         {"far", distance > radius}});
+                    addPowerTarget(actor.get());
                 }
                 continue;
             }
@@ -1495,6 +1540,7 @@ namespace chim {
             const auto agent = AgentRegistry::get().find(rid);
             present.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}, {"distance", std::round(distance * 100.0f) / 100.0f},
                 {"is_creature", !actor->HasKeywordString("ActorTypeNPC")}, {"managed", agent && agent->state == Agent::State::MANAGED}});
+            addPowerTarget(actor.get());
             if (actor->IsPlayerTeammate()) {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});
             }

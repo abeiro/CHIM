@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace chim {
@@ -45,12 +46,14 @@ namespace chim {
         };
 
         // One classified health answer. version and the protocol numbers are set only for Compatible
-        // and Mismatch.
+        // and Mismatch. actorPowerObservation is true only for Compatible with
+        // server.capabilities.actor_power_observation exactly JSON true.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
             int         protocol = 0;
             int         minClientProtocol = 0;
+            bool        actorPowerObservation = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -86,6 +89,11 @@ namespace chim {
         // Any thread: the server version for CHIM_Functions.getChimServerVersion(). Returns the
         // version only when the current connection gave valid server fields, else UNKNOWN_VERSION.
         std::string serverVersion() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts actor_power_observation, else nothing. A sender asks before reading levels and asks
+        // again right before sending; a different answer means the field must be left out.
+        std::optional<std::uint64_t> actorPowerObservationGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

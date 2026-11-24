@@ -58,9 +58,11 @@ namespace chim {
         return true;
     }
 
-    bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback, std::uint64_t argOriginEpoch, std::function<bool()> argCanSend) {
+    bool ApiClient::post(const std::string& argPath, nlohmann::json argBody, Callback argCallback, std::uint64_t argOriginEpoch, std::function<bool()> argCanSend,
+        PrepareBody argPrepareBody) {
         // Only queues; the worker does the network work.
-        return enqueue({argPath, std::move(argBody), std::move(argCallback), Method::POST, argOriginEpoch, std::move(argCanSend)});
+        return enqueue({argPath, std::move(argBody), std::move(argCallback), Method::POST, argOriginEpoch, std::move(argCanSend),
+            std::move(argPrepareBody)});
     }
 
     bool ApiClient::patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
@@ -125,6 +127,7 @@ namespace chim {
         // requests. hostAndPort was set by start() before this thread existed and never changes.
         // httplib checks a kept socket before each request and opens a new one when the server has
         // closed it, honours "Connection: close" and drops the socket after any failed request.
+        // A request's prepareBody runs on this thread after its canSend check, just before send().
         httplib::Client client(hostAndPort);
         client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
         client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
@@ -144,7 +147,19 @@ namespace chim {
                     withdrawn = true;
                 }
             }
-            if (withdrawn || (request.canSend && !request.canSend())) {
+            if (!withdrawn && request.canSend && !request.canSend()) {
+                withdrawn = true;
+            }
+            // A body that cannot be made safe is withdrawn rather than sent with the field it should lose.
+            if (!withdrawn && request.prepareBody) {
+                try {
+                    request.prepareBody(request.body);
+                } catch (const std::exception& argError) {
+                    spdlog::error("api_prepare_body_failed path={} error={}", request.path, argError.what());
+                    withdrawn = true;
+                }
+            }
+            if (withdrawn) {
                 ApiResponse response;
                 response.withdrawn = true;
                 response.error = "withdrawn";

@@ -82,6 +82,32 @@ recheck's answer both count and give the same state. With the socket down the AP
 ignored, because the next connect asks anyway. The socket connect and disconnect handling is
 unchanged.
 
+## Server capabilities
+
+A compatible answer may also carry `server.capabilities`. The only capability read today is
+`actor_power_observation`, which allows the `actor_power_observation` field of a direct
+`dialogue.request` (actor levels). An older server stores unknown dialogue fields, so the levels
+are sent only to a server that has confirmed it understands them:
+
+- The capability counts only when the state is `compatible`, `capabilities` is a JSON object and
+  `actor_power_observation` is the JSON boolean `true`. A missing key, `false`, `1`, `"true"`, a
+  `capabilities` that is not an object, a `legacy`, `malformed` or `mismatch` answer, `pending` and
+  `offline` all leave it off. It never changes the state or the version.
+- `ServerHandshake::actorPowerObservationGeneration()` returns the connection number while the
+  capability holds for the open socket with no API failure since, under the handshake's lock. A
+  connect, disconnect or API failure raises the number and clears the answer, as above.
+- `DialogueRequests` asks before it reads any level. Without the capability no level is read and
+  the line is sent as before.
+- The line keeps the number it was captured with. On the `ApiClient` worker, right before the
+  queued POST is written, an optional prepare step asks again; when the answer is gone or the number
+  changed, the field is removed and the rest of the line is still sent
+  (`actor_power_observation_dropped reason=server_capability_changed`). The step runs after the
+  load-epoch and `canSend` checks and never touches game objects; if it throws, the request is
+  withdrawn instead of sent with the field.
+
+The compatible log line also shows `actor_power_observation=true|false`, and a change of the
+capability alone is logged once. The protocol numbers do not change for an added capability.
+
 ## Scope
 
 `chim.ini` gives the API address and the socket address (by default derived from the API address);

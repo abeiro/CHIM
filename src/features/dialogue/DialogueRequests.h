@@ -216,7 +216,9 @@ namespace chim {
         // actors.nearby: the other loaded actors within [Context] NearbyDistance (creatures, unmanaged
         // kinds, the dead, managed NPCs out of listening range), at most MAX_NEARBY_ACTORS, with name,
         // distance and dead/hostile/in_combat flags; far is true beyond [Context] ListenDistance, out of earshot.
-        static nlohmann::json actorsAround();
+        // If argPowerTargets is supplied, collect levels from the player speaker and up to 16 total
+        // distinct targets in the scene, excluding the actor identified by argObserverRef.
+        static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef);
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
         // them, plus position {worldspace_rid, x, y, z} outdoors; unknown keys are left out (game thread).

@@ -654,7 +654,7 @@ namespace chim {
     }
 
     std::optional<bool> PushToTalk::postVoice(std::uint64_t argTakeId, nlohmann::json argBody,
-        ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId) {
+        ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId, ApiClient::PrepareBody argPrepareBody) {
         if (!gameInForeground()) {
             return std::nullopt;
         }
@@ -663,7 +663,8 @@ namespace chim {
             return std::nullopt;
         }
         SpeakerManager::get().setReadingChain(argChainId);
-        return ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(argBody), std::move(argCallback), argSession.localEpoch);
+        return ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(argBody), std::move(argCallback), argSession.localEpoch, {},
+            std::move(argPrepareBody));
     }
 
     // Narrator notices are owned status for the next chat opening, never engine notifications.
