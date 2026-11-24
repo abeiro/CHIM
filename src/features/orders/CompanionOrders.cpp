@@ -193,12 +193,14 @@ namespace chim {
         return true;
     }
 
-    void CompanionOrders::withdrawOffer(const std::string& argChainId) {
+    bool CompanionOrders::withdrawOffer(const std::string& argChainId) {
         // Only the offer of that line; a newer line already replaced an older one.
         std::lock_guard lock(mutex);
         if (openOffer && openOffer->chainId == argChainId) {
             openOffer.reset();
+            return true;
         }
+        return false;
     }
 
     std::optional<CompanionOrderCommand> CompanionOrders::takeReplyOrder(const nlohmann::json& argResult, const SpeechLine& argLine,

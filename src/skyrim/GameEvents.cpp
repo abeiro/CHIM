@@ -358,10 +358,11 @@ namespace chim {
                 // game-thread queue, looked up here synchronously on the game thread.
                 ChatView::init(
                     static_cast<std::uint32_t>(Config::get().chatToggleKey),
-                    [](const std::string& argText, std::uint64_t argOriginEpoch) {
+                    [](const std::string& argText, std::uint64_t argOriginEpoch, bool argDirector) {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("typed_line");
-                        return DialogueRequests::sendPlayerLine(argText, LoadEpoch::sessionOf(argOriginEpoch));
+                        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+                        return argDirector ? DialogueRequests::sendDirectorLine(argText, session) : DialogueRequests::sendPlayerLine(argText, session);
                     },
                     DialogueRequests::describeTarget,
                     []() {

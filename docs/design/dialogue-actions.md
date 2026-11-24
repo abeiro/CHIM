@@ -67,3 +67,5 @@ from its own Papyrus helper with its own observation, once `DialogueActions` rec
 
 Verified in game so far: the action reaches the DLL and Papyrus starts. The walk, the idle name
 and the follow-up still need an in-game check.
+
+See [Director Mode](director-mode.md) for direct companion instructions.

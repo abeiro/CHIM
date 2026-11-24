@@ -77,7 +77,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 16;
+    window.chim4ChatVersion = 17;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -85,6 +85,7 @@
     var logEmpty = document.getElementById('focus-chatbox-story-empty');
     var logNewButton = document.getElementById('focus-chatbox-story-new');
     var sendButton = document.getElementById('chat-send');
+    var directButton = document.getElementById('chat-direct');
     var input = document.getElementById('chat-input');
     var target = document.getElementById('chat-target');
     var targetRail = document.getElementById('chat-target-rail');
@@ -904,7 +905,7 @@
     // whether the plugin got it.
     function sendCommand(command) {
         if (typeof window.chim4ChatCommand !== 'function') {
-            if (!command.action.startsWith('narrator') && !(command.action === 'send' && command.target !== 'npc')) {
+            if (command.action !== 'direct' && !command.action.startsWith('narrator') && !(command.action === 'send' && command.target !== 'npc')) {
                 console.log('chim4ChatCommand', command);
             }
             return 'missing';
@@ -1082,6 +1083,7 @@
             draftTarget = currentTarget;
         }
         opening = data.opening;
+        directButton.disabled = draftTarget !== 'npc';
         showNarrator(data.narrator);
         // The web editor state of an earlier opening is never shown or answered; the plugin sends this one's next.
         clearWebCode();
@@ -1187,6 +1189,8 @@
             if (unedited) {
                 input.value = '';
             }
+        } else if (sent.kind === 'direct' && (data.outcome === 'not_ready' || data.outcome === 'not_sent' || data.outcome === 'not_received')) {
+            showStatus(unedited ? 'Your instruction was kept. Press Direct to try again.' : 'Your last instruction was not sent.');
         } else if (data.outcome === 'not_ready') {
             showStatus(unedited ? 'The game is not ready yet. Your line was kept; press Send to try again.'
                 : 'The game was not ready yet, so your last line was not sent.');
@@ -1199,7 +1203,7 @@
     // it accepted it. While a line is waited on nothing else is sent. Line breaks pasted into the box
     // become spaces. If the plugin answers (or the window is opened again) before the call returns,
     // that answer stands, even when the call then throws.
-    function submitLine() {
+    function submitLine(kind) {
         var text = input.value.replace(/[\r\n]+/g, ' ').trim();
         if (pending) {
             if (pending.needsCheck) {
@@ -1207,10 +1211,12 @@
             } else {
                 showStatus('Still waiting for the game to take your last line. Reopen the chat to check.');
             }
+        } else if (kind === 'direct' && directButton.disabled) {
+            showStatus('Choose Talk to NPCs to use Director Mode.');
         } else if (text !== '') {
-            var sent = {request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
+            var sent = {kind: kind, request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
             pending = sent;
-            var result = sendCommand({action: 'send', target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
+            var result = sendCommand({action: kind, target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
             if (pending === sent && result === 'missing') {
                 pending = null;
                 showStatus('The chat is not connected to the game. Your line was kept.');
@@ -1228,14 +1234,15 @@
     });
 
     // The Send button sends the typed line.
-    sendButton.addEventListener('click', submitLine);
+    sendButton.addEventListener('click', function () { submitLine('send'); });
+    directButton.addEventListener('click', function () { submitLine('direct'); });
 
     // Enter sends and Shift+Enter starts a new line, as in the original chatbox. The key code is
     // checked as well because the in-game browser does not always report the key name.
     input.addEventListener('keydown', function (event) {
         if ((event.key === 'Enter' || event.keyCode === 13) && !event.shiftKey && !event.isComposing) {
             event.preventDefault();
-            submitLine();
+            submitLine('send');
         }
     });
 
