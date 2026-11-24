@@ -1,8 +1,11 @@
 // Reads the displayed objectives from the qualified Skyrim player journal.
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace chim {
@@ -11,9 +14,61 @@ namespace chim {
         std::vector<std::string> objectives;
     };
 
+    // One tracked quest of the journal with its displayed objectives, in journal order.
+    struct ActiveQuest {
+        RE::FormID formId;
+        std::string name;
+        std::vector<std::string> objectives;
+    };
+
+    // The tracked quests in the order their first objective appears in the journal. complete is false
+    // when a row was skipped or a bound was reached.
+    struct ActiveQuestReading {
+        bool complete;
+        std::vector<ActiveQuest> quests;
+    };
+
     class QuestJournal {
     public:
+        // Bounds shared by every journal reading: objectives in total, bytes of one objective and
+        // bytes of all objectives together.
+        static constexpr std::size_t MAX_OBJECTIVES = 10;
+        static constexpr std::size_t MAX_OBJECTIVE_BYTES = 512;
+        static constexpr std::size_t MAX_TOTAL_BYTES = 2500;
+        // Bytes of one quest name in readActive().
+        static constexpr std::size_t MAX_NAME_BYTES = 256;
+
         static bool supported();
         static std::optional<QuestJournalReading> read(RE::PlayerCharacter& player);
+
+        // True when argText is 1 to argLimit bytes of valid UTF-8, holds no ASCII or C1 control
+        // character and no < or >, and is not only white space. Any thread; other Unicode text is kept as is.
+        static bool isPlainText(std::string_view argText, std::size_t argLimit);
+
+        // Game thread: the displayed objectives of the tracked (journal "active"), running and
+        // incomplete quests, grouped by quest. Text passes isPlainText. Nothing when the runtime is
+        // not the qualified one, the call is off the game thread or the journal array cannot be read.
+        // Nothing is cached or written.
+        static std::optional<ActiveQuestReading> readActive(RE::PlayerCharacter& argPlayer);
+
+    private:
+        // What the scan does with the rows of one quest: keep them, leave them out as not wanted, or
+        // leave them out and mark the reading partial.
+        enum class Admission { Include, Skip, Partial };
+
+        // One displayed objective with its expanded text.
+        struct Row {
+            const RE::TESQuest* quest;
+            std::string text;
+        };
+
+        struct Scan {
+            bool complete;
+            std::vector<Row> rows;
+        };
+
+        // Game thread: walks the qualified journal array within its index, time and text bounds and
+        // asks argAdmit about the quest of every displayed, incomplete row before expanding its text.
+        static std::optional<Scan> scan(RE::PlayerCharacter& argPlayer, const std::function<Admission(const RE::TESQuest&)>& argAdmit);
     };
 }
