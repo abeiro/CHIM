@@ -247,6 +247,8 @@ namespace chim {
             if (state == RelationshipCheckpoint::Record::Present) {
                 body["relationship_checkpoint"]["token"] = relationshipLoad->operation.parent;
             }
+            // Beside the record, not inside it: an older server checks the record's exact fields.
+            body["relationship_retention"] = true;
         }
         const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
@@ -256,15 +258,25 @@ namespace chim {
                     const auto& reply = argResponse.body["relationship_checkpoint"];
                     const auto& operation = relationshipLoad->operation;
                     bool accepted = false;
+                    // The reply echoes the sent token. An optional retained token must be a distinct string
+                    // UUID; any other value refuses the whole reply rather than falling back to the saved one.
                     if (reply.is_object() && reply.contains("token") && reply.contains("grant") && reply["grant"].is_string() &&
                         reply.contains("version") && reply["version"].is_number_integer() &&
                         reply["version"] == RelationshipCheckpoint::RECORD_VERSION &&
-                        reply.contains("playthrough_id") && reply["playthrough_id"] == operation.session.playthroughId &&
-                        reply.contains("session_id") && reply["session_id"] == operation.session.sessionId &&
-                        (operation.parent.empty() ? reply["token"].is_null() : reply["token"] == operation.parent)) {
-                        accepted = RelationshipCheckpoint::acknowledgeLoad(operation, reply["grant"].get<std::string>());
+                        reply.contains("playthrough_id") && reply["playthrough_id"].is_string() &&
+                        reply["playthrough_id"] == operation.session.playthroughId &&
+                        reply.contains("session_id") && reply["session_id"].is_string() &&
+                        reply["session_id"] == operation.session.sessionId &&
+                        (operation.parent.empty() ? reply["token"].is_null() : reply["token"] == operation.parent) &&
+                        (!reply.contains("retained_token") || reply["retained_token"].is_string())) {
+                        std::optional<std::string> retained;
+                        if (reply.contains("retained_token")) {
+                            retained = reply["retained_token"].get<std::string>();
+                        }
+                        accepted = RelationshipCheckpoint::acknowledgeLoad(operation, reply["grant"].get<std::string>(), std::move(retained));
                     }
-                    spdlog::info("save_state_synchronized path={} relationship_grant_accepted={}", path, accepted);
+                    spdlog::info("save_state_synchronized path={} relationship_grant_accepted={} relationship_token_retained={}", path,
+                        accepted, accepted && reply.contains("retained_token"));
                 } else {
                     spdlog::info("save_state_synchronized path={} answer={}", path, argResponse.body.dump());
                 }
