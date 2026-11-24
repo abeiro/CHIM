@@ -52,7 +52,8 @@ namespace chim {
 
         using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
-        // True when the hook also serves push-to-talk; it may be installed for companion orders or trading alone.
+        // True when the hook also serves push-to-talk; it may be installed without it, for companion orders,
+        // trading and the narrator welcome.
         std::atomic_bool voicePolling{false};
 
         void pollVoiceAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
@@ -73,12 +74,16 @@ namespace chim {
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
+            // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
+            NarratorDialogue::pollWelcome();
             StatusHudView::poll(*argPlayer);
         }
 
         // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
         // belong to another plugin, in which case the existing guarded input path remains.
-        // argVoice says whether push-to-talk started; without it the hook serves companion orders and trading only.
+        // argVoice says whether push-to-talk started; without it the hook serves companion orders, trading
+        // and the narrator welcome. A slot that already holds this hook is not written again: it stays
+        // installed, and push-to-talk polling is turned on, never off, by a later call.
         bool installVoiceUpdate(bool argVoice) {
             if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
                 return false;
@@ -87,6 +92,14 @@ namespace chim {
             constexpr std::size_t updateSlot = 0xAD;  // Actor::Update(float)
             const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
             const auto expected = REL::Module::get().base() + 0x732660;
+            const auto owned = reinterpret_cast<std::uintptr_t>(&pollVoiceAfterPlayerUpdate);
+            if (slots[updateSlot] == owned && originalPlayerUpdate.load() == reinterpret_cast<PlayerUpdate>(expected)) {
+                if (argVoice) {
+                    voicePolling = true;
+                }
+                spdlog::info("push_to_talk_update_already_installed voice={}", voicePolling.load());
+                return true;
+            }
             if (slots[updateSlot] != expected) {
                 spdlog::warn("push_to_talk_update_refused reason=slot_mismatch");
                 return false;
@@ -333,14 +346,16 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
-                // Companion orders and trading need the player update hook too, so it is installed for any one.
+                // Companion orders, trading and the narrator welcome need the player update hook too, so it
+                // is requested even when push-to-talk, orders and trading are all off. On an unqualified
+                // runtime or slot it is not installed, and those features stay off quietly.
                 {
                     const bool voice = PushToTalk::get().start();
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
                     // Background Life drive mode only needs its records and the alias helpers.
                     BglDrive::get().install();
-                    if ((voice || orders || trading) && installVoiceUpdate(voice)) {
+                    if (installVoiceUpdate(voice)) {
                         if (orders) {
                             CompanionOrders::get().enable();
                         }
@@ -417,7 +432,7 @@ namespace chim {
                     // for the whole handler.
                     const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                     if (session) {
-                        NarratorDialogue::onLoad(*session);
+                        NarratorDialogue::onLoad(*session, NarratorDialogue::LoadOrigin::LoadReady);
                     }
                     ReferenceResolver::sendPluginManifest();
                     NpcRegistration::sendUnfinished();

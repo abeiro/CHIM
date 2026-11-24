@@ -35,6 +35,8 @@ namespace chim {
         constexpr auto PATH = "/api/v1/narrator/checkpoint";
         constexpr auto MESSAGE_PATH = "/api/v1/messages/";
         constexpr std::size_t MAX_AUDIO = 4 * 1024 * 1024;
+        // An automatic reply waits at most this long from enqueue for its result, so a lost notice frees the lane.
+        constexpr auto AUTOMATIC_RESULT_WAIT = std::chrono::seconds(60);
         std::atomic<std::uint64_t> targetEpoch{0};
 
         struct PendingReply {
@@ -43,6 +45,19 @@ namespace chim {
             std::uint64_t admission;
             Addressee addressee;
             bool fetching = false;
+            // Automatic welcome: its failures and skips are logged only, never shown as a narrator status.
+            bool welcome = false;
+            // Set only for automatic work; a manual reply has no result deadline.
+            std::optional<std::chrono::steady_clock::time_point> resultDeadline;
+        };
+
+        // One welcome armed by the load's own restore. The restore operation witnesses that no other narrator
+        // work began since, and the narrator and definition are the restored selection, frozen before waiting.
+        struct ArmedWelcome {
+            Operation restore;
+            std::string narratorId;
+            std::string definitionId;
+            std::chrono::steady_clock::time_point deadline;
         };
 
         // Plain IDs of the addressed object and the checkpoint generation of its newest turn. Event
@@ -62,6 +77,10 @@ namespace chim {
         // Guarded by pendingMutex. The object id counts only while targetEpoch names the same load.
         std::string targetObjectId;
         std::optional<ObjectWitness> objectWitness;
+        // A leaf lock: nothing else is called while it is held. welcomeArmed lets the player update skip it.
+        std::mutex welcomeMutex;
+        std::optional<ArmedWelcome> armedWelcome;
+        std::atomic_bool welcomeArmed{false};
 
         std::string field(const Json& argBody, const std::string& argField) {
             if (argBody.is_object()) {
@@ -193,10 +212,25 @@ namespace chim {
             return body;
         }
 
+        // An automatic reply past its result deadline is no longer pending and must not start playback.
+        bool resultExpired(const PendingReply& argReply) {
+            return argReply.resultDeadline && std::chrono::steady_clock::now() >= *argReply.resultDeadline;
+        }
+
         void discardReply(const Operation& argOperation, const std::string& argId) {
             std::lock_guard lock(pendingMutex);
             if (pending && pending->id == argId && pending->operation.session == argOperation.session) {
                 pending.reset();
+            }
+        }
+
+        // A manual reply's failure is shown to the player. A welcome was not asked for, so its failure or the
+        // server's skip (disabled, cooldown) is logged by reason code only.
+        void replyStatus(const PendingReply& argReply, std::string_view argText, const char* argReason) {
+            if (argReply.welcome) {
+                spdlog::info("narrator_welcome_skipped reason={}", argReason);
+            } else {
+                setStatus(argReply.operation, argText);
             }
         }
 
@@ -227,7 +261,7 @@ namespace chim {
                 return;
             }
             if (argResponse.status != 200 || !matches(argResponse.body, operation, argReply.id)) {
-                setStatus(operation, "The narrator reply is no longer available.");
+                replyStatus(argReply, "The narrator reply is no longer available.", "reply_unavailable");
                 return;
             }
             auto child = manifestOf(argResponse.body);
@@ -241,6 +275,10 @@ namespace chim {
             if (!NarratorCheckpoint::current(operation)) {
                 return;
             }
+            if (resultExpired(argReply)) {
+                replyStatus(argReply, "The narrator reply is no longer available.", "result_expired");
+                return;
+            }
             SpeechLine line;
             line.text = text;
             line.utteranceId = argReply.id;
@@ -250,15 +288,15 @@ namespace chim {
                 [operation, admission = argReply.admission]() {
                     return NarratorCheckpoint::current(operation) && ChatView::narratorAdmissionCurrent(admission);
                 }};
-            line.onEnded = [operation, admission = argReply.admission, child = std::move(*child)](SpeechOutcome argOutcome) {
+            line.onEnded = [reply = argReply, child = std::move(*child)](SpeechOutcome argOutcome) {
                 if (argOutcome == SpeechOutcome::OUTPUT_COMPLETED || argOutcome == SpeechOutcome::TEXT_COMPLETED) {
-                    ChatView::withNarratorAdmission(admission, false, [&]() { return NarratorCheckpoint::apply(operation, child); });
+                    ChatView::withNarratorAdmission(reply.admission, false, [&]() { return NarratorCheckpoint::apply(reply.operation, child); });
                 } else {
-                    setStatus(operation, "The narrator reply could not be played.");
+                    replyStatus(reply, "The narrator reply could not be played.", "playback");
                 }
             };
             if (!SpeakerManager::get().say(std::move(line))) {
-                setStatus(operation, "The narrator reply could not be queued for playback.");
+                replyStatus(argReply, "The narrator reply could not be queued for playback.", "playback_queue");
             }
         }
 
@@ -283,14 +321,17 @@ namespace chim {
             return scene.empty() ? Json(nullptr) : std::move(scene);
         }
 
-        // Requests the reply of the turn's frozen addressee; an object repeats its exact binding.
-        bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false) {
+        // Requests the reply of the turn's frozen addressee; an object repeats its exact binding. A non-null
+        // argTrigger marks automatic work, such as {"kind":"welcome","occurrence_id":<session>}, which the
+        // server may skip; the reply then follows the same private path as any other.
+        bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr) {
             const auto& operation = argTurn.checkpoint;
             const auto admission = argTurn.admission;
             if (!operation.applied || !NarratorCheckpoint::current(operation) || !ChatView::narratorAdmissionCurrent(admission)) {
                 return false;
             }
             const auto id = Uuid::random();
+            const bool welcome = !argTrigger.is_null();
             auto body = request(operation, "generate", id);
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (!argTurn.addressee.object.is_null()) {
@@ -302,21 +343,32 @@ namespace chim {
             if (!argScene.is_null()) {
                 body["scene"] = std::move(argScene);
             }
+            if (welcome) {
+                body["trigger"] = std::move(argTrigger);
+            }
             {
                 std::lock_guard lock(pendingMutex);
                 if (!NarratorCheckpoint::current(operation)) {
                     return false;
                 }
-                pending = PendingReply{operation, id, admission, argTurn.addressee};
+                pending = PendingReply{operation, id, admission, argTurn.addressee, false, welcome};
+                if (welcome) {
+                    pending->resultDeadline = std::chrono::steady_clock::now() + AUTOMATIC_RESULT_WAIT;
+                }
             }
             const auto post = [&]() {
                 if (argVoice && (!NarratorDialogue::isTarget(operation.session) || !NarratorCheckpoint::current(operation))) {
                     return false;
                 }
-                return ApiClient::get().post(PATH, std::move(body), [operation, id](const ApiResponse& argResponse) {
+                return ApiClient::get().post(PATH, std::move(body), [operation, id, welcome](const ApiResponse& argResponse) {
                     if (argResponse.status != 202) {
                         discardReply(operation, id);
-                        setStatus(operation, "The narrator model or voice is unavailable.");
+                        // A welcome the server declines (disabled, cooldown or any refusal) is a quiet skip.
+                        if (welcome) {
+                            spdlog::info("narrator_welcome_skipped reason=server status={}", argResponse.status);
+                        } else {
+                            setStatus(operation, "The narrator model or voice is unavailable.");
+                        }
                     }
                 }, operation.session.localEpoch);
             };
@@ -382,9 +434,44 @@ namespace chim {
             }
             return postMutation(*operation, argAction, std::move(argNarrator), std::move(argSettings), std::move(argObject));
         }
+
+        // The welcome a restored manifest allows, frozen from that exact manifest: its selected ordinary
+        // narrator must have welcome_enabled exactly true, so a disabled or legacy definition sends nothing.
+        // The server still decides opt-in and cooldown.
+        std::optional<ArmedWelcome> welcomeOf(const Operation& argRestore, const Manifest& argSaved) {
+            if (argSaved.narratorId.empty() || !Uuid::isValid(argRestore.session.sessionId)) {
+                return std::nullopt;
+            }
+            // manifestOf already checked that the selection is an ordinary entry with object settings.
+            const auto& settings = argSaved.narrators.at(argSaved.narratorId).at("settings");
+            const auto enabled = settings.find("welcome_enabled");
+            if (enabled == settings.end() || !enabled->is_boolean() || !enabled->get<bool>()) {
+                spdlog::info("narrator_welcome_skipped reason=disabled");
+                return std::nullopt;
+            }
+            return ArmedWelcome{argRestore, argSaved.narratorId, argSaved.definitionId,
+                std::chrono::steady_clock::now() + NarratorDialogue::WELCOME_WINDOW};
+        }
+
+        // Removes the armed welcome only while it is still the one argRestore armed; true when it was.
+        bool retireWelcome(const Operation& argRestore, const char* argReason) {
+            {
+                std::lock_guard lock(welcomeMutex);
+                if (!armedWelcome || armedWelcome->restore.session != argRestore.session ||
+                    armedWelcome->restore.generation != argRestore.generation || armedWelcome->restore.parent != argRestore.parent) {
+                    return false;
+                }
+                armedWelcome.reset();
+                welcomeArmed = false;
+            }
+            if (argReason) {
+                spdlog::info("narrator_welcome_retired reason={}", argReason);
+            }
+            return true;
+        }
     }
 
-    void NarratorDialogue::onLoad(const LoadSession& argSession) {
+    void NarratorDialogue::onLoad(const LoadSession& argSession, LoadOrigin argOrigin) {
         if (NarratorCheckpoint::view(argSession)) {
             return;
         }
@@ -392,15 +479,31 @@ namespace chim {
         if (!operation) {
             return;
         }
+        // No saved checkpoint (a new game, or a save made without narrators): nothing to restore or welcome.
         if (operation->parent.empty()) {
             NarratorCheckpoint::abandon(*operation);
             return;
         }
-        const auto queued = ApiClient::get().post(PATH, request(*operation, "resolve"), [operation = *operation](const ApiResponse& argResponse) {
+        const bool ready = argOrigin == LoadOrigin::LoadReady;
+        const auto queued = ApiClient::get().post(PATH, request(*operation, "resolve"), [operation = *operation, ready](const ApiResponse& argResponse) {
             if (argResponse.status == 200 && matches(argResponse.body, operation, {})) {
                 if (auto saved = manifestOf(argResponse.body)) {
                     setStatus(operation, {});
+                    // Frozen before the restore: a later chat retry restores without ever arming a welcome.
+                    auto welcome = ready ? welcomeOf(operation, *saved) : std::nullopt;
                     if (NarratorCheckpoint::restore(operation, std::move(*saved))) {
+                        // A late callback of an older load never replaces a newer load's welcome.
+                        bool armed = false;
+                        if (welcome) {
+                            std::lock_guard lock(welcomeMutex);
+                            if (!armedWelcome || armedWelcome->restore.session.localEpoch < welcome->restore.session.localEpoch) {
+                                armedWelcome = std::move(welcome);
+                                welcomeArmed = armed = true;
+                            }
+                        }
+                        if (armed) {
+                            spdlog::info("narrator_welcome_armed");
+                        }
                         return;
                     }
                 }
@@ -413,10 +516,59 @@ namespace chim {
         }
     }
 
+    // Waits, frame by frame, for the closed game world: loading done, no menu, chat closed, game in the
+    // foreground, nothing speaking or recording and no narrator reply pending. Then the welcome is consumed
+    // and begins only if the restore is still the newest narrator work, so a manual turn always wins.
+    void NarratorDialogue::pollWelcome() {
+        if (!welcomeArmed.load()) {
+            return;
+        }
+        std::optional<ArmedWelcome> welcome;
+        {
+            std::lock_guard lock(welcomeMutex);
+            welcome = armedWelcome;
+        }
+        if (!welcome) {
+            return;
+        }
+        if (std::chrono::steady_clock::now() >= welcome->deadline) {
+            retireWelcome(welcome->restore, "expired");
+            return;
+        }
+        if (!NarratorCheckpoint::current(welcome->restore)) {
+            retireWelcome(welcome->restore, "superseded");
+            return;
+        }
+        const auto admission = ChatView::narratorVoiceAdmission();
+        if (admission == 0 || SpeakerManager::get().busyForCompanionComment() || hasPendingReply()) {
+            return;
+        }
+        // Consumed from here: whatever follows, this load never tries another welcome.
+        if (!retireWelcome(welcome->restore, nullptr)) {
+            return;
+        }
+        std::optional<Operation> operation;
+        ChatView::withNarratorAdmission(admission, true, [&]() {
+            operation = NarratorCheckpoint::beginIfIdle(welcome->restore, welcome->narratorId, welcome->definitionId);
+            return operation.has_value();
+        });
+        const auto addressee = operation && operation->applied ? addresseeOf(*operation->applied, {}) : std::nullopt;
+        if (!addressee) {
+            spdlog::info("narrator_welcome_skipped reason=not_idle");
+            return;
+        }
+        Json trigger{{"kind", "welcome"}, {"occurrence_id", operation->session.sessionId}};
+        if (!generate(Turn{*operation, admission, *addressee}, nullptr, false, false, std::move(trigger))) {
+            spdlog::info("narrator_welcome_skipped reason=not_queued");
+            return;
+        }
+        spdlog::info("narrator_welcome_requested");
+    }
+
     // Uses the existing pending reply; no new narrator state.
     bool NarratorDialogue::hasPendingReply() {
         std::lock_guard lock(pendingMutex);
-        return pending && NarratorCheckpoint::current(pending->operation);
+        return pending && NarratorCheckpoint::current(pending->operation) && !resultExpired(*pending);
     }
 
     void NarratorDialogue::onMessageAvailable(const Json& argFrame) {
@@ -440,7 +592,7 @@ namespace chim {
             std::optional<PendingReply> reply;
             {
                 std::lock_guard lock(pendingMutex);
-                if (!pending || pending->fetching || pending->operation.session.localEpoch != epoch ||
+                if (!pending || pending->fetching || resultExpired(*pending) || pending->operation.session.localEpoch != epoch ||
                     field(notice, "session_id") != pending->operation.session.sessionId ||
                     field(notice, "playthrough_id") != pending->operation.session.playthroughId ||
                     field(notice, "operation_id") != pending->id || !NarratorCheckpoint::current(pending->operation)) {
@@ -451,7 +603,7 @@ namespace chim {
             }
             if (field(notice, "outcome") != "ready") {
                 discardReply(reply->operation, reply->id);
-                setStatus(reply->operation, "The narrator could not prepare a reply.");
+                replyStatus(*reply, "The narrator could not prepare a reply.", "not_prepared");
                 return;
             }
             const auto body = request(reply->operation, "reply", reply->id);
@@ -916,15 +1068,57 @@ namespace chim {
             return argNonce.size() == 32 && std::all_of(argNonce.begin(), argNonce.end(), isLowerHex);
         }
 
+        // Optional welcome narration settings. A definition saved before they existed holds neither, and
+        // reads as welcome off with a 10 minute cooldown.
+        constexpr auto WELCOME_ENABLED = "welcome_enabled";
+        constexpr auto WELCOME_COOLDOWN = "welcome_cooldown";
+        constexpr std::int64_t WELCOME_COOLDOWN_MIN = 1;
+        constexpr std::int64_t WELCOME_COOLDOWN_MAX = 1440;
+        constexpr std::int64_t WELCOME_COOLDOWN_DEFAULT = 10;
+
+        // Strict checks: only a JSON boolean is a welcome switch, and only a whole number of minutes in range
+        // is a cooldown. A number written as 10.0 or "10" is refused.
+        bool isWelcomeEnabled(const Json& argValue) {
+            return argValue.is_boolean();
+        }
+
+        bool isWelcomeCooldown(const Json& argValue) {
+            return argValue.is_number_integer() && argValue.get<std::int64_t>() >= WELCOME_COOLDOWN_MIN &&
+                   argValue.get<std::int64_t>() <= WELCOME_COOLDOWN_MAX;
+        }
+
+        // Copies the welcome settings stored in argStored into argSettings wherever argSettings lacks them. A
+        // missing or malformed stored value reads as its default, so legacy definitions keep parsing.
+        void fillWelcome(Json& argSettings, const Json& argStored) {
+            const auto enabled = argStored.is_object() ? argStored.find(WELCOME_ENABLED) : argStored.end();
+            const auto cooldown = argStored.is_object() ? argStored.find(WELCOME_COOLDOWN) : argStored.end();
+            if (!argSettings.contains(WELCOME_ENABLED)) {
+                argSettings[WELCOME_ENABLED] = enabled != argStored.end() && isWelcomeEnabled(*enabled) ? enabled->get<bool>() : false;
+            }
+            if (!argSettings.contains(WELCOME_COOLDOWN)) {
+                argSettings[WELCOME_COOLDOWN] =
+                    cooldown != argStored.end() && isWelcomeCooldown(*cooldown) ? cooldown->get<std::int64_t>() : WELCOME_COOLDOWN_DEFAULT;
+            }
+        }
+
         // The browser's settings in the server's exact shape and byte limits, trimmed as the server stores
         // them; empty when any of the six fields is missing, unknown, of the wrong type or too long, or the
-        // name is blank. A partial edit would blank the missing fields, so it is refused.
+        // name is blank. A partial edit would blank the missing fields, so it is refused. The two welcome
+        // settings are optional and strictly typed; a missing one is filled from the stored definition later,
+        // so an older web page leaves them unchanged.
         std::optional<Json> settingsOf(const Json& argSettings) {
             constexpr std::array<std::pair<const char*, std::size_t>, 5> texts{{{"name", 120}, {"personality", 4000}, {"background", 8000},
                 {"style", 4000}, {"voice", 256}}};
             // The characters PHP's trim() removes; a NUL byte is refused before trimming.
             constexpr std::string_view blank = " \t\r\n\v";
-            if (!argSettings.is_object() || argSettings.size() != texts.size() + 1) {
+            if (!argSettings.is_object()) {
+                return std::nullopt;
+            }
+            const auto enabled = argSettings.find(WELCOME_ENABLED);
+            const auto cooldown = argSettings.find(WELCOME_COOLDOWN);
+            const std::size_t welcomeCount = (enabled != argSettings.end() ? 1 : 0) + (cooldown != argSettings.end() ? 1 : 0);
+            if (argSettings.size() != texts.size() + 1 + welcomeCount || (enabled != argSettings.end() && !isWelcomeEnabled(*enabled)) ||
+                (cooldown != argSettings.end() && !isWelcomeCooldown(*cooldown))) {
                 return std::nullopt;
             }
             Json settings = Json::object();
@@ -948,6 +1142,12 @@ namespace chim {
             if (settings["name"].get_ref<const std::string&>().empty()) {
                 return std::nullopt;
             }
+            if (enabled != argSettings.end()) {
+                settings[WELCOME_ENABLED] = enabled->get<bool>();
+            }
+            if (cooldown != argSettings.end()) {
+                settings[WELCOME_COOLDOWN] = cooldown->get<std::int64_t>();
+            }
             return settings;
         }
 
@@ -968,6 +1168,8 @@ namespace chim {
                 }
                 const auto profile = source.find("profile_id");
                 settings["profile_id"] = profile != source.end() && profile->is_number_integer() ? *profile : Json(nullptr);
+                // Always both welcome settings, defaults included, so the browser compares complete values.
+                fillWelcome(settings, source);
                 narrators.push_back({{"id", id}, {"name", entryName(manifest.narrators, id)}, {"settings", std::move(settings)},
                     {"selected", id == manifest.narratorId}});
             }
@@ -1161,6 +1363,9 @@ namespace chim {
             if (entry == narrators.end() || !entry->is_object() || entry->contains("object") || !Uuid::isValid(field(*entry, "definition_id"))) {
                 return refusal("unknown_entry");
             }
+            // The server receives complete settings: a welcome value the browser left out stays as stored.
+            const auto stored = entry->find("settings");
+            fillWelcome(*settings, stored != entry->end() ? *stored : Json(nullptr));
             webEdit = WebEdit{Uuid::random(), snapshot->manifest->token, narrator, field(*entry, "definition_id"), entryName(narrators, narrator),
                 std::move(*settings), EditState::AwaitingConsent, argNow + NarratorWeb::CONSENT_LIFETIME};
             spdlog::info("narration_edit_staged");
@@ -1205,7 +1410,8 @@ namespace chim {
 
         // True when argChild is exactly the confirmed edit of argParent: the entry is still ordinary, has a new
         // definition and exactly the confirmed settings, and every other entry, the selection and the selected
-        // narrator's history, private and audio fields included, are unchanged.
+        // narrator's history, private and audio fields included, are unchanged. A welcome setting the child
+        // omits reads as its default, so it matches only when the confirmed value was that default.
         bool exactEdit(const Manifest& argParent, const Manifest& argChild, const WebEdit& argEdit) {
             if (argChild.narratorId != argParent.narratorId || argChild.history != argParent.history ||
                 argChild.narrators.size() != argParent.narrators.size()) {
@@ -1224,7 +1430,13 @@ namespace chim {
                 }
                 const auto settings = child->find("settings");
                 if (!child->is_object() || child->size() != 2 || child->contains("object") || field(*child, "definition_id") == argEdit.definitionId ||
-                    settings == child->end() || *settings != argEdit.settings) {
+                    settings == child->end() || !settings->is_object()) {
+                    return false;
+                }
+                // Defaults are filled only where a key is absent; a present but malformed value never matches.
+                Json applied = *settings;
+                fillWelcome(applied, Json(nullptr));
+                if (applied != argEdit.settings) {
                     return false;
                 }
             }
