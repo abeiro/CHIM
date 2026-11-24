@@ -84,6 +84,10 @@
  * hide them, which is why the version changed.
  * Version 21 joins the scene note and the trigger review, which each shipped as version 20 apart; a version 20
  * page lacks one or the other, so the plugin refuses to open it and no staged edit can be approved through it.
+ * Quest comment review (page version 22): pending settings may also carry "quest_comment_enabled" (boolean),
+ * "quest_comment_chance" (whole percent 0-100) and "quest_comment_cooldown" (whole minutes 1-60). A key the staged
+ * edit lacks is left out, and the review says it is not set and names the default (Off, 10%, 3 minutes). A reported
+ * null or malformed value hides the edit. A version 21 page would hide them, which is why the version changed.
  */
 (function () {
     'use strict';
@@ -96,7 +100,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 21;
+    window.chim4ChatVersion = 22;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -192,13 +196,16 @@
     var WEB_OPERATION_PATTERN = /^[0-9A-Za-z-]{1,64}$/;
     // The staged values shown for approval, in order. The welcome and book settings follow the text fields; a
     // CHIM build that does not report them sends neither, and the review then says so instead of guessing their
-    // values. The five trigger settings come last and are always reported.
+    // values. The five trigger settings follow and are always reported. The quest comment settings come last and,
+    // like the book settings, may be left out of an edit, which the review then says.
     var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
         ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
         ['welcome_cooldown', 'Welcome cooldown'], ['book_mode', 'Book reading'],
         ['book_lines_per_batch', 'Book lines per batch'], ['random_enabled', 'Random narration'],
         ['random_chance', 'Random narration chance'], ['random_cooldown', 'Random narration cooldown'],
-        ['bored_enabled', 'Bored narration'], ['bored_chance', 'Bored narration chance']];
+        ['bored_enabled', 'Bored narration'], ['bored_chance', 'Bored narration chance'],
+        ['quest_comment_enabled', 'Quest comments'], ['quest_comment_chance', 'Quest comment chance'],
+        ['quest_comment_cooldown', 'Quest comment cooldown']];
     var WEB_WELCOME_COOLDOWN_MIN = 1;
     var WEB_WELCOME_COOLDOWN_MAX = 1440;
     // Book reading modes the plugin may report, with the player-facing text for each.
@@ -210,6 +217,16 @@
     var WEB_TRIGGER_CHANCE_MAX = 100;
     var WEB_RANDOM_COOLDOWN_MIN = 0;
     var WEB_RANDOM_COOLDOWN_MAX = 10;
+    // Quest comment chances are whole percents from 0, the cooldown whole minutes, each with the value used
+    // when an edit does not set it.
+    var WEB_QUEST_CHANCE_MIN = 0;
+    var WEB_QUEST_CHANCE_MAX = 100;
+    var WEB_QUEST_COOLDOWN_MIN = 1;
+    var WEB_QUEST_COOLDOWN_MAX = 60;
+    var WEB_QUEST_ENABLED_DEFAULT = false;
+    var WEB_QUEST_CHANCE_DEFAULT = 10;
+    var WEB_QUEST_COOLDOWN_DEFAULT = 3;
+    var WEB_NOT_SET = 'Not set in this edit';
     var WEB_NOT_REPORTED = 'Not reported by this CHIM version';
     var WEB_NO_GAME = 'Load a game to pair the web editor.';
     var WEB_REASONS = {
@@ -567,7 +584,9 @@
     // number or null. A welcome setting may be missing or null (not reported), but a reported one must be a
     // boolean switch or a whole minute count from 1 to 1440, so a malformed edit is never shown. A trigger
     // setting must always be reported: a boolean switch, a whole percent from 1 to 100 or a whole round count
-    // from 0 to 10, so the player never approves a trigger value the review did not show.
+    // from 0 to 10, so the player never approves a trigger value the review did not show. A quest comment
+    // setting may be missing (not set), but a reported one must be a boolean switch, a whole percent from 0 to
+    // 100 or a whole minute count from 1 to 60; null is a reported value and hides the edit.
     function webValueValid(key, value) {
         if (key === 'profile_id') {
             return value === null || Number.isSafeInteger(value);
@@ -594,6 +613,17 @@
         }
         if (key === 'random_cooldown') {
             return Number.isSafeInteger(value) && value >= WEB_RANDOM_COOLDOWN_MIN && value <= WEB_RANDOM_COOLDOWN_MAX;
+        }
+        if (key === 'quest_comment_enabled') {
+            return value === undefined || typeof value === 'boolean';
+        }
+        if (key === 'quest_comment_chance') {
+            return value === undefined ||
+                (Number.isSafeInteger(value) && value >= WEB_QUEST_CHANCE_MIN && value <= WEB_QUEST_CHANCE_MAX);
+        }
+        if (key === 'quest_comment_cooldown') {
+            return value === undefined ||
+                (Number.isSafeInteger(value) && value >= WEB_QUEST_COOLDOWN_MIN && value <= WEB_QUEST_COOLDOWN_MAX);
         }
         return typeof value === 'string';
     }
@@ -625,6 +655,17 @@
         }
         if (key === 'random_cooldown') {
             return value + (value === 1 ? ' conversation round' : ' conversation rounds');
+        }
+        if (key === 'quest_comment_enabled') {
+            return typeof value === 'boolean' ? welcomeEnabledText(value) :
+                WEB_NOT_SET + ' (default: ' + welcomeEnabledText(WEB_QUEST_ENABLED_DEFAULT) + ')';
+        }
+        if (key === 'quest_comment_chance') {
+            return typeof value === 'number' ? value + '%' : WEB_NOT_SET + ' (default: ' + WEB_QUEST_CHANCE_DEFAULT + '%)';
+        }
+        if (key === 'quest_comment_cooldown') {
+            return typeof value === 'number' ? welcomeCooldownText(value) :
+                WEB_NOT_SET + ' (default: ' + welcomeCooldownText(WEB_QUEST_COOLDOWN_DEFAULT) + ')';
         }
         return value;
     }

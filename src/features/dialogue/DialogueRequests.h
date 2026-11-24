@@ -38,6 +38,12 @@ namespace chim {
         std::uint64_t groupJoined = 0;
     };
 
+    // One NPC offered to the server for a quest comment: its rid and the character the server registered for it.
+    struct QuestCommentCandidate {
+        std::string rid;
+        std::int64_t characterId = 0;
+    };
+
     struct SpeechLine;
 
     class DialogueRequests {
@@ -61,6 +67,36 @@ namespace chim {
         // place, so its reply, playback checks and cancellation are the companion comment's. Returns true
         // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
         static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
+
+        // Most NPCs one quest comment may offer, the same limit the server's speaker choice accepts.
+        static constexpr std::size_t MAX_QUEST_COMMENT_CANDIDATES = 16;
+
+        // Game thread, before the quest comment request argChain is posted: takes the automatic comment's single
+        // place for argCandidates in argSession. Every candidate must be a distinct NPC that is an idle speaker now
+        // (idleSpeaker) with that character and is not fighting; the list is kept unchanged and is the only set a
+        // reply may be bound to. False, holding nothing, when the list is empty, too long or has a bad entry, or
+        // when any speech, capture, fight or other comment has priority; the request must then not be sent.
+        // argNarratorBlocks is required (null refuses): the request owner's test, called with argChain on the game
+        // thread, that is true while a narrator reply other than this request's own exact occurrence is pending. It
+        // is checked here and replaces the ordinary narrator test for this comment, before and after binding.
+        static bool reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
+            std::int64_t argGametm, const std::vector<QuestCommentCandidate>& argCandidates,
+            bool (*argNarratorBlocks)(const std::string& argChain));
+
+        // Any thread: the server chose the reserved candidate argRid with argCharacterId to speak for argChain. The
+        // first choice is kept; the same pair again, after its line was already bound, is confirmed with true only
+        // while that line is current or once it was delivered (spoken, or its output or text completed). False for a
+        // pair that was not offered, a different pair, a bound line retired, skipped or interrupted before delivery,
+        // a released or replaced reservation, or another load, input or server connection. False never cancels.
+        static bool selectQuestComment(const LoadSession& argSession, const std::string& argChain, const std::string& argRid,
+            std::int64_t argCharacterId);
+
+        // Any thread: gives up the reservation for argChain after a narrator reply or a failed request. Only the
+        // exact reservation, while no NPC has been chosen, is released; it never asks the server to cancel. True
+        // only when this call removed that reservation from the slot while it was current, with the same load, input
+        // and connection after removal, so a narrator reply may follow. False (stale, already chosen, lost the slot
+        // or fenced) never authorizes the narrator reply; cancelling the request stays with its sender.
+        static bool releaseQuestComment(const LoadSession& argSession, const std::string& argChain);
 
         static constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
         static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";

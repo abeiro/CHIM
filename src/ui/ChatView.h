@@ -44,8 +44,9 @@ namespace chim {
         // check script gets the page load's generation appended when it is run. Version 19 adds the book
         // reading cadence to the web edit review. Version 21 joins the Director scene note and the random and
         // bored narration trigger review, each of which shipped alone as version 20, so a version 20 page that
-        // lacks either is never opened to approve an edit.
-        static constexpr auto PAGE_VERSION = "21";
+        // lacks either is never opened to approve an edit. Version 22 adds the quest comment settings to the same
+        // review, so a version 21 page that would hide them is never opened either.
+        static constexpr auto PAGE_VERSION = "22";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
