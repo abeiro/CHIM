@@ -376,6 +376,75 @@ namespace chim {
         return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
+    bool DialogueRequests::sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
+        if (!argSession || !ActorCondition::onMainThread() || !LoadEpoch::matches(*argSession)) {
+            return false;
+        }
+        if (argText.empty() || argText.size() > 1000) {
+            tellPlayer("Keep your Director instruction under 1,000 bytes.");
+            return false;
+        }
+        const char* reason = "nearest";
+        auto* listener = chooseListener(reason, true);
+        const auto chainId = Uuid::random();
+        if (!listener || !CompanionOrders::get().offer(*listener, *argSession, chainId)) {
+            tellPlayer("Director Mode needs an eligible companion nearby.");
+            return false;
+        }
+        auto& orders = CompanionOrders::get();
+        const auto rid = ReferenceResolver::toRid(listener->GetFormID());
+        const auto agent = AgentRegistry::get().find(rid);
+        if (!agent || agent->characterId <= 0 || !LoadEpoch::matches(*argSession)) {
+            orders.withdrawOffer(chainId);
+            return false;
+        }
+        invalidateCompanionComment();
+        invalidateObservation();
+        DialogueResults::resetRechat(true);
+        ConfirmedTrading::get().cancelPending("director_order");
+        nlohmann::json body = {{"type", "dialogue.director"}, {"playthrough_id", argSession->playthroughId},
+            {"session_id", argSession->sessionId}, {"chain_id", chainId}, {"gamets", SaveState::currentGamets()},
+            {"gametm", ContextEvents::currentGametm()}, {"listener_rid", rid}, {"listener_character_id", agent->characterId}, {"text", argText}};
+        if (orders.supportsSit()) {
+            body["seat_orders"] = 1;
+        }
+        const auto ticket = DialogueResults::olderRepliesTicket();
+        const auto onAnswer = [chainId, ticket, session = *argSession](const ApiResponse& argResponse) {
+            if (!LoadEpoch::matches(session) || argResponse.withdrawn) {
+                return;
+            }
+            if (argResponse.status == 202) {
+                DialogueResults::releaseOlderReplies(ticket);
+                return;
+            }
+            if (!CompanionOrders::get().withdrawOffer(chainId)) {
+                return;
+            }
+            std::string problem = "The Director instruction could not be sent.";
+            if (argResponse.status == 404) {
+                problem = "Update the server to use Director Mode.";
+            } else if (argResponse.status == 409 && argResponse.body.is_object()) {
+                const auto error = argResponse.body.find("error");
+                if (error != argResponse.body.end() && error->is_string()) {
+                    problem = Text::limit(error->get<std::string>(), 200);
+                }
+            }
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([session, problem = std::move(problem)]() {
+                    if (LoadEpoch::matches(session)) {
+                        tellPlayer(problem);
+                    }
+                });
+            }
+        };
+        if (ApiClient::get().post("/api/v1/dialogue/director", std::move(body), onAnswer, argSession->localEpoch)) {
+            return true;
+        }
+        orders.withdrawOffer(chainId);
+        tellPlayer("The server queue is full. Try Direct again.");
+        return false;
+    }
+
     std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup) {
         // Same choice and wording as a typed line, kept with the session it was made in.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());

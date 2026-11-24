@@ -80,6 +80,9 @@ namespace chim {
         // queued for the server (not that the server answered).
         static bool sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession);
 
+        // Sends a typed instruction for the current eligible NPC, without entering dialogue.
+        static bool sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession);
+
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
 

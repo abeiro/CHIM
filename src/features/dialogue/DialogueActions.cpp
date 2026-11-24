@@ -9,6 +9,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/Papyrus.h"
+#include "ui/ChatView.h"
 
 #include <string_view>
 
@@ -59,6 +60,18 @@ namespace chim {
         const auto chainId = text(argPayload, "chain_id");
         const auto requestId = text(argPayload, "origin_request_id");
         const auto action = text(result, "action");
+        if (text(result, "kind") == "director_no_action") {
+            if (!chainId.empty() && CompanionOrders::get().withdrawOffer(chainId)) {
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([session = *session]() {
+                        if (LoadEpoch::matches(session)) {
+                            ChatView::addLine({}, "Director Mode found no supported order.", "system");
+                        }
+                    });
+                }
+            }
+            return;
+        }
         if (text(result, "kind") != "npc_action" || chainId.empty()) {
             spdlog::warn("dialogue_action_ignored message_id={} reason=malformed", argMessageId);
             return;

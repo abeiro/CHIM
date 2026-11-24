@@ -41,14 +41,14 @@ namespace chim {
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "16";
+        static constexpr auto PAGE_VERSION = "17";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
         // before any game-thread queue; the handler resolves its load from that original epoch, never
         // from whichever is ready later. Returns true only when the line was queued for the server
         // (not that the server answered); false when nothing was sent and the player was told why.
-        using SubmitHandler = std::function<bool(const std::string&, std::uint64_t)>;
+        using SubmitHandler = std::function<bool(const std::string&, std::uint64_t, bool)>;
         // Returns who will answer, shown when the window opens ("Lydia", or a reason nobody can).
         using TargetHandler = std::function<std::string()>;
         // Called when the player presses Cancel reply.
@@ -152,7 +152,7 @@ namespace chim {
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.
         static void onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-            std::uint64_t argOriginEpoch);
+            std::uint64_t argOriginEpoch, bool argDirector);
 
         // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
         // request never seen is marked not received, so it can never be sent later. Never sends a line.
