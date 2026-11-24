@@ -11,6 +11,7 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/relationships/RelationshipCheckpoint.h"
@@ -363,6 +364,7 @@ namespace chim {
 
     bool DialogueRequests::sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
         invalidateCompanionComment();
+        CombatBark::get().invalidate("typed_line");
         // A typed line goes to whoever would answer right now, in the session it was typed for. The
         // chat keeps the player's text unless this returns true.
         DialogueResults::resetRechat(true);
@@ -402,6 +404,7 @@ namespace chim {
             return false;
         }
         invalidateCompanionComment();
+        CombatBark::get().invalidate("director_line");
         invalidateObservation();
         DialogueResults::resetRechat(true);
         ConfirmedTrading::get().cancelPending("director_order");
@@ -1415,6 +1418,7 @@ namespace chim {
 
     void DialogueRequests::cancelRepliesForMicrophone() {
         invalidateCompanionComment();
+        CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();
         CompanionOrders::get().cancelPending("push_to_talk");
         ConfirmedTrading::get().cancelPending("push_to_talk");

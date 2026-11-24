@@ -85,15 +85,18 @@ namespace chim {
         result.minClientProtocol = minClient->get<int>();
         const bool compatible = result.protocol >= MIN_SERVER_PROTOCOL && result.minClientProtocol <= CLIENT_PROTOCOL;
         result.state = compatible ? State::Compatible : State::Mismatch;
-        // An older server keeps unknown dialogue fields, so actor levels are sent only to a compatible
-        // server that names the capability with JSON true. A missing, false, 1, "true" or non-object
-        // capabilities value leaves it off without changing the state.
+        // An older server keeps unknown dialogue fields and would treat an unknown request type as
+        // ordinary dialogue, so actor levels, nearby equipment and combat barks are sent only to a
+        // compatible server that names each capability with JSON true. A missing, false, 1, "true" or
+        // non-object capabilities value leaves it off without changing the state.
         const auto capabilities = server->find("capabilities");
         if (compatible && capabilities != server->end() && capabilities->is_object()) {
             const auto power = capabilities->find("actor_power_observation");
             result.actorPowerObservation = power != capabilities->end() && power->is_boolean() && power->get<bool>();
             const auto equipment = capabilities->find("nearby_equipped_items");
             result.nearbyEquippedItems = equipment != capabilities->end() && equipment->is_boolean() && equipment->get<bool>();
+            const auto bark = capabilities->find("combat_bark");
+            result.combatBark = bark != capabilities->end() && bark->is_boolean() && bark->get<bool>();
         }
         return result;
     }
@@ -232,6 +235,16 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::combatBarkGeneration() const {
+        // Same rule as actorPowerObservationGeneration(): only an answer kept for this open connection,
+        // with no API failure since, counts.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.combatBark) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -256,7 +269,7 @@ namespace chim {
         // mismatch is a warning because features may then fail in ways the server cannot explain.
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
-            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems) {
+            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark) {
             return;
         }
         anythingLogged = true;
@@ -264,9 +277,9 @@ namespace chim {
         switch (argResult.state) {
             case State::Compatible:
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
-                             "nearby_equipped_items={}",
+                             "nearby_equipped_items={} combat_bark={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
-                    argResult.nearbyEquippedItems);
+                    argResult.nearbyEquippedItems, argResult.combatBark);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

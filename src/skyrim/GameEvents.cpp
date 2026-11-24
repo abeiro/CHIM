@@ -12,6 +12,7 @@
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -69,6 +70,7 @@ namespace chim {
                 }
                 PushToTalk::get().onInputPoll();
                 DialogueRequests::pollCompanionComment(*argPlayer);
+                CombatBark::get().onPlayerUpdate(*argPlayer);
                 DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall();
             }
@@ -296,6 +298,7 @@ namespace chim {
 
     void GameEvents::onServerDisconnected(bool argWasOpen) {
         DialogueRequests::invalidateCompanionComment();
+        CombatBark::get().invalidate("disconnect");
         if (argWasOpen) {
             CompanionOrders::get().onDisconnected();
             ConfirmedTrading::get().onDisconnected();
@@ -388,6 +391,7 @@ namespace chim {
                         // Withdraws a waiting purchase even while the narrator is the target, where the
                         // NPC replies below are left alone.
                         ConfirmedTrading::get().cancelPending("player_cancel");
+                        CombatBark::get().invalidate("player_cancel");
                         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                         if (!session || !NarratorDialogue::isTarget(*session)) {
                             DialogueRequests::cancelReplies();
@@ -453,6 +457,7 @@ namespace chim {
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
                 DialogueRequests::invalidateCompanionComment();
+                CombatBark::get().invalidate("load");
                 CompanionOrders::get().onGameEnding();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
@@ -471,6 +476,7 @@ namespace chim {
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
                 DialogueRequests::invalidateCompanionComment();
+                CombatBark::get().invalidate("new_game");
                 CompanionOrders::get().onGameEnding();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();

@@ -688,4 +688,13 @@ namespace chim {
         }
         return ui->GameIsPaused() || ui->IsItemMenuOpen() || ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::Console::MENU_NAME);
     }
+
+    // The same blocked-input and take checks the companion comment makes, without touching any state.
+    bool PushToTalk::busyForCombatBark() {
+        if (inputBlocked()) {
+            return true;
+        }
+        std::lock_guard lock(mutex);
+        return queuedPress || pending || transcript || heldTake || activeTake;
+    }
 }

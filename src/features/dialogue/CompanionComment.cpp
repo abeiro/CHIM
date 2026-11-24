@@ -134,6 +134,11 @@ namespace chim {
         }
     }
 
+    // Only reads the slot; a stale owner is still retired by its own checks, not here.
+    bool DialogueRequests::companionCommentPending() {
+        return pending.load() != nullptr;
+    }
+
     // Samples only during the verified player update. Settling an encounter consumes it even
     // when no eligible follower remains or other work has priority.
     void DialogueRequests::pollCompanionComment(RE::PlayerCharacter& player) {

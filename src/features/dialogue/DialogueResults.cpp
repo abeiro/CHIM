@@ -7,6 +7,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/orders/CompanionOrders.h"
@@ -906,6 +907,24 @@ namespace chim {
                     reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId, nullptr, false, timing);
                 }
             };
+        }
+        // A bark is handled before journal, companion, rechat or ordinary reply handling can touch it. It plays
+        // only when CombatBark binds it to its own outstanding request and live speaker; otherwise it is reported
+        // skipped. The receipt is the ordinary one: the server ties it to the bark by the stored message.
+        if (kind == "combat_bark") {
+            line->utteranceId = "message-" + std::to_string(argMessageId);
+            const auto report = line->onEnded;
+            if (!CombatBark::get().bind(*line, result)) {
+                if (report) {
+                    report(SpeechOutcome::SKIPPED);
+                }
+                return;
+            }
+            const auto finish = line->onEnded;
+            if (!SpeakerManager::get().say(std::move(*line)) && finish) {
+                finish(SpeechOutcome::SKIPPED);
+            }
+            return;
         }
         if (result.value("journal_grounded", nlohmann::json()) == true &&
             (isPlayerLine || !DialogueRequests::bindJournalReply(*line, result))) {
