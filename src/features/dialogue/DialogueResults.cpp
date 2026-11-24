@@ -188,6 +188,13 @@ namespace chim {
             // True only for the known last line of a reply split into several; the exchange ends only after it.
             // A streamed reply's lines arrive before the count is known, so they start as not last.
             bool lastSegment = false;
+            // The line's place in its reply, and the reply's line count once known (0 before).
+            std::optional<std::uint64_t> segmentIndex;
+            std::uint64_t segmentCount = 0;
+            // Set when the server chooses the next speaker only after the whole reply was played (result.rechat.completion).
+            // The speaker then records here how the line's output ended.
+            bool completion = false;
+            std::shared_ptr<std::atomic<SpeechOutputProof>> output;
         };
 
         struct RechatExchange {
@@ -210,6 +217,15 @@ namespace chim {
             std::map<std::string, std::uint64_t> roster;
             // Set when no further turn may be asked for (the player sneaks); the playing line still finishes.
             bool stopped = false;
+            // Lines of the current turn, from index 0 in order, whose output was proven (see attestRechatOutput),
+            // the request they all belong to, and the hearers who heard every one of them (at most the audience).
+            std::uint64_t provenSegments = 0;
+            std::string turnRequest;
+            std::vector<std::string> turnHearers;
+            // The turn's proven last line and its message, waiting for pollRechat to check the whole reply on the
+            // game thread and report it (see reportRechatCompletion).
+            std::shared_ptr<RechatLine> completedLine;
+            std::int64_t completedMessage = 0;
 
             // True for the follow-up after which no further turn is asked for.
             bool isLastTurn(unsigned argOrdinal) const {
@@ -345,6 +361,151 @@ namespace chim {
             return true;
         }
 
+        // Called only while holding rechatMutex. Takes the server's next speaker for the turn after argParent, or
+        // ends the exchange when it is not an NPC of the audience (or, in a group conversation, of the group).
+        void takeRechatNext(const nlohmann::json& argNext, const std::shared_ptr<RechatLine>& argParent) {
+            const auto rid = text(argNext, "rid");
+            const auto actor = exchange->audience.find(rid);
+            const auto id = argNext.find("character_id");
+            if (actor == exchange->audience.end() || id == argNext.end() || *id != actor->second.characterId) {
+                clearRechat();
+                return;
+            }
+            // A group conversation lets only its captured members answer, whoever else heard.
+            if (!exchange->roster.empty() && !exchange->roster.contains(rid)) {
+                spdlog::info("rechat_next_refused reason=not_in_group rid={} ordinal={}", rid, argParent->ordinal + 1);
+                closeServerRechat();
+                clearRechat();
+                return;
+            }
+            spdlog::info("rechat_next_received rid={} ordinal={}", rid, argParent->ordinal + 1);
+            exchange->pendingResponder = rid;
+            exchange->pendingParent = argParent;
+            requestRechatSample();
+        }
+
+        // Called only while holding rechatMutex, when a line of an exchange that waits for the server's choice ended as
+        // played. The line counts only with proven output (its audio played to the end, or its subtitle shown in its
+        // place), samples kept fresh to the end, the turn's request and the next index of the turn, so no line was
+        // skipped, lost or cut. Its hearers narrow those of the turn. Once the known last line counts, pollRechat is
+        // asked to check the whole reply on the game thread and report it. Anything else ends the exchange here.
+        void attestRechatOutput(const std::shared_ptr<RechatLine>& argLine, std::int64_t argMessageId) {
+            const auto proof = argLine->output ? argLine->output->load() : SpeechOutputProof::NONE;
+            const bool fresh = argLine->phase == RechatLine::Phase::Playing && RechatClock::now() - argLine->sampled < RECHAT_WAIT;
+            const bool sameTurn = exchange->provenSegments == 0 || argLine->request == exchange->turnRequest;
+            if (proof == SpeechOutputProof::NONE || !fresh || !sameTurn || argLine->segmentIndex != exchange->provenSegments) {
+                spdlog::info("rechat_ended reason=output_unproven ordinal={} proof={} fresh={} same_turn={} index={} expected={}", argLine->ordinal,
+                    static_cast<int>(proof), fresh, sameTurn, argLine->segmentIndex ? static_cast<std::int64_t>(*argLine->segmentIndex) : -1,
+                    exchange->provenSegments);
+                closeServerRechat();
+                clearRechat();
+                return;
+            }
+            if (exchange->provenSegments == 0) {
+                exchange->turnRequest = argLine->request;
+                exchange->turnHearers = argLine->hearers;
+            } else {
+                std::erase_if(exchange->turnHearers, [&](const std::string& rid) {
+                    return std::find(argLine->hearers.begin(), argLine->hearers.end(), rid) == argLine->hearers.end();
+                });
+            }
+            ++exchange->provenSegments;
+            if (!argLine->lastSegment || exchange->provenSegments != argLine->segmentCount) {
+                return;
+            }
+            exchange->completedLine = argLine;
+            exchange->completedMessage = argMessageId;
+            requestRechatSample();
+        }
+
+        // Game thread only, called while holding rechatMutex once the turn's last line was proven. Checks the whole
+        // reply again just before the server is asked who speaks next: still this exchange's turn and request, with
+        // no line playing and no follow-up pending, the player not sneaking and the speaker present. Only hearers who
+        // heard every line, are still group members and can hear the speaker now are sent. While the game is paused
+        // the check waits for the next input poll without queueing a task of its own, since a task queued while paused can
+        // run again on the same task drain; anything else ends the exchange. The request is withdrawn before transport
+        // when newer input reset the turn while it was queued, and the answer is checked against the same turn.
+        void reportRechatCompletion() {
+            auto* ui = RE::UI::GetSingleton();
+            if (ui && ui->GameIsPaused()) {
+                return;
+            }
+            const auto line = std::move(exchange->completedLine);
+            const auto messageId = exchange->completedMessage;
+            exchange->completedMessage = 0;
+            const auto speaker = currentRechatActor(*exchange, line->speaker);
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const bool current = line->chain == exchange->chain && line->ordinal == exchange->ordinal && line->request == exchange->turnRequest &&
+                !exchange->line && !exchange->pendingParent && !exchange->isLastTurn(line->ordinal);
+            const char* failure = nullptr;
+            if (!current) {
+                failure = "turn_changed";
+            } else if (!ui || !player || !speaker) {
+                failure = "speaker_gone";
+            } else if (rechatHeldBySneaking(player)) {
+                failure = "player_sneaking";
+            }
+            std::vector<std::string> hearers;
+            if (!failure) {
+                for (const auto& rid : exchange->turnHearers) {
+                    const auto member = exchange->roster.find(rid);
+                    if (!exchange->roster.empty() &&
+                        (member == exchange->roster.end() || !DialogueRequests::isGroupMember(member->first, member->second))) {
+                        continue;
+                    }
+                    const auto hearer = currentRechatActor(*exchange, rid);
+                    if (canHear(speaker.get(), hearer.get())) {
+                        hearers.push_back(rid);
+                    }
+                }
+                if (hearers.empty()) {
+                    failure = "no_hearers";
+                }
+            }
+            if (failure) {
+                spdlog::info("rechat_ended reason={} ordinal={}", failure, line->ordinal);
+                closeServerRechat();
+                clearRechat();
+                return;
+            }
+            const auto& session = exchange->session;
+            auto sent = nlohmann::json::array();
+            for (const auto& rid : hearers) {
+                sent.push_back({{"rid", rid}, {"character_id", exchange->audience.at(rid).characterId}});
+            }
+            nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
+                {"chain_id", line->chain}, {"request_id", line->request}, {"message_id", messageId}, {"status", "spoken"},
+                {"gamets", line->receipt["gamets"]}, {"gametm", line->receipt["gametm"]}, {"rechat_hearers", std::move(sent)},
+                {"rechat_completion", {{"count", line->segmentCount}}}};
+            spdlog::info("rechat_completion_sent message_id={} ordinal={} lines={} hearers={}", messageId, line->ordinal, line->segmentCount,
+                hearers.size());
+            const auto stillCurrent = [line, epoch = session.localEpoch, sessionId = session.sessionId]() {
+                return exchange && exchange->session.localEpoch == epoch && exchange->session.sessionId == sessionId &&
+                    exchange->chain == line->chain && exchange->ordinal == line->ordinal && exchange->turnRequest == line->request &&
+                    !exchange->line && !exchange->pendingParent;
+            };
+            const auto canSend = [stillCurrent]() {
+                std::lock_guard guard(rechatMutex);
+                return stillCurrent();
+            };
+            if (!ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [line, stillCurrent](const ApiResponse& response) {
+                    std::lock_guard guard(rechatMutex);
+                    if (!stillCurrent()) {
+                        return;
+                    }
+                    const auto next = response.withdrawn || response.status != 200 ? response.body.end() : response.body.find("rechat_next");
+                    if (next == response.body.end() || !next->is_object()) {
+                        spdlog::info("rechat_ended reason=no_next_speaker status={} ordinal={}", response.status, line->ordinal);
+                        closeServerRechat();
+                        clearRechat();
+                        return;
+                    }
+                    takeRechatNext(*next, line);
+                }, session.localEpoch, canSend)) {
+                clearRechat();
+            }
+        }
+
         // Records hearers at the start of the line and keeps checking the actors while it plays.
         void sampleRechat(RechatExchange& argExchange, RechatClock::time_point argNow) {
             if (!argExchange.line) {
@@ -359,6 +520,12 @@ namespace chim {
             const auto prior = currentRechatActor(argExchange, line.priorSpeaker);
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
+            // A line whose next speaker is chosen after it was played keeps its samples through a pause: nobody moves
+            // while the game is paused, and the speaker holds the line's time until the menu closes.
+            if (!starting && line.completion && ui && ui->GameIsPaused()) {
+                line.sampled = argNow;
+                return;
+            }
             // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
             if (!speaker || !player ||
                 !ui || ui->GameIsPaused() || (!starting && argNow - line.sampled > RECHAT_WAIT) ||
@@ -527,6 +694,9 @@ namespace chim {
             // This plugin accepts reply lines before their count is known. The server applies it to the
             // follow-ups too; an older server ignores it and still sends counted lines.
             argRequest["rechat_streaming"] = true;
+            // This plugin can report when a whole reply was played, so the server may choose the next speaker only
+            // then. The server answers on every reply line (result.rechat.completion); an older server ignores it.
+            argRequest["rechat_completion"] = true;
             if (!roster.empty()) {
                 argRequest["rechat_roster"] = std::move(roster);
             }
@@ -554,6 +724,10 @@ namespace chim {
             return;
         }
         sampleRechat(*exchange, now);
+        if (exchange->completedLine) {
+            reportRechatCompletion();
+            return;
+        }
         if (!exchange->pendingParent) {
             return;
         }
@@ -596,6 +770,9 @@ namespace chim {
         exchange->responder = std::move(exchange->pendingResponder);
         exchange->priorSpeaker = parent->speaker;
         ++exchange->ordinal;
+        exchange->provenSegments = 0;
+        exchange->turnRequest.clear();
+        exchange->turnHearers.clear();
         const auto& actor = exchange->audience.at(exchange->responder);
         // Read once, so the responder's voice state carries exactly the request's game times.
         const auto gamets = SaveState::currentGamets();
@@ -784,6 +961,14 @@ namespace chim {
                     if (position != segment.end() && count != segment.end() && position->is_number_integer() && count->is_number_integer() &&
                         *position >= 0 && *count > 0) {
                         playback->lastSegment = position->get<std::uint64_t>() == count->get<std::uint64_t>() - 1;
+                        playback->segmentCount = count->get<std::uint64_t>();
+                    }
+                    if (position != segment.end() && position->is_number_integer() && *position >= 0) {
+                        playback->segmentIndex = position->get<std::uint64_t>();
+                    }
+                    if (rechat->value("completion", nlohmann::json()) == true) {
+                        playback->completion = true;
+                        playback->output = std::make_shared<std::atomic<SpeechOutputProof>>(SpeechOutputProof::NONE);
                     }
                 } else if (index > 0) {
                     line->onEnded(SpeechOutcome::SKIPPED);
@@ -792,14 +977,18 @@ namespace chim {
             }
             if (playback) {
                 line->rechatChild = playback->ordinal > 0;
+                line->rechatOutputProof = playback->output;
                 line->checkRechatOutput = [playback]() { return checkRechatOutput(playback); };
-                line->rechatActorsCurrent = [playback]() {
-                    // Called on every speaker tick of a follow-up line; keeps its actor samples fresh.
-                    requestRechatSample();
-                    std::lock_guard lock(rechatMutex);
-                    return exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing &&
-                        RechatClock::now() - playback->sampled < RECHAT_PLAYBACK_FRESH && LoadEpoch::matches(exchange->session);
-                };
+                // Called on every speaker tick of a follow-up line, and of an opted-in root whose event polling can be
+                // sparse; keeps its actor samples fresh. Only a follow-up's answer can stop its line.
+                if (line->rechatChild || playback->completion) {
+                    line->rechatActorsCurrent = [playback]() {
+                        requestRechatSample();
+                        std::lock_guard lock(rechatMutex);
+                        return exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing &&
+                            RechatClock::now() - playback->sampled < RECHAT_PLAYBACK_FRESH && LoadEpoch::matches(exchange->session);
+                    };
+                }
                 // The receipt is sent once the line starts, with or without audio, so the server can choose
                 // and prepare the next turn while this line still plays.
                 line->onRechatStarted = [playback, argMessageId, timing = line->timing]() {
@@ -828,32 +1017,16 @@ namespace chim {
                                 clearRechat();
                                 return;
                             }
-                            // The last follow-up is still playing; its onEnded closes the exchange.
-                            if (exchange->isLastTurn(playback->ordinal)) {
+                            // The last follow-up is still playing; its onEnded closes the exchange. A reply whose next
+                            // speaker the server chooses after it was played waits for its completion report instead.
+                            if (exchange->isLastTurn(playback->ordinal) || playback->completion) {
                                 return;
                             }
                             const auto next = response.body.find("rechat_next");
                             if (next == response.body.end() || !next->is_object()) {
                                 return;
                             }
-                            const auto rid = text(*next, "rid");
-                            const auto actor = exchange->audience.find(rid);
-                            const auto id = next->find("character_id");
-                            if (actor == exchange->audience.end() || id == next->end() || *id != actor->second.characterId) {
-                                clearRechat();
-                                return;
-                            }
-                            // A group conversation lets only its captured members answer, whoever else heard.
-                            if (!exchange->roster.empty() && !exchange->roster.contains(rid)) {
-                                spdlog::info("rechat_next_refused reason=not_in_group rid={} ordinal={}", rid, playback->ordinal + 1);
-                                closeServerRechat();
-                                clearRechat();
-                                return;
-                            }
-                            spdlog::info("rechat_next_received rid={} ordinal={}", rid, playback->ordinal + 1);
-                            exchange->pendingResponder = rid;
-                            exchange->pendingParent = playback;
-                            requestRechatSample();
+                            takeRechatNext(*next, playback);
                         }, session.localEpoch)) {
                         clearRechat();
                     }
@@ -873,8 +1046,12 @@ namespace chim {
                     // Already reported as spoken at the start; the next Rechat line may now start.
                     if (exchange && exchange->line == playback) {
                         exchange->line.reset();
-                        if (exchange->isLastTurn(playback->ordinal) && playback->lastSegment) {
-                            clearRechat();
+                        if (exchange->isLastTurn(playback->ordinal)) {
+                            if (playback->lastSegment) {
+                                clearRechat();
+                            }
+                        } else if (playback->completion) {
+                            attestRechatOutput(playback, argMessageId);
                         }
                     }
                     if (relationship && outcome == SpeechOutcome::OUTPUT_COMPLETED) {

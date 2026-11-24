@@ -24,6 +24,11 @@ namespace chim {
     // How a line ended, reported to SpeechLine::onEnded.
     enum class SpeechOutcome { SPOKEN, OUTPUT_COMPLETED, TEXT_COMPLETED, INTERRUPTED, SKIPPED };
 
+    // What a tracked Rechat line proved it delivered, apart from its outcome: SPOKEN alone can mean its time ran
+    // out without either. NONE until the line ends with its audio played to the end (AUDIO_COMPLETED) or, without
+    // usable audio, with its subtitle shown for the whole reading time (SUBTITLE_COMPLETED).
+    enum class SpeechOutputProof { NONE, AUDIO_COMPLETED, SUBTITLE_COMPLETED };
+
     struct NarratorPresentation {
         std::string name;
         std::shared_ptr<const WavData> audio;
@@ -78,6 +83,8 @@ namespace chim {
         std::function<bool()> rechatActorsCurrent;
         // Called on the speaker's worker thread once a tracked Rechat line starts, with or without audio.
         std::function<void()> onRechatStarted;
+        // Set before onEnded when a tracked Rechat line proved its output; only lines that ask for it get one.
+        std::shared_ptr<std::atomic<SpeechOutputProof>> rechatOutputProof;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
         std::string utteranceId;

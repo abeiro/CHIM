@@ -43,6 +43,24 @@ Rollout: either side can be deployed first. With a new server and an older plugi
 
 After a plugin rollback, the old plugin stops sending the flag and receives counted lines. An older server cannot seal an in-flight reply with buffered `count: null` lines. Let in-flight streamed replies drain before the rollback, or start a fresh exchange (a new player line) after it. An old server ignores the flag and sends counted lines, which this plugin reads correctly.
 
+## Next speaker chosen after the reply
+
+The server can let a JEV connector choose who speaks next in a Conversational exchange, or end it, once a reply has been played to its end. It is off by default and is set on the server only: `dialogue.rechat.jev_decision` switches it on and `dialogue.rechat.jev_connector_id` names the JEV connector, apart from the Decisions model of action resolution (see the server's ConfigManager README). There is no INI setting.
+
+A root request that carries `rechat_mode` also carries `rechat_completion: true`, a JSON boolean: this plugin can report when a whole reply was played. The server answers only on the reply lines: when it uses the choice for the exchange, every Rechat line carries `result.rechat.completion: true`. A line without it, from an older server, with the setting off, or in a mode other than Conversational (after the server's own `dialogue.rechat.mode`), plays exactly as described above, and Tight and the start timing never change.
+
+In an exchange that uses the choice:
+
+- Each line still sends its spoken receipt when it starts. The server records it but returns no `rechat_next` for it.
+- When a line ends as played, it counts only with proven output: its audio reported played to its end by the audio device, or, without usable audio, its subtitle dispatched and shown for the whole reading time. A line that only ran its time proves nothing. Its actor samples must still be fresh, it must belong to the turn's request, and its index must be the next of the turn (0, 1, 2, ...), so a lost, skipped or reordered line breaks the turn. The turn keeps only the hearers who heard every line in range. While the game is paused such a line keeps its samples, as the speaker holds its time.
+- After the known last line of the turn counts, the next Rechat poll on the game thread checks the whole reply again: the same exchange, load, turn and request, no line playing and no follow-up pending, the game not paused (it waits for a later poll), the player not sneaking and the speaker present. The turn's hearers are narrowed to the group members still in the group and those who can hear the speaker now; with none left the exchange ends. Only then does the plugin send one more `dialogue.spoken` for that line, with `status: "spoken"`, those hearers as `rechat_hearers`, and `rechat_completion: {"count": N}`, the reply's line count. The server never applies this report as a start receipt. The answer's `rechat_next` names the next speaker; it is checked and sent as `dialogue.rechat` the same way as above (live hearing, the group roster, sneaking, cancellation). An answer without it ends the exchange.
+- An unproven line, an interrupted or skipped line, a stale answer or a failed report ends the exchange and closes the server's Rechat. Nothing is retried or caught up.
+- The last allowed turn is not reported; it ends as above.
+
+The server waits for its model before answering the report, within its own Decisions time limit, so the follow-up starts after that wait instead of during the last line. Each opted-in exchange waits for one decision at a time, so its latency adds to every turn. A root line in such an exchange also asks for actor samples on its speaker ticks, as follow-ups do, because event polling can be sparse; the answer never cuts the root reply.
+
+Turning the setting off, or rolling back either side, does not change an exchange already in flight: its lines keep the completion they were sent with, so let it finish or start a fresh exchange after the change.
+
 The off-game probe checks the last-line rule against these JSON shapes. Audible playback, start timing and output completion require native acceptance.
 
 Requires the paired chevo Rechat server change. The Skyrim input-poll cadence, live NPC hearing, lip sync and configured provider behavior require native acceptance.
