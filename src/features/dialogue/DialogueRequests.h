@@ -213,12 +213,14 @@ namespace chim {
         static RE::Actor* nearestListener();
 
         // actors.present and actors.companions: managed-kind actors around the player with their distance.
+        // With argDirectPlayerLine (standard or voice input), each present row also carries in_combat,
+        // read in the same pass as its rid; other turns leave it out, and a missing key means unknown.
         // actors.nearby: the other loaded actors within [Context] NearbyDistance (creatures, unmanaged
         // kinds, the dead, managed NPCs out of listening range), at most MAX_NEARBY_ACTORS, with name,
         // distance and dead/hostile/in_combat flags; far is true beyond [Context] ListenDistance, out of earshot.
         // If argPowerTargets is supplied, collect levels from the player speaker and up to 16 total
         // distinct targets in the scene, excluding the actor identified by argObserverRef.
-        static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef);
+        static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine);
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
         // them, plus position {worldspace_rid, x, y, z} outdoors; unknown keys are left out (game thread).
