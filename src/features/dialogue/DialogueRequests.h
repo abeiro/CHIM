@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -41,8 +42,9 @@ namespace chim {
 
     class DialogueRequests {
     public:
-        // Game thread: observe the current encounter on the qualified player update.
-        static void pollCompanionComment(RE::PlayerCharacter& player);
+        // Game thread: observe the current encounter on the qualified player update. With argTrackPostCombat
+        // false the owned comment is still validated and retired, but no encounter is tracked or commented on.
+        static void pollCompanionComment(RE::PlayerCharacter& player, bool argTrackPostCombat = true);
 
         // Any thread: retire the owned automatic comment on new input or lifecycle changes.
         static void invalidateCompanionComment();
@@ -52,6 +54,13 @@ namespace chim {
 
         // API worker: bind a fetched result to its single qualified encounter.
         static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result);
+
+        // Game thread, right after NarratorDialogue::pollIdle offered an idle moment to the NPCs: asks the
+        // nearest eligible NPC to speak once, as dialogue.npc_bored with chain_id argOccurrenceId in argSession.
+        // The speaker is chosen once here and never replaced; the line takes the automatic comment's single
+        // place, so its reply, playback checks and cancellation are the companion comment's. Returns true
+        // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
+        static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
 
         static constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
         static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";
@@ -92,6 +101,23 @@ namespace chim {
 
         // Sends a typed instruction for the current eligible NPC, without entering dialogue.
         static bool sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession);
+
+        // POST path, request type and longest text of a Director scene note.
+        static constexpr auto DIRECTOR_NOTE_PATH = "/api/v1/dialogue/director-note";
+        static constexpr auto DIRECTOR_NOTE_TYPE = "dialogue.director.note";
+        static constexpr std::size_t MAX_DIRECTOR_NOTE_BYTES = 500;
+
+        // Called on the game thread once the server answered a scene note, with "posted", "refused",
+        // "unavailable" (the server has no scene notes), "unconfirmed" (no clear answer, so it may or
+        // may not be stored), "not_sent" or "other_game", and a short reason for the player or "".
+        using DirectorNoteSettled = std::function<void(const std::string& argOutcome, const std::string& argMessage)>;
+
+        // Game thread. Queues a public scene note written by the Director for argSession. It is never an
+        // order, a dialogue line or a narrator line: no listener is chosen and no reply is fenced. Returns
+        // false, with argProblem for the player, when the text is empty or too long, the session is no
+        // longer played or the queue is full; argOnSettled is then never called.
+        static bool sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
+            std::string& argProblem);
 
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
@@ -145,6 +171,11 @@ namespace chim {
 
         // Freeze the eligible identities in the original listener scope, on the game thread.
         static std::vector<SpeechCandidate> speechCandidates(const DialogueTarget& argOrigin);
+
+        // Game thread. argActor as an idle speaker in argSession, by the group member rules: a living, loaded,
+        // enabled NPC within the group range that the server registered and made active in this session. The
+        // result carries no joining. Nothing for any other actor.
+        static std::optional<SpeechCandidate> idleSpeaker(RE::Actor* argActor, const LoadSession& argSession);
 
         // Resolve the selected live identity, or nearest eligible fallback in the original scope.
         static std::optional<DialogueTarget> resolveSpeechTarget(const DialogueTarget& argOrigin,

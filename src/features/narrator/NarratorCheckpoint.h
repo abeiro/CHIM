@@ -110,6 +110,17 @@ namespace chim {
             return Operation{*session, generation, token, manifest};
         }
 
+        // Reads the newest turn of argSession as a witness for beginIfIdle without beginning anything, so
+        // automatic work decided after this read is refused if any turn, edit, selection or cancel follows.
+        static std::optional<Operation> witness(const LoadSession& argSession) {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || recordState == State::Invalid || exclusive ||
+                generation == std::numeric_limits<std::uint64_t>::max()) {
+                return std::nullopt;
+            }
+            return Operation{*session, generation, token, manifest};
+        }
+
         static std::shared_ptr<const Manifest> view(const LoadSession& argSession) {
             std::lock_guard lock(mutex);
             return session && *session == argSession ? manifest : nullptr;

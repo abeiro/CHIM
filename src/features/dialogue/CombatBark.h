@@ -79,6 +79,10 @@ namespace chim {
         // Meant for player input and lifecycle edges; a choice waiting for its recheck is dropped too.
         void invalidate(const char* argReason);
 
+        // Any thread, read-only: true only while the one outstanding bark is still current(), whether its
+        // request is pending or its line is playing. The idle poll stays quiet while it is true.
+        bool ownsOutput() const;
+
     private:
         // The NPC chosen by one look, bound to its live actor, the player's cell, the load it was seen in,
         // the input generation and the server answer that accepted combat barks.

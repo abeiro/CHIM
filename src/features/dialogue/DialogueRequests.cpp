@@ -452,6 +452,77 @@ namespace chim {
         return false;
     }
 
+    bool DialogueRequests::sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
+        std::string& argProblem) {
+        // A scene note belongs to the game it was written in, and is checked here before anything is queued.
+        if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+            argProblem = "The game changed since the chat opened.";
+            return false;
+        }
+        if (argText.empty() || argText.size() > MAX_DIRECTOR_NOTE_BYTES) {
+            argProblem = "Keep your scene note to 500 bytes or fewer.";
+            return false;
+        }
+        if (!argOnSettled) {
+            argProblem = "The scene note could not be sent.";
+            return false;
+        }
+        const auto connection = ServerHandshake::get().directorSceneNotesGeneration();
+        if (!connection) {
+            argProblem = "The server has not confirmed scene note support.";
+            return false;
+        }
+        nlohmann::json body = {{"type", DIRECTOR_NOTE_TYPE}, {"playthrough_id", argSession.playthroughId},
+            {"session_id", argSession.sessionId}, {"chain_id", Uuid::random()}, {"text", argText}};
+
+        // The answer arrives on the API worker. Only a 2xx answer counts as posted; an answer that never
+        // clearly arrived is reported as unconfirmed, so the page never claims success it cannot know.
+        const auto onAnswer = [session = argSession, onSettled = std::move(argOnSettled)](const ApiResponse& argResponse) {
+            std::string outcome = "unconfirmed";
+            std::string message;
+            if (argResponse.withdrawn) {
+                outcome = "not_sent";
+                message = "The game or server connection changed before the note was sent.";
+            } else if (argResponse.status >= 200 && argResponse.status < 300) {
+                outcome = "posted";
+            } else if (argResponse.status == 404) {
+                outcome = "unavailable";
+                message = "Update the server to use scene notes.";
+            } else if (argResponse.status >= 400 && argResponse.status < 500) {
+                outcome = "refused";
+                if (argResponse.body.is_object()) {
+                    const auto error = argResponse.body.find("error");
+                    if (error != argResponse.body.end() && error->is_string()) {
+                        message = Text::limit(error->get<std::string>(), 200);
+                    }
+                }
+            }
+            spdlog::info("director_note_answer status={} outcome={} connected={}", argResponse.status, outcome, argResponse.connected);
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                spdlog::warn("director_note_answer_dropped reason=no_task_interface");
+                return;
+            }
+            tasks->AddTask([session, onSettled, outcome = std::move(outcome), message = std::move(message)]() {
+                // A note of a game no longer played is settled quietly, so the new game hears nothing of it.
+                if (LoadEpoch::matches(session)) {
+                    onSettled(outcome, message);
+                } else {
+                    onSettled("other_game", std::string());
+                }
+            });
+        };
+        const auto canSend = [connection]() {
+            return ServerHandshake::get().directorSceneNotesGeneration() == connection;
+        };
+        if (!ApiClient::get().post(DIRECTOR_NOTE_PATH, std::move(body), onAnswer, argSession.localEpoch, canSend)) {
+            argProblem = "The server queue is full. Try posting the scene note again.";
+            return false;
+        }
+        spdlog::info("director_note_queued bytes={}", argText.size());
+        return true;
+    }
+
     std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup) {
         // Same choice and wording as a typed line, kept with the session it was made in.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -517,6 +588,17 @@ namespace chim {
         // no longer hear the player, so the voice path keeps returning true.
         sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId);
         return true;
+    }
+
+    std::optional<DialogueRequests::SpeechCandidate> DialogueRequests::idleSpeaker(RE::Actor* argActor, const LoadSession& argSession) {
+        // The same eligibility and identity a group member needs, so an idle line never names an NPC that
+        // actors.present would leave out. The form must still resolve to this exact actor.
+        auto member = groupCandidate(argActor, argSession);
+        if (!member || RE::TESForm::LookupByID<RE::Actor>(member->formId) != argActor) {
+            return std::nullopt;
+        }
+        return SpeechCandidate{member->formId, member->handle, 0, std::move(member->registration), member->characterId, std::move(member->name),
+            distanceToPlayer(argActor)};
     }
 
     std::vector<DialogueRequests::SpeechCandidate> DialogueRequests::speechCandidates(const DialogueTarget& argOrigin) {

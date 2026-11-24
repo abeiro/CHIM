@@ -1,4 +1,5 @@
-// Observes one player encounter and owns its single automatic follower comment.
+// Observes one player encounter and owns the single automatic NPC comment: a follower's remark after a fight,
+// or one nearby NPC's line for an idle moment the narrator handed over.
 #include "features/dialogue/DialogueRequests.h"
 
 #include "core/AgentRegistry.h"
@@ -12,6 +13,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
+#include "skyrim/ActorCondition.h"
 #include <thread>
 
 namespace chim {
@@ -38,14 +40,18 @@ namespace chim {
         Encounter encounter;
 
         // Immutable identity travels to the API and speaker threads. They only read atomics
-        // and never resolve handles; the game thread rechecks native state.
+        // and never resolve handles; the game thread rechecks native state. An idle comment has no
+        // encounter companions and its speaker need not be a follower.
         struct Comment {
+            bool idle = false;
             LoadSession session;
             RE::ActorHandle speaker;
             std::vector<RE::ActorHandle> companions;
             std::string rid;
             std::string chain;
             std::int64_t character = 0;
+            // Idle only: the server registration the speaker was chosen under.
+            std::string registration;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
             std::uint64_t input = 0;
@@ -59,6 +65,8 @@ namespace chim {
         };
         std::atomic<std::shared_ptr<Comment>> pending;
         std::atomic_uint64_t inputGeneration{0};
+        // The newest idle occurrence handed to requestNpcBored; game thread only. One occurrence is used once.
+        std::string lastIdleOccurrence;
 
         // The search bit distinguishes active pursuit from a truly quiet encounter on 1.6.1170.
         bool fighting(const RE::Actor& actor) {
@@ -84,14 +92,25 @@ namespace chim {
         // Recheck the exact native speaker and every encounter participant at playback boundaries.
         bool actorsCurrent(const Comment& comment, RE::PlayerCharacter& player) {
             const auto actor = comment.speaker.get();
-            if (!actor || fighting(player) || !nearbyCompanion(player, *actor) ||
-                ReferenceResolver::toRid(actor->GetFormID()) != comment.rid) {
+            if (!actor || fighting(player) || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid) {
                 return false;
             }
-            const auto registered = AgentRegistry::get().find(comment.rid);
-            if (!registered || !registered->active || registered->state != Agent::State::MANAGED ||
-                registered->characterId != comment.character || registered->sessionId != comment.session.sessionId) {
-                return false;
+            if (comment.idle) {
+                // The idle speaker must still pass the rules it was chosen by, as the same character.
+                const auto speaker = DialogueRequests::idleSpeaker(actor.get(), comment.session);
+                if (!speaker || fighting(*actor) || speaker->characterId != comment.character ||
+                    speaker->registration != comment.registration) {
+                    return false;
+                }
+            } else {
+                if (!nearbyCompanion(player, *actor)) {
+                    return false;
+                }
+                const auto registered = AgentRegistry::get().find(comment.rid);
+                if (!registered || !registered->active || registered->state != Agent::State::MANAGED ||
+                    registered->characterId != comment.character || registered->sessionId != comment.session.sessionId) {
+                    return false;
+                }
             }
             for (const auto& handle : comment.companions) {
                 const auto participant = handle.get();
@@ -124,6 +143,29 @@ namespace chim {
                     nullptr, comment->session.localEpoch);
             }
         }
+
+        // Game thread: makes comment the owned comment and queues it as type. Nothing is sent when input or
+        // the connection changed since the speaker was chosen. A refused or unsent request retires the comment and
+        // is never resent or given to another speaker. True when the request was queued.
+        bool dispatch(const std::shared_ptr<Comment>& comment, const char* type) {
+            if (inputGeneration.load() != comment->input || ServerSocket::get().connectionEpoch() != comment->connection) {
+                return false;
+            }
+            pending.store(comment);
+            nlohmann::json body = {{"type", type}, {"chain_id", comment->chain},
+                {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
+                {"gamets", comment->gamets}, {"gametm", comment->gametm}, {"speaker_rid", comment->rid},
+                {"speaker_character_id", comment->character}};
+            if (!ApiClient::get().post(REQUEST_PATH, std::move(body), [comment](const ApiResponse& response) {
+                    if (response.status != 202) {
+                        retire(comment, !response.withdrawn && response.status == 0);
+                    }
+                }, comment->session.localEpoch, [comment]() { return current(comment); })) {
+                retire(comment, false);
+                return false;
+            }
+            return true;
+        }
     }
 
     // Called from input and lifecycle edges before ordinary dialogue or capture can begin.
@@ -141,7 +183,7 @@ namespace chim {
 
     // Samples only during the verified player update. Settling an encounter consumes it even
     // when no eligible follower remains or other work has priority.
-    void DialogueRequests::pollCompanionComment(RE::PlayerCharacter& player) {
+    void DialogueRequests::pollCompanionComment(RE::PlayerCharacter& player, bool argTrackPostCombat) {
         const auto epoch = LoadEpoch::ready();
         const auto now = Clock::now();
         const auto input = inputGeneration.load();
@@ -177,6 +219,12 @@ namespace chim {
                 }
             }
         }
+        if (!argTrackPostCombat) {
+            // Drop any half-observed encounter so it cannot hold the slot or settle later; the owned comment stays.
+            encounter.tracking = false;
+            encounter.companions.clear();
+            encounter.quietSince.reset();
+        }
         if (!epoch || !cell || now < encounter.nextSample) {
             return;
         }
@@ -184,6 +232,9 @@ namespace chim {
         if (const auto comment = pending.load(); comment && (!actorsCurrent(*comment, player) ||
             SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply())) {
             retire(comment, true);
+        }
+        if (!argTrackPostCombat) {
+            return;
         }
         if (encounter.suppressed) {
             if (!playerBusy) {
@@ -312,23 +363,87 @@ namespace chim {
         comment->input = input;
         comment->connection = connection;
         comment->expires = now + START_TIMEOUT;
-        if (inputGeneration.load() != input || ServerSocket::get().connectionEpoch() != connection) {
-            return;
+        if (dispatch(comment, "dialogue.companion_comment")) {
+            spdlog::info("companion_comment_selected chain_id={} rid={} character_id={}", comment->chain, comment->rid, comment->character);
         }
-        pending.store(comment);
-        spdlog::info("companion_comment_selected chain_id={} rid={} character_id={}", comment->chain, comment->rid, comment->character);
+    }
 
-        nlohmann::json body = {{"type", "dialogue.companion_comment"}, {"chain_id", comment->chain},
-            {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
-            {"gamets", comment->gamets}, {"gametm", comment->gametm}, {"speaker_rid", comment->rid},
-            {"speaker_character_id", comment->character}};
-        if (!ApiClient::get().post(REQUEST_PATH, std::move(body), [comment](const ApiResponse& response) {
-                if (response.status != 202) {
-                    retire(comment, !response.withdrawn && response.status == 0);
-                }
-            }, epoch, [comment]() { return current(comment); })) {
-            retire(comment, false);
+    // Chooses one speaker for the occurrence the narrator handed over and queues its single request. Every
+    // refusal is logged and ends the occurrence; the companion comment keeps the slot while it holds it.
+    bool DialogueRequests::requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId) {
+        const auto skip = [&argOccurrenceId](const char* reason) {
+            spdlog::info("npc_bored_skipped chain_id={} reason={}", argOccurrenceId, reason);
+            return false;
+        };
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!ActorCondition::onMainThread() || !player) {
+            return skip("not_game_thread");
         }
+        // The occurrence UUID is the chain on the wire; Uuid::random() writes 36 characters.
+        if (argOccurrenceId.empty() || argOccurrenceId.size() > 64) {
+            return skip("bad_occurrence");
+        }
+        if (argOccurrenceId == lastIdleOccurrence) {
+            return skip("duplicate");
+        }
+        lastIdleOccurrence = argOccurrenceId;
+        const auto epoch = LoadEpoch::ready();
+        if (!epoch || argSession.localEpoch != epoch || !LoadEpoch::matches(argSession)) {
+            return skip("session_changed");
+        }
+
+        // Same priority rules as a companion comment: any speech, capture, narrator reply or owned comment wins.
+        auto& ptt = PushToTalk::get();
+        {
+            std::lock_guard lock(ptt.mutex);
+            if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
+                return skip("push_to_talk");
+            }
+        }
+        if (pending.load() || encounter.tracking) {
+            return skip("comment_owned");
+        }
+        if (fighting(*player) || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
+            NarratorDialogue::hasPendingReply() || ServerSocket::get().clientId().empty()) {
+            return skip("busy");
+        }
+
+        // The nearest eligible NPC that is not fighting; equal distances go to the lower form ID.
+        auto* process = RE::ProcessLists::GetSingleton();
+        if (!process || process->highActorHandles.size() > MAX_ACTORS_SCANNED) {
+            return skip("actor_census");
+        }
+        std::optional<SpeechCandidate> selected;
+        for (const auto& handle : process->highActorHandles) {
+            const auto actor = handle.get();
+            auto candidate = actor && !fighting(*actor) ? idleSpeaker(actor.get(), argSession) : std::nullopt;
+            if (candidate && (!selected || candidate->distance < selected->distance ||
+                (candidate->distance == selected->distance && candidate->formId < selected->formId))) {
+                selected = std::move(candidate);
+            }
+        }
+        if (!selected) {
+            return skip("no_speaker");
+        }
+
+        const auto comment = std::make_shared<Comment>();
+        comment->idle = true;
+        comment->session = argSession;
+        comment->speaker = selected->handle;
+        comment->rid = ReferenceResolver::toRid(selected->formId);
+        comment->character = selected->characterId;
+        comment->registration = selected->registration;
+        comment->chain = argOccurrenceId;
+        comment->gamets = SaveState::currentGamets();
+        comment->gametm = ContextEvents::currentGametm();
+        comment->input = inputGeneration.load();
+        comment->connection = ServerSocket::get().connectionEpoch();
+        comment->expires = Clock::now() + START_TIMEOUT;
+        if (!dispatch(comment, "dialogue.npc_bored")) {
+            return skip("not_queued");
+        }
+        spdlog::info("npc_bored_selected chain_id={} rid={} character_id={}", comment->chain, comment->rid, comment->character);
+        return true;
     }
 
     // Matches one result against the pinned encounter before ordinary dialogue can see it.

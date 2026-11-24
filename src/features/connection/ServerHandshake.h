@@ -59,6 +59,7 @@ namespace chim {
             bool        nearbyEquippedItems = false;
             bool        combatBark = false;
             bool        dialogueTargetEquipment = false;
+            bool        directorSceneNotes = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -117,6 +118,9 @@ namespace chim {
         // it reads the addressed NPC's items and again right before sending, as
         // actorPowerObservationGeneration().
         std::optional<std::uint64_t> dialogueTargetEquipmentGeneration() const;
+
+        // Identifies the current connection only if it explicitly accepts scene note text.
+        std::optional<std::uint64_t> directorSceneNotesGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

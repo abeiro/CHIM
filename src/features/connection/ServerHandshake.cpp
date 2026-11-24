@@ -101,6 +101,8 @@ namespace chim {
             const auto targetEquipment = capabilities->find("dialogue_target_equipment");
             result.dialogueTargetEquipment = targetEquipment != capabilities->end() && targetEquipment->is_boolean() &&
                 targetEquipment->get<bool>();
+            const auto notes = capabilities->find("director_scene_notes");
+            result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
         }
         return result;
     }
@@ -253,6 +255,14 @@ namespace chim {
         // The same rule as actorPowerObservationGeneration(), for the dialogue_target_equipment capability.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.dialogueTargetEquipment) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::directorSceneNotesGeneration() const {
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorSceneNotes) {
             return std::nullopt;
         }
         return generation;

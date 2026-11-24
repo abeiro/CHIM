@@ -204,6 +204,28 @@
                         <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
                             <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
                         </div>
+                        <!-- CHIM 4 addition: a public Director scene note, written in its own box so a message or a private
+                             narrator draft is never posted by it. Opened by the Scene Note button; Post is the only way to send it. -->
+                        <section id="scene-note" class="scene-note" aria-labelledby="scene-note-title" hidden>
+                            <div class="scene-note-header">
+                                <span id="scene-note-title" class="scene-note-title">Public scene note</span>
+                            </div>
+                            <p id="scene-note-audience" class="scene-note-audience">Every eligible NPC in this loaded game can see this note for five minutes.</p>
+                            <textarea
+                                id="scene-note-input"
+                                class="scene-note-input"
+                                rows="2"
+                                maxlength="500"
+                                aria-labelledby="scene-note-title"
+                                aria-describedby="scene-note-audience scene-note-hint"
+                                spellcheck="true"></textarea>
+                            <div class="scene-note-actions">
+                                <button id="scene-note-post" class="focus-btn focus-btn-primary focus-btn-compact" type="button">Post scene note</button>
+                                <button id="scene-note-close" class="focus-btn focus-btn-compact" type="button">Close</button>
+                                <span id="scene-note-hint" class="scene-note-hint">Ctrl+Enter posts. Esc closes.</span>
+                            </div>
+                            <p id="scene-note-status" class="scene-note-status" role="status" aria-live="polite"></p>
+                        </section>
                         <div class="focus-chatbox-actions">
                             <div class="focus-chatbox-actions-row focus-chatbox-actions-row-primary">
                                 <div class="focus-chatbox-position-picker">
@@ -216,6 +238,7 @@
                                 </div>
                                 <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
                                 <button id="chat-direct" class="focus-btn" type="button" title="Give the current companion a Director instruction">Direct</button>
+                                <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>
                                 <button class="focus-btn" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Continue Speaking</button>
                                 <button id="chat-clear" class="focus-btn focus-btn-danger" type="button" title="Clear the message you are typing">Clear Text</button>
                                 <button id="chat-cancel" class="focus-btn focus-btn-stop" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
