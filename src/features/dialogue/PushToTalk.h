@@ -74,6 +74,10 @@ namespace chim {
         // focus lost, disconnect). Returns the new generation. Safe from any thread.
         std::uint64_t cancel(const char* argReason);
 
+        // Game thread, read-only for CombatBark: true while input is blocked (inputBlocked) or a press,
+        // take or transcript is in progress. Reads the take state under mutex and changes nothing.
+        bool busyForCombatBark();
+
     private:
         friend class DialogueRequests;
 

@@ -46,14 +46,15 @@ namespace chim {
         };
 
         // One classified health answer. version and the protocol numbers are set only for Compatible
-        // and Mismatch. actorPowerObservation is true only for Compatible with
-        // server.capabilities.actor_power_observation exactly JSON true.
+        // and Mismatch. actorPowerObservation and combatBark are true only for Compatible with
+        // server.capabilities.actor_power_observation or server.capabilities.combat_bark exactly JSON true.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
             int         protocol = 0;
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
+            bool        combatBark = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -94,6 +95,13 @@ namespace chim {
         // accepts actor_power_observation, else nothing. A sender asks before reading levels and asks
         // again right before sending; a different answer means the field must be left out.
         std::optional<std::uint64_t> actorPowerObservationGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts dialogue.combat_bark, else nothing. CombatBark asks before it looks for a speaker, at
+        // the recheck and on the API worker right before the request is written; any other answer
+        // means no bark is chosen or sent. A server may advertise combat_bark only once it binds a
+        // bark result to its live speaker at playback and can cancel a bark on its own.
+        std::optional<std::uint64_t> combatBarkGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

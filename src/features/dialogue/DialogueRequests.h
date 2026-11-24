@@ -47,6 +47,9 @@ namespace chim {
         // Any thread: retire the owned automatic comment on new input or lifecycle changes.
         static void invalidateCompanionComment();
 
+        // Any thread, read-only for CombatBark: true while an automatic companion comment owns its slot.
+        static bool companionCommentPending();
+
         // API worker: bind a fetched result to its single qualified encounter.
         static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result);
 
