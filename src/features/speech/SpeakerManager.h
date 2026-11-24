@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace chim {
     // How a line ended, reported to SpeechLine::onEnded.
@@ -119,11 +120,41 @@ namespace chim {
         static constexpr RE::FormID NARRATOR_ID = 0;
     };
 
+    // How a whole group of lines ended, reported once to SpeechGroup::onEnded.
+    // OUTPUT_COMPLETED: every part played its audio to the end. TEXT_COMPLETED: every part was delivered,
+    // at least one by its subtitle staying up for the part's whole time. UNCONFIRMED: something may have been
+    // seen or heard, but at least one part was not proven delivered, so the group must not count as heard.
+    // SKIPPED: no part showed or played anything.
+    enum class SpeechGroupOutcome { OUTPUT_COMPLETED, TEXT_COMPLETED, UNCONFIRMED, SKIPPED };
+
+    // The single report of a group: the overall outcome and what each part, in order, proved it delivered.
+    struct SpeechGroupResult {
+        SpeechGroupOutcome             outcome = SpeechGroupOutcome::SKIPPED;
+        std::vector<SpeechOutputProof> partProofs;
+    };
+
+    // Ordinary lines of one reply that are queued together and spoken in order, such as a narrator part
+    // followed by the NPC's own words. Each part is an ordinary SpeechLine whose speaker is NARRATOR_ID, for
+    // the centered narrator voice, or the reply's one NPC. A part carries no callbacks or feature checks of
+    // its own: the group owns the single report, and lines for books, comments, combat barks, Rechat,
+    // relationships, the player or the private narrator are refused.
+    struct SpeechGroup {
+        std::vector<SpeechLine> parts;
+        // Shared by every part, as on SpeechLine; a part that sets a different value is refused.
+        std::optional<std::uint64_t> microphoneEpoch;
+        std::uint64_t                originEpoch = 0;
+        // Called exactly once for every group offered to sayGroup, on whichever thread ended it (a
+        // refusal reports on the caller's thread). Must not touch game objects.
+        std::function<void(const SpeechGroupResult&)> onEnded;
+    };
+
     // Single shared speaker with its own worker thread. The worker never touches game objects: it
     // reads them through SKSE tasks, which also write the mouth frames.
     class SpeakerManager {
     public:
         static constexpr std::size_t MAX_QUEUED_LINES = 32;
+        // Most parts one SpeechGroup may hold.
+        static constexpr std::size_t MAX_GROUP_PARTS = 8;
         static constexpr auto        AUDIO_PATH_PREFIX = "/cache/audio/";
         // Longest wait for a game-thread task (loading screens can hold tasks back).
         static constexpr auto        GAME_THREAD_TIMEOUT = std::chrono::seconds(3);
@@ -138,6 +169,14 @@ namespace chim {
 
         // Queues argLine (any thread). Returns false when the queue is full or the worker is not running.
         bool say(SpeechLine argLine);
+
+        // Queues every part of argGroup at once, or none of them (any thread). The parts share one stop:
+        // stopAll() or a microphone hold ends the part playing and skips the rest, so nothing plays after
+        // it. Returns false when the group is refused; its onEnded is still called once, with SKIPPED, so
+        // the caller must not report the refusal again. Its partProofs hold one NONE per part, or are empty
+        // when the group has no parts or more than MAX_GROUP_PARTS, so an oversized group costs nothing per
+        // part. A group without onEnded is refused unreported.
+        bool sayGroup(SpeechGroup argGroup);
 
         // Drops every queued line and ends the one being spoken (any thread).
         void stopAll();
@@ -192,14 +231,35 @@ namespace chim {
             std::atomic<bool> taskPending{false};
         };
 
+        // The parts of one SpeechGroup collecting their outcomes; defined in the source file.
+        struct GroupState;
+
+        // One queued line. A group part also holds its group and the place its proof is written.
+        struct QueuedLine {
+            SpeechLine                                       line;
+            std::shared_ptr<GroupState>                      group;
+            std::shared_ptr<std::atomic<SpeechOutputProof>> proof;
+        };
+
         SpeakerManager() = default;
 
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();
 
-        // Speaks one line from start to end (worker thread).
-        void speak(const SpeechLine& argLine, std::uint64_t argGeneration);
+        // Speaks one line from start to end (worker thread). A group part passes argOutputProof, which is
+        // set before the line's report when its audio or subtitle proved delivered.
+        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof = nullptr);
         void speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration);
+
+        // Returns why argGroup may not be queued, or nullptr when every part is an ordinary line.
+        static const char* groupRefusal(const SpeechGroup& argGroup);
+
+        // Calls argOnEnded with argResult, when set, logging a failing report instead of throwing.
+        static void endGroup(const std::function<void(const SpeechGroupResult&)>& argOnEnded, const SpeechGroupResult& argResult);
+
+        // Notes how one part of argGroup ended and, after its last part, reports the group once.
+        static void recordGroupPart(const std::shared_ptr<GroupState>& argGroup, std::size_t argPart, SpeechOutcome argOutcome,
+            SpeechOutputProof argProof);
 
         // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
         static bool isCurrent(std::uint64_t argOriginEpoch);
@@ -236,7 +296,7 @@ namespace chim {
 
         std::mutex              mutex;
         std::condition_variable wakeUp;
-        std::deque<SpeechLine>  queue;
+        std::deque<QueuedLine>  queue;
         std::thread             worker;
         bool                    running = false;
         // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.

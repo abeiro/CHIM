@@ -90,6 +90,17 @@ namespace chim {
         };
     }
 
+    // Shared by the parts of one group. The mutex only guards the outcomes; onEnded is called after it is released.
+    struct SpeakerManager::GroupState {
+        // Stop generation when the group was queued, written and read under SpeakerManager::mutex.
+        std::uint64_t                                 generation = 0;
+        std::mutex                                    mutex;
+        std::vector<std::optional<SpeechOutcome>>     outcomes;
+        std::vector<SpeechOutputProof>                proofs;
+        std::size_t                                   remaining = 0;
+        std::function<void(const SpeechGroupResult&)> onEnded;
+    };
+
     SpeakerManager& SpeakerManager::get() {
         // Heap allocated and never deleted, so no destructor joins the worker at process exit.
         static auto* instance = new SpeakerManager();
@@ -133,7 +144,7 @@ namespace chim {
                     spdlog::warn("speech_line_refused reason={} utterance_id={}", running ? "queue_full" : "not_running", argLine.utteranceId);
                     return false;
                 }
-                queue.push_back(std::move(argLine));
+                queue.push_back(QueuedLine{std::move(argLine), nullptr, nullptr});
             }
         }
         if (heldBack) {
@@ -145,13 +156,92 @@ namespace chim {
         return true;
     }
 
+    bool SpeakerManager::sayGroup(SpeechGroup argGroup) {
+        // 1. Refuse a group with any part that is not a plain ordinary line, or with no parts or more than
+        //    MAX_GROUP_PARTS, before anything is allocated per part. That refusal reports SKIPPED once,
+        //    directly, with one NONE proof per part, or no proofs when the part count is out of bounds.
+        // 2. Give every part the group's epochs and a report that feeds the group's single result.
+        // 3. Under one lock, check the microphone and the room for every part, then queue them together
+        //    with one stop generation, so a full queue never takes only the first parts.
+        // A later refusal reports each part SKIPPED after the lock is released, which ends the group once.
+        const auto partCount = argGroup.parts.size();
+        if (!argGroup.onEnded) {
+            spdlog::warn("speech_group_refused reason=no_report parts={}", partCount);
+            return false;
+        }
+        const char* refusal = groupRefusal(argGroup);
+        if (refusal) {
+            spdlog::info("speech_group_refused reason={} parts={}", refusal, partCount);
+            SpeechGroupResult result;
+            if (partCount <= MAX_GROUP_PARTS) {
+                result.partProofs.assign(partCount, SpeechOutputProof::NONE);
+            }
+            endGroup(argGroup.onEnded, result);
+            return false;
+        }
+        auto state = std::make_shared<GroupState>();
+        state->onEnded = std::move(argGroup.onEnded);
+        state->outcomes.resize(partCount);
+        state->proofs.assign(partCount, SpeechOutputProof::NONE);
+        state->remaining = partCount;
+        std::vector<QueuedLine> entries;
+        entries.reserve(partCount);
+        for (std::size_t index = 0; index < partCount; ++index) {
+            auto proof = std::make_shared<std::atomic<SpeechOutputProof>>(SpeechOutputProof::NONE);
+            auto line = std::move(argGroup.parts[index]);
+            line.microphoneEpoch = argGroup.microphoneEpoch;
+            line.originEpoch = argGroup.originEpoch;
+            // report() prefers onPresentation, so a refused player part must not keep it.
+            line.onPresentation = nullptr;
+            line.onEnded = [state, index, proof](SpeechOutcome argOutcome) { recordGroupPart(state, index, argOutcome, proof->load()); };
+            entries.push_back(QueuedLine{std::move(line), state, std::move(proof)});
+        }
+        if (!isCurrent(argGroup.originEpoch)) {
+            refusal = "game_replaced";
+        }
+        if (!refusal) {
+            std::lock_guard lock(mutex);
+            if (microphoneHolder != 0 || (argGroup.microphoneEpoch && *argGroup.microphoneEpoch != currentMicrophoneEpoch.load())) {
+                refusal = "microphone_hold";
+            } else if (!running) {
+                refusal = "not_running";
+            } else if (queue.size() + partCount > MAX_QUEUED_LINES) {
+                refusal = "queue_full";
+            } else {
+                state->generation = stopGeneration.load();
+                for (auto& entry : entries) {
+                    queue.push_back(std::move(entry));
+                }
+            }
+        }
+        if (refusal) {
+            spdlog::info("speech_group_refused reason={} parts={}", refusal, partCount);
+            for (const auto& entry : entries) {
+                report(entry.line, SpeechOutcome::SKIPPED);
+            }
+            return false;
+        }
+        wakeUp.notify_one();
+        return true;
+    }
+
     void SpeakerManager::stopAll() {
-        // Invalidate fetched lines and serialize the stop with the final playback check.
-        std::lock_guard lock(mutex);
-        queue.clear();
-        ++currentMicrophoneEpoch;
-        ++stopGeneration;
-        AudioManager::get().stop();
+        // Invalidate fetched lines and serialize the stop with the final playback check. Dropped single
+        // lines stay unreported, as before; a dropped group part is reported skipped once the lock is
+        // released, so its group still ends exactly once.
+        std::deque<QueuedLine> dropped;
+        {
+            std::lock_guard lock(mutex);
+            dropped.swap(queue);
+            ++currentMicrophoneEpoch;
+            ++stopGeneration;
+            AudioManager::get().stop();
+        }
+        for (const auto& entry : dropped) {
+            if (entry.group) {
+                report(entry.line, SpeechOutcome::SKIPPED);
+            }
+        }
     }
 
     void SpeakerManager::stopObsoleteNarrator() {
@@ -174,7 +264,7 @@ namespace chim {
     bool SpeakerManager::busyForCompanionComment() {
         std::lock_guard lock(mutex);
         return microphoneHolder || processingOrdinaryLine ||
-            std::any_of(queue.begin(), queue.end(), [](const SpeechLine& line) { return !line.commentCurrent; });
+            std::any_of(queue.begin(), queue.end(), [](const QueuedLine& entry) { return !entry.line.commentCurrent; });
     }
 
     // Withdraws queued or active book speech without stopping unrelated dialogue.
@@ -191,7 +281,7 @@ namespace chim {
         // 3. Stop the audio thread's voice and wait until it reports this stop carried out, because
         //    playingId() alone can read 0 before an earlier play() was applied.
         const auto             deadline = std::chrono::steady_clock::now() + argTimeout;
-        std::deque<SpeechLine> skipped;
+        std::deque<QueuedLine> skipped;
         bool                   workerRunning = false;
         {
             std::lock_guard lock(mutex);
@@ -205,8 +295,8 @@ namespace chim {
             skipped.swap(queue);
             workerRunning = running;
         }
-        for (const auto& line : skipped) {
-            report(line, SpeechOutcome::SKIPPED);
+        for (const auto& entry : skipped) {
+            report(entry.line, SpeechOutcome::SKIPPED);
         }
         // Without the worker and its audio thread nothing can be playing.
         if (!workerRunning) {
@@ -248,29 +338,40 @@ namespace chim {
     }
 
     void SpeakerManager::run() {
-        // A line that throws is logged and skipped; the worker keeps serving the queue.
+        // A line that throws is logged and skipped; the worker keeps serving the queue. A group part is
+        // spoken under the generation its group was queued with, so a stop between two parts also ends
+        // the later part, even one already taken from the queue.
         while (true) {
-            SpeechLine line;
+            QueuedLine    entry;
             std::uint64_t generation;
             {
                 std::unique_lock lock(mutex);
                 wakeUp.wait(lock, [this]() { return !queue.empty(); });
-                line = std::move(queue.front());
+                entry = std::move(queue.front());
                 queue.pop_front();
-                processingOrdinaryLine = !line.commentCurrent;
-                generation = stopGeneration.load();
+                processingOrdinaryLine = !entry.line.commentCurrent;
+                generation = entry.group ? entry.group->generation : stopGeneration.load();
             }
+            const auto& line = entry.line;
             try {
-                if (line.narrator) {
+                if (entry.group && generation != stopGeneration.load()) {
+                    report(line, SpeechOutcome::SKIPPED);
+                } else if (line.narrator) {
                     speakNarrator(line, generation);
                 } else {
-                    speak(line, generation);
+                    speak(line, generation, entry.proof.get());
                 }
             } catch (const std::exception& argError) {
                 spdlog::error("speech_line_failed utterance_id={} error={}", line.utteranceId, argError.what());
-                std::lock_guard lock(mutex);
-                activeNarrator = nullptr;
-                AudioManager::get().stop();
+                {
+                    std::lock_guard lock(mutex);
+                    activeNarrator = nullptr;
+                    AudioManager::get().stop();
+                }
+                // A failed part still ends its group, never as delivered; a part already reported is ignored.
+                if (entry.group) {
+                    report(line, SpeechOutcome::INTERRUPTED);
+                }
             }
             {
                 std::lock_guard lock(mutex);
@@ -411,7 +512,7 @@ namespace chim {
                                   : SpeechOutcome::INTERRUPTED);
     }
 
-    void SpeakerManager::speak(const SpeechLine& argLine, std::uint64_t argGeneration) {
+    void SpeakerManager::speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof) {
         // 1. Download the audio (a failed download falls back to timed subtitles, as before).
         // 2. Begin on the game thread: subtitle and expression; skip the line if the speaker is gone.
         // 3. Play and tick: each tick moves the mouth and reads positions, pause and speaker state.
@@ -559,13 +660,13 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             aborted = aborted || stoppedByInput() || (argLine.commentCurrent &&
-                std::any_of(queue.begin(), queue.end(), [](const SpeechLine& line) { return !line.commentCurrent; }));
+                std::any_of(queue.begin(), queue.end(), [](const QueuedLine& entry) { return !entry.line.commentCurrent; }));
             if (!aborted && argLine.commentCurrent) {
                 activeComment = argLine.commentCurrent;
                 argLine.commentStarted();
             }
             if (wav && !aborted) {
-                lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship || argLine.commentCurrent);
+                lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
             }
         }
         // A line stopped before this point never started, so it reports no wait and no playing time.
@@ -586,7 +687,7 @@ namespace chim {
         double     lineSeconds = 0;
         bool       paused = false;
         // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
-        const bool fullPlayback = argLine.readingPassage || argLine.commentCurrent || trackRechat || trackPresentation ||
+        const bool fullPlayback = argLine.readingPassage || argLine.commentCurrent || trackRechat || trackPresentation || argOutputProof ||
             (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         bool textFallback = !lineId;
         double playbackSeconds = textFallback ? estimateSeconds(argLine.text) : (fullPlayback ? duration : speakingSeconds);
@@ -733,6 +834,15 @@ namespace chim {
                 argLine.rechatOutputProof->store(SpeechOutputProof::SUBTITLE_COMPLETED);
             }
         }
+        // A group part proves its audio only by the device's report of this line's end, and its text only by
+        // a dispatched subtitle that stayed up for the part's whole time. A stopped part proves nothing.
+        if (argOutputProof && !aborted && !stoppedByInput()) {
+            if (lineId && player.outputCompletedId() == lineId) {
+                argOutputProof->store(SpeechOutputProof::AUDIO_COMPLETED);
+            } else if (*subtitleDispatched) {
+                argOutputProof->store(SpeechOutputProof::SUBTITLE_COMPLETED);
+            }
+        }
         if (trackPresentation) {
             const char* presentation = "unknown";
             if (aborted || stoppedByInput()) {
@@ -774,6 +884,102 @@ namespace chim {
             if (auto* face = actor->GetFaceGenAnimationData()) {
                 LipSync::reset(*face);
             }
+        }
+    }
+
+    const char* SpeakerManager::groupRefusal(const SpeechGroup& argGroup) {
+        // Only plain ordinary lines may join a group. A feature's callback or check would run that feature's
+        // own behavior (books, companion comments and combat barks, Rechat, relationships, player lines, the
+        // private narrator) for a line whose single report belongs to the group.
+        if (argGroup.parts.empty() || argGroup.parts.size() > MAX_GROUP_PARTS) {
+            return "part_count";
+        }
+        RE::FormID npcSpeaker = SpeechLine::NARRATOR_ID;
+        for (const auto& part : argGroup.parts) {
+            if (part.narrator) {
+                return "private_narrator";
+            }
+            if (part.readingPassage || part.journalCurrent || part.journalActorsCurrent) {
+                return "reading_passage";
+            }
+            if (part.commentSpeaker || part.commentCurrent || part.commentActorsCurrent || part.commentStarted) {
+                return "companion_comment";
+            }
+            if (part.rechatChild || part.checkRechatOutput || part.rechatActorsCurrent || part.onRechatStarted || part.rechatOutputProof) {
+                return "rechat";
+            }
+            if (part.relationshipOutputCompleted) {
+                return "relationship";
+            }
+            if (part.onPresentation || part.speakerId == SpeechLine::PLAYER_ID) {
+                return "player_line";
+            }
+            if (part.onEnded || part.timing) {
+                return "part_report";
+            }
+            if (part.text.empty()) {
+                return "empty_text";
+            }
+            if ((part.originEpoch != 0 && part.originEpoch != argGroup.originEpoch) ||
+                (part.microphoneEpoch && part.microphoneEpoch != argGroup.microphoneEpoch)) {
+                return "epoch_mismatch";
+            }
+            // The narrator may voice any part; every other part belongs to the reply's one NPC.
+            if (part.speakerId != SpeechLine::NARRATOR_ID) {
+                if (npcSpeaker != SpeechLine::NARRATOR_ID && npcSpeaker != part.speakerId) {
+                    return "mixed_speakers";
+                }
+                npcSpeaker = part.speakerId;
+            }
+        }
+        return nullptr;
+    }
+
+    void SpeakerManager::recordGroupPart(const std::shared_ptr<GroupState>& argGroup, std::size_t argPart, SpeechOutcome argOutcome,
+        SpeechOutputProof argProof) {
+        // Each part counts once, so a late duplicate report changes nothing. After the last part the
+        // group is complete only when every part proved its output; anything shown without that proof is
+        // UNCONFIRMED. The group's report runs with no lock held.
+        std::function<void(const SpeechGroupResult&)> onEnded;
+        SpeechGroupResult                             result;
+        {
+            std::lock_guard lock(argGroup->mutex);
+            if (argPart >= argGroup->outcomes.size() || argGroup->outcomes[argPart]) {
+                return;
+            }
+            argGroup->outcomes[argPart] = argOutcome;
+            argGroup->proofs[argPart] = argProof;
+            if (--argGroup->remaining != 0) {
+                return;
+            }
+            bool allProven = true;
+            bool allAudio = true;
+            bool anyShown = false;
+            for (std::size_t index = 0; index < argGroup->proofs.size(); ++index) {
+                const auto proof = argGroup->proofs[index];
+                allProven = allProven && proof != SpeechOutputProof::NONE;
+                allAudio = allAudio && proof == SpeechOutputProof::AUDIO_COMPLETED;
+                anyShown = anyShown || proof != SpeechOutputProof::NONE || *argGroup->outcomes[index] != SpeechOutcome::SKIPPED;
+            }
+            if (allProven) {
+                result.outcome = allAudio ? SpeechGroupOutcome::OUTPUT_COMPLETED : SpeechGroupOutcome::TEXT_COMPLETED;
+            } else {
+                result.outcome = anyShown ? SpeechGroupOutcome::UNCONFIRMED : SpeechGroupOutcome::SKIPPED;
+            }
+            result.partProofs = argGroup->proofs;
+            onEnded = std::move(argGroup->onEnded);
+        }
+        endGroup(onEnded, result);
+    }
+
+    void SpeakerManager::endGroup(const std::function<void(const SpeechGroupResult&)>& argOnEnded, const SpeechGroupResult& argResult) {
+        // A failing group report must not escape into the worker or the caller that offered the group.
+        try {
+            if (argOnEnded) {
+                argOnEnded(argResult);
+            }
+        } catch (const std::exception& argError) {
+            spdlog::error("speech_group_report_failed error={}", argError.what());
         }
     }
 
