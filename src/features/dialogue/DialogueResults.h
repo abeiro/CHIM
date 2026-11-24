@@ -51,6 +51,10 @@ namespace chim {
         // Rechat sample itself. The caller is on the game thread: the input poll above, or an SKSE task.
         static void pollRechat();
 
+        // Game thread, each player update. Polls Rechat only while a follow-up waits for or is parked by a random
+        // narrator line, so a pause or sparse input cannot stall it; otherwise returns after one atomic load.
+        static void pollNarratorWait();
+
         // Invalidates the exchange across new input, disconnect and load.
         static void resetRechat(bool argCloseServer = false);
 

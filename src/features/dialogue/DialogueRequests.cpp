@@ -587,6 +587,17 @@ namespace chim {
         return true;
     }
 
+    std::optional<DialogueRequests::SpeechCandidate> DialogueRequests::idleSpeaker(RE::Actor* argActor, const LoadSession& argSession) {
+        // The same eligibility and identity a group member needs, so an idle line never names an NPC that
+        // actors.present would leave out. The form must still resolve to this exact actor.
+        auto member = groupCandidate(argActor, argSession);
+        if (!member || RE::TESForm::LookupByID<RE::Actor>(member->formId) != argActor) {
+            return std::nullopt;
+        }
+        return SpeechCandidate{member->formId, member->handle, 0, std::move(member->registration), member->characterId, std::move(member->name),
+            distanceToPlayer(argActor)};
+    }
+
     std::vector<DialogueRequests::SpeechCandidate> DialogueRequests::speechCandidates(const DialogueTarget& argOrigin) {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !LoadEpoch::matches(argOrigin.session) || std::string_view(argOrigin.reason) != "nearest") {

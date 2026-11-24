@@ -10,6 +10,7 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/relationships/RelationshipCheckpoint.h"
@@ -195,7 +196,21 @@ namespace chim {
             // Set when the server chooses the next speaker only after the whole reply was played (result.rechat.completion).
             // The speaker then records here how the line's output ended.
             bool completion = false;
+            // Every tracked line carries it; only a completion line's attestation, or the narrator's proof of a
+            // conventional turn (see noteTurnOutput), reads it.
             std::shared_ptr<std::atomic<SpeechOutputProof>> output;
+        };
+
+        // The pending follow-up while it is offered to, or parked for, a private random narrator line: the exact
+        // parent line, its chosen responder and the narrator's turn number. While offering is set the narrator is
+        // being asked outside rechatMutex and no other poll may take the follow-up; afterwards only that line's
+        // settlement, or the deadline, releases it.
+        struct NarratorHold {
+            std::shared_ptr<RechatLine> parent;
+            std::string responder;
+            std::uint64_t sequence = 0;
+            RechatClock::time_point deadline{};
+            bool offering = true;
         };
 
         struct RechatExchange {
@@ -227,6 +242,16 @@ namespace chim {
             // game thread and report it (see reportRechatCompletion).
             std::shared_ptr<RechatLine> completedLine;
             std::int64_t completedMessage = 0;
+            // A conventional turn's output once every line of it ended (true only when each line, from index 0 to
+            // the known last, was proven played in order; see noteTurnOutput). Reset with provenSegments.
+            std::optional<bool> turnProof;
+            // The ordinal already decided for a random narrator line, so a repeated poll or answer never rolls
+            // again; since when no line of the turn played while its proof was awaited; since when an offer has
+            // waited for a poll on the game thread; and the offered or parked follow-up.
+            std::optional<unsigned> narratorOffered;
+            std::optional<RechatClock::time_point> narratorSettleSince;
+            std::optional<RechatClock::time_point> narratorWaitSince;
+            std::optional<NarratorHold> narratorHold;
 
             // True for the follow-up after which no further turn is asked for.
             bool isLastTurn(unsigned argOrdinal) const {
@@ -238,6 +263,17 @@ namespace chim {
         std::condition_variable rechatReady;
         std::optional<RechatExchange> exchange;
         std::atomic_bool rechatSamplePending{false};
+        // Set while a follow-up waits for, or is parked by, a random narrator line with no line playing, so the
+        // player update polls it each game tick (see pollNarratorWait); cleared when the wait ends or the exchange does.
+        std::atomic_bool rechatNarratorWaiting{false};
+        // Numbers every proven turn offered to the narrator, from 1 and never reused, so the narrator counts
+        // each once and refuses a replay. Guarded by rechatMutex.
+        std::uint64_t narratorBoundaries = 0;
+        // A parked follow-up whose narrator line never settles ends the exchange after this long.
+        constexpr auto RECHAT_NARRATOR_HOLD = std::chrono::minutes(3);
+        // A deferred conventional follow-up whose turn has no line playing and no settled proof for this long
+        // continues as ordinary, without a narrator roll.
+        constexpr auto RECHAT_NARRATOR_SETTLE = std::chrono::seconds(5);
 
         // Asks the game thread for one Rechat sample. Only active Rechat work asks, so nothing runs
         // per frame otherwise; at most one request is queued at a time.
@@ -324,6 +360,7 @@ namespace chim {
                 exchange->line->phase = RechatLine::Phase::Failed;
             }
             exchange.reset();
+            rechatNarratorWaiting = false;
             rechatReady.notify_all();
         }
 
@@ -578,6 +615,157 @@ namespace chim {
             }
         }
 
+        // Called only while holding rechatMutex, when a line of a conventional exchange (one whose next speaker the
+        // server names at a line's start) ended as played. Settles the turn's proof for a random narrator line
+        // only; it never ends the exchange. The turn counts as proven once every line, from index 0 to the known
+        // last, ended in order with audio or subtitle output of the turn's request; any gap, unknown count or
+        // missing output settles it unproven, so its follow-up continues as ordinary without a roll.
+        void noteTurnOutput(const std::shared_ptr<RechatLine>& argLine) {
+            if (argLine->ordinal != exchange->ordinal || exchange->turnProof) {
+                return;
+            }
+            const auto proof = argLine->output ? argLine->output->load() : SpeechOutputProof::NONE;
+            const bool sameTurn = exchange->provenSegments == 0 || argLine->request == exchange->turnRequest;
+            if (proof == SpeechOutputProof::NONE || !sameTurn || argLine->segmentIndex != exchange->provenSegments || argLine->segmentCount == 0) {
+                exchange->turnProof = false;
+            } else {
+                exchange->turnRequest = argLine->request;
+                ++exchange->provenSegments;
+                if (argLine->lastSegment && exchange->provenSegments == argLine->segmentCount) {
+                    exchange->turnProof = true;
+                }
+            }
+            if (exchange->turnProof) {
+                requestRechatSample();
+            }
+        }
+
+        // Called only while holding rechatMutex. True while argParent is still the exchange's pending turn of
+        // argSession: the same root chain, request line, ordinal and speaker (one shared line), with the follow-up
+        // argResponder chose for it, so an offered or parked turn continues only as it was frozen.
+        bool narratorTurnCurrent(const LoadSession& argSession, const std::shared_ptr<RechatLine>& argParent, const std::string& argResponder) {
+            return exchange && exchange->session == argSession && LoadEpoch::matches(exchange->session) && exchange->chain == argParent->chain &&
+                exchange->pendingParent == argParent && exchange->pendingResponder == argResponder && exchange->ordinal == argParent->ordinal;
+        }
+
+        // Called from pollRechat holding argLock on rechatMutex while a follow-up is parked for a narrator line. The
+        // settlement is read with the lock released, then everything is checked again. A delivered, refused, failed
+        // or timed-out line resumes the follow-up when its turn is still current and the game runs; manual narrator
+        // work, a cancel, a new load, a changed turn or the deadline ends the exchange. Returns true only when the
+        // follow-up may be sent now.
+        bool settleNarratorHold(std::unique_lock<std::mutex>& argLock, RechatClock::time_point argNow) {
+            const auto hold = *exchange->narratorHold;
+            const auto session = exchange->session;
+            argLock.unlock();
+            const auto settled = NarratorDialogue::randomSettlement(session, hold.sequence);
+            argLock.lock();
+            // Another poll settled it, or the exchange was replaced, meanwhile.
+            if (!exchange || !exchange->narratorHold || exchange->narratorHold->sequence != hold.sequence || exchange->narratorHold->offering) {
+                return false;
+            }
+            using Settlement = NarratorDialogue::RandomSettlement;
+            // A settled line resumes only once the game runs again, as the follow-up refuses a paused game.
+            auto* ui = RE::UI::GetSingleton();
+            const bool waiting = settled == Settlement::Pending || (settled == Settlement::Resume && ui && ui->GameIsPaused());
+            if (waiting && argNow < hold.deadline) {
+                return false;
+            }
+            exchange->narratorHold.reset();
+            if (settled != Settlement::Resume || !narratorTurnCurrent(session, hold.parent, hold.responder)) {
+                spdlog::info("rechat_ended reason={} ordinal={} sequence={}",
+                    settled == Settlement::Pending ? "narrator_timeout" : settled == Settlement::Drop ? "narrator_invalidated" : "turn_changed",
+                    hold.parent->ordinal, hold.sequence);
+                closeServerRechat();
+                clearRechat();
+                return false;
+            }
+            spdlog::info("rechat_resumed_after_narrator ordinal={} sequence={}", hold.parent->ordinal, hold.sequence);
+            return true;
+        }
+
+        // Called from pollRechat holding argLock on rechatMutex, with a pending follow-up. Returns true when it may be
+        // sent now. Without a random narrator armed for the exact ready session the answer is true at once, with no
+        // wait on any thread. Otherwise the follow-up waits until its parent turn's output settles: a completion
+        // report already proved it, and noteTurnOutput proves a conventional turn. An unproven turn, or one with no
+        // line playing and no settled proof for RECHAT_NARRATOR_SETTLE, continues as ordinary without a roll. A
+        // proven turn is offered once to tryRandom on the game thread, marked as offering under the lock first so no
+        // other poll takes the follow-up while the lock is released. Off the game thread the offer waits for the next
+        // input poll, at most RECHAT_WAIT, then is skipped. A taken line parks the follow-up (see settleNarratorHold);
+        // a stale offer ends its exchange, while one whose exchange was replaced leaves the new exchange alone.
+        bool gateNarratorTurn(std::unique_lock<std::mutex>& argLock, RechatClock::time_point argNow) {
+            if (exchange->narratorHold) {
+                if (exchange->narratorHold->offering) {
+                    return false;
+                }
+                const bool resumed = settleNarratorHold(argLock, argNow);
+                if (exchange) {
+                    rechatNarratorWaiting = exchange->narratorHold.has_value();
+                }
+                return resumed;
+            }
+            const auto parent = exchange->pendingParent;
+            if (exchange->narratorOffered == parent->ordinal || parent->ordinal != exchange->ordinal || exchange->isLastTurn(parent->ordinal) ||
+                !NarratorDialogue::randomArmed(exchange->session)) {
+                return true;
+            }
+            const bool settled = parent->completion || exchange->turnProof.has_value();
+            if (!settled) {
+                if (exchange->line || !exchange->narratorSettleSince) {
+                    exchange->narratorSettleSince = argNow;
+                }
+                if (argNow - *exchange->narratorSettleSince < RECHAT_NARRATOR_SETTLE) {
+                    rechatNarratorWaiting = !exchange->line;
+                    return false;
+                }
+            }
+            if (!parent->completion && !exchange->turnProof.value_or(false)) {
+                exchange->narratorOffered = parent->ordinal;
+                spdlog::info("rechat_narrator_skipped reason=output_unproven ordinal={}", parent->ordinal);
+                return true;
+            }
+            if (exchange->line) {
+                return false;
+            }
+            if (!ActorCondition::onMainThread()) {
+                if (!exchange->narratorWaitSince) {
+                    exchange->narratorWaitSince = argNow;
+                }
+                if (argNow - *exchange->narratorWaitSince < RECHAT_WAIT) {
+                    rechatNarratorWaiting = true;
+                    return false;
+                }
+                exchange->narratorOffered = parent->ordinal;
+                spdlog::info("rechat_narrator_skipped reason=no_game_thread ordinal={}", parent->ordinal);
+                return true;
+            }
+            const auto session = exchange->session;
+            const auto responder = exchange->pendingResponder;
+            const auto sequence = ++narratorBoundaries;
+            exchange->narratorOffered = parent->ordinal;
+            exchange->narratorHold = NarratorHold{parent, responder, sequence, argNow + RECHAT_NARRATOR_HOLD};
+            argLock.unlock();
+            const bool taken = NarratorDialogue::tryRandom(session, sequence, true);
+            argLock.lock();
+            if (!exchange || !exchange->narratorHold || exchange->narratorHold->sequence != sequence) {
+                spdlog::info("rechat_narrator_offer_stale reason=exchange_replaced ordinal={} sequence={} taken={}", parent->ordinal, sequence, taken);
+                return false;
+            }
+            if (!narratorTurnCurrent(session, parent, responder)) {
+                spdlog::info("rechat_ended reason=turn_changed ordinal={} sequence={} taken={}", parent->ordinal, sequence, taken);
+                closeServerRechat();
+                clearRechat();
+                return false;
+            }
+            if (!taken) {
+                exchange->narratorHold.reset();
+                return true;
+            }
+            exchange->narratorHold->offering = false;
+            rechatNarratorWaiting = true;
+            spdlog::info("rechat_paused_for_narrator ordinal={} sequence={}", parent->ordinal, sequence);
+            return false;
+        }
+
         // LLM moods to expression names. Unknown moods leave the face unchanged.
         const std::unordered_map<std::string, std::string> MOOD_EXPRESSIONS = {{"happy", "DialogueHappy"}, {"joy", "DialogueHappy"},
             {"amused", "DialogueHappy"}, {"sad", "DialogueSad"}, {"angry", "DialogueAnger"}, {"anger", "DialogueAnger"}, {"annoyed", "DialogueAnger"},
@@ -713,8 +901,16 @@ namespace chim {
         pollRechat();
     }
 
+    void DialogueResults::pollNarratorWait() {
+        // One atomic load per tick while no follow-up waits on the narrator.
+        if (!rechatNarratorWaiting.load() || Config::get().rechatMode == "off" || !ActorCondition::onMainThread()) {
+            return;
+        }
+        pollRechat();
+    }
+
     void DialogueResults::pollRechat() {
-        std::lock_guard lock(rechatMutex);
+        std::unique_lock lock(rechatMutex);
         const auto now = RechatClock::now();
         if (!exchange) {
             return;
@@ -732,6 +928,12 @@ namespace chim {
         if (!exchange->pendingParent) {
             return;
         }
+        // With a random narrator armed, the follow-up first waits for its turn's output proof and is offered once to a
+        // private narrator line, which may park it (see gateNarratorTurn); the lock may be released meanwhile.
+        if (!gateNarratorTurn(lock, now)) {
+            return;
+        }
+        rechatNarratorWaiting = false;
         const auto parent = std::move(exchange->pendingParent);
         const auto responder = currentRechatActor(*exchange, exchange->pendingResponder);
         const auto speaker = currentRechatActor(*exchange, parent->speaker);
@@ -772,6 +974,9 @@ namespace chim {
         exchange->priorSpeaker = parent->speaker;
         ++exchange->ordinal;
         exchange->provenSegments = 0;
+        exchange->turnProof.reset();
+        exchange->narratorSettleSince.reset();
+        exchange->narratorWaitSince.reset();
         exchange->turnRequest.clear();
         exchange->turnHearers.clear();
         const auto& actor = exchange->audience.at(exchange->responder);
@@ -985,9 +1190,10 @@ namespace chim {
                     if (position != segment.end() && position->is_number_integer() && *position >= 0) {
                         playback->segmentIndex = position->get<std::uint64_t>();
                     }
+                    // Every tracked line records its output; the speaker only stores the proof, so playback is unchanged.
+                    playback->output = std::make_shared<std::atomic<SpeechOutputProof>>(SpeechOutputProof::NONE);
                     if (rechat->value("completion", nlohmann::json()) == true) {
                         playback->completion = true;
-                        playback->output = std::make_shared<std::atomic<SpeechOutputProof>>(SpeechOutputProof::NONE);
                     }
                 } else if (index > 0) {
                     line->onEnded(SpeechOutcome::SKIPPED);
@@ -1071,6 +1277,8 @@ namespace chim {
                             }
                         } else if (playback->completion) {
                             attestRechatOutput(playback, argMessageId);
+                        } else {
+                            noteTurnOutput(playback);
                         }
                     }
                     if (relationship && outcome == SpeechOutcome::OUTPUT_COMPLETED) {
