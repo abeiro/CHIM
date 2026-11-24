@@ -1030,6 +1030,19 @@ namespace chim {
             } else {
                 onQuery(page, request);
             }
+        } else if (action == "sceneNote" || action == "sceneNoteQuery") {
+            // A scene note has its own requests and receipt; it never reaches onSend or the submit handler.
+            const auto page = readText("page");
+            const auto request = LoadEpoch::parseToken(readText("request"));
+            if (page.empty() || page.size() > MAX_PAGE_ID_LENGTH || request == 0) {
+                spdlog::warn("chat_command_ignored action={} reason=bad_request", action);
+                return;
+            }
+            if (action == "sceneNote") {
+                onSceneNote(page, request, readText("text"), token, argOriginEpoch);
+            } else {
+                onSceneNoteQuery(page, request);
+            }
         } else {
             spdlog::warn("chat_command_ignored action={}", action);
         }
@@ -1139,6 +1152,89 @@ namespace chim {
             spdlog::info("chat_query_marked_not_received request={}", argRequest);
         }
         reportOutcome(argPage, argRequest, receiptOutcome);
+    }
+
+    void ChatView::onSceneNote(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+        std::uint64_t argOriginEpoch) {
+        // A request already decided is never posted again; the newest one's outcome is repeated.
+        if (argPage == noteReceiptPage && argRequest <= noteReceiptRequest) {
+            spdlog::info("chat_scene_note_ignored reason=repeated_request request={}", argRequest);
+            if (argRequest == noteReceiptRequest) {
+                reportSceneNote(argPage, argRequest);
+            }
+            return;
+        }
+        noteReceiptPage = argPage;
+        noteReceiptRequest = argRequest;
+        noteReceiptMessage.clear();
+
+        // Like a typed line, the note must belong to the game still played when PrismaUI delivered it.
+        if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
+            noteReceiptOutcome = "not_sent";
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            std::string problem = "The scene note could not be sent.";
+            auto onSettled = [page = argPage, request = argRequest](const std::string& argOutcome, const std::string& argMessage) {
+                settleSceneNote(page, request, argOutcome, argMessage);
+            };
+            if (session && DialogueRequests::sendDirectorNote(argText, *session, std::move(onSettled), problem)) {
+                noteReceiptOutcome = "posting";
+            } else {
+                noteReceiptMessage = problem;
+            }
+        } else if (argToken != 0 && argToken == LoadEpoch::current() && (argOriginEpoch == 0 || argOriginEpoch == argToken)) {
+            noteReceiptOutcome = "not_ready";
+        } else {
+            noteReceiptOutcome = "other_game";
+        }
+        spdlog::info("chat_scene_note_decided request={} outcome={}", argRequest, noteReceiptOutcome);
+        reportSceneNote(argPage, argRequest);
+    }
+
+    void ChatView::onSceneNoteQuery(const std::string& argPage, std::uint64_t argRequest) {
+        // Read back for a note whose outcome the page never got; a newer request never seen is closed off.
+        if (argPage == noteReceiptPage && argRequest < noteReceiptRequest) {
+            spdlog::info("chat_scene_note_query_ignored reason=older_request request={}", argRequest);
+            return;
+        }
+        if (argPage != noteReceiptPage || argRequest > noteReceiptRequest) {
+            noteReceiptPage = argPage;
+            noteReceiptRequest = argRequest;
+            noteReceiptOutcome = "not_received";
+            noteReceiptMessage.clear();
+            spdlog::info("chat_scene_note_query_marked_not_received request={}", argRequest);
+        }
+        reportSceneNote(argPage, argRequest);
+    }
+
+    void ChatView::settleSceneNote(const std::string& argPage, std::uint64_t argRequest, const std::string& argOutcome, const std::string& argMessage) {
+        // Only the note still remembered is settled; a later request of the page has replaced an older one.
+        if (argPage != noteReceiptPage || argRequest != noteReceiptRequest || noteReceiptOutcome != "posting") {
+            spdlog::info("chat_scene_note_settle_ignored request={} outcome={}", argRequest, argOutcome);
+            return;
+        }
+        noteReceiptOutcome = argOutcome;
+        noteReceiptMessage = argMessage;
+        spdlog::info("chat_scene_note_settled request={} outcome={}", argRequest, argOutcome);
+        if (isOpen && argPage == domPageId) {
+            reportSceneNote(argPage, argRequest);
+            return;
+        }
+        // The chat was closed while waiting: the Recent Context keeps the answer; the page asks again on opening.
+        if (argOutcome == "posted") {
+            addLine({}, "Scene note posted for eligible NPCs in this game.", "system");
+        } else if (argOutcome == "unconfirmed") {
+            addLine({}, "The server did not confirm the scene note; it may or may not have been posted.", "system");
+        } else if (argOutcome != "other_game") {
+            addLine({}, argMessage.empty() ? std::string("The scene note was not posted.") : "The scene note was not posted: " + argMessage, "system");
+        }
+    }
+
+    void ChatView::reportSceneNote(const std::string& argPage, std::uint64_t argRequest) {
+        // Carries the current opening; the page ignores an answer for another page, opening or request.
+        callPage(SCENE_NOTE_RESULT_FUNCTION, nlohmann::json{{"page", argPage}, {"request", std::to_string(argRequest)},
+                                                 {"opening", std::to_string(openingSequence)}, {"outcome", noteReceiptOutcome},
+                                                 {"message", Text::limit(noteReceiptMessage, 200)}}
+                                                 .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
     void ChatView::reportOutcome(const std::string& argPage, std::uint64_t argRequest, const std::string& argOutcome) {

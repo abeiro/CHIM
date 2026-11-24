@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -85,6 +86,23 @@ namespace chim {
 
         // Sends a typed instruction for the current eligible NPC, without entering dialogue.
         static bool sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession);
+
+        // POST path, request type and longest text of a Director scene note.
+        static constexpr auto DIRECTOR_NOTE_PATH = "/api/v1/dialogue/director-note";
+        static constexpr auto DIRECTOR_NOTE_TYPE = "dialogue.director.note";
+        static constexpr std::size_t MAX_DIRECTOR_NOTE_BYTES = 500;
+
+        // Called on the game thread once the server answered a scene note, with "posted", "refused",
+        // "unavailable" (the server has no scene notes), "unconfirmed" (no clear answer, so it may or
+        // may not be stored), "not_sent" or "other_game", and a short reason for the player or "".
+        using DirectorNoteSettled = std::function<void(const std::string& argOutcome, const std::string& argMessage)>;
+
+        // Game thread. Queues a public scene note written by the Director for argSession. It is never an
+        // order, a dialogue line or a narrator line: no listener is chosen and no reply is fenced. Returns
+        // false, with argProblem for the player, when the text is empty or too long, the session is no
+        // longer played or the queue is full; argOnSettled is then never called.
+        static bool sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
+            std::string& argProblem);
 
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
