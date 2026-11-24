@@ -177,9 +177,11 @@ namespace chim {
             return LoadRequest{Operation{*session, generation, token, {}}, record};
         }
 
-        // A grant confirms only the exact requested token, including a missing legacy record.
-        static bool acknowledgeLoad(const Operation& argOperation, std::string argGrant) {
-            if (!argOperation.grant.empty() || !Uuid::isValid(argGrant)) {
+        // A grant confirms only the exact requested token, including a missing legacy record. A retained
+        // token replaces it in the same step, so new saves and the next request carry the server's choice.
+        static bool acknowledgeLoad(const Operation& argOperation, std::string argGrant, std::optional<std::string> argRetained) {
+            if (!argOperation.grant.empty() || !Uuid::isValid(argGrant) ||
+                (argRetained && (!Uuid::isValid(*argRetained) || *argRetained == argOperation.parent))) {
                 return false;
             }
             std::lock_guard lock(mutex);
@@ -187,6 +189,10 @@ namespace chim {
                 return false;
             }
             grant.swap(argGrant);
+            if (argRetained) {
+                token.swap(*argRetained);
+                record = Record::Present;
+            }
             return true;
         }
 
