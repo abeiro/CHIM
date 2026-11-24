@@ -38,6 +38,19 @@ namespace chim {
         // An automatic reply waits at most this long from enqueue for its result, so a lost notice frees the lane.
         constexpr auto AUTOMATIC_RESULT_WAIT = std::chrono::seconds(60);
         std::atomic<std::uint64_t> targetEpoch{0};
+        // The book reading request ops and the reading states a reply reports.
+        constexpr auto BOOK_START = "start";
+        constexpr auto BOOK_NEXT = "next";
+        constexpr auto BOOK_RESUME = "resume";
+        constexpr auto BOOK_READING = "reading";
+        constexpr auto BOOK_WAITING = "waiting";
+        constexpr auto BOOK_FINISHED = "finished";
+
+        // One book item asked of the server: the captured book's rid and start, next or resume.
+        struct BookStep {
+            std::string rid;
+            std::string op;
+        };
 
         struct PendingReply {
             Operation operation;
@@ -49,6 +62,19 @@ namespace chim {
             bool welcome = false;
             // Set only for automatic work; a manual reply has no result deadline.
             std::optional<std::chrono::steady_clock::time_point> resultDeadline;
+            // Set only for a book item; a continuation ("next") is logged only, like a welcome.
+            std::optional<BookStep> book;
+        };
+
+        // One armed book item. The witness is the operation that froze the request, or the reply whose applied
+        // child asked for the next item; the narrator, definition, book and admission are frozen with it.
+        struct ArmedBook {
+            Operation witness;
+            std::string narratorId;
+            std::string definitionId;
+            BookStep step;
+            std::uint64_t admission;
+            std::chrono::steady_clock::time_point deadline;
         };
 
         // One welcome armed by the load's own restore. The restore operation witnesses that no other narrator
@@ -81,6 +107,10 @@ namespace chim {
         std::mutex welcomeMutex;
         std::optional<ArmedWelcome> armedWelcome;
         std::atomic_bool welcomeArmed{false};
+        // A leaf lock like welcomeMutex. One slot: a newer request or continuation replaces the older one.
+        std::mutex bookMutex;
+        std::optional<ArmedBook> armedBook;
+        std::atomic_bool bookArmed{false};
 
         std::string field(const Json& argBody, const std::string& argField) {
             if (argBody.is_object()) {
@@ -122,8 +152,21 @@ namespace chim {
             return settings == entry->end() ? std::string() : field(*settings, "name");
         }
 
+        // A reported reading is exactly {"rid","status"}: the rid as BookReads sends it, 8 uppercase hexadecimal
+        // digits, and one of the three reading states.
+        bool isBookState(const Json& argBook) {
+            const auto rid = field(argBook, "rid");
+            const auto status = field(argBook, "status");
+            return argBook.is_object() && argBook.size() == 2 && rid.size() == 8 &&
+                   std::all_of(rid.begin(), rid.end(), [](char argCharacter) {
+                       return (argCharacter >= '0' && argCharacter <= '9') || (argCharacter >= 'A' && argCharacter <= 'F');
+                   }) &&
+                   (status == BOOK_READING || status == BOOK_WAITING || status == BOOK_FINISHED);
+        }
+
         // The selection may be null when only bound objects exist. Every entry, its optional binding and the
-        // optional history of one addressed object are bounded and checked before anything is kept.
+        // optional history of one addressed object are bounded and checked before anything is kept. An optional
+        // book names the reading at this token; a malformed one refuses the whole manifest.
         std::optional<Manifest> manifestOf(const Json& argBody) {
             if (!argBody.is_object()) {
                 return std::nullopt;
@@ -166,6 +209,13 @@ namespace chim {
                 }
                 manifest.addressedId = addressed->get<std::string>();
                 manifest.addressedHistory = *addressedHistory;
+            }
+            const auto book = argBody.find("book");
+            if (book != argBody.end() && !book->is_null()) {
+                if (!isBookState(*book)) {
+                    return std::nullopt;
+                }
+                manifest.book = *book;
             }
             return manifest;
         }
@@ -225,13 +275,65 @@ namespace chim {
         }
 
         // A manual reply's failure is shown to the player. A welcome was not asked for, so its failure or the
-        // server's skip (disabled, cooldown) is logged by reason code only.
+        // server's skip (disabled, cooldown) is logged by reason code only. A book item is always logged; only
+        // the player's own start or resume is also shown, never a continuation.
         void replyStatus(const PendingReply& argReply, std::string_view argText, const char* argReason) {
             if (argReply.welcome) {
                 spdlog::info("narrator_welcome_skipped reason={}", argReason);
-            } else {
-                setStatus(argReply.operation, argText);
+                return;
             }
+            if (argReply.book) {
+                spdlog::info("narrator_book_skipped op={} reason={}", argReply.book->op, argReason);
+                if (argReply.book->op == BOOK_NEXT) {
+                    return;
+                }
+            }
+            setStatus(argReply.operation, argText);
+        }
+
+        // Fills the single book slot, replacing an older request or continuation. A late call for an older
+        // load, or for an older checkpoint generation of the same load, never replaces a newer item, such as
+        // a press that began after the continuation's turn. Only the frozen witnesses are compared, so the
+        // checkpoint lock is never taken under bookMutex.
+        void armBook(ArmedBook argItem) {
+            const auto op = argItem.step.op;
+            bool stale = false;
+            {
+                std::lock_guard lock(bookMutex);
+                if (armedBook) {
+                    const auto& armed = armedBook->witness;
+                    const auto& incoming = argItem.witness;
+                    stale = armed.session.localEpoch > incoming.session.localEpoch ||
+                            (armed.session.localEpoch == incoming.session.localEpoch && armed.generation > incoming.generation);
+                }
+                if (!stale) {
+                    armedBook = std::move(argItem);
+                    bookArmed = true;
+                }
+            }
+            if (stale) {
+                spdlog::info("narrator_book_skipped op={} reason=newer_armed", op);
+                return;
+            }
+            spdlog::info("narrator_book_armed op={}", op);
+        }
+
+        // API worker or speaker: a book item finished and its child is applied. A reading that is still
+        // reading the same book arms the next item under the same admission, with the applied child as the
+        // witness, so anything that begins in between refuses it. A waiting or finished reading stops here.
+        void continueBook(const PendingReply& argReply, const Manifest& argChild) {
+            const auto status = field(argChild.book, "status");
+            if (field(argChild.book, "rid") != argReply.book->rid) {
+                spdlog::info("narrator_book_stopped reason=other_book");
+                return;
+            }
+            if (status != BOOK_READING) {
+                spdlog::info("narrator_book_stopped reason={}", status);
+                return;
+            }
+            Operation witness{argReply.operation.session, argReply.operation.generation, argChild.token, nullptr};
+            armBook(ArmedBook{std::move(witness), argReply.addressee.narratorId, argReply.addressee.definitionId,
+                BookStep{argReply.book->rid, BOOK_NEXT}, argReply.admission, std::chrono::steady_clock::now() + NarratorDialogue::BOOK_WINDOW});
         }
 
         std::shared_ptr<const WavData> parseAudio(const Json& argBody) {
@@ -271,6 +373,11 @@ namespace chim {
                 !speaksAs(*child, *operation.applied, argReply.addressee) || text.empty() || text.size() > 1024) {
                 return;
             }
+            // A book item's reply must report the reading of the same book; the child carries that state.
+            if (argReply.book && (child->book.is_null() || field(child->book, "rid") != argReply.book->rid)) {
+                replyStatus(argReply, "The narrator reply is no longer available.", "book_mismatch");
+                return;
+            }
             const auto wav = parseAudio(argResponse.body);
             if (!NarratorCheckpoint::current(operation)) {
                 return;
@@ -288,9 +395,15 @@ namespace chim {
                 [operation, admission = argReply.admission]() {
                     return NarratorCheckpoint::current(operation) && ChatView::narratorAdmissionCurrent(admission);
                 }};
+            // Only complete output applies the child; only an applied book child may arm the next item.
             line.onEnded = [reply = argReply, child = std::move(*child)](SpeechOutcome argOutcome) {
                 if (argOutcome == SpeechOutcome::OUTPUT_COMPLETED || argOutcome == SpeechOutcome::TEXT_COMPLETED) {
-                    ChatView::withNarratorAdmission(reply.admission, false, [&]() { return NarratorCheckpoint::apply(reply.operation, child); });
+                    const bool applied = ChatView::withNarratorAdmission(reply.admission, false, [&]() {
+                        return NarratorCheckpoint::apply(reply.operation, child);
+                    });
+                    if (applied && reply.book) {
+                        continueBook(reply, child);
+                    }
                 } else {
                     replyStatus(reply, "The narrator reply could not be played.", "playback");
                 }
@@ -323,11 +436,16 @@ namespace chim {
 
         // Requests the reply of the turn's frozen addressee; an object repeats its exact binding. A non-null
         // argTrigger marks automatic work, such as {"kind":"welcome","occurrence_id":<session>}, which the
-        // server may skip; the reply then follows the same private path as any other.
-        bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr) {
+        // server may skip; the reply then follows the same private path as any other. A book item sends
+        // {"book":{"rid","op"}} alone: never with a scene, commentary, trigger or bound object.
+        bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr,
+            std::optional<BookStep> argBook = std::nullopt) {
             const auto& operation = argTurn.checkpoint;
             const auto admission = argTurn.admission;
             if (!operation.applied || !NarratorCheckpoint::current(operation) || !ChatView::narratorAdmissionCurrent(admission)) {
+                return false;
+            }
+            if (argBook && (!argScene.is_null() || argCommentary || argVoice || !argTrigger.is_null() || !argTurn.addressee.object.is_null())) {
                 return false;
             }
             const auto id = Uuid::random();
@@ -346,28 +464,33 @@ namespace chim {
             if (welcome) {
                 body["trigger"] = std::move(argTrigger);
             }
+            if (argBook) {
+                body["book"] = {{"rid", argBook->rid}, {"op", argBook->op}};
+            }
+            PendingReply reply{operation, id, admission, argTurn.addressee, false, welcome};
+            if (welcome || argBook) {
+                reply.resultDeadline = std::chrono::steady_clock::now() + AUTOMATIC_RESULT_WAIT;
+            }
+            reply.book = std::move(argBook);
             {
                 std::lock_guard lock(pendingMutex);
                 if (!NarratorCheckpoint::current(operation)) {
                     return false;
                 }
-                pending = PendingReply{operation, id, admission, argTurn.addressee, false, welcome};
-                if (welcome) {
-                    pending->resultDeadline = std::chrono::steady_clock::now() + AUTOMATIC_RESULT_WAIT;
-                }
+                pending = reply;
             }
             const auto post = [&]() {
                 if (argVoice && (!NarratorDialogue::isTarget(operation.session) || !NarratorCheckpoint::current(operation))) {
                     return false;
                 }
-                return ApiClient::get().post(PATH, std::move(body), [operation, id, welcome](const ApiResponse& argResponse) {
+                return ApiClient::get().post(PATH, std::move(body), [reply](const ApiResponse& argResponse) {
                     if (argResponse.status != 202) {
-                        discardReply(operation, id);
+                        discardReply(reply.operation, reply.id);
                         // A welcome the server declines (disabled, cooldown or any refusal) is a quiet skip.
-                        if (welcome) {
+                        if (reply.welcome) {
                             spdlog::info("narrator_welcome_skipped reason=server status={}", argResponse.status);
                         } else {
-                            setStatus(operation, "The narrator model or voice is unavailable.");
+                            replyStatus(reply, "The narrator model or voice is unavailable.", "server");
                         }
                     }
                 }, operation.session.localEpoch);
@@ -565,6 +688,118 @@ namespace chim {
         spdlog::info("narrator_welcome_requested");
     }
 
+    // The press happens with the book menu open, so no admission is current yet: the raw admission is frozen
+    // instead, and any menu that opens, focus loss or load after the press changes it. Beginning here retires
+    // older narrator work and its playback, as any player turn does; an armed welcome becomes stale too.
+    bool NarratorDialogue::requestBook(const LoadSession& argSession, const std::string& argRid) {
+        const auto admission = ChatView::narratorAdmissionWitness();
+        const auto view = NarratorCheckpoint::view(argSession);
+        if (admission == 0 || !view || view->narratorId.empty() || argRid.empty()) {
+            spdlog::info("narrator_book_refused reason={}", admission == 0 ? "no_admission" : "no_narrator");
+            return false;
+        }
+        const auto operation = NarratorCheckpoint::begin(argSession, false, {}, view->narratorId + "/" + view->definitionId);
+        if (!operation || !operation->applied) {
+            spdlog::info("narrator_book_refused reason=not_ready");
+            return false;
+        }
+        SpeakerManager::get().stopObsoleteNarrator();
+        // Only the applied checkpoint says the reading of this book waits for the player; anything else starts,
+        // and the server continues a valid reading of the same book from its confirmed progress.
+        const auto& applied = *operation->applied;
+        const bool waiting = field(applied.book, "rid") == argRid && field(applied.book, "status") == BOOK_WAITING;
+        armBook(ArmedBook{*operation, applied.narratorId, applied.definitionId, BookStep{argRid, waiting ? BOOK_RESUME : BOOK_START}, admission,
+            std::chrono::steady_clock::now() + BOOK_WINDOW});
+        return true;
+    }
+
+    void NarratorDialogue::retireBook(const char* argReason) {
+        // Unconditional: the player asked for something else, so no armed item may start afterwards.
+        {
+            std::lock_guard lock(bookMutex);
+            if (!armedBook) {
+                return;
+            }
+            armedBook.reset();
+            bookArmed = false;
+        }
+        spdlog::info("narrator_book_retired reason={}", argReason);
+    }
+
+    // Waits, frame by frame, for the closed game world under the exact admission frozen with the item: a
+    // menu, focus loss or load since then retires it rather than waiting for a newer admission. Then the
+    // item is consumed and begins only if its witness is still the newest narrator work.
+    void NarratorDialogue::pollBook() {
+        if (!bookArmed.load()) {
+            return;
+        }
+        std::optional<ArmedBook> item;
+        {
+            std::lock_guard lock(bookMutex);
+            item = armedBook;
+        }
+        if (!item) {
+            return;
+        }
+        // Removes the slot only while it still holds this item, so a newer request is never dropped.
+        const auto take = [&item](const char* argReason) {
+            {
+                std::lock_guard lock(bookMutex);
+                if (!armedBook || armedBook->witness.session != item->witness.session || armedBook->witness.generation != item->witness.generation ||
+                    armedBook->witness.parent != item->witness.parent || armedBook->step.op != item->step.op) {
+                    return false;
+                }
+                armedBook.reset();
+                bookArmed = false;
+            }
+            if (argReason) {
+                spdlog::info("narrator_book_retired op={} reason={}", item->step.op, argReason);
+            }
+            return true;
+        };
+        if (std::chrono::steady_clock::now() >= item->deadline) {
+            take("expired");
+            return;
+        }
+        if (!NarratorCheckpoint::current(item->witness)) {
+            take("superseded");
+            return;
+        }
+        if (ChatView::narratorAdmissionWitness() != item->admission) {
+            take("blocking_transition");
+            return;
+        }
+        // Zero while any menu is still open, the chat is focused or a voice take runs.
+        const auto admission = ChatView::narratorVoiceAdmission();
+        if (admission == 0 || SpeakerManager::get().busyForCompanionComment() || hasPendingReply()) {
+            return;
+        }
+        if (admission != item->admission) {
+            take("blocking_transition");
+            return;
+        }
+        // Consumed from here: a refused item is never retried.
+        if (!take(nullptr)) {
+            return;
+        }
+        std::optional<Operation> operation;
+        ChatView::withNarratorAdmission(admission, true, [&]() {
+            operation = NarratorCheckpoint::beginIfIdle(item->witness, item->narratorId, item->definitionId);
+            return operation.has_value();
+        });
+        const auto addressee = operation && operation->applied ? addresseeOf(*operation->applied, {}) : std::nullopt;
+        if (!addressee) {
+            spdlog::info("narrator_book_skipped op={} reason=not_idle", item->step.op);
+            return;
+        }
+        const auto op = item->step.op;
+        if (!generate(Turn{*operation, admission, *addressee}, nullptr, false, false, nullptr, std::move(item->step))) {
+            spdlog::info("narrator_book_skipped op={} reason=not_queued", op);
+            return;
+        }
+        spdlog::info("narrator_book_requested op={}", op);
+    }
+
     // Uses the existing pending reply; no new narrator state.
     bool NarratorDialogue::hasPendingReply() {
         std::lock_guard lock(pendingMutex);
@@ -624,6 +859,8 @@ namespace chim {
                 pending.reset();
             }
         }
+        // The cancel already makes an armed reading stale; retiring it here frees the slot at once.
+        retireBook("cancel");
         SpeakerManager::get().stopObsoleteNarrator();
     }
 
@@ -680,6 +917,10 @@ namespace chim {
                 if (argResponse.status == 200 && matches(argResponse.body, operation, {}) &&
                     targetObject(operation.session) == object) {
                     auto refreshed = manifestOf(argResponse.body);
+                    // The same token keeps the reading state it was applied with; a refresh only adds history.
+                    if (refreshed) {
+                        refreshed->book = operation.applied->book;
+                    }
                     if (refreshed && refreshed->addressedId == object &&
                         speaksAs(*refreshed, *operation.applied, addressee) &&
                         NarratorCheckpoint::refresh(operation, std::move(*refreshed))) {
@@ -1087,38 +1328,77 @@ namespace chim {
                    argValue.get<std::int64_t>() <= WELCOME_COOLDOWN_MAX;
         }
 
-        // Copies the welcome settings stored in argStored into argSettings wherever argSettings lacks them. A
-        // missing or malformed stored value reads as its default, so legacy definitions keep parsing.
-        void fillWelcome(Json& argSettings, const Json& argStored) {
-            const auto enabled = argStored.is_object() ? argStored.find(WELCOME_ENABLED) : argStored.end();
-            const auto cooldown = argStored.is_object() ? argStored.find(WELCOME_COOLDOWN) : argStored.end();
+        // Optional book reading cadence. A definition saved before it existed holds neither, and reads as auto
+        // with 8 lines per batch. A batch size is a positive whole number no larger than JavaScript's largest
+        // exact integer, so the browser shows and returns exactly the value approved.
+        constexpr auto BOOK_MODE = "book_mode";
+        constexpr auto BOOK_LINES_PER_BATCH = "book_lines_per_batch";
+        constexpr auto BOOK_MODE_DEFAULT = "auto";
+        constexpr std::int64_t BOOK_LINES_PER_BATCH_DEFAULT = 8;
+        constexpr std::uint64_t BOOK_LINES_PER_BATCH_MAX = 9007199254740991;
+
+        // Strict checks: only "auto" or "stop" is a mode, and only a whole number from 1 to
+        // BOOK_LINES_PER_BATCH_MAX is a batch size. A number written as 8.0 or "8" is refused.
+        bool isBookMode(const Json& argValue) {
+            return argValue.is_string() && (argValue.get_ref<const std::string&>() == "auto" || argValue.get_ref<const std::string&>() == "stop");
+        }
+
+        bool isBookLinesPerBatch(const Json& argValue) {
+            // The JSON reader keeps a non-negative whole number unsigned and a negative one signed.
+            if (argValue.is_number_unsigned()) {
+                return argValue.get<std::uint64_t>() >= 1 && argValue.get<std::uint64_t>() <= BOOK_LINES_PER_BATCH_MAX;
+            }
+            return argValue.is_number_integer() && argValue.get<std::int64_t>() >= 1 &&
+                   static_cast<std::uint64_t>(argValue.get<std::int64_t>()) <= BOOK_LINES_PER_BATCH_MAX;
+        }
+
+        // Copies the optional welcome and book settings stored in argStored into argSettings wherever argSettings
+        // lacks them. A missing or malformed stored value reads as its default, so legacy definitions keep parsing.
+        void fillOptional(Json& argSettings, const Json& argStored) {
+            const auto stored = [&argStored](const char* argKey, bool (*argValid)(const Json&)) {
+                const auto value = argStored.is_object() ? argStored.find(argKey) : argStored.end();
+                return value != argStored.end() && argValid(*value) ? std::optional<Json>(*value) : std::nullopt;
+            };
             if (!argSettings.contains(WELCOME_ENABLED)) {
-                argSettings[WELCOME_ENABLED] = enabled != argStored.end() && isWelcomeEnabled(*enabled) ? enabled->get<bool>() : false;
+                argSettings[WELCOME_ENABLED] = stored(WELCOME_ENABLED, isWelcomeEnabled).value_or(false);
             }
             if (!argSettings.contains(WELCOME_COOLDOWN)) {
-                argSettings[WELCOME_COOLDOWN] =
-                    cooldown != argStored.end() && isWelcomeCooldown(*cooldown) ? cooldown->get<std::int64_t>() : WELCOME_COOLDOWN_DEFAULT;
+                argSettings[WELCOME_COOLDOWN] = stored(WELCOME_COOLDOWN, isWelcomeCooldown).value_or(WELCOME_COOLDOWN_DEFAULT);
+            }
+            if (!argSettings.contains(BOOK_MODE)) {
+                argSettings[BOOK_MODE] = stored(BOOK_MODE, isBookMode).value_or(BOOK_MODE_DEFAULT);
+            }
+            if (!argSettings.contains(BOOK_LINES_PER_BATCH)) {
+                argSettings[BOOK_LINES_PER_BATCH] = stored(BOOK_LINES_PER_BATCH, isBookLinesPerBatch).value_or(BOOK_LINES_PER_BATCH_DEFAULT);
             }
         }
 
         // The browser's settings in the server's exact shape and byte limits, trimmed as the server stores
         // them; empty when any of the six fields is missing, unknown, of the wrong type or too long, or the
-        // name is blank. A partial edit would blank the missing fields, so it is refused. The two welcome
-        // settings are optional and strictly typed; a missing one is filled from the stored definition later,
-        // so an older web page leaves them unchanged.
+        // name is blank. A partial edit would blank the missing fields, so it is refused. The two welcome and
+        // two book settings are optional and strictly typed; a missing one is filled from the stored definition
+        // later, so an older web page leaves them unchanged.
         std::optional<Json> settingsOf(const Json& argSettings) {
             constexpr std::array<std::pair<const char*, std::size_t>, 5> texts{{{"name", 120}, {"personality", 4000}, {"background", 8000},
                 {"style", 4000}, {"voice", 256}}};
+            const std::array<std::pair<const char*, bool (*)(const Json&)>, 4> optional{{{WELCOME_ENABLED, isWelcomeEnabled},
+                {WELCOME_COOLDOWN, isWelcomeCooldown}, {BOOK_MODE, isBookMode}, {BOOK_LINES_PER_BATCH, isBookLinesPerBatch}}};
             // The characters PHP's trim() removes; a NUL byte is refused before trimming.
             constexpr std::string_view blank = " \t\r\n\v";
             if (!argSettings.is_object()) {
                 return std::nullopt;
             }
-            const auto enabled = argSettings.find(WELCOME_ENABLED);
-            const auto cooldown = argSettings.find(WELCOME_COOLDOWN);
-            const std::size_t welcomeCount = (enabled != argSettings.end() ? 1 : 0) + (cooldown != argSettings.end() ? 1 : 0);
-            if (argSettings.size() != texts.size() + 1 + welcomeCount || (enabled != argSettings.end() && !isWelcomeEnabled(*enabled)) ||
-                (cooldown != argSettings.end() && !isWelcomeCooldown(*cooldown))) {
+            std::size_t optionalCount = 0;
+            for (const auto& [key, valid] : optional) {
+                const auto value = argSettings.find(key);
+                if (value != argSettings.end()) {
+                    if (!valid(*value)) {
+                        return std::nullopt;
+                    }
+                    ++optionalCount;
+                }
+            }
+            if (argSettings.size() != texts.size() + 1 + optionalCount) {
                 return std::nullopt;
             }
             Json settings = Json::object();
@@ -1142,11 +1422,10 @@ namespace chim {
             if (settings["name"].get_ref<const std::string&>().empty()) {
                 return std::nullopt;
             }
-            if (enabled != argSettings.end()) {
-                settings[WELCOME_ENABLED] = enabled->get<bool>();
-            }
-            if (cooldown != argSettings.end()) {
-                settings[WELCOME_COOLDOWN] = cooldown->get<std::int64_t>();
+            for (const auto& entry : optional) {
+                if (const auto value = argSettings.find(entry.first); value != argSettings.end()) {
+                    settings[entry.first] = *value;
+                }
             }
             return settings;
         }
@@ -1168,8 +1447,9 @@ namespace chim {
                 }
                 const auto profile = source.find("profile_id");
                 settings["profile_id"] = profile != source.end() && profile->is_number_integer() ? *profile : Json(nullptr);
-                // Always both welcome settings, defaults included, so the browser compares complete values.
-                fillWelcome(settings, source);
+                // Always all four optional welcome and book settings, defaults included, so the browser compares
+                // complete values.
+                fillOptional(settings, source);
                 narrators.push_back({{"id", id}, {"name", entryName(manifest.narrators, id)}, {"settings", std::move(settings)},
                     {"selected", id == manifest.narratorId}});
             }
@@ -1363,9 +1643,9 @@ namespace chim {
             if (entry == narrators.end() || !entry->is_object() || entry->contains("object") || !Uuid::isValid(field(*entry, "definition_id"))) {
                 return refusal("unknown_entry");
             }
-            // The server receives complete settings: a welcome value the browser left out stays as stored.
+            // The server receives complete settings: a welcome or book value the browser left out stays as stored.
             const auto stored = entry->find("settings");
-            fillWelcome(*settings, stored != entry->end() ? *stored : Json(nullptr));
+            fillOptional(*settings, stored != entry->end() ? *stored : Json(nullptr));
             webEdit = WebEdit{Uuid::random(), snapshot->manifest->token, narrator, field(*entry, "definition_id"), entryName(narrators, narrator),
                 std::move(*settings), EditState::AwaitingConsent, argNow + NarratorWeb::CONSENT_LIFETIME};
             spdlog::info("narration_edit_staged");
@@ -1410,8 +1690,9 @@ namespace chim {
 
         // True when argChild is exactly the confirmed edit of argParent: the entry is still ordinary, has a new
         // definition and exactly the confirmed settings, and every other entry, the selection and the selected
-        // narrator's history, private and audio fields included, are unchanged. A welcome setting the child
-        // omits reads as its default, so it matches only when the confirmed value was that default.
+        // narrator's history, private and audio fields included, are unchanged. An optional welcome or book
+        // setting the child omits reads as its default, so it matches only when the confirmed value was that
+        // default.
         bool exactEdit(const Manifest& argParent, const Manifest& argChild, const WebEdit& argEdit) {
             if (argChild.narratorId != argParent.narratorId || argChild.history != argParent.history ||
                 argChild.narrators.size() != argParent.narrators.size()) {
@@ -1435,7 +1716,7 @@ namespace chim {
                 }
                 // Defaults are filled only where a key is absent; a present but malformed value never matches.
                 Json applied = *settings;
-                fillWelcome(applied, Json(nullptr));
+                fillOptional(applied, Json(nullptr));
                 if (applied != argEdit.settings) {
                     return false;
                 }

@@ -53,7 +53,7 @@ namespace chim {
         using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
         // True when the hook also serves push-to-talk; it may be installed without it, for companion orders,
-        // trading and the narrator welcome.
+        // trading, the narrator welcome and the narrator book reading.
         std::atomic_bool voicePolling{false};
 
         void pollVoiceAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
@@ -76,14 +76,16 @@ namespace chim {
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
+            // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
+            NarratorDialogue::pollBook();
             StatusHudView::poll(*argPlayer);
         }
 
         // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
         // belong to another plugin, in which case the existing guarded input path remains.
-        // argVoice says whether push-to-talk started; without it the hook serves companion orders, trading
-        // and the narrator welcome. A slot that already holds this hook is not written again: it stays
-        // installed, and push-to-talk polling is turned on, never off, by a later call.
+        // argVoice says whether push-to-talk started; without it the hook serves companion orders, trading,
+        // the narrator welcome and the narrator book reading. A slot that already holds this hook is not
+        // written again: it stays installed, and push-to-talk polling is turned on, never off, by a later call.
         bool installVoiceUpdate(bool argVoice) {
             if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
                 return false;
@@ -346,9 +348,9 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
-                // Companion orders, trading and the narrator welcome need the player update hook too, so it
-                // is requested even when push-to-talk, orders and trading are all off. On an unqualified
-                // runtime or slot it is not installed, and those features stay off quietly.
+                // Companion orders, trading, the narrator welcome and the narrator book reading need the player
+                // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
+                // an unqualified runtime or slot it is not installed, and those features stay off quietly.
                 {
                     const bool voice = PushToTalk::get().start();
                     const bool orders = CompanionOrders::get().install();
