@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "core/LoadEpoch.h"
 #include "net/ApiClient.h"
 
 #include <nlohmann/json.hpp>
@@ -12,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -76,12 +78,24 @@ namespace chim {
         // WITNESS_SCAN_TTL within the same load instead of walking the actor list for every event.
         static const std::vector<std::string>& witnesses();
 
+        // Identity of one event the server must be able to recognise: a lowercase UUID request_id made
+        // once when the event happened, and the load session it happened in. A plain copy, so it may be
+        // captured on the game thread and kept with the event.
+        struct EventIdentity {
+            std::string requestId;
+            LoadSession session;
+        };
+
         // Queues an event whose audience the caller captured earlier: argCharacters as [{rid, role}] and
         // argParty as party() returned it then, with the ready epoch and gametm of that moment. Used
         // when an observation spans a while, such as an item exchange, so its audience stays the one
         // it began with. Same readiness rules as send(); game thread, because gamets is read here.
+        // argIdentity, when set, adds request_id and session_id at the root of the body, but only while
+        // its session is still the ready one of argOriginEpoch and of the playthrough sent; otherwise the
+        // event is sent without them, exactly as before. The body is built once and never changed after.
         static void sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
-            std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId = {});
+            std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId = {},
+            const std::optional<EventIdentity>& argIdentity = std::nullopt);
 
     private:
 
