@@ -103,6 +103,9 @@ namespace chim {
                 targetEquipment->get<bool>();
             const auto notes = capabilities->find("director_scene_notes");
             result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
+            // Only a server that can return a reply's narration as its own parts may be asked for them.
+            const auto narration = capabilities->find("inline_narration_parts");
+            result.inlineNarrationParts = narration != capabilities->end() && narration->is_boolean() && narration->get<bool>();
         }
         return result;
     }
@@ -268,6 +271,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::inlineNarrationPartsGeneration() const {
+        // The same rule as actorPowerObservationGeneration(), for the inline_narration_parts capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.inlineNarrationParts) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -293,7 +305,8 @@ namespace chim {
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
             && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark
-            && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment) {
+            && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
+            && logged.inlineNarrationParts == argResult.inlineNarrationParts) {
             return;
         }
         anythingLogged = true;
@@ -301,9 +314,10 @@ namespace chim {
         switch (argResult.state) {
             case State::Compatible:
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
-                             "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={}",
+                             "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
-                    argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment);
+                    argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
+                    argResult.inlineNarrationParts);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

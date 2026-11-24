@@ -161,6 +161,147 @@ namespace chim {
             }
         }
 
+        // One part of result.presentation_parts. The wire shape of each part is exactly
+        // {"index": n, "role": "narration"|"npc", "text": "...", "subtitle"?: "...", "audio_file"?: "..."}:
+        // index counts from 0 in order, text is not empty, and subtitle and audio_file are optional strings.
+        // Any other field is refused, so a part never names its own speaker, listener, action, chain,
+        // session or microphone; those come from the reply itself.
+        struct PresentationPart {
+            bool        narration = false;
+            std::string text;
+            std::string subtitle;
+            std::string audioFile;
+        };
+
+        // What result.presentation_parts held: nothing (ABSENT), a usable list (VALID), or a list that
+        // must be refused as a whole (INVALID, with the reason logged and nothing spoken).
+        struct PresentationParts {
+            enum class State { ABSENT, VALID, INVALID };
+            State                         state = State::ABSENT;
+            std::vector<PresentationPart> parts;
+            const char*                   reason = nullptr;
+            bool                          hasNpc = false;
+        };
+
+        // Reads result.presentation_parts strictly. One bad part refuses the whole list, so a reply
+        // is never spoken partly or with a field the plugin does not understand.
+        PresentationParts parsePresentationParts(const nlohmann::json& argResult) {
+            PresentationParts parsed;
+            const auto found = argResult.is_object() ? argResult.find("presentation_parts") : argResult.end();
+            if (!argResult.is_object() || found == argResult.end()) {
+                return parsed;
+            }
+            parsed.state = PresentationParts::State::INVALID;
+            if (!found->is_array()) {
+                parsed.reason = "not_array";
+                return parsed;
+            }
+            if (found->empty() || found->size() > SpeakerManager::MAX_GROUP_PARTS) {
+                parsed.reason = "part_count";
+                return parsed;
+            }
+            std::vector<PresentationPart> parts;
+            std::size_t position = 0;
+            for (const auto& entry : *found) {
+                if (!entry.is_object()) {
+                    parsed.reason = "part_not_object";
+                    return parsed;
+                }
+                for (const auto& field : entry.items()) {
+                    const auto& key = field.key();
+                    if (key != "index" && key != "role" && key != "text" && key != "subtitle" && key != "audio_file") {
+                        parsed.reason = "unknown_field";
+                        return parsed;
+                    }
+                }
+                const auto index = entry.find("index");
+                if (index == entry.end() || !index->is_number_integer() || *index < 0 || index->get<std::uint64_t>() != position) {
+                    parsed.reason = "index";
+                    return parsed;
+                }
+                const auto role = entry.find("role");
+                if (role == entry.end() || !role->is_string() || (*role != "narration" && *role != "npc")) {
+                    parsed.reason = "role";
+                    return parsed;
+                }
+                const auto words = entry.find("text");
+                if (words == entry.end() || !words->is_string() || words->get_ref<const std::string&>().empty()) {
+                    parsed.reason = "text";
+                    return parsed;
+                }
+                const auto subtitle = entry.find("subtitle");
+                const auto audio = entry.find("audio_file");
+                if ((subtitle != entry.end() && !subtitle->is_string()) || (audio != entry.end() && !audio->is_string())) {
+                    parsed.reason = "optional_field";
+                    return parsed;
+                }
+                PresentationPart part;
+                part.narration = *role == "narration";
+                part.text = words->get<std::string>();
+                part.subtitle = subtitle != entry.end() ? subtitle->get<std::string>() : std::string();
+                part.audioFile = audio != entry.end() ? audio->get<std::string>() : std::string();
+                parsed.hasNpc = parsed.hasNpc || !part.narration;
+                parts.push_back(std::move(part));
+                ++position;
+            }
+            parsed.state = PresentationParts::State::VALID;
+            parsed.parts = std::move(parts);
+            return parsed;
+        }
+
+        // Why a reply carrying presentation_parts keeps the single-line path, or nullptr when its parts
+        // may be grouped. Only a plain npc_reply is grouped: Rechat, book, relationship and player lines
+        // keep their own per-line tracking, so their parts are ignored and result.speech plays as before.
+        const char* presentationLegacyReason(const nlohmann::json& argPayload, const nlohmann::json& argResult) {
+            if (argResult.contains("rechat")) {
+                return "rechat";
+            }
+            if (argResult.value("journal_grounded", nlohmann::json()) == true) {
+                return "journal_grounded";
+            }
+            if (argResult.value("requires_audio", nlohmann::json(false)) == true) {
+                return "reading_passage";
+            }
+            if (argPayload.contains("relationship_origin")) {
+                return "relationship";
+            }
+            if (argResult.contains("player_presentation")) {
+                return "player_presentation";
+            }
+            return nullptr;
+        }
+
+        // Turns valid parts into one SpeechGroup. Every part takes the reply's own identity from
+        // argCanonical (request, chain, message, listener); a narration part is spoken by the centered
+        // narrator voice (NARRATOR_ID, never the private narrator), an npc part by the reply's speaker.
+        SpeechGroup buildPresentationGroup(const std::vector<PresentationPart>& argParts, const SpeechLine& argCanonical) {
+            SpeechGroup group;
+            group.parts.reserve(argParts.size());
+            for (std::size_t index = 0; index < argParts.size(); ++index) {
+                const auto& part = argParts[index];
+                SpeechLine line;
+                line.speakerId = part.narration ? SpeechLine::NARRATOR_ID : argCanonical.speakerId;
+                line.listenerId = argCanonical.listenerId;
+                line.text = part.text;
+                line.subtitle = part.subtitle;
+                line.audioPath = part.audioFile;
+                line.expression = part.narration ? std::string() : argCanonical.expression;
+                line.requestId = argCanonical.requestId;
+                line.chainId = argCanonical.chainId;
+                line.messageId = argCanonical.messageId;
+                line.utteranceId = "message-" + std::to_string(argCanonical.messageId) + "-part-" + std::to_string(index);
+                group.parts.push_back(std::move(line));
+            }
+            return group;
+        }
+
+        // The single receipt of a group: spoken only when every part proved its audio or text.
+        // Anything less is skipped, never interrupted, because the server counts interrupted as heard.
+        SpeechOutcome groupReceiptOutcome(SpeechGroupOutcome argOutcome) {
+            return argOutcome == SpeechGroupOutcome::OUTPUT_COMPLETED || argOutcome == SpeechGroupOutcome::TEXT_COMPLETED
+                ? SpeechOutcome::SPOKEN : SpeechOutcome::SKIPPED;
+        }
+
         using RechatClock = std::chrono::steady_clock;
         constexpr auto RECHAT_WAIT = std::chrono::milliseconds(550);
         constexpr auto RECHAT_SAMPLE = std::chrono::milliseconds(150);
@@ -1070,6 +1211,88 @@ namespace chim {
         if (!LoadEpoch::matches(argOriginEpoch, sessionId)) {
             spdlog::info("dialogue_message_dropped message_id={} reason=other_session session_id={}", argMessageId, sessionId);
             return;
+        }
+        // An ordinary npc_reply with presentation_parts is spoken as one group with one receipt. A
+        // malformed list is refused and reported skipped, never falling back to result.speech or its
+        // action. A reply whose kind keeps per-line tracking ignores the parts and continues below.
+        // The opt-in check reads result in place, so a legacy reply without parts copies nothing here.
+        if (const auto foundResult = payload->find("result"); foundResult != payload->end() && foundResult->is_object() &&
+            foundResult->contains("presentation_parts") && text(*foundResult, "kind") == "npc_reply") {
+            const auto& groupResult = *foundResult;
+            if (const char* legacy = presentationLegacyReason(*payload, groupResult)) {
+                spdlog::info("presentation_parts_ignored message_id={} reason={}", argMessageId, legacy);
+            } else {
+                // 1. Fix the reply's own identity: its NPC, listener, request, chain and message.
+                // 2. Refuse a malformed list, a missing NPC, or a reply held by an unconfirmed cancel, with one skipped report.
+                // 3. Take an order or sale offer only when a valid group includes the NPC's own words, then queue
+                //    the group; sayGroup reports every refusal through the group's single report.
+                const auto requestId = text(*payload, "origin_request_id");
+                const auto chainId = text(*payload, "chain_id");
+                const auto refuse = [&](const char* argReason) {
+                    spdlog::info("presentation_parts_refused message_id={} reason={}", argMessageId, argReason);
+                    reportSpoken(argMessageId, requestId, chainId, SpeechOutcome::SKIPPED, argOriginEpoch, sessionId);
+                };
+                auto speakerRid = text(groupResult, "speaker_rid");
+                if (speakerRid.empty()) {
+                    speakerRid = text(groupResult.value("speaker", nlohmann::json::object()), "rid");
+                }
+                const auto speech = groupResult.value("speech", nlohmann::json::object());
+                auto listenerRid = text(speech, "listener_rid");
+                if (listenerRid.empty()) {
+                    listenerRid = text(groupResult.value("listener", nlohmann::json::object()), "rid");
+                }
+                SpeechLine canonical;
+                canonical.speakerId = formId(speakerRid);
+                canonical.listenerId = formId(listenerRid);
+                canonical.expression = expressionFor(text(speech, "mood"));
+                canonical.requestId = requestId;
+                canonical.chainId = chainId;
+                canonical.messageId = argMessageId;
+                canonical.utteranceId = "message-" + std::to_string(argMessageId);
+                const auto parsed = parsePresentationParts(groupResult);
+                if (parsed.state != PresentationParts::State::VALID) {
+                    refuse(parsed.reason ? parsed.reason : "invalid");
+                    return;
+                }
+                if (canonical.speakerId == 0 || canonical.speakerId == SpeechLine::PLAYER_ID) {
+                    refuse("speaker");
+                    return;
+                }
+                if (repliesReleased.load() < repliesHeld.load()) {
+                    refuse("cancel_unconfirmed");
+                    return;
+                }
+                auto group = buildPresentationGroup(parsed.parts, canonical);
+                group.microphoneEpoch = argMicrophoneEpoch;
+                group.originEpoch = argOriginEpoch;
+                group.onEnded = [argMessageId, requestId, chainId, argOriginEpoch, sessionId](const SpeechGroupResult& argResult) {
+                    reportSpoken(argMessageId, requestId, chainId, groupReceiptOutcome(argResult.outcome), argOriginEpoch, sessionId);
+                };
+                spdlog::info("dialogue_result_received message_id={} speaker={:08X} parts={} npc={}", argMessageId, canonical.speakerId,
+                    parsed.parts.size(), parsed.hasNpc);
+                // A narration-only group never carries the NPC's action.
+                auto order = parsed.hasNpc ? CompanionOrders::get().takeReplyOrder(groupResult, canonical, sessionId) : std::nullopt;
+                auto trade = parsed.hasNpc ? ConfirmedTrading::get().takeReplyOffer(groupResult, canonical, sessionId) : std::nullopt;
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([argOriginEpoch, sessionId]() {
+                        if (LoadEpoch::matches(argOriginEpoch, sessionId)) {
+                            ChatView::setStatus({});
+                        }
+                    });
+                }
+                const bool accepted = SpeakerManager::get().sayGroup(std::move(group));
+                if (order && accepted) {
+                    CompanionOrders::get().queue(std::move(*order));
+                } else if (order) {
+                    spdlog::info("companion_order_rejected reason=reply_not_played chain_id={}", order->chainId);
+                }
+                if (trade && accepted) {
+                    ConfirmedTrading::get().queue(std::move(*trade));
+                } else if (trade) {
+                    spdlog::info("trade_offer_rejected reason=reply_not_played chain_id={}", trade->chainId);
+                }
+                return;
+            }
         }
         auto line = toSpeechLine(*payload);
         if (!line) {
