@@ -206,6 +206,7 @@ add_dependencies(chim chim_build_info)
 # sources to Source/Scripts. Without the compiler the scripts are not compiled (a message says
 # so) and only the sources are deployed. Import folders must hold the sources every script
 # extends, such as SKI_ConfigBase.psc from SkyUI for CHIM_MCMConfig.
+# cmake/PapyrusImports.cmake checks, before the compiler runs, that the first copy the compiler finds is the full one.
 set(CHIM_SKYRIM_DIR "C:/Program Files (x86)/Steam/steamapps/common/Skyrim Special Edition" CACHE PATH "Skyrim Special Edition folder, used for the Papyrus compiler defaults.")
 set(CHIM_PAPYRUS_COMPILER "${CHIM_SKYRIM_DIR}/Papyrus Compiler/PapyrusCompiler.exe" CACHE FILEPATH "PapyrusCompiler.exe from the Creation Kit.")
 set(CHIM_PAPYRUS_IMPORT_DIRS "${CHIM_SKYRIM_DIR}/Data/Scripts/Source;${CHIM_SKYRIM_DIR}/Data/Source/Scripts" CACHE STRING "Folders with the Papyrus sources the CHIM scripts import or extend (semicolon-separated).")
@@ -220,12 +221,20 @@ endforeach()
 if(EXISTS "${CHIM_PAPYRUS_COMPILER}" AND papyrusSources)
 	# The repository's own sources come first, so scripts can import each other.
 	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${CHIM_PAPYRUS_IMPORT_DIRS}")
+	# Editing the check or any SKI_ConfigBase.psc it reads runs the check and the compiler again.
+	set(papyrusImportChecks "${PROJECT_SOURCE_DIR}/cmake/PapyrusImports.cmake")
+	foreach(papyrusImportFolder IN LISTS papyrusImports)
+		if(EXISTS "${papyrusImportFolder}/SKI_ConfigBase.psc")
+			list(APPEND papyrusImportChecks "${papyrusImportFolder}/SKI_ConfigBase.psc")
+		endif()
+	endforeach()
 	add_custom_command(
 		OUTPUT ${papyrusOutputs}
+		COMMAND "${CMAKE_COMMAND}" "-DCHIM_PAPYRUS_IMPORTS=${papyrusImports}" -P "${PROJECT_SOURCE_DIR}/cmake/PapyrusImports.cmake"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIM_PAPYRUS_OUTPUT_DIR}"
 		COMMAND "${CHIM_PAPYRUS_COMPILER}" "${PROJECT_SOURCE_DIR}/papyrus/Source" -all
 			"-f=${CHIM_PAPYRUS_FLAGS}" "-i=${papyrusImports}" "-o=${CHIM_PAPYRUS_OUTPUT_DIR}"
-		DEPENDS ${papyrusSources}
+		DEPENDS ${papyrusSources} ${papyrusImportChecks}
 		COMMENT "Compiling the CHIM Papyrus scripts into ${CHIM_PAPYRUS_OUTPUT_DIR}"
 		VERBATIM
 	)

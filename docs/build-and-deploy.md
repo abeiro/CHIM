@@ -78,6 +78,15 @@ Every `.psc` in `papyrus/Source` is compiled by the `papyrus` target, which `dep
 
 `papyrus/Source` is always searched first. The import folders must also hold the sources the scripts extend, such as SkyUI's `SKI_ConfigBase.psc` for `CHIM_MCMConfig`. That script overrides SkyUI's `OnConfigManagerReady` to give saves made with the earlier placeholder a named MCM entry, and the `SKI_ConfigBase.psc` of SkyUI's SDK leaves that event out, so the folder must hold SkyUI's full script sources (`dist/Data/Scripts/Source` in the SkyUI repository) and come first in `CHIM_PAPYRUS_IMPORT_DIRS`. SkyUI is only needed at script compile time and in the game; `chim.dll` does not link against it. The CHIM MCM is read-only for now: it shows the `chim.ini` values `chim.dll` read at startup through allowlisted `CHIM_Functions` getters, and live status, and never writes `chim.ini`. A compile error fails the build. When the compiler is not found, configure says so and only the sources are deployed.
 
+Before the compiler runs, the `papyrus` target checks the import folders in the order the compiler searches them. When the first `SKI_ConfigBase.psc` it finds is the SDK copy, or no folder has one, the build stops without compiling, lists each folder and what it holds, and prints the `CHIM_PAPYRUS_IMPORT_DIRS` value to use. When the default folders of the game install hold only the SDK copy, put the folder with the full sources first and keep the default folders after it, then build the target again:
+
+```bat
+cmake -S . -B ..\build "-DCHIM_PAPYRUS_IMPORT_DIRS=<full sources folder>;<CHIM_SKYRIM_DIR>/Data/Scripts/Source;<CHIM_SKYRIM_DIR>/Data/Source/Scripts"
+cmake --build ..\build --config Release --target papyrus
+```
+
+The check never reorders the folders, because that would also change where every other imported script comes from.
+
 ## What a build does not prove
 
 A successful build and deploy show that the code compiles and the files land in the right places. They do not show that the plugin loads or works in Skyrim; that needs an in-game check.
