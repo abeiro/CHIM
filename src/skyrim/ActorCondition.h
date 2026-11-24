@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 namespace chim {
@@ -50,6 +51,10 @@ namespace chim {
         // still read, so that it counts as resting. form compares the race with the stock races only:
         // Skyrim.esm's WerewolfBeastRace and Dawnguard.esm's DLC1VampireBeastRace, by plugin and local FormID.
         static std::optional<ActorVoiceState> readVoiceState(RE::Actor* argActor);
+
+        // Returns a positive current level for a live, enabled, loaded actor with an AI process.
+        // Returns nothing off the game thread or when the actor or level is unavailable.
+        static std::optional<std::uint16_t> readLevel(RE::Actor* argActor);
 
         // True only on the thread the engine names as its main thread (RE::Main::threadID).
         static bool onMainThread();

@@ -50,6 +50,19 @@ namespace chim {
         return reading;
     }
 
+    std::optional<std::uint16_t> ActorCondition::readLevel(RE::Actor* argActor) {
+        // Use the actor's scaled level from the game and leave unreadable actors out of the comparison.
+        if (!onMainThread() || !argActor || argActor->IsDeleted() || argActor->IsDisabled() ||
+            argActor->IsDead() || !argActor->Is3DLoaded() || !argActor->GetActorRuntimeData().currentProcess) {
+            return std::nullopt;
+        }
+        const auto level = argActor->GetLevel();
+        if (level == 0) {
+            return std::nullopt;
+        }
+        return level;
+    }
+
     ActorForm ActorCondition::formOf(const RE::TESRace& argRace) {
         // The stock beast races are looked up by their plugin and local FormID, read from the installed
         // stock plugins: WerewolfBeastRace is 0x0CDD84 in Skyrim.esm and DLC1VampireBeastRace is 0x00283A
