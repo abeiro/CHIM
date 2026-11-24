@@ -85,6 +85,14 @@ namespace chim {
         result.minClientProtocol = minClient->get<int>();
         const bool compatible = result.protocol >= MIN_SERVER_PROTOCOL && result.minClientProtocol <= CLIENT_PROTOCOL;
         result.state = compatible ? State::Compatible : State::Mismatch;
+        // An older server keeps unknown dialogue fields, so actor levels are sent only to a compatible
+        // server that names the capability with JSON true. A missing, false, 1, "true" or non-object
+        // capabilities value leaves it off without changing the state.
+        const auto capabilities = server->find("capabilities");
+        if (compatible && capabilities != server->end() && capabilities->is_object()) {
+            const auto power = capabilities->find("actor_power_observation");
+            result.actorPowerObservation = power != capabilities->end() && power->is_boolean() && power->get<bool>();
+        }
         return result;
     }
 
@@ -203,6 +211,16 @@ namespace chim {
         return UNKNOWN_VERSION;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::actorPowerObservationGeneration() const {
+        // Every connect, disconnect and API failure raises the generation and resets current, and an
+        // API recovery leaves current pending, so only an answer kept for this open connection counts.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.actorPowerObservation) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -226,15 +244,15 @@ namespace chim {
         // The chat check asks again on every opening; an unchanged outcome is not logged again. A
         // mismatch is a warning because features may then fail in ways the server cannot explain.
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
-            && logged.minClientProtocol == argResult.minClientProtocol) {
+            && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation) {
             return;
         }
         anythingLogged = true;
         logged = argResult;
         switch (argResult.state) {
             case State::Compatible:
-                spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={}", argResult.version,
-                    argResult.protocol, argResult.minClientProtocol);
+                spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={}",
+                    argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

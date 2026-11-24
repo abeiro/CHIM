@@ -9,6 +9,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueResults.h"
@@ -620,7 +621,10 @@ namespace chim {
 
         const std::string_view inputMode(argInputMode);
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
-        const auto observerLevel = directPlayerLine && LoadEpoch::matches(argSession) ?
+        // Levels are read only while the current server has confirmed it accepts them; an older
+        // server would keep the unknown field. The same answer is checked again just before sending.
+        const auto powerGeneration = directPlayerLine ? ServerHandshake::get().actorPowerObservationGeneration() : std::nullopt;
+        const auto observerLevel = powerGeneration && LoadEpoch::matches(argSession) ?
             ActorCondition::readLevel(argListener) : std::nullopt;
         auto powerTargets = nlohmann::json::array();
 
@@ -932,9 +936,20 @@ namespace chim {
                 body["relationship_context"] = std::move(relationship);
             }
         }
+        // A reconnect, disconnect or API failure while the line waits in the queue changes the
+        // generation; the line is then still sent, only without the levels.
+        ApiClient::PrepareBody preparePower;
+        if (body.contains("actor_power_observation")) {
+            preparePower = [generation = *powerGeneration](nlohmann::json& argBody) {
+                if (ServerHandshake::get().actorPowerObservationGeneration() != generation) {
+                    argBody.erase("actor_power_observation");
+                    spdlog::info("actor_power_observation_dropped reason=server_capability_changed");
+                }
+            };
+        }
         std::optional<bool> queued;
         if (argVoiceTakeId != 0) {
-            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId);
+            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId, std::move(preparePower));
             if (!queued) {
                 CompanionOrders::get().withdrawOffer(chainId);
                 ConfirmedTrading::get().withdrawOffer(chainId);
@@ -945,7 +960,8 @@ namespace chim {
             }
         } else {
             SpeakerManager::get().setReadingChain(chainId);
-            queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
+            queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch, {},
+                std::move(preparePower));
         }
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
