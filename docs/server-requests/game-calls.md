@@ -45,6 +45,7 @@ Error codes: `unknown_method`, `bad_params`, `actor_not_found`, `not_in_game`
 | `bgl.position.get` | game thread | `BglPositionRpc` → `ReferenceResolver::findActor` + `ActorPosition` |
 | `ai_quest.progress.get` | game thread, bound | `QuestProgressRpc` → `QuestProgress::read` |
 | `ai_quest.progress.advance` | game thread, bound | `QuestProgressRpc` → `QuestProgress::advance` |
+| `quests.active.get` | game thread, bound | `ActiveQuestsRpc` → `QuestJournal::readActive` |
 
 `ActorInventory` is the generic reader: it knows nothing about calls or
 sockets, so a later inventory sync can reuse it. Gold is reported apart, and
@@ -134,3 +135,60 @@ quest or a second record makes the checkpoint invalid: every call is then
 load starts from the record of that save; a record still being read when its
 load ends is dropped and never reaches the next load. Loading a save restores
 each quest to the step it had when the save was made.
+
+## Active quests
+
+Status: implemented 2026-11-23, built only. Not yet tested in game.
+
+`quests.active.get` reads, on demand, the displayed objectives of the Skyrim
+quests the player tracks in the journal. It only reads: nothing is cached,
+written to the game or kept between calls, and quest stage text and journal
+history are never read. It does not reuse the private dialogue journal call;
+both share only `QuestJournal`'s scan of the journal array.
+
+The call runs on the game thread, bound like the AI quest calls. Params are
+exactly `playthrough_id`, `session_id` and `request_id`, all lowercase UUIDs;
+anything else is `bad_params`. The call must name the ready load
+(`not_in_game` when none is ready, `session_mismatch` when it names another).
+The load is checked again after the read, and the answer is sent only while
+that same load is still the one being played, before the call's deadline and
+on the connection it arrived on.
+
+```json
+{"playthrough_id": "…", "session_id": "…", "request_id": "…", "complete": true, "quests": [{"plugin": "Skyrim.esm", "form_id": "0001A2B3", "name": "Example Quest", "objectives": ["Example objective"]}]}
+```
+
+The answer repeats the three params. A quest is reported when:
+
+- it owns a row of the player's journal objective array in the `kDisplayed`
+  instance state, with its text expanded for that instance (alias names
+  filled in) as the journal shows it;
+- the engine flags it as tracked (`kActive`, `TESQuest::IsActive`), whatever
+  its HUD visibility;
+- it is enabled and running, not starting, stopping or stopped, and not
+  completed;
+- it is a quest form that is not deleted. Its `QUEST_DATA::Type` is not
+  checked: the displayed journal row already shows it in the journal, so a
+  type None or modded category quest is reported like any other.
+
+Quests keep the order of their first objective in the journal, and
+objectives keep journal order. `plugin` is the plugin that owns the quest's
+FormID prefix and `form_id` the FormID local to that plugin as eight
+uppercase hexadecimal digits (`ReferenceResolver`), never `00000000`. `name` is the quest's
+display name.
+
+Bounds: at most 10 objectives in total, 512 bytes per objective and 2500
+objective bytes together; at most 256 bytes for a quest name and for a plugin
+name. All text must be valid UTF-8 (checked once by Windows
+`MultiByteToWideChar` with `MB_ERR_INVALID_CHARS`), hold no ASCII control
+character, no C1 control (U+0080 to U+009F) and no `<` or `>`, and not be
+blank (only spaces or Unicode white space). Other Unicode characters, such as localized text, are kept as they are. The scan stops after 256 journal rows or 4 ms, like the dialogue
+reading. `complete` is false when a bound was reached or a row was left out:
+a row without a quest or text, text that is not plain, a quest whose name or
+plugin cannot be given, a quest whose local FormID is 0, or a runtime (`FF`)
+quest. A quest left with no
+objective is not listed.
+
+The journal array and alias expansion are read only on runtime 1.6.1170, the
+build they were checked against. Another runtime is `unsupported_runtime`; a
+journal array that cannot be read, or no player, is `quests_unavailable`.
