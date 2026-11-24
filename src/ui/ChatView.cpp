@@ -1319,11 +1319,12 @@ namespace chim {
             copyTrigger("random_cooldown", false, 0, 10);
             copyTrigger("bored_enabled", true, 0, 0);
             copyTrigger("bored_chance", false, 1, 100);
-            // The quest comment settings keep their absence: a key the staged edit lacks is left out, so the page
-            // says it is not set and names the default rather than inventing a value. A present one goes only as a
-            // JSON boolean, a whole percent from 0 to 100 or a whole minute count from 1 to 60; any other present
-            // value, null included, goes as null and the page then refuses to show the edit at all.
-            const auto copyQuestComment = [&](const char* argKey, bool argSwitch, std::int64_t argMin, std::int64_t argMax) {
+            // The quest comment settings and the books-only switch keep their absence: a key the staged edit lacks
+            // is left out, so the page says it is not set and names the default rather than inventing a value. A
+            // present one goes only as a JSON boolean, a whole percent from 0 to 100 or a whole minute count from 1
+            // to 60; any other present value, null included, goes as null and the page then refuses to show the
+            // edit at all.
+            const auto copyUndefaulted = [&](const char* argKey, bool argSwitch, std::int64_t argMin, std::int64_t argMax) {
                 const auto value = staged->settings.find(argKey);
                 if (value == staged->settings.end()) {
                     return;
@@ -1332,9 +1333,10 @@ namespace chim {
                                              : value->is_number_integer() && value->get<std::int64_t>() >= argMin && value->get<std::int64_t>() <= argMax;
                 settings[argKey] = valid ? *value : nlohmann::json(nullptr);
             };
-            copyQuestComment("quest_comment_enabled", true, 0, 0);
-            copyQuestComment("quest_comment_chance", false, 0, 100);
-            copyQuestComment("quest_comment_cooldown", false, 1, 60);
+            copyUndefaulted("quest_comment_enabled", true, 0, 0);
+            copyUndefaulted("quest_comment_chance", false, 0, 100);
+            copyUndefaulted("quest_comment_cooldown", false, 1, 60);
+            copyUndefaulted("books_only_narrator", true, 0, 0);
             data["pending"] = {{"operation", staged->operation}, {"current", Text::limit(staged->currentName, MAX_LABEL_LENGTH)},
                 {"settings", std::move(settings)}, {"remaining", (std::max)(staged->remaining.count(), static_cast<std::chrono::seconds::rep>(0))}};
             shownWebOperation = staged->operation;
