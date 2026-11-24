@@ -42,8 +42,9 @@ namespace chim {
 
     class DialogueRequests {
     public:
-        // Game thread: observe the current encounter on the qualified player update.
-        static void pollCompanionComment(RE::PlayerCharacter& player);
+        // Game thread: observe the current encounter on the qualified player update. With argTrackPostCombat
+        // false the owned comment is still validated and retired, but no encounter is tracked or commented on.
+        static void pollCompanionComment(RE::PlayerCharacter& player, bool argTrackPostCombat = true);
 
         // Any thread: retire the owned automatic comment on new input or lifecycle changes.
         static void invalidateCompanionComment();
@@ -53,6 +54,13 @@ namespace chim {
 
         // API worker: bind a fetched result to its single qualified encounter.
         static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result);
+
+        // Game thread, right after NarratorDialogue::pollIdle offered an idle moment to the NPCs: asks the
+        // nearest eligible NPC to speak once, as dialogue.npc_bored with chain_id argOccurrenceId in argSession.
+        // The speaker is chosen once here and never replaced; the line takes the automatic comment's single
+        // place, so its reply, playback checks and cancellation are the companion comment's. Returns true
+        // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
+        static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
 
         static constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
         static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";
@@ -156,6 +164,11 @@ namespace chim {
 
         // Freeze the eligible identities in the original listener scope, on the game thread.
         static std::vector<SpeechCandidate> speechCandidates(const DialogueTarget& argOrigin);
+
+        // Game thread. argActor as an idle speaker in argSession, by the group member rules: a living, loaded,
+        // enabled NPC within the group range that the server registered and made active in this session. The
+        // result carries no joining. Nothing for any other actor.
+        static std::optional<SpeechCandidate> idleSpeaker(RE::Actor* argActor, const LoadSession& argSession);
 
         // Resolve the selected live identity, or nearest eligible fallback in the original scope.
         static std::optional<DialogueTarget> resolveSpeechTarget(const DialogueTarget& argOrigin,

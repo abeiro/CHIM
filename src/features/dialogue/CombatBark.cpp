@@ -297,6 +297,12 @@ namespace chim {
         }
     }
 
+    // A stale record still in the slot does not count; the game thread retires it on the next update.
+    bool CombatBark::ownsOutput() const {
+        const auto request = pending.load();
+        return request && current(request);
+    }
+
     // Read on the API and speech workers; it only compares plain values, atomics and the handshake state
     // under its own lock. A lost or renewed combat_bark answer withdraws the request and stops its line.
     bool CombatBark::current(const std::shared_ptr<Request>& argRequest) const {

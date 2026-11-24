@@ -42,8 +42,10 @@ namespace chim {
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run. Version 19 adds the book
-        // reading cadence to the web edit review; version 20 adds the Director scene note.
-        static constexpr auto PAGE_VERSION = "20";
+        // reading cadence to the web edit review. Version 21 joins the Director scene note and the random and
+        // bored narration trigger review, each of which shipped alone as version 20, so a version 20 page that
+        // lacks either is never opened to approve an edit.
+        static constexpr auto PAGE_VERSION = "21";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
