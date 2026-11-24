@@ -347,7 +347,7 @@ namespace chim {
     }
 
     void ContextEvents::sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
-        std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId) {
+        std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId, const std::optional<EventIdentity>& argIdentity) {
         // The server refuses events for a playthrough it does not follow (409), so nothing is sent
         // while a save is still loading or the caller's epoch is no longer ready. That epoch is never
         // replaced, so a later revoke still withdraws the queued event, and the answer is used only
@@ -361,6 +361,18 @@ namespace chim {
             {"party", std::move(argParty)}, {"payload", std::move(argPayload)}};
         if (!argChainId.empty()) {
             body["chain_id"] = argChainId;
+        }
+        // The identity is written only for the session the event began in, so a server never pairs this
+        // request_id with another load or playthrough. ApiClient sends the body once and never rebuilds it.
+        if (argIdentity) {
+            const auto& session = argIdentity->session;
+            if (Uuid::isValid(argIdentity->requestId) && session.localEpoch == originEpoch && session.playthroughId == SaveState::playthroughId() &&
+                LoadEpoch::matches(session)) {
+                body["request_id"] = argIdentity->requestId;
+                body["session_id"] = session.sessionId;
+            } else {
+                spdlog::info("context_event_identity_omitted event_type={} reason=session_changed", argEventType);
+            }
         }
         const std::string eventType = argEventType;
         const auto onAnswer = [originEpoch](const ApiResponse& argResponse) {
