@@ -65,6 +65,8 @@
  * "narratorWebConfirm" | "narratorWebDecline", "operation", "token", "opening"}. The code is sent once, never logged
  * and cleared from the page. A staged edit changes nothing until the player presses Approve, and each shown edit is
  * answered at most once. Nothing is polled in the background: the player presses Refresh to check again.
+ * Welcome review (page version 18): pending settings also carry "welcome_enabled" (boolean or null) and
+ * "welcome_cooldown" (whole minutes 1-1440 or null); null is shown as not reported. An older page would hide them.
  */
 (function () {
     'use strict';
@@ -77,7 +79,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 17;
+    window.chim4ChatVersion = 18;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -159,8 +161,14 @@
     // The 32-character code the web editor shows, once dashes and spaces between its groups are removed.
     var WEB_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{32}$/;
     var WEB_OPERATION_PATTERN = /^[0-9A-Za-z-]{1,64}$/;
+    // The staged values shown for approval, in order. The two welcome settings come last; a CHIM build that
+    // does not report them sends neither, and the review then says so instead of guessing their values.
     var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
-        ['voice', 'Voice'], ['profile_id', 'Profile ID']];
+        ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
+        ['welcome_cooldown', 'Welcome cooldown']];
+    var WEB_WELCOME_COOLDOWN_MIN = 1;
+    var WEB_WELCOME_COOLDOWN_MAX = 1440;
+    var WEB_NOT_REPORTED = 'Not reported by this CHIM version';
     var WEB_NO_GAME = 'Load a game to pair the web editor.';
     var WEB_REASONS = {
         bad_code: 'That is not a pairing code. Check it and try again.',
@@ -513,6 +521,47 @@
         webReviewValues.appendChild(detail);
     }
 
+    // Whether a staged value may be shown for approval. Text fields are strings and the profile is a whole
+    // number or null. A welcome setting may be missing or null (not reported), but a reported one must be a
+    // boolean switch or a whole minute count from 1 to 1440, so a malformed edit is never shown.
+    function webValueValid(key, value) {
+        if (key === 'profile_id') {
+            return value === null || Number.isSafeInteger(value);
+        }
+        if (key === 'welcome_enabled') {
+            return value === undefined || value === null || typeof value === 'boolean';
+        }
+        if (key === 'welcome_cooldown') {
+            return value === undefined || value === null ||
+                (Number.isSafeInteger(value) && value >= WEB_WELCOME_COOLDOWN_MIN && value <= WEB_WELCOME_COOLDOWN_MAX);
+        }
+        return typeof value === 'string';
+    }
+
+    // The player-facing text for one valid staged value.
+    function webValueText(key, value) {
+        if (key === 'profile_id') {
+            return value === null ? 'Default' : String(value);
+        }
+        if (key === 'welcome_enabled') {
+            return typeof value === 'boolean' ? welcomeEnabledText(value) : WEB_NOT_REPORTED;
+        }
+        if (key === 'welcome_cooldown') {
+            return typeof value === 'number' ? welcomeCooldownText(value) : WEB_NOT_REPORTED;
+        }
+        return value;
+    }
+
+    // The welcome switch as the player reads it.
+    function welcomeEnabledText(enabled) {
+        return enabled ? 'On' : 'Off';
+    }
+
+    // The welcome cooldown in whole minutes, with the singular for one minute.
+    function welcomeCooldownText(minutes) {
+        return minutes.toLocaleString('en-US') + (minutes === 1 ? ' minute' : ' minutes');
+    }
+
     // Lets every staged value that scrolls inside its box take keyboard focus, so a keyboard or controller
     // player can read all of it before approving. A shown value is measured; a hidden one keeps its estimate.
     function markScrollingWebValues() {
@@ -583,8 +632,7 @@
                     (selectedName === edit.current ? '. ' : ' (a different narrator). ')) +
                 'The web editor proposes the values below. Nothing changes unless you approve.';
             WEB_FIELDS.forEach(function (field) {
-                var value = edit.settings[field[0]];
-                addWebValue(field[1], field[0] === 'profile_id' ? (value === null ? 'Default' : String(value)) : value);
+                addWebValue(field[1], webValueText(field[0], edit.settings[field[0]]));
             });
             webApprove.disabled = false;
             webDecline.disabled = false;
@@ -642,8 +690,7 @@
         var valid = !!edit && typeof edit === 'object' && typeof edit.operation === 'string' && WEB_OPERATION_PATTERN.test(edit.operation) &&
             typeof edit.current === 'string' && !!edit.settings && typeof edit.settings === 'object' &&
             Number.isSafeInteger(edit.remaining) && edit.remaining >= 0 && edit.remaining <= 3600 &&
-            (edit.settings.profile_id === null || Number.isSafeInteger(edit.settings.profile_id)) &&
-            WEB_FIELDS.every(function (field) { return field[0] === 'profile_id' || typeof edit.settings[field[0]] === 'string'; });
+            WEB_FIELDS.every(function (field) { return webValueValid(field[0], edit.settings[field[0]]); });
         return valid ? data : null;
     }
 

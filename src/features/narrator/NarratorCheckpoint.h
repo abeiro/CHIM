@@ -96,6 +96,18 @@ namespace chim {
             return Operation{*session, generation, token, manifest};
         }
 
+        // Freeze automatic work that follows argWitness only while nothing began since: the same load,
+        // generation and parent, no exclusive work, and the selected narrator still exactly argNarrator with
+        // argDefinition. Any manual turn, edit, selection or cancel since argWitness refuses it.
+        static std::optional<Operation> beginIfIdle(const Operation& argWitness, std::string_view argNarrator, std::string_view argDefinition) {
+            std::lock_guard lock(mutex);
+            if (!matches(argWitness) || exclusive || !manifest || manifest->token != token || argNarrator.empty() ||
+                manifest->narratorId != argNarrator || manifest->definitionId != argDefinition || !advance()) {
+                return std::nullopt;
+            }
+            return Operation{*session, generation, token, manifest};
+        }
+
         static std::shared_ptr<const Manifest> view(const LoadSession& argSession) {
             std::lock_guard lock(mutex);
             return session && *session == argSession ? manifest : nullptr;

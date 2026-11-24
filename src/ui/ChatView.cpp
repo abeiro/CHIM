@@ -1176,6 +1176,15 @@ namespace chim {
             }
             const auto profile = staged->settings.find("profile_id");
             settings["profile_id"] = profile != staged->settings.end() && profile->is_number_integer() ? *profile : nlohmann::json(nullptr);
+            // The welcome settings go only as a JSON boolean and a whole minute count from 1 to 1440; anything
+            // else, or a value the staged edit lacks, goes as null and the page shows it as not reported.
+            const auto welcomeEnabled = staged->settings.find("welcome_enabled");
+            settings["welcome_enabled"] =
+                welcomeEnabled != staged->settings.end() && welcomeEnabled->is_boolean() ? *welcomeEnabled : nlohmann::json(nullptr);
+            const auto welcomeCooldown = staged->settings.find("welcome_cooldown");
+            const bool cooldownValid = welcomeCooldown != staged->settings.end() && welcomeCooldown->is_number_integer() &&
+                                       welcomeCooldown->get<std::int64_t>() >= 1 && welcomeCooldown->get<std::int64_t>() <= 1440;
+            settings["welcome_cooldown"] = cooldownValid ? *welcomeCooldown : nlohmann::json(nullptr);
             data["pending"] = {{"operation", staged->operation}, {"current", Text::limit(staged->currentName, MAX_LABEL_LENGTH)},
                 {"settings", std::move(settings)}, {"remaining", (std::max)(staged->remaining.count(), static_cast<std::chrono::seconds::rep>(0))}};
             shownWebOperation = staged->operation;
