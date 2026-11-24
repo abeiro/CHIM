@@ -27,6 +27,9 @@ namespace chim {
             std::string addressedId;
             nlohmann::json addressedHistory;
             nlohmann::json book;
+            // True only when the server sent a valid narrator_context object, an empty one included: that server
+            // stores the narrator prompt texts. A server from before them sends none, and this stays false.
+            bool promptTexts = false;
         };
 
         struct Operation {

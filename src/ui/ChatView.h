@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace chim {
     struct NarratorObjectSelection;
@@ -38,6 +40,11 @@ namespace chim {
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
         // Longest page id a send or query may carry; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
+        // Each narrator prompt text a staged web edit may carry, with its largest size in UTF-8 bytes. The same
+        // limits are checked by the server, NarratorDialogue and chat.js; a longer text hides the edit, never shortened.
+        static constexpr std::array<std::pair<const char*, std::size_t>, 7> PROMPT_TEXT_LIMITS{{{"prompt_head", 2000},
+            {"goals", 1000}, {"oghma_knowledge_tags", 500}, {"welcome_prompt", 600}, {"random_prompt", 600},
+            {"bored_prompt", 600}, {"quest_comment_prompt", 600}}};
         // Longest NPC name the Soulgaze button shows.
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
@@ -47,7 +54,9 @@ namespace chim {
         // lacks either is never opened to approve an edit. Version 22 adds the quest comment settings to the same
         // review, so a version 21 page that would hide them is never opened either. Version 23 adds the
         // books-only narrator switch to the same review, so a version 22 page that would hide it is never opened.
-        static constexpr auto PAGE_VERSION = "23";
+        // Version 24 adds the seven narrator prompt texts to the same review, so a version 23 page that would hide
+        // them is never opened either.
+        static constexpr auto PAGE_VERSION = "24";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,

@@ -174,7 +174,7 @@ namespace chim {
     // While paired, the server sends these frames over that socket only; each carries id (1 to 64 of
     // A-Z a-z 0-9 . _ : -) and nonce (32 lowercase hex), and the answer, type + ".response", repeats both:
     //   narration.probe                                   -> {} (answered only while the pairing is current)
-    //   narration.snapshot                                -> {"ok":true,"snapshot":{"guard","selected","narrators":[...]}}
+    //   narration.snapshot                                -> {"ok":true,"snapshot":{"guard","selected","narrators":[...], optional "prompt_texts":true}}
     //   narration.stage {"guard","narrator_id","settings"} -> {"ok":true,"operation","state":"awaiting_consent","expires_ms"}
     //   narration.status {"operation"}                    -> {"ok":true,"operation","state"[,"receipt"]}
     // Refusals are {"ok":false,"error":code}: session_changed, not_ready, stale_snapshot, unknown_entry,
@@ -187,7 +187,15 @@ namespace chim {
     // ten. Snapshot and staged settings may also hold quest_comment_enabled (boolean), quest_comment_chance (a whole
     // percent from 0 to 100) and quest_comment_cooldown (whole minutes 1 to 60); these are never defaulted, and one
     // left out of an edit keeps its stored value, or stays absent. books_only_narrator (boolean) follows the same rule and
-    // reads as false while absent. Staging never applies anything: the player confirms in game. The plugin then
+    // reads as false while absent. So do the prompt texts prompt_head (at most 2000 bytes), goals (1000),
+    // oghma_knowledge_tags (500), welcome_prompt, random_prompt, bored_prompt and quest_comment_prompt (600 each): strings
+    // without a NUL byte, trimmed when staged, where an empty one is kept and clears the stored text. The server sends
+    // them in the manifest's top-level narrator_context {entry: {key: text}}, apart from the settings an older plugin
+    // reads, and the plugin merges them into those ordinary entries' settings when it reads the manifest; a context
+    // naming an unknown or object entry, an unknown key, a bad text or a key the settings already hold refuses the
+    // manifest. Only a manifest with a valid narrator_context, an empty one included, gives a snapshot the top-level
+    // "prompt_texts": true; without it the snapshot keeps its earlier shape and staging any prompt text is refused
+    // as bad_request. Staging never applies anything: the player confirms in game. The plugin then
     // asks for a fresh proof of the same socket and posts {"action":"approve","operation","proof"} to
     // PAIR_PATH; only the exact answer {"ok":true} within APPROVAL_WAIT lets the edit start, and any other
     // outcome fails it with the checkpoint untouched and no retry. state is awaiting_consent, applying,

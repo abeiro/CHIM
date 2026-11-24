@@ -785,9 +785,19 @@ namespace chim {
                 if (!object.empty() && narrator->addressedId != object && !NarratorDialogue::hasPendingReply()) {
                     NarratorDialogue::refreshObjectHistory(*session, object, narrator->token);
                 }
+                // The page's own form edits only the six base settings, so the prompt texts merged into ordinary
+                // definitions are left out of what it is sent; the server keeps them across such an edit.
+                auto definitions = narrator->narrators;
+                for (auto& entry : definitions) {
+                    if (const auto settings = entry.find("settings"); settings != entry.end() && settings->is_object()) {
+                        for (const auto& text : PROMPT_TEXT_LIMITS) {
+                            settings->erase(text.first);
+                        }
+                    }
+                }
                 target["narrator"] = {{"selected", narrator->narratorId.empty() ? nlohmann::json(nullptr) : nlohmann::json(narrator->narratorId)},
                     {"checkpoint", narrator->token}, {"active", active}, {"object", object},
-                    {"definitions", narrator->narrators}, {"history", narrator->history}};
+                    {"definitions", std::move(definitions)}, {"history", narrator->history}};
                 if (!narrator->addressedId.empty()) {
                     target["narrator"]["addressed"] = {{"id", narrator->addressedId}, {"history", narrator->addressedHistory}};
                 }
@@ -1337,6 +1347,18 @@ namespace chim {
             copyUndefaulted("quest_comment_chance", false, 0, 100);
             copyUndefaulted("quest_comment_cooldown", false, 1, 60);
             copyUndefaulted("books_only_narrator", true, 0, 0);
+            // The prompt texts keep their absence the same way, and "" goes as "" so the page can say it clears. A
+            // present one goes whole, never shortened, only as a string within its UTF-8 byte limit without a NUL;
+            // anything else goes as null and the page then refuses to show the edit, so no text is approved unseen.
+            for (const auto& [key, limit] : PROMPT_TEXT_LIMITS) {
+                const auto value = staged->settings.find(key);
+                if (value == staged->settings.end()) {
+                    continue;
+                }
+                const bool valid = value->is_string() && value->get_ref<const std::string&>().size() <= limit &&
+                                   value->get_ref<const std::string&>().find('\0') == std::string::npos;
+                settings[key] = valid ? *value : nlohmann::json(nullptr);
+            }
             data["pending"] = {{"operation", staged->operation}, {"current", Text::limit(staged->currentName, MAX_LABEL_LENGTH)},
                 {"settings", std::move(settings)}, {"remaining", (std::max)(staged->remaining.count(), static_cast<std::chrono::seconds::rep>(0))}};
             shownWebOperation = staged->operation;

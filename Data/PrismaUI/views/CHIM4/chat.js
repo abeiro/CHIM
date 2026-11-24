@@ -94,6 +94,15 @@
  * lacks it comes from an older build, and the review says it is not set and names the default (Off). A reported
  * null or any value other than true or false hides the edit. The page version is checked by the plugin apart from
  * the native protocol header; a version 22 page would hide the setting.
+ * Narrator prompt review (page version 24): pending settings may also carry seven prompt texts of an ordinary narrator,
+ * "prompt_head", "goals", "oghma_knowledge_tags", "welcome_prompt", "random_prompt", "bored_prompt" and
+ * "quest_comment_prompt", each a string of at most 2000, 1000, 500, 600, 600, 600 and 600 UTF-8 bytes without a NUL.
+ * The plugin has already carried a stored text forward, so a key the staged edit lacks means the narrator has no such
+ * text and the edit adds none; the review says "Keep current text". A carried non-empty text is shown as it is. "" is
+ * a reported value: the edit stores an empty text, which clears any earlier one, and the review says "Clear text",
+ * apart from the kept one. Neither ever has a default. A reported null,
+ * a value of another type, an over-long text or one with a NUL hides the edit. The texts the target's definitions now
+ * carry are never shown outside this review. A version 23 page would hide them, which is why the version changed.
  */
 (function () {
     'use strict';
@@ -106,7 +115,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 23;
+    window.chim4ChatVersion = 24;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -204,7 +213,8 @@
     // CHIM build that does not report them sends neither, and the review then says so instead of guessing their
     // values. The five trigger settings follow and are always reported. The quest comment settings come last and,
     // like the book settings, may be left out of an edit, which the review then says. The narrator book summary
-    // switch follows the book settings and, when an edit leaves it out, is shown as not set with its default.
+    // switch follows the book settings and, when an edit leaves it out, is shown as not set with its default. The
+    // seven prompt texts come last; each is shown as kept, as cleared or as its text, never with a default.
     var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
         ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
         ['welcome_cooldown', 'Welcome cooldown'], ['book_mode', 'Book reading'],
@@ -213,7 +223,13 @@
         ['random_chance', 'Random narration chance'], ['random_cooldown', 'Random narration cooldown'],
         ['bored_enabled', 'Bored narration'], ['bored_chance', 'Bored narration chance'],
         ['quest_comment_enabled', 'Quest comments'], ['quest_comment_chance', 'Quest comment chance'],
-        ['quest_comment_cooldown', 'Quest comment cooldown']];
+        ['quest_comment_cooldown', 'Quest comment cooldown'], ['prompt_head', 'Prompt head'], ['goals', 'Goals'],
+        ['oghma_knowledge_tags', 'Oghma knowledge tags'], ['welcome_prompt', 'Welcome prompt'],
+        ['random_prompt', 'Random narration prompt'], ['bored_prompt', 'Bored narration prompt'],
+        ['quest_comment_prompt', 'Quest comment prompt']];
+    // The longest each prompt text may be, in UTF-8 bytes, as the server and the plugin check it.
+    var WEB_PROMPT_LIMITS = {prompt_head: 2000, goals: 1000, oghma_knowledge_tags: 500, welcome_prompt: 600,
+        random_prompt: 600, bored_prompt: 600, quest_comment_prompt: 600};
     var WEB_WELCOME_COOLDOWN_MIN = 1;
     var WEB_WELCOME_COOLDOWN_MAX = 1440;
     // Book reading modes the plugin may report, with the player-facing text for each.
@@ -238,6 +254,10 @@
     var WEB_QUEST_COOLDOWN_DEFAULT = 3;
     var WEB_NOT_SET = 'Not set in this edit';
     var WEB_NOT_REPORTED = 'Not reported by this CHIM version';
+    // A prompt text the edit lacks (the narrator has none, and nothing changes) and one it sets empty (any earlier
+    // text is cleared).
+    var WEB_PROMPT_NOT_SET = 'Keep current text';
+    var WEB_PROMPT_CLEARED = 'Clear text';
     var WEB_NO_GAME = 'Load a game to pair the web editor.';
     var WEB_REASONS = {
         bad_code: 'That is not a pairing code. Check it and try again.',
@@ -577,12 +597,14 @@
     }
 
     // Shows one staged value. An empty one is marked as such, since the edit replaces every field.
-    function addWebValue(label, value) {
+    // Adds one staged value to the review. muted greys a value that is not a setting the player typed: an empty
+    // text field, or a prompt text that is not set or set empty.
+    function addWebValue(label, value, muted) {
         var term = document.createElement('dt');
         var detail = document.createElement('dd');
         term.textContent = label;
         detail.textContent = value === '' ? '(empty)' : value;
-        detail.classList.toggle('empty', value === '');
+        detail.classList.toggle('empty', value === '' || muted === true);
         // Until it can be measured, a long or many-line value is taken to scroll.
         detail.setAttribute('data-likely-scrolls', value.length > WEB_VALUE_SCROLL_LENGTH ||
             value.split('\n').length >= WEB_VALUE_SCROLL_LINES ? 'true' : 'false');
@@ -597,8 +619,13 @@
     // from 0 to 10, so the player never approves a trigger value the review did not show. A quest comment
     // setting may be missing (not set), but a reported one must be a boolean switch, a whole percent from 0 to
     // 100 or a whole minute count from 1 to 60; null is a reported value and hides the edit. The narrator
-    // book summary switch may be missing (not set) but is otherwise strictly true or false.
+    // book summary switch may be missing (not set) but is otherwise strictly true or false. A prompt text may be
+    // missing (not set) but is otherwise a string within its UTF-8 byte limit without a NUL; "" is valid and clears.
     function webValueValid(key, value) {
+        if (Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, key)) {
+            return value === undefined || (typeof value === 'string' && value.indexOf('\u0000') < 0 &&
+                utf8Length(value) <= WEB_PROMPT_LIMITS[key]);
+        }
         if (key === 'profile_id') {
             return value === null || Number.isSafeInteger(value);
         }
@@ -644,6 +671,9 @@
 
     // The player-facing text for one valid staged value.
     function webValueText(key, value) {
+        if (Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, key)) {
+            return value === undefined ? WEB_PROMPT_NOT_SET : value === '' ? WEB_PROMPT_CLEARED : value;
+        }
         if (key === 'profile_id') {
             return value === null ? 'Default' : String(value);
         }
@@ -778,7 +808,10 @@
                     (selectedName === edit.current ? '. ' : ' (a different narrator). ')) +
                 'The web editor proposes the values below. Nothing changes unless you approve.';
             WEB_FIELDS.forEach(function (field) {
-                addWebValue(field[1], webValueText(field[0], edit.settings[field[0]]));
+                var value = edit.settings[field[0]];
+                var unsetPrompt = Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, field[0]) &&
+                    (value === undefined || value === '');
+                addWebValue(field[1], webValueText(field[0], value), unsetPrompt);
             });
             webApprove.disabled = false;
             webDecline.disabled = false;
