@@ -608,6 +608,10 @@ namespace chim {
                 aborted = true;
                 break;
             }
+            // A root line that set the check only asks for fresh actor samples; its answer never cuts the reply.
+            if (!argLine.rechatChild && argLine.rechatActorsCurrent) {
+                argLine.rechatActorsCurrent();
+            }
             const bool shouldPause = audio.pauseWithMenus && hasSnapshot && snapshot.gamePaused;
             if (shouldPause != paused) {
                 paused = shouldPause;
@@ -719,6 +723,15 @@ namespace chim {
             outcome = SpeechOutcome::SKIPPED;
         } else if (outputCompleted) {
             outcome = SpeechOutcome::OUTPUT_COMPLETED;
+        }
+        // The outcome stays as it was for every listener; the proof only tells a played line from one whose time ran
+        // out. Audio counts only when the device reported this line's end, text only when its subtitle was dispatched.
+        if (trackRechat && argLine.rechatOutputProof && !aborted && !stoppedByInput()) {
+            if (outputCompleted) {
+                argLine.rechatOutputProof->store(SpeechOutputProof::AUDIO_COMPLETED);
+            } else if (textFallback && *subtitleDispatched) {
+                argLine.rechatOutputProof->store(SpeechOutputProof::SUBTITLE_COMPLETED);
+            }
         }
         if (trackPresentation) {
             const char* presentation = "unknown";
