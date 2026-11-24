@@ -284,7 +284,8 @@ namespace chim {
                     }
                 }
             }
-            Manifest manifest{token, {}, {}, {}, std::move(merged), *history, {}, Json::array(), promptTexts};
+            Manifest manifest{token, {}, {}, {}, std::move(merged), *history, {}, Json::array()};
+            manifest.promptTexts = promptTexts;
             if (selected->is_string()) {
                 // An object entry can never be the selected narrator.
                 manifest.narratorId = selected->get<std::string>();
