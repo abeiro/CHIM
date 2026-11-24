@@ -126,6 +126,8 @@ add_commonlibsse_plugin(
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
 		src/features/rpc/ActiveQuestsRpc.cpp src/features/rpc/ActiveQuestsRpc.h
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
+		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
+		src/features/quests/ObjectiveTransition.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h

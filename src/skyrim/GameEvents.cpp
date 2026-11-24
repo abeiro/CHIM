@@ -22,6 +22,7 @@
 #include "features/npcs/NpcActivationChoice.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/quests/QuestObjectiveComments.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -96,9 +97,14 @@ namespace chim {
             NarratorDialogue::pollBook();
             // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
             DialogueResults::pollNarratorWait();
+            // A live combat bark owns the output, so neither poll below may claim the narrator lane until it is
+            // released; the idle poll waits and its quiet time starts over.
+            const bool idle = playerIdle(*argPlayer) && !CombatBark::get().ownsOutput();
+            // A prepared quest comment waits here for the same quiet world and is posted before an idle roll can
+            // claim the narrator lane; it returns at once when none is armed.
+            QuestObjectiveComments::poll(idle);
             // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
-            // A live combat bark owns the output, so the poll waits and its quiet time starts over.
-            if (const auto candidate = NarratorDialogue::pollIdle(playerIdle(*argPlayer) && !CombatBark::get().ownsOutput())) {
+            if (const auto candidate = NarratorDialogue::pollIdle(idle)) {
                 // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
                 DialogueRequests::requestNpcBored(candidate->session, candidate->occurrenceId);
             }
@@ -490,6 +496,7 @@ namespace chim {
                 BackgroundVision::get().cancel();
                 PushToTalk::get().cancel("load");
                 DialogueResults::resetRechat();
+                QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("pre_load");
                 break;
@@ -510,6 +517,7 @@ namespace chim {
                 BackgroundVision::get().cancel();
                 PushToTalk::get().cancel("new_game");
                 DialogueResults::resetRechat();
+                QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("new_game");
                 SaveState::onNewGame();
@@ -826,5 +834,18 @@ namespace chim {
         listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) { ItemEvents::get().onEquip(argEvent); });
 
         spdlog::info("script_events_registered count=20");
+
+        // A quest objective changed state. This is the engine's own objective source, not a script event; it is
+        // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first
+        // checks its own thread before it follows the objective.
+        if (!QuestObjectiveComments::supported()) {
+            spdlog::info("quest_objective_events_disabled reason=unsupported_runtime");
+        } else if (auto* objectives = RE::ObjectiveState::GetEventSource()) {
+            objectives->AddEventSink(new CallbackEventSink<RE::ObjectiveState::Event>(
+                [](const RE::ObjectiveState::Event& argEvent) { QuestObjectiveComments::onObjectiveChanged(argEvent); }));
+            spdlog::info("quest_objective_events_registered");
+        } else {
+            spdlog::warn("quest_objective_events_disabled reason=no_event_source");
+        }
     }
 }

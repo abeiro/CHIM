@@ -1,5 +1,5 @@
 // Observes one player encounter and owns the single automatic NPC comment: a follower's remark after a fight,
-// or one nearby NPC's line for an idle moment the narrator handed over.
+// one nearby NPC's line for an idle moment the narrator handed over, or the quest comment of an NPC the server chose.
 #include "features/dialogue/DialogueRequests.h"
 
 #include "core/AgentRegistry.h"
@@ -22,6 +22,10 @@ namespace chim {
         constexpr auto SAMPLE_INTERVAL = std::chrono::milliseconds(100);
         constexpr auto QUIET_TIME = std::chrono::seconds(3);
         constexpr auto START_TIMEOUT = std::chrono::seconds(15);
+        // The server drops a quest reply it could not write within 30 seconds; the rest covers delivery and fetch.
+        constexpr auto QUEST_START_TIMEOUT = std::chrono::seconds(45);
+        constexpr int QUEST_UNSELECTED = -1;
+        constexpr int QUEST_RELEASED = -2;
         constexpr std::size_t MAX_COMPANIONS = 16;
         constexpr std::size_t MAX_ACTORS_SCANNED = 128;
         constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
@@ -39,11 +43,26 @@ namespace chim {
         };
         Encounter encounter;
 
+        // One reserved quest NPC, read on the game thread when the reservation was made.
+        struct QuestSpeaker {
+            RE::ActorHandle handle;
+            std::string rid;
+            std::int64_t character = 0;
+            std::string registration;
+        };
+
         // Immutable identity travels to the API and speaker threads. They only read atomics
         // and never resolve handles; the game thread rechecks native state. An idle comment has no
         // encounter companions and its speaker need not be a follower.
         struct Comment {
             bool idle = false;
+            // Quest only: speaker, rid, character and registration stay empty. The roster never changes after the
+            // reservation; selected becomes one roster index once, or QUEST_RELEASED, so every thread reads one answer.
+            bool quest = false;
+            std::vector<QuestSpeaker> roster;
+            std::atomic_int selected{QUEST_UNSELECTED};
+            // Quest only: the request owner's test for a narrator reply other than its own; set once at reservation.
+            bool (*narratorPending)(const std::string& argChain) = nullptr;
             LoadSession session;
             RE::ActorHandle speaker;
             std::vector<RE::ActorHandle> companions;
@@ -60,10 +79,14 @@ namespace chim {
             std::atomic_bool claimed{false};
             std::atomic_bool started{false};
             std::atomic_bool settled{false};
+            // Set before the slot is left when the line ended spoken or with its audio or text completed.
+            std::atomic_bool delivered{false};
             std::atomic_uint64_t validationRequested{0};
             std::atomic_uint64_t validationPassed{0};
         };
         std::atomic<std::shared_ptr<Comment>> pending;
+        // The newest quest reservation, kept after it leaves the slot so a late server choice can still be confirmed.
+        std::atomic<std::shared_ptr<Comment>> lastQuest;
         std::atomic_uint64_t inputGeneration{0};
         // The newest idle occurrence handed to requestNpcBored; game thread only. One occurrence is used once.
         std::string lastIdleOccurrence;
@@ -82,6 +105,33 @@ namespace chim {
                 actor.GetPosition().GetSquaredDistance(player.GetPosition()) <= distance * distance;
         }
 
+        // The quest NPC the server chose, or null before then or after a release. Safe on any thread.
+        const QuestSpeaker* questSpeaker(const Comment& comment) {
+            const auto index = comment.selected.load();
+            return comment.quest && index >= 0 ? &comment.roster[static_cast<std::size_t>(index)] : nullptr;
+        }
+
+        // Accepts argRid with argCharacter as the quest speaker when it is an offered pair and no other pair or release
+        // came first. The same pair again is accepted; a different one never replaces it. Safe on any thread.
+        const QuestSpeaker* selectQuestSpeaker(Comment& comment, const std::string& argRid, std::int64_t argCharacter) {
+            for (std::size_t index = 0; index < comment.roster.size(); ++index) {
+                const auto& member = comment.roster[index];
+                if (member.rid != argRid || member.character != argCharacter) {
+                    continue;
+                }
+                auto expected = QUEST_UNSELECTED;
+                const auto wanted = static_cast<int>(index);
+                return comment.selected.compare_exchange_strong(expected, wanted) || expected == wanted ? &member : nullptr;
+            }
+            return nullptr;
+        }
+
+        // A quest comment asks its request owner, which exempts only that request's own narrator reply, both before
+        // and after its line is bound; every other comment yields to any pending narrator reply.
+        bool narratorBlocks(const Comment& comment) {
+            return comment.quest ? comment.narratorPending(comment.chain) : NarratorDialogue::hasPendingReply();
+        }
+
         // Safe on the API and audio threads; a new turn, load or connection retires the exact owner.
         bool current(const std::shared_ptr<Comment>& comment) {
             return pending.load() == comment && inputGeneration.load() == comment->input &&
@@ -90,20 +140,25 @@ namespace chim {
         }
 
         // Recheck the exact native speaker and every encounter participant at playback boundaries.
+        // A quest comment has no speaker until the server chooses one; until then only the fights are checked.
         bool actorsCurrent(const Comment& comment, RE::PlayerCharacter& player) {
-            const auto actor = comment.speaker.get();
-            if (!actor || fighting(player) || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid) {
+            if (fighting(player)) {
                 return false;
             }
-            if (comment.idle) {
-                // The idle speaker must still pass the rules it was chosen by, as the same character.
-                const auto speaker = DialogueRequests::idleSpeaker(actor.get(), comment.session);
-                if (!speaker || fighting(*actor) || speaker->characterId != comment.character ||
-                    speaker->registration != comment.registration) {
+            const auto chosen = questSpeaker(comment);
+            if (comment.idle || chosen) {
+                // The idle or quest speaker must still pass the rules it was chosen by, as the same character.
+                const auto& rid = chosen ? chosen->rid : comment.rid;
+                const auto actor = (chosen ? chosen->handle : comment.speaker).get();
+                const auto speaker = actor && ReferenceResolver::toRid(actor->GetFormID()) == rid ?
+                    DialogueRequests::idleSpeaker(actor.get(), comment.session) : std::nullopt;
+                if (!speaker || fighting(*actor) || speaker->characterId != (chosen ? chosen->character : comment.character) ||
+                    speaker->registration != (chosen ? chosen->registration : comment.registration)) {
                     return false;
                 }
-            } else {
-                if (!nearbyCompanion(player, *actor)) {
+            } else if (!comment.quest) {
+                const auto actor = comment.speaker.get();
+                if (!actor || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid || !nearbyCompanion(player, *actor)) {
                     return false;
                 }
                 const auto registered = AgentRegistry::get().find(comment.rid);
@@ -130,18 +185,21 @@ namespace chim {
         }
 
         // Only the owner can retire this chain or stop its audio, even if a late callback follows a new encounter.
-        void retire(const std::shared_ptr<Comment>& comment, bool notifyServer) {
+        // True only when this call removed comment from the slot.
+        bool retire(const std::shared_ptr<Comment>& comment, bool notifyServer) {
             auto expected = comment;
             if (!pending.compare_exchange_strong(expected, nullptr)) {
-                return;
+                return false;
             }
             SpeakerManager::get().stopObsoleteCompanionComment();
-            if (notifyServer && LoadEpoch::matches(comment->session)) {
+            // The quest request's sender owns its server cancel; the companion-only cancel targets another scope.
+            if (notifyServer && !comment->quest && LoadEpoch::matches(comment->session)) {
                 ApiClient::get().post(CANCEL_PATH, {{"type", "dialogue.cancel"}, {"companion_comment_only", true},
                     {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
                     {"chain_id", comment->chain}, {"gamets", comment->gamets}, {"gametm", comment->gametm}},
                     nullptr, comment->session.localEpoch);
             }
+            return true;
         }
 
         // Game thread: makes comment the owned comment and queues it as type. Nothing is sent when input or
@@ -212,7 +270,7 @@ namespace chim {
             } else if (request != comment->validationPassed.load()) {
                 // The speech worker asks this qualified update, not a generic SKSE task, to read live actors.
                 if (PushToTalk::inputBlocked() || !actorsCurrent(*comment, player) ||
-                    SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply()) {
+                    SpeakerManager::get().busyForCompanionComment() || narratorBlocks(*comment)) {
                     retire(comment, true);
                 } else {
                     comment->validationPassed.store(request);
@@ -230,7 +288,7 @@ namespace chim {
         }
         encounter.nextSample = now + SAMPLE_INTERVAL;
         if (const auto comment = pending.load(); comment && (!actorsCurrent(*comment, player) ||
-            SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply())) {
+            SpeakerManager::get().busyForCompanionComment() || narratorBlocks(*comment))) {
             retire(comment, true);
         }
         if (!argTrackPostCombat) {
@@ -446,19 +504,151 @@ namespace chim {
         return true;
     }
 
-    // Matches one result against the pinned encounter before ordinary dialogue can see it.
+    // Game thread: the quest comment takes the shared slot like any automatic comment, with the speaker left to the
+    // server. The candidates are checked and fixed here, so a reply can only ever name one of them.
+    bool DialogueRequests::reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
+        std::int64_t argGametm, const std::vector<QuestCommentCandidate>& argCandidates,
+        bool (*argNarratorBlocks)(const std::string& argChain)) {
+        const auto skip = [&argChain](const char* reason) {
+            spdlog::info("quest_comment_reserve_skipped chain_id={} reason={}", argChain, reason);
+            return false;
+        };
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!ActorCondition::onMainThread() || !player) {
+            return skip("not_game_thread");
+        }
+        if (!argNarratorBlocks) {
+            return skip("no_narrator_predicate");
+        }
+        if (argChain.empty() || argChain.size() > 64) {
+            return skip("bad_chain");
+        }
+        if (argCandidates.empty() || argCandidates.size() > MAX_QUEST_COMMENT_CANDIDATES) {
+            return skip("bad_candidates");
+        }
+        const auto epoch = LoadEpoch::ready();
+        if (!epoch || argSession.localEpoch != epoch || !LoadEpoch::matches(argSession)) {
+            return skip("session_changed");
+        }
+
+        // Same priority rules as an idle comment, except the quest request's own narrator reply, which is still to come.
+        auto& ptt = PushToTalk::get();
+        {
+            std::lock_guard lock(ptt.mutex);
+            if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
+                return skip("push_to_talk");
+            }
+        }
+        if (pending.load() || encounter.tracking) {
+            return skip("comment_owned");
+        }
+        if (fighting(*player) || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
+            ServerSocket::get().clientId().empty() || argNarratorBlocks(argChain)) {
+            return skip("busy");
+        }
+
+        // Every offered NPC must be a distinct idle speaker with the offered character now, or nothing is reserved.
+        std::vector<QuestSpeaker> roster;
+        roster.reserve(argCandidates.size());
+        for (const auto& candidate : argCandidates) {
+            const auto formId = ReferenceResolver::parseRid(candidate.rid);
+            auto* actor = formId ? ReferenceResolver::findActor(*formId) : nullptr;
+            const auto speaker = actor && ReferenceResolver::toRid(actor->GetFormID()) == candidate.rid ?
+                idleSpeaker(actor, argSession) : std::nullopt;
+            if (!speaker || fighting(*actor) || candidate.characterId <= 0 || speaker->characterId != candidate.characterId) {
+                return skip("candidate_not_eligible");
+            }
+            if (std::any_of(roster.begin(), roster.end(), [&candidate](const QuestSpeaker& member) {
+                    return member.rid == candidate.rid || member.character == candidate.characterId;
+                })) {
+                return skip("duplicate_candidate");
+            }
+            roster.push_back({speaker->handle, candidate.rid, candidate.characterId, speaker->registration});
+        }
+
+        const auto comment = std::make_shared<Comment>();
+        comment->quest = true;
+        comment->session = argSession;
+        comment->roster = std::move(roster);
+        comment->narratorPending = argNarratorBlocks;
+        comment->chain = argChain;
+        comment->gamets = argGamets;
+        comment->gametm = argGametm;
+        comment->input = inputGeneration.load();
+        comment->connection = ServerSocket::get().connectionEpoch();
+        comment->expires = Clock::now() + QUEST_START_TIMEOUT;
+        std::shared_ptr<Comment> empty;
+        if (!pending.compare_exchange_strong(empty, comment)) {
+            return skip("comment_owned");
+        }
+        lastQuest.store(comment);
+        spdlog::info("quest_comment_reserved chain_id={} candidates={}", comment->chain, comment->roster.size());
+        return true;
+    }
+
+    // The server's choice from the request's answer. A queue result may have bound the same pair first; that is
+    // confirmed while its line is current or after it was delivered, never after it was retired, skipped or
+    // interrupted. Any other pair, a release or a newer turn, load or connection refuses.
+    bool DialogueRequests::selectQuestComment(const LoadSession& argSession, const std::string& argChain, const std::string& argRid,
+        std::int64_t argCharacterId) {
+        const auto comment = lastQuest.load();
+        if (!comment || comment->chain != argChain || comment->session.sessionId != argSession.sessionId ||
+            comment->session.localEpoch != argSession.localEpoch || !LoadEpoch::matches(comment->session) ||
+            inputGeneration.load() != comment->input || ServerSocket::get().connectionEpoch() != comment->connection) {
+            return false;
+        }
+        if (comment->claimed.load()) {
+            const auto chosen = questSpeaker(*comment);
+            return chosen && chosen->rid == argRid && chosen->character == argCharacterId &&
+                (current(comment) || comment->delivered.load());
+        }
+        if (!current(comment) || !selectQuestSpeaker(*comment, argRid, argCharacterId)) {
+            spdlog::info("quest_comment_select_refused chain_id={} rid={} character_id={}", argChain, argRid, argCharacterId);
+            return false;
+        }
+        spdlog::info("quest_comment_selected chain_id={} rid={} character_id={}", argChain, argRid, argCharacterId);
+        return true;
+    }
+
+    // Releasing marks the reservation first, so a result binding at the same moment either chose its NPC before
+    // (nothing is released) or finds the reservation gone. A stale exact owner is cleared but reports false, as does
+    // a removal that lost the slot or saw the input, load or connection change.
+    bool DialogueRequests::releaseQuestComment(const LoadSession& argSession, const std::string& argChain) {
+        const auto comment = pending.load();
+        if (!comment || !comment->quest || comment->chain != argChain || comment->session.sessionId != argSession.sessionId ||
+            comment->session.localEpoch != argSession.localEpoch) {
+            return false;
+        }
+        const bool live = current(comment);
+        auto expected = QUEST_UNSELECTED;
+        if (!comment->selected.compare_exchange_strong(expected, QUEST_RELEASED)) {
+            return false;
+        }
+        const bool removed = retire(comment, false);
+        const bool released = live && removed && inputGeneration.load() == comment->input &&
+            LoadEpoch::matches(comment->session) && ServerSocket::get().connectionEpoch() == comment->connection;
+        spdlog::info("quest_comment_released chain_id={} current={}", argChain, released);
+        return released;
+    }
+
+    // Matches one result against the pinned encounter before ordinary dialogue can see it. A quest result may name
+    // any reserved NPC; the first exact pair from the request's answer or this result becomes the only speaker.
     bool DialogueRequests::bindCompanionComment(SpeechLine& line, const nlohmann::json& result) {
         const auto comment = pending.load();
         const auto character = result.find("speaker_character_id");
-        if (!comment || !current(comment) || line.chainId != comment->chain ||
-            ReferenceResolver::toRid(line.speakerId) != comment->rid || character == result.end() ||
-            !character->is_number_integer() || *character != comment->character ||
+        if (!comment || !current(comment) || line.chainId != comment->chain || character == result.end() ||
+            !character->is_number_integer()) {
+            return false;
+        }
+        const auto rid = ReferenceResolver::toRid(line.speakerId);
+        const auto chosen = comment->quest ? selectQuestSpeaker(*comment, rid, character->get<std::int64_t>()) : nullptr;
+        if ((comment->quest ? !chosen : rid != comment->rid || *character != comment->character) ||
             comment->claimed.exchange(true)) {
             return false;
         }
         // Comments use their encounter witness rather than a book-reading chain.
         line.readingPassage = false;
-        line.commentSpeaker = comment->speaker;
+        line.commentSpeaker = chosen ? chosen->handle : comment->speaker;
         line.commentCurrent = [comment]() { return current(comment); };
         line.commentActorsCurrent = [comment]() {
             // Only the existing speech worker waits; the player update never blocks for speech.
@@ -477,6 +667,10 @@ namespace chim {
         line.onEnded = [comment, report](SpeechOutcome outcome) {
             if (comment->settled.exchange(true)) {
                 return;
+            }
+            if (outcome == SpeechOutcome::SPOKEN || outcome == SpeechOutcome::OUTPUT_COMPLETED ||
+                outcome == SpeechOutcome::TEXT_COMPLETED) {
+                comment->delivered.store(true);
             }
             retire(comment, false);
             if (report) {

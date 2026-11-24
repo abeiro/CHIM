@@ -1,11 +1,14 @@
 // Private narrator turns: typed and spoken input, replies, targets and the bound objects a player addresses.
 #pragma once
 
+#include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorCheckpoint.h"
 
 #include <chrono>
 #include <functional>
 #include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
 
 namespace chim {
     class NarratorDialogue {
@@ -51,6 +54,13 @@ namespace chim {
         static void pollBook();
         // Any thread: a narrator reply is still being generated.
         static bool hasPendingReply();
+        // Any thread: as hasPendingReply, except that the pending reply of the quest comment occurrence argChain
+        // does not count. The quest comment's NPC reservation asks this, under the same lock, so its own optional
+        // narrator reply never retires the NPC line of the same occurrence, while any other narrator reply does.
+        static bool hasPendingReplyOtherThan(const std::string& argChain);
+        // Any thread: how many manual narrator turns, book requests and cancels have begun. Automatic work keeps
+        // the count it saw when it was decided and is retired once the count moves on.
+        static std::uint64_t manualWorkCount();
 
         // One idle occurrence the narrator did not take, offered to the NPC owner. sessionId of session and
         // occurrenceId name it on the wire; the NPC request must use both unchanged.
@@ -83,6 +93,25 @@ namespace chim {
         // It only reads the applied selection; tryRandom still makes every check before anything is posted.
         static bool randomArmed(const LoadSession& argSession);
         static RandomSettlement randomSettlement(const LoadSession& argSession, std::uint64_t argSequence);
+
+        // What sendQuest did with one quest comment: Wait while the narrator or the world is not quiet; Sent once
+        // its single request is queued; Skipped when nothing was or ever will be sent for it.
+        enum class QuestSend { Wait, Sent, Skipped };
+        // Game thread, from the player update, with argQuiet the caller's judgement that the world is idle.
+        // argBody is the whole dialogue.quest_comment request except "candidates" and "narrator"; its chain_id is
+        // the occurrence. argCandidates (at most MAX_QUEST_COMMENT_CANDIDATES) is the one offered NPC set: it is
+        // reserved with DialogueRequests::reserveQuestComment before the post and sent unchanged; a refused
+        // reservation sends nothing. An occurrence of another load, or one manual narrator work followed since
+        // argManualSeen, is skipped. Once quiet, a selected ordinary narrator with quest_comment_enabled exactly
+        // true is frozen with its definition, applied parent and admission, and the pending reply is claimed under
+        // the occurrence; otherwise "narrator" is null and only an NPC may be chosen. Nothing is sent when neither
+        // could speak. The request posts once, and is withdrawn if any narrator turn or manual work follows first.
+        // A validated NPC acceptance confirms its reserved pair and drops this occurrence's narrator claim; any
+        // other NPC acceptance drops the claim, releases the reservation and asks the server to cancel. A narrator
+        // reply plays only after the reservation was released while still current and unchosen; every other answer
+        // releases the claim and the reservation, shows nothing and is never retried.
+        static QuestSend sendQuest(const LoadSession& argSession, std::uint64_t argManualSeen, bool argQuiet,
+            const std::vector<QuestCommentCandidate>& argCandidates, nlohmann::json argBody);
 
         static void onMessageAvailable(const nlohmann::json& argFrame);
         static void cancel(const LoadSession& argSession);
@@ -135,7 +164,9 @@ namespace chim {
     // 1440, default 10), book_mode ("auto" or "stop", default "auto") and book_lines_per_batch (a whole
     // number from 1 to 9007199254740991, default 8). Staging needs all six settings fields; each of the four optional settings may
     // be left out, and one left out keeps its stored value, so the edit sent to the server always holds all
-    // ten. Staging never applies anything: the player confirms in game. The plugin then
+    // ten. Snapshot and staged settings may also hold quest_comment_enabled (boolean), quest_comment_chance (a whole
+    // percent from 0 to 100) and quest_comment_cooldown (whole minutes 1 to 60); these are never defaulted, and one
+    // left out of an edit keeps its stored value, or stays absent. Staging never applies anything: the player confirms in game. The plugin then
     // asks for a fresh proof of the same socket and posts {"action":"approve","operation","proof"} to
     // PAIR_PATH; only the exact answer {"ok":true} within APPROVAL_WAIT lets the edit start, and any other
     // outcome fails it with the checkpoint untouched and no retry. state is awaiting_consent, applying,
