@@ -46,14 +46,16 @@ namespace chim {
         };
 
         // One classified health answer. version and the protocol numbers are set only for Compatible
-        // and Mismatch. actorPowerObservation and combatBark are true only for Compatible with
-        // server.capabilities.actor_power_observation or server.capabilities.combat_bark exactly JSON true.
+        // and Mismatch. actorPowerObservation, nearbyEquippedItems and combatBark are true only for
+        // Compatible with server.capabilities.actor_power_observation, nearby_equipped_items or
+        // combat_bark respectively exactly JSON true.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
             int         protocol = 0;
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
+            bool        nearbyEquippedItems = false;
             bool        combatBark = false;
             bool        directorSceneNotes = false;
         };
@@ -96,6 +98,11 @@ namespace chim {
         // accepts actor_power_observation, else nothing. A sender asks before reading levels and asks
         // again right before sending; a different answer means the field must be left out.
         std::optional<std::uint64_t> actorPowerObservationGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts nearby_equipped_items, else nothing. Asked before reading equipment and again right
+        // before sending, as actorPowerObservationGeneration().
+        std::optional<std::uint64_t> nearbyEquippedItemsGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts dialogue.combat_bark, else nothing. CombatBark asks before it looks for a speaker, at
