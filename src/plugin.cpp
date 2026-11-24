@@ -13,6 +13,7 @@
 #include "features/rpc/BglPositionRpc.h"
 #include "features/rpc/InventoryRpc.h"
 #include "features/rpc/BookLookupRpc.h"
+#include "features/rpc/QuestProgressRpc.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
@@ -54,6 +55,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::InventoryRpc::install();
     chim::BookLookupRpc::install();
     chim::BglPositionRpc::install();
+    chim::QuestProgressRpc::install();
     chim::BglDrive::installRpc();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
         chim::DialogueRequests::takeFactionSnapshot);

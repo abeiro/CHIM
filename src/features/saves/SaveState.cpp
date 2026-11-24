@@ -6,6 +6,7 @@
 #include "core/Uuid.h"
 #include "features/bgl/BglRoster.h"
 #include "features/narrator/NarratorCheckpoint.h"
+#include "features/quests/QuestProgress.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
@@ -28,6 +29,7 @@ namespace chim {
         serialization->SetRevertCallback(onRevert);
         NarratorCheckpoint::enableSerialization();
         RelationshipCheckpoint::enableSerialization();
+        QuestProgress::enableSerialization();
         return true;
     }
 
@@ -43,6 +45,7 @@ namespace chim {
         // played: it still withdraws the old game's work, then latches, so the counter never wraps.
         NarratorCheckpoint::invalidate();
         RelationshipCheckpoint::invalidate();
+        QuestProgress::invalidate();
         LoadEpoch::readyEpoch = 0;
         {
             std::lock_guard lock(LoadEpoch::sessionMutex);
@@ -76,6 +79,7 @@ namespace chim {
         invalidate("new_game");
         NarratorCheckpoint::reset();
         RelationshipCheckpoint::reset();
+        QuestProgress::reset();
         currentPlaythroughId = Uuid::random();
         spdlog::info("playthrough_created playthrough_id={}", currentPlaythroughId);
         activate(true, currentGamets());
@@ -109,6 +113,7 @@ namespace chim {
         const auto epoch = LoadEpoch::current();
         const auto sessionId = Uuid::random();
         RelationshipCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
+        QuestProgress::bind({epoch, sessionId, currentPlaythroughId});
         if (argNewGame) {
             post(CREATED_PATH, "save.created", argGamets, sessionId, epoch);
         } else {
@@ -148,6 +153,7 @@ namespace chim {
     void SaveState::onSave(SKSE::SerializationInterface* argInterface) {
         const auto narrator = NarratorCheckpoint::snapshot();
         const auto relationships = RelationshipCheckpoint::snapshot();
+        const auto quests = QuestProgress::snapshot();
         // The gamets written here is the exact value sent with save/created, because save/loaded
         // must send it back unchanged when this save is loaded. The save exists on disk whatever load
         // comes next, so its save/created is never withdrawn; it carries the session it was made in.
@@ -165,6 +171,7 @@ namespace chim {
         }
         NarratorCheckpoint::write(*argInterface, narrator);
         RelationshipCheckpoint::write(*argInterface, relationships);
+        QuestProgress::write(*argInterface, quests);
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
         if (epochExhausted) {
@@ -188,6 +195,10 @@ namespace chim {
             }
             if (type == RelationshipCheckpoint::RECORD_TYPE) {
                 RelationshipCheckpoint::read(*argInterface, version, length);
+                continue;
+            }
+            if (type == QuestProgress::RECORD_TYPE) {
+                QuestProgress::read(*argInterface, version, length);
                 continue;
             }
             if (type == VanillaVoiceMute::RECORD_TYPE) {
@@ -221,6 +232,7 @@ namespace chim {
         invalidate("revert");
         NarratorCheckpoint::reset();
         RelationshipCheckpoint::reset();
+        QuestProgress::reset();
         BglRoster::reset();
         currentPlaythroughId.clear();
         loadedGamets = -1;

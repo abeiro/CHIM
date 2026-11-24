@@ -123,6 +123,8 @@ add_commonlibsse_plugin(
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
 		src/features/rpc/BglPositionRpc.cpp src/features/rpc/BglPositionRpc.h
+		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
+		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
