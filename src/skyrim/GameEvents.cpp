@@ -56,6 +56,15 @@ namespace chim {
         // trading, the narrator welcome and the narrator book reading.
         std::atomic_bool voicePolling{false};
 
+        // Game thread. The world part of an idle moment for the narrator's bored poll: the player is not in combat,
+        // attacking, sneaking or in a scene, and no dialogue menu is open. The narrator adds its own speech checks.
+        bool playerIdle(RE::PlayerCharacter& argPlayer) {
+            auto* ui = RE::UI::GetSingleton();
+            const auto* state = argPlayer.AsActorState();
+            return ui && !ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) && state && state->GetAttackState() == RE::ATTACK_STATE_ENUM::kNone &&
+                !argPlayer.IsInCombat() && !argPlayer.IsSneaking() && !argPlayer.GetCurrentScene();
+        }
+
         void pollVoiceAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
             originalPlayerUpdate.load()(argPlayer, argDelta);
             if (!ActorCondition::onMainThread() || argPlayer != RE::PlayerCharacter::GetSingleton()) {
@@ -68,7 +77,12 @@ namespace chim {
                     spdlog::info("push_to_talk_update_actor_thread_ready");
                 }
                 PushToTalk::get().onInputPoll();
-                DialogueRequests::pollCompanionComment(*argPlayer);
+            }
+            // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
+            if (LoadEpoch::ready()) {
+                DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
+            }
+            if (voicePolling.load() && LoadEpoch::ready()) {
                 DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall();
             }
@@ -78,6 +92,13 @@ namespace chim {
             NarratorDialogue::pollWelcome();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
             NarratorDialogue::pollBook();
+            // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
+            DialogueResults::pollNarratorWait();
+            // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
+            if (const auto candidate = NarratorDialogue::pollIdle(playerIdle(*argPlayer))) {
+                // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
+                DialogueRequests::requestNpcBored(candidate->session, candidate->occurrenceId);
+            }
             StatusHudView::poll(*argPlayer);
         }
 

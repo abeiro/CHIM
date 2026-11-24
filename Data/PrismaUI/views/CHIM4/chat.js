@@ -70,6 +70,10 @@
  * Book review: pending settings may also carry "book_mode" ("auto" or "stop") and "book_lines_per_batch" (a whole
  * number above 0). Either may be missing or null when an older CHIM build staged the edit; the review then says it
  * was not reported and names the default (Auto, 8 lines). A reported value of any other form hides the edit.
+ * Trigger review (page version 20): pending settings also carry "random_enabled" and "bored_enabled" (booleans),
+ * "random_chance" and "bored_chance" (whole percents 1-100) and "random_cooldown" (whole conversation rounds 0-10).
+ * The plugin always reports all five, so a missing, null or malformed one hides the edit. A version 19 page would
+ * hide them, which is why the version changed.
  */
 (function () {
     'use strict';
@@ -82,7 +86,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 19;
+    window.chim4ChatVersion = 20;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -164,18 +168,26 @@
     // The 32-character code the web editor shows, once dashes and spaces between its groups are removed.
     var WEB_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{32}$/;
     var WEB_OPERATION_PATTERN = /^[0-9A-Za-z-]{1,64}$/;
-    // The staged values shown for approval, in order. The two welcome settings come last; a CHIM build that
-    // does not report them sends neither, and the review then says so instead of guessing their values.
+    // The staged values shown for approval, in order. The welcome and book settings follow the text fields; a
+    // CHIM build that does not report them sends neither, and the review then says so instead of guessing their
+    // values. The five trigger settings come last and are always reported.
     var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
         ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
         ['welcome_cooldown', 'Welcome cooldown'], ['book_mode', 'Book reading'],
-        ['book_lines_per_batch', 'Book lines per batch']];
+        ['book_lines_per_batch', 'Book lines per batch'], ['random_enabled', 'Random narration'],
+        ['random_chance', 'Random narration chance'], ['random_cooldown', 'Random narration cooldown'],
+        ['bored_enabled', 'Bored narration'], ['bored_chance', 'Bored narration chance']];
     var WEB_WELCOME_COOLDOWN_MIN = 1;
     var WEB_WELCOME_COOLDOWN_MAX = 1440;
     // Book reading modes the plugin may report, with the player-facing text for each.
     var WEB_BOOK_MODES = {auto: 'Auto (keep reading)', stop: 'Stop after each batch'};
     var WEB_BOOK_MODE_DEFAULT = 'auto';
     var WEB_BOOK_LINES_DEFAULT = 8;
+    // Trigger chances are whole percents, and the random cooldown is whole conversation rounds.
+    var WEB_TRIGGER_CHANCE_MIN = 1;
+    var WEB_TRIGGER_CHANCE_MAX = 100;
+    var WEB_RANDOM_COOLDOWN_MIN = 0;
+    var WEB_RANDOM_COOLDOWN_MAX = 10;
     var WEB_NOT_REPORTED = 'Not reported by this CHIM version';
     var WEB_NO_GAME = 'Load a game to pair the web editor.';
     var WEB_REASONS = {
@@ -531,7 +543,9 @@
 
     // Whether a staged value may be shown for approval. Text fields are strings and the profile is a whole
     // number or null. A welcome setting may be missing or null (not reported), but a reported one must be a
-    // boolean switch or a whole minute count from 1 to 1440, so a malformed edit is never shown.
+    // boolean switch or a whole minute count from 1 to 1440, so a malformed edit is never shown. A trigger
+    // setting must always be reported: a boolean switch, a whole percent from 1 to 100 or a whole round count
+    // from 0 to 10, so the player never approves a trigger value the review did not show.
     function webValueValid(key, value) {
         if (key === 'profile_id') {
             return value === null || Number.isSafeInteger(value);
@@ -549,6 +563,15 @@
         }
         if (key === 'book_lines_per_batch') {
             return value === undefined || value === null || (Number.isSafeInteger(value) && value >= 1);
+        }
+        if (key === 'random_enabled' || key === 'bored_enabled') {
+            return typeof value === 'boolean';
+        }
+        if (key === 'random_chance' || key === 'bored_chance') {
+            return Number.isSafeInteger(value) && value >= WEB_TRIGGER_CHANCE_MIN && value <= WEB_TRIGGER_CHANCE_MAX;
+        }
+        if (key === 'random_cooldown') {
+            return Number.isSafeInteger(value) && value >= WEB_RANDOM_COOLDOWN_MIN && value <= WEB_RANDOM_COOLDOWN_MAX;
         }
         return typeof value === 'string';
     }
@@ -571,6 +594,15 @@
         if (key === 'book_lines_per_batch') {
             return typeof value === 'number' ? bookLinesText(value) :
                 WEB_NOT_REPORTED + ' (default: ' + bookLinesText(WEB_BOOK_LINES_DEFAULT) + ')';
+        }
+        if (key === 'random_enabled' || key === 'bored_enabled') {
+            return value ? 'On' : 'Off';
+        }
+        if (key === 'random_chance' || key === 'bored_chance') {
+            return value + '%';
+        }
+        if (key === 'random_cooldown') {
+            return value + (value === 1 ? ' conversation round' : ' conversation rounds');
         }
         return value;
     }

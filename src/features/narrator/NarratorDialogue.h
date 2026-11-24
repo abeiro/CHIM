@@ -52,6 +52,38 @@ namespace chim {
         // Any thread: a narrator reply is still being generated.
         static bool hasPendingReply();
 
+        // One idle occurrence the narrator did not take, offered to the NPC owner. sessionId of session and
+        // occurrenceId name it on the wire; the NPC request must use both unchanged.
+        struct IdleCandidate {
+            LoadSession session;
+            std::string occurrenceId;
+        };
+        // Game thread, from the player update, with argQuiet the caller's judgement that the world is idle (no
+        // speech, combat, attack, sneak, scene or dialogue). The narrator adds its own checks: no menu, chat
+        // focus or voice take, nothing speaking and no reply, welcome, book item or trigger line waiting. After a
+        // full quiet interval of the ready load, one occurrence rolls the selected narrator's bored chance once.
+        // A hit posts the line through the pending reply with trigger {"kind":"bored","occurrence_id"} equal to
+        // its operation_id and returns empty; any later refusal or failure ends that occurrence. Returns the
+        // occurrence for at most one NPC only when the narrator is disabled, ineligible or the roll missed.
+        static std::optional<IdleCandidate> pollIdle(bool argQuiet);
+        // Game thread, for a confirmed conversation turn of argSession numbered argSequence from 1, which the
+        // caller has already validated; argRechat says the ordinary rechat could continue there. Every turn
+        // offered here counts towards the random cooldown; unoffered turns do not. Rolls the selected narrator's
+        // random chance only on an open rechat turn, and returns true only when the line actually claimed the pending reply and was posted with
+        // trigger {"kind":"random","occurrence_id"} equal to its operation_id. False leaves the ordinary rechat
+        // to continue.
+        static bool tryRandom(const LoadSession& argSession, std::uint64_t argSequence, bool argRechat);
+        // What became of the random line tryRandom took for turn argSequence of argSession. Pending while it is
+        // generated or played; Resume once it was delivered, refused, failed or timed out, so the paused rechat
+        // may continue if its turn is still current; Drop when manual narrator work, a cancel or a new load
+        // retired it, or the line is unknown, so the paused rechat ends. Any thread; it never touches game state.
+        enum class RandomSettlement { Pending, Resume, Drop };
+        // Any thread: argSession is the ready load and its selected narrator has the random trigger switched on
+        // with a chance above 0, so a rechat follow-up should wait for its turn's proof and be offered to tryRandom.
+        // It only reads the applied selection; tryRandom still makes every check before anything is posted.
+        static bool randomArmed(const LoadSession& argSession);
+        static RandomSettlement randomSettlement(const LoadSession& argSession, std::uint64_t argSequence);
+
         static void onMessageAvailable(const nlohmann::json& argFrame);
         static void cancel(const LoadSession& argSession);
 
