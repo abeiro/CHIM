@@ -88,6 +88,12 @@
  * "quest_comment_chance" (whole percent 0-100) and "quest_comment_cooldown" (whole minutes 1-60). A key the staged
  * edit lacks is left out, and the review says it is not set and names the default (Off, 10%, 3 minutes). A reported
  * null or malformed value hides the edit. A version 21 page would hide them, which is why the version changed.
+ * Book summary review (page version 23): pending settings may also carry "books_only_narrator" (boolean), shown as
+ * "Narrator book summaries". It only chooses who summarizes a book when the plain CHIM chat key is pressed in the
+ * Book Menu: On, the selected narrator; Off, an NPC. Other narrator interactions are unchanged. A staged edit that
+ * lacks it comes from an older build, and the review says it is not set and names the default (Off). A reported
+ * null or any value other than true or false hides the edit. The page version is checked by the plugin apart from
+ * the native protocol header; a version 22 page would hide the setting.
  */
 (function () {
     'use strict';
@@ -100,7 +106,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 22;
+    window.chim4ChatVersion = 23;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -197,11 +203,13 @@
     // The staged values shown for approval, in order. The welcome and book settings follow the text fields; a
     // CHIM build that does not report them sends neither, and the review then says so instead of guessing their
     // values. The five trigger settings follow and are always reported. The quest comment settings come last and,
-    // like the book settings, may be left out of an edit, which the review then says.
+    // like the book settings, may be left out of an edit, which the review then says. The narrator book summary
+    // switch follows the book settings and, when an edit leaves it out, is shown as not set with its default.
     var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
         ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
         ['welcome_cooldown', 'Welcome cooldown'], ['book_mode', 'Book reading'],
-        ['book_lines_per_batch', 'Book lines per batch'], ['random_enabled', 'Random narration'],
+        ['book_lines_per_batch', 'Book lines per batch'], ['books_only_narrator', 'Narrator book summaries'],
+        ['random_enabled', 'Random narration'],
         ['random_chance', 'Random narration chance'], ['random_cooldown', 'Random narration cooldown'],
         ['bored_enabled', 'Bored narration'], ['bored_chance', 'Bored narration chance'],
         ['quest_comment_enabled', 'Quest comments'], ['quest_comment_chance', 'Quest comment chance'],
@@ -212,6 +220,8 @@
     var WEB_BOOK_MODES = {auto: 'Auto (keep reading)', stop: 'Stop after each batch'};
     var WEB_BOOK_MODE_DEFAULT = 'auto';
     var WEB_BOOK_LINES_DEFAULT = 8;
+    // Narrator book summaries are off (an NPC summarizes) when an edit from an older build does not set them.
+    var WEB_BOOKS_ONLY_DEFAULT = false;
     // Trigger chances are whole percents, and the random cooldown is whole conversation rounds.
     var WEB_TRIGGER_CHANCE_MIN = 1;
     var WEB_TRIGGER_CHANCE_MAX = 100;
@@ -586,7 +596,8 @@
     // setting must always be reported: a boolean switch, a whole percent from 1 to 100 or a whole round count
     // from 0 to 10, so the player never approves a trigger value the review did not show. A quest comment
     // setting may be missing (not set), but a reported one must be a boolean switch, a whole percent from 0 to
-    // 100 or a whole minute count from 1 to 60; null is a reported value and hides the edit.
+    // 100 or a whole minute count from 1 to 60; null is a reported value and hides the edit. The narrator
+    // book summary switch may be missing (not set) but is otherwise strictly true or false.
     function webValueValid(key, value) {
         if (key === 'profile_id') {
             return value === null || Number.isSafeInteger(value);
@@ -604,6 +615,9 @@
         }
         if (key === 'book_lines_per_batch') {
             return value === undefined || value === null || (Number.isSafeInteger(value) && value >= 1);
+        }
+        if (key === 'books_only_narrator') {
+            return value === undefined || typeof value === 'boolean';
         }
         if (key === 'random_enabled' || key === 'bored_enabled') {
             return typeof value === 'boolean';
@@ -647,6 +661,10 @@
             return typeof value === 'number' ? bookLinesText(value) :
                 WEB_NOT_REPORTED + ' (default: ' + bookLinesText(WEB_BOOK_LINES_DEFAULT) + ')';
         }
+        if (key === 'books_only_narrator') {
+            return typeof value === 'boolean' ? booksOnlyText(value) :
+                WEB_NOT_SET + ' (default: ' + booksOnlyText(WEB_BOOKS_ONLY_DEFAULT) + ')';
+        }
         if (key === 'random_enabled' || key === 'bored_enabled') {
             return value ? 'On' : 'Off';
         }
@@ -673,6 +691,11 @@
     // The welcome switch as the player reads it.
     function welcomeEnabledText(enabled) {
         return enabled ? 'On' : 'Off';
+    }
+
+    // Who summarizes a book from the Book Menu chat key, as the player reads it.
+    function booksOnlyText(enabled) {
+        return enabled ? 'On — selected narrator summarizes' : 'Off — an NPC summarizes';
     }
 
     // The welcome cooldown in whole minutes, with the singular for one minute.

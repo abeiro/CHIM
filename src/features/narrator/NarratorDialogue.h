@@ -7,6 +7,7 @@
 #include <chrono>
 #include <functional>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,25 @@ namespace chim {
         // one reading request. It starts, or resumes a reading the applied checkpoint reports as waiting, only
         // once every menu has closed under that same admission. Returns false when nothing was armed.
         static bool requestBook(const LoadSession& argSession, const std::string& argRid);
+        // The selected narrator's claim on the plain chat key in the book menu, frozen at the press from the
+        // applied checkpoint of session: the entry, its approved definition and the checkpoint token as parent.
+        struct BookSummaryClaim {
+            LoadSession session;
+            std::string narratorId;
+            std::string definitionId;
+            std::string parent;
+        };
+        // Game thread: the claim when argSession's applied checkpoint selects an ordinary narrator whose approved
+        // definition has books_only_narrator exactly true; empty when nothing is selected, the switch is absent,
+        // false or malformed, so the press keeps the NPC summary. Only reads; the book's capture is not consulted.
+        static std::optional<BookSummaryClaim> claimBookSummary(const LoadSession& argSession);
+        // Game thread, with the book menu showing argRid and argRecorded true only when the server recorded that
+        // read in argClaim's load. Consumes the claim: whatever happens, the press never reaches an NPC. Arms one
+        // private summary of that exact book, under the frozen narrator, definition, parent and raw admission,
+        // which starts only once every menu has closed, as a book reading does. A missing capture, admission or
+        // narrator, a changed checkpoint, or a narrator reply or book item already waiting refuses it with a
+        // narrator status and leaves that other work running. Returns false when nothing was armed.
+        static bool requestBookSummary(const BookSummaryClaim& argClaim, const std::string& argRid, bool argRecorded);
         // Any thread: drops an armed book request or continuation, logging argReason. A pending reply or
         // playback is left to the checkpoint's own cancellation.
         static void retireBook(const char* argReason);
@@ -166,7 +186,8 @@ namespace chim {
     // be left out, and one left out keeps its stored value, so the edit sent to the server always holds all
     // ten. Snapshot and staged settings may also hold quest_comment_enabled (boolean), quest_comment_chance (a whole
     // percent from 0 to 100) and quest_comment_cooldown (whole minutes 1 to 60); these are never defaulted, and one
-    // left out of an edit keeps its stored value, or stays absent. Staging never applies anything: the player confirms in game. The plugin then
+    // left out of an edit keeps its stored value, or stays absent. books_only_narrator (boolean) follows the same rule and
+    // reads as false while absent. Staging never applies anything: the player confirms in game. The plugin then
     // asks for a fresh proof of the same socket and posts {"action":"approve","operation","proof"} to
     // PAIR_PATH; only the exact answer {"ok":true} within APPROVAL_WAIT lets the edit start, and any other
     // outcome fails it with the checkpoint untouched and no retry. state is awaiting_consent, applying,

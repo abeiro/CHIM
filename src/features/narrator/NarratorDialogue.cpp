@@ -46,11 +46,16 @@ namespace chim {
         constexpr auto BOOK_START = "start";
         constexpr auto BOOK_NEXT = "next";
         constexpr auto BOOK_RESUME = "resume";
+        // Not a reading op: one private summary of the book, sent as the request's top-level book_summary.
+        constexpr auto BOOK_SUMMARY = "summary";
+        // The definition switch that gives the plain chat key in the book menu to the selected narrator. It is
+        // never filled with a default: absent reads as false and stays absent, as the server keeps it.
+        constexpr auto BOOKS_ONLY_NARRATOR = "books_only_narrator";
         constexpr auto BOOK_READING = "reading";
         constexpr auto BOOK_WAITING = "waiting";
         constexpr auto BOOK_FINISHED = "finished";
 
-        // One book item asked of the server: the captured book's rid and start, next or resume.
+        // One book item asked of the server: the captured book's rid and start, next, resume or summary.
         struct BookStep {
             std::string rid;
             std::string op;
@@ -446,10 +451,20 @@ namespace chim {
                 !speaksAs(*child, *operation.applied, argReply.addressee) || text.empty() || text.size() > 1024) {
                 return;
             }
-            // A book item's reply must report the reading of the same book; the child carries that state.
-            if (argReply.book && (child->book.is_null() || field(child->book, "rid") != argReply.book->rid)) {
-                replyStatus(argReply, "The narrator reply is no longer available.", "book_mismatch");
-                return;
+            // A reading item's reply must report the reading of the same book; the child carries that state. A
+            // summary reports no reading, so its child must keep the parent's reading exactly where it was. An
+            // ordinary reply omits book while the server keeps its reading state, so an applied parent with no
+            // book only means the reading is unknown here: the child's book, already validated by manifestOf,
+            // then stands. A known parent book must still match exactly.
+            if (argReply.book) {
+                const auto& parentBook = operation.applied->book;
+                const bool mismatch = argReply.book->op == BOOK_SUMMARY
+                                          ? !parentBook.is_null() && child->book != parentBook
+                                          : child->book.is_null() || field(child->book, "rid") != argReply.book->rid;
+                if (mismatch) {
+                    replyStatus(argReply, "The narrator reply is no longer available.", "book_mismatch");
+                    return;
+                }
             }
             const auto wav = parseAudio(argResponse.body);
             if (!NarratorCheckpoint::current(operation) || !triggerCurrent(argReply)) {
@@ -469,7 +484,8 @@ namespace chim {
                     return NarratorCheckpoint::current(reply.operation) && triggerCurrent(reply) &&
                            ChatView::narratorAdmissionCurrent(reply.admission);
                 }};
-            // Only complete output applies the child; only an applied book child may arm the next item.
+            // Only complete output applies the child; only an applied reading child may arm the next item, and a
+            // summary never does.
             // A trigger line that manual work overtook is never applied, so the manual turn keeps its parent.
             line.onEnded = [reply = argReply, child = std::move(*child)](SpeechOutcome argOutcome) {
                 if (!triggerCurrent(reply)) {
@@ -478,7 +494,7 @@ namespace chim {
                     const bool applied = ChatView::withNarratorAdmission(reply.admission, false, [&]() {
                         return NarratorCheckpoint::apply(reply.operation, child);
                     });
-                    if (applied && reply.book) {
+                    if (applied && reply.book && reply.book->op != BOOK_SUMMARY) {
                         continueBook(reply, child);
                     }
                     noteTriggerEnded(reply, applied);
@@ -521,7 +537,8 @@ namespace chim {
         // Requests the reply of the turn's frozen addressee; an object repeats its exact binding. A non-null
         // argTrigger marks automatic work, such as {"kind":"welcome","occurrence_id":<session>}, which the
         // server may skip; the reply then follows the same private path as any other. A book item sends
-        // {"book":{"rid","op"}} alone: never with a scene, commentary, trigger or bound object. A random or
+        // {"book":{"rid","op"}}, or a summary {"book_summary":{"rid"}}, alone: never with a scene, commentary,
+        // trigger, bound object or the other of the two. A random or
         // bored trigger's occurrence_id is also its operation_id, and it claims the lane only while no other
         // reply is pending and no manual work followed argManualSeen, the manualWork count its decision saw.
         bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr,
@@ -555,7 +572,9 @@ namespace chim {
             if (!argTrigger.is_null()) {
                 body["trigger"] = std::move(argTrigger);
             }
-            if (argBook) {
+            if (argBook && argBook->op == BOOK_SUMMARY) {
+                body["book_summary"] = {{"rid", argBook->rid}};
+            } else if (argBook) {
                 body["book"] = {{"rid", argBook->rid}, {"op", argBook->op}};
             }
             PendingReply reply{operation, id, admission, argTurn.addressee, false, welcome};
@@ -814,6 +833,60 @@ namespace chim {
         const auto& applied = *operation->applied;
         const bool waiting = field(applied.book, "rid") == argRid && field(applied.book, "status") == BOOK_WAITING;
         armBook(ArmedBook{*operation, applied.narratorId, applied.definitionId, BookStep{argRid, waiting ? BOOK_RESUME : BOOK_START}, admission,
+            std::chrono::steady_clock::now() + BOOK_WINDOW});
+        return true;
+    }
+
+    std::optional<NarratorDialogue::BookSummaryClaim> NarratorDialogue::claimBookSummary(const LoadSession& argSession) {
+        // Only the approved definition the applied checkpoint holds decides; manifestOf already made sure a
+        // selection is an ordinary entry. Anything but a JSON true leaves the press with the NPC summary.
+        const auto view = NarratorCheckpoint::view(argSession);
+        if (!view || view->narratorId.empty() || !Uuid::isValid(view->definitionId)) {
+            return std::nullopt;
+        }
+        const auto entry = view->narrators.find(view->narratorId);
+        if (entry == view->narrators.end() || !entry->is_object() || entry->contains("object")) {
+            return std::nullopt;
+        }
+        const auto settings = entry->find("settings");
+        if (settings == entry->end() || !settings->is_object()) {
+            return std::nullopt;
+        }
+        const auto enabled = settings->find(BOOKS_ONLY_NARRATOR);
+        if (enabled == settings->end() || !enabled->is_boolean() || !enabled->get<bool>()) {
+            return std::nullopt;
+        }
+        return BookSummaryClaim{argSession, view->narratorId, view->definitionId, view->token};
+    }
+
+    // The press happens with the book menu open, so, as for a reading, the raw admission is frozen and any
+    // menu, focus loss or load after the press retires the summary. Other narrator work already waiting is
+    // never superseded: the press is refused instead, and is never handed to an NPC either.
+    bool NarratorDialogue::requestBookSummary(const BookSummaryClaim& argClaim, const std::string& argRid, bool argRecorded) {
+        const auto refuse = [&argClaim](const char* argReason, std::string_view argText) {
+            spdlog::info("narrator_book_summary_refused reason={}", argReason);
+            noteStatus(argClaim.session, argText);
+            return false;
+        };
+        if (!argRecorded || argRid.empty()) {
+            return refuse("not_recorded", "The narrator can summarize this book once it has been recorded. Reopen the book and try again.");
+        }
+        const auto admission = ChatView::narratorAdmissionWitness();
+        if (admission == 0) {
+            return refuse("no_admission", "The narrator cannot summarize this book right now.");
+        }
+        if (hasPendingReply() || bookArmed.load()) {
+            return refuse("busy", "The narrator is still busy. Try again once it has finished.");
+        }
+        ++manualWork;
+        // The frozen parent and definition must still be the applied ones, so an edit, selection or restore
+        // since the claim refuses the press rather than speaking with another definition.
+        const auto operation = NarratorCheckpoint::begin(argClaim.session, false, argClaim.parent, argClaim.narratorId + "/" + argClaim.definitionId);
+        if (!operation || !operation->applied) {
+            return refuse("not_ready", "The narrator cannot summarize this book right now.");
+        }
+        SpeakerManager::get().stopObsoleteNarrator();
+        armBook(ArmedBook{*operation, argClaim.narratorId, argClaim.definitionId, BookStep{argRid, BOOK_SUMMARY}, admission,
             std::chrono::steady_clock::now() + BOOK_WINDOW});
         return true;
     }
@@ -1533,12 +1606,13 @@ namespace chim {
                    argValue.get<std::int64_t>() <= QUEST_COOLDOWN_MAX;
         }
 
-        // Copies each valid quest comment setting stored in argStored into argSettings wherever argSettings lacks
-        // it, as the server carries a stored one forward on edit. An absent or malformed stored value stays absent.
-        void carryQuest(Json& argSettings, const Json& argStored) {
-            const std::array<std::pair<const char*, bool (*)(const Json&)>, 3> quest{{{QUEST_COMMENT_ENABLED, isTriggerEnabled},
-                {QUEST_COMMENT_CHANCE, isQuestChance}, {QUEST_COMMENT_COOLDOWN, isQuestCooldown}}};
-            for (const auto& [key, valid] : quest) {
+        // Copies each valid quest comment setting and the books-only switch stored in argStored into argSettings
+        // wherever argSettings lacks it, as the server carries a stored one forward on edit. An absent or malformed
+        // stored value stays absent.
+        void carryUndefaulted(Json& argSettings, const Json& argStored) {
+            const std::array<std::pair<const char*, bool (*)(const Json&)>, 4> kept{{{QUEST_COMMENT_ENABLED, isTriggerEnabled},
+                {QUEST_COMMENT_CHANCE, isQuestChance}, {QUEST_COMMENT_COOLDOWN, isQuestCooldown}, {BOOKS_ONLY_NARRATOR, isTriggerEnabled}}};
+            for (const auto& [key, valid] : kept) {
                 const auto value = argStored.is_object() ? argStored.find(key) : argStored.end();
                 if (!argSettings.contains(key) && value != argStored.end() && valid(*value)) {
                     argSettings[key] = *value;
@@ -1586,16 +1660,16 @@ namespace chim {
         // The browser's settings in the server's exact shape and byte limits, trimmed as the server stores
         // them; empty when any of the six fields is missing, unknown, of the wrong type or too long, or the
         // name is blank. A partial edit would blank the missing fields, so it is refused. The two welcome, two
-        // book, five trigger and three quest comment settings are optional and strictly typed; a missing one is
-        // carried from the stored definition later, so an older web page leaves them unchanged.
+        // book, five trigger and three quest comment settings and the books-only switch are optional and strictly
+        // typed; a missing one is carried from the stored definition later, so an older web page leaves them unchanged.
         std::optional<Json> settingsOf(const Json& argSettings) {
             constexpr std::array<std::pair<const char*, std::size_t>, 5> texts{{{"name", 120}, {"personality", 4000}, {"background", 8000},
                 {"style", 4000}, {"voice", 256}}};
-            const std::array<std::pair<const char*, bool (*)(const Json&)>, 12> optional{{{WELCOME_ENABLED, isWelcomeEnabled},
+            const std::array<std::pair<const char*, bool (*)(const Json&)>, 13> optional{{{WELCOME_ENABLED, isWelcomeEnabled},
                 {WELCOME_COOLDOWN, isWelcomeCooldown}, {BOOK_MODE, isBookMode}, {BOOK_LINES_PER_BATCH, isBookLinesPerBatch},
                 {RANDOM_ENABLED, isTriggerEnabled}, {RANDOM_CHANCE, isTriggerChance}, {RANDOM_COOLDOWN, isRandomCooldown},
                 {BORED_ENABLED, isTriggerEnabled}, {BORED_CHANCE, isTriggerChance}, {QUEST_COMMENT_ENABLED, isTriggerEnabled},
-                {QUEST_COMMENT_CHANCE, isQuestChance}, {QUEST_COMMENT_COOLDOWN, isQuestCooldown}}};
+                {QUEST_COMMENT_CHANCE, isQuestChance}, {QUEST_COMMENT_COOLDOWN, isQuestCooldown}, {BOOKS_ONLY_NARRATOR, isTriggerEnabled}}};
             // The characters PHP's trim() removes; a NUL byte is refused before trimming.
             constexpr std::string_view blank = " \t\r\n\v";
             if (!argSettings.is_object()) {
@@ -1661,9 +1735,10 @@ namespace chim {
                 const auto profile = source.find("profile_id");
                 settings["profile_id"] = profile != source.end() && profile->is_number_integer() ? *profile : Json(nullptr);
                 // Always all nine optional welcome, book and trigger settings, defaults included, so the browser
-                // compares complete values. A stored quest comment setting is added as stored; an absent one stays absent.
+                // compares complete values. A stored quest comment or books-only setting is added as stored; an absent
+                // one stays absent.
                 fillOptional(settings, source);
-                carryQuest(settings, source);
+                carryUndefaulted(settings, source);
                 narrators.push_back({{"id", id}, {"name", entryName(manifest.narrators, id)}, {"settings", std::move(settings)},
                     {"selected", id == manifest.narratorId}});
             }
@@ -1858,10 +1933,11 @@ namespace chim {
                 return refusal("unknown_entry");
             }
             // The server receives complete settings: a welcome, book or trigger value the browser left out stays as stored.
-            // A quest comment value it left out is carried only when stored, as the server carries it into the child.
+            // A quest comment or books-only value it left out is carried only when stored, as the server carries it
+            // into the child.
             const auto stored = entry->find("settings");
             fillOptional(*settings, stored != entry->end() ? *stored : Json(nullptr));
-            carryQuest(*settings, stored != entry->end() ? *stored : Json(nullptr));
+            carryUndefaulted(*settings, stored != entry->end() ? *stored : Json(nullptr));
             webEdit = WebEdit{Uuid::random(), snapshot->manifest->token, narrator, field(*entry, "definition_id"), entryName(narrators, narrator),
                 std::move(*settings), EditState::AwaitingConsent, argNow + NarratorWeb::CONSENT_LIFETIME};
             spdlog::info("narration_edit_staged");

@@ -56,7 +56,8 @@ namespace chim {
     bool BookReads::onChatKey() {
         // The key belongs to the book while its menu is open, even when the summary cannot be sent: the
         // chat never opens over a book. The book itself was already sent when the menu opened, on the
-        // same ordered queue, so the server knows its text before this request arrives.
+        // same ordered queue, so the server knows its text before this request arrives. The summary goes to
+        // the selected narrator only when its approved definition asks for it; otherwise to the NPCs as before.
         auto* ui = RE::UI::GetSingleton();
         if (!ui || !ui->IsMenuOpen(RE::BookMenu::MENU_NAME)) {
             return false;
@@ -64,6 +65,18 @@ namespace chim {
         const auto* book = RE::BookMenu::GetTargetForm();
         if (!book) {
             spdlog::warn("book_summary_skipped reason=no_target_book");
+            return true;
+        }
+        // A selected narrator approved to summarize books takes the press before its capture is checked, so a
+        // read the server has not acknowledged yet is refused privately and never becomes an NPC request.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (const auto claim = session ? NarratorDialogue::claimBookSummary(*session) : std::nullopt) {
+            const auto rid = ReferenceResolver::toRid(book->GetFormID());
+            const auto proof = recordedBook(rid);
+            const bool recorded = proof && proof->session == claim->session;
+            if (NarratorDialogue::requestBookSummary(*claim, rid, recorded)) {
+                spdlog::info("narrator_book_summary_pressed title=\"{}\" capture={}", Text::from(book->GetName()), proof ? proof->capture : 0);
+            }
             return true;
         }
         // Asking an NPC about the book is a newer request than a narrator reading still waiting to start.
@@ -103,6 +116,21 @@ namespace chim {
             spdlog::info("narrator_book_pressed title=\"{}\"", Text::from(book->GetName()));
         }
         return true;
+    }
+
+    std::optional<BookReads::RecordedBook> BookReads::recordedBook(const std::string& argRid) {
+        // The same proof the narrator reading checks, with the capture that made it, so a later request can
+        // name the one read it was granted for. The epoch is read once and its session must still match it.
+        const auto epoch = LoadEpoch::ready();
+        auto session = LoadEpoch::sessionOf(epoch);
+        if (!session || argRid.empty()) {
+            return std::nullopt;
+        }
+        std::lock_guard lock(sentMutex);
+        if (sentRead.epoch != epoch || sentRead.rid != argRid || !sentRead.recorded) {
+            return std::nullopt;
+        }
+        return RecordedBook{std::move(*session), argRid, sentRead.capture};
     }
 
     void BookReads::reportOpenBook(std::uint64_t argCapture) {
