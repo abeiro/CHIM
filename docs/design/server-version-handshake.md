@@ -150,6 +150,13 @@ and `dialogue_target_equipment=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 
+The existing `inline_narration_parts` capability enables multipart direct replies. A compatible
+server that also advertises `inline_narration_part_receipts: true` can receive per-part playback
+proof and send multipart Rechat replies. A direct request and each eligible Rechat continuation
+can include the loaded save's selected narrator checkpoint with the new flag. The client strips
+the new flag and checkpoint if the capabilities change while the request waits in the queue. A
+multipart result that echoes the receipt flag owns its own terminal playback receipt.
+
 ## Scope
 
 `chim.ini` gives the API address and the socket address (by default derived from the API address);

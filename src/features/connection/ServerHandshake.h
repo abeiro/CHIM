@@ -49,8 +49,10 @@ namespace chim {
         // and Mismatch. actorPowerObservation, nearbyEquippedItems and combatBark are true only for
         // Compatible with server.capabilities.actor_power_observation, nearby_equipped_items or
         // combat_bark respectively exactly JSON true. dialogueTargetEquipment follows the same rule for
-        // server.capabilities.dialogue_target_equipment, independently of the others, and
-        // inlineNarrationParts for server.capabilities.inline_narration_parts.
+        // server.capabilities.dialogue_target_equipment, independently of the others.
+        // inlineNarrationParts is server.capabilities.inline_narration_parts and
+        // inlineNarrationPartReceipts is server.capabilities.inline_narration_part_receipts.
+        // Each is JSON true on its own; one does not turn the other on.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -62,6 +64,7 @@ namespace chim {
             bool        dialogueTargetEquipment = false;
             bool        directorSceneNotes = false;
             bool        inlineNarrationParts = false;
+            bool        inlineNarrationPartReceipts = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -128,6 +131,11 @@ namespace chim {
         // accepts inline_narration_parts, else nothing. An ordinary direct line asks before it sets the
         // request flag and again right before sending, as actorPowerObservationGeneration().
         std::optional<std::uint64_t> inlineNarrationPartsGeneration() const;
+
+        // Any thread: the current generation when this connection accepts inline_narration_part_receipts,
+        // else nothing. Independent of inlineNarrationPartsGeneration(). A v2 line asks before it sets the
+        // receipt flag and again right before sending.
+        std::optional<std::uint64_t> inlineNarrationPartReceiptsGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

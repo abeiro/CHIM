@@ -61,6 +61,9 @@ namespace chim {
         // Reference that speaks: an NPC, PLAYER_ID for the player, or NARRATOR_ID for the narrator.
         RE::FormID  speakerId = NARRATOR_ID;
         RE::FormID  listenerId = 0;
+        // When set to another actor, the line also ends if that actor is gone. A narration part keeps
+        // the NPC who owns the reply here so their departure stops the part while the narrator speaks.
+        RE::FormID  groupActorId = 0;
         std::string text;
         // Text shown on screen; empty shows text.
         std::string subtitle;
@@ -86,6 +89,16 @@ namespace chim {
         std::function<void()> onRechatStarted;
         // Set before onEnded when a tracked Rechat line proved its output; only lines that ask for it get one.
         std::shared_ptr<std::atomic<SpeechOutputProof>> rechatOutputProof;
+        // Copied by sayGroup for a grouped Rechat segment after the parts pass groupRefusal. A caller
+        // that sets it is refused. A grouped first part stops when its check fails; a plain root line does not.
+        bool rechatGrouped = false;
+        // Copied onto later parts only. Called on the speaker thread immediately before that part's download
+        // so the active segment can be marked between parts. A caller that sets it is refused.
+        std::function<void()> rechatBetweenParts;
+        // Copied by sayGroup from the reading-chain epoch so a later turn stops this part. A caller that
+        // sets it is refused. Plain lines are not bound.
+        bool groupTurnBound = false;
+        std::uint64_t groupReadingEpoch = 0;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
         std::string utteranceId;
@@ -135,14 +148,23 @@ namespace chim {
 
     // Ordinary lines of one reply that are queued together and spoken in order, such as a narrator part
     // followed by the NPC's own words. Each part is an ordinary SpeechLine whose speaker is NARRATOR_ID, for
-    // the centered narrator voice, or the reply's one NPC. A part carries no callbacks or feature checks of
-    // its own: the group owns the single report, and lines for books, comments, combat barks, Rechat,
-    // relationships, the player or the private narrator are refused.
+    // the centered narrator voice, or the reply's one NPC. The group owns the single report. Books, comments,
+    // combat barks, relationships, the player and the private narrator are refused. Rechat callbacks and
+    // timing stay off the parts; sayGroup copies the group's own check onto them after they are accepted.
     struct SpeechGroup {
         std::vector<SpeechLine> parts;
         // Shared by every part, as on SpeechLine; a part that sets a different value is refused.
         std::optional<std::uint64_t> microphoneEpoch;
         std::uint64_t                originEpoch = 0;
+        // Optional Rechat start/refresh and actor check for the whole group. Copied onto the parts only
+        // after groupRefusal. rechatFollowUp is true when this segment is not the root line. timing is
+        // the one shared clock, written on the first part.
+        std::function<bool()> rechatCheck;
+        std::function<bool()> rechatActors;
+        // Called on later parts, immediately before their download, once the segment is already active.
+        std::function<void()> rechatBetweenParts;
+        bool rechatFollowUp = false;
+        std::shared_ptr<SpeechTiming> timing;
         // Called exactly once for every group offered to sayGroup, on whichever thread ended it (a
         // refusal reports on the caller's thread). Must not touch game objects.
         std::function<void(const SpeechGroupResult&)> onEnded;
@@ -190,7 +212,8 @@ namespace chim {
         // Includes download and queued work, while excluding the comment itself.
         bool busyForCompanionComment();
 
-        // A new player turn withdraws passages of the previous chain, including ones still downloading.
+        // A new player turn withdraws passages and grouped dialogue of the previous chain, including
+        // ones still downloading. Plain lines already queued are left to finish.
         void setReadingChain(const std::string& argChain);
 
         // Push-to-talk: keeps every voice line silent while argTakeId records and is transcribed.
