@@ -158,7 +158,10 @@ namespace chim {
                     if (!local || !data) {
                         return nullptr;
                     }
-                    found = data->LookupForm<RE::TESObjectREFR>(*local, plugin.get<std::string>());
+                    // The typed LookupForm<T> accepts only T's exact form type, so an actor (ACHR) would not count as a
+                    // reference; As<> follows the class tree and takes placed objects and actors alike.
+                    auto* form = data->LookupForm(*local, plugin.get<std::string>());
+                    found = form ? form->As<RE::TESObjectREFR>() : nullptr;
                 } else if (rid.is_string()) {
                     const auto formId = ReferenceResolver::parseRid(rid.get<std::string>());
                     if (!formId) {
