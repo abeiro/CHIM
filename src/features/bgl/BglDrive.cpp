@@ -22,6 +22,10 @@ namespace chim {
         constexpr RE::FormID STAY_TEMPLATE_ID = 0x1C254;
         constexpr std::uint16_t TRAVEL_INPUTS = 3;
         constexpr std::uint16_t STAY_INPUTS = 12;
+        constexpr RE::FormID SLEEP_TEMPLATE_ID = 0x19717;
+        constexpr RE::FormID EAT_TEMPLATE_ID = 0x19714;
+        constexpr std::uint16_t SLEEP_INPUTS = 17;
+        constexpr std::uint16_t EAT_INPUTS = 21;
         // Location reference types of Skyrim.esm, in the order a target marker is chosen.
         constexpr RE::FormID LOCATION_CENTER_REF_TYPE = 0x0001BDF1;
         constexpr RE::FormID MAP_MARKER_REF_TYPE = 0x0010F63C;
@@ -154,7 +158,10 @@ namespace chim {
                     if (!local || !data) {
                         return nullptr;
                     }
-                    found = data->LookupForm<RE::TESObjectREFR>(*local, plugin.get<std::string>());
+                    // The typed LookupForm<T> accepts only T's exact form type, so an actor (ACHR) would not count as a
+                    // reference; As<> follows the class tree and takes placed objects and actors alike.
+                    auto* form = data->LookupForm(*local, plugin.get<std::string>());
+                    found = form ? form->As<RE::TESObjectREFR>() : nullptr;
                 } else if (rid.is_string()) {
                     const auto formId = ReferenceResolver::parseRid(rid.get<std::string>());
                     if (!formId) {
@@ -229,6 +236,10 @@ namespace chim {
                     return "travel";
                 case BglDrive::Mode::STAY:
                     return "stay";
+                case BglDrive::Mode::SLEEP:
+                    return "sleep";
+                case BglDrive::Mode::EAT:
+                    return "eat";
                 default:
                     return "none";
             }
@@ -259,24 +270,29 @@ namespace chim {
             return false;
         }
         std::size_t usable = 0;
+        std::size_t withSleepAndEat = 0;
         for (std::size_t index = 0; index < slots.size(); ++index) {
-            usable += qualify(slots[index], static_cast<std::uint32_t>(index + 1), *file) ? 1 : 0;
+            const bool ok = qualify(slots[index], static_cast<std::uint32_t>(index + 1), *file);
+            usable += ok ? 1 : 0;
+            withSleepAndEat += ok && slots[index].sleep ? 1 : 0;
         }
         if (usable == 0) {
             return false;
         }
+        sleepAndEat = withSleepAndEat == usable;
         const auto found = QuestAliasHelpers::find("bgl_drive");
         if (!found) {
             return false;
         }
         helpers = *found;
         available = true;
-        spdlog::info("bgl_drive_qualified slots={} of={}", usable, slots.size());
+        spdlog::info("bgl_drive_qualified slots={} of={} sleep_eat={}", usable, slots.size(), sleepAndEat);
         return true;
     }
 
     bool BglDrive::qualify(Slot& argSlot, std::uint32_t argNumber, const RE::TESFile& argFile) {
-        // The four records of the block, each exactly as generated; anything else leaves the slot out.
+        // The records of the block, each exactly as generated; anything else leaves the slot out. Sleep and
+        // Eat are both absent (an older CHIM.esp) or both exactly as generated.
         auto* data = RE::TESDataHandler::GetSingleton();
         const auto base = FIRST_ID + BLOCK * (argNumber - 1);
         auto* mode = data->LookupForm<RE::TESGlobal>(base, PLUGIN);
@@ -289,13 +305,24 @@ namespace chim {
             spdlog::warn("bgl_drive_slot_unavailable reason=records_differ slot={}", argNumber);
             return false;
         }
+        RE::TESPackage* sleep = nullptr;
+        RE::TESPackage* eat = nullptr;
+        if (data->LookupForm(base + 4, PLUGIN) || data->LookupForm(base + 5, PLUGIN)) {
+            sleep = data->LookupForm<RE::TESPackage>(base + 4, PLUGIN);
+            eat = data->LookupForm<RE::TESPackage>(base + 5, PLUGIN);
+            if (!packageMatches(sleep, &argFile, quest, mode, Mode::SLEEP, SLEEP_TEMPLATE_ID, SLEEP_INPUTS) ||
+                !packageMatches(eat, &argFile, quest, mode, Mode::EAT, EAT_TEMPLATE_ID, EAT_INPUTS)) {
+                spdlog::warn("bgl_drive_slot_unavailable reason=records_differ slot={} package=sleep_eat", argNumber);
+                return false;
+            }
+        }
         auto* actorAlias = quest->aliases.size() == 2 ? ownAlias(*quest, ACTOR_ALIAS, ACTOR_ALIAS_FLAGS) : nullptr;
         auto* targetAlias = actorAlias ? ownAlias(*quest, TARGET_ALIAS, TARGET_ALIAS_FLAGS) : nullptr;
         if (!targetAlias) {
             spdlog::warn("bgl_drive_slot_unavailable reason=aliases_differ slot={}", argNumber);
             return false;
         }
-        argSlot = Slot{argNumber, mode, quest, actorAlias, targetAlias, travel, stay};
+        argSlot = Slot{argNumber, mode, quest, actorAlias, targetAlias, travel, stay, sleep, eat};
         return true;
     }
 
@@ -423,10 +450,19 @@ namespace chim {
             return RpcOutcome::failure("drive_unavailable", "This CHIM.esp has no usable Background Life slot.");
         }
         const auto modeName = argParams.value("mode", nlohmann::json());
-        if (!modeName.is_string() || (modeName != "travel" && modeName != "stay")) {
-            return RpcOutcome::failure("bad_params", "mode must be travel or stay.");
+        std::optional<Mode> parsed;
+        for (const auto candidate : {Mode::TRAVEL, Mode::STAY, Mode::SLEEP, Mode::EAT}) {
+            if (modeName.is_string() && modeName == nameOf(candidate)) {
+                parsed = candidate;
+            }
         }
-        const auto mode = modeName == "travel" ? Mode::TRAVEL : Mode::STAY;
+        if (!parsed) {
+            return RpcOutcome::failure("bad_params", "mode must be travel, stay, sleep or eat.");
+        }
+        const auto mode = *parsed;
+        if ((mode == Mode::SLEEP || mode == Mode::EAT) && !self.sleepAndEat) {
+            return RpcOutcome::failure("mode_unavailable", "This CHIM.esp has no Sleep and Eat packages; send stay instead.");
+        }
         const auto found = actorOf(argParams.value("actor", nlohmann::json()));
         if (!found) {
             return RpcOutcome::failure("bad_params", "actor needs plugin and refid, or rid.");
