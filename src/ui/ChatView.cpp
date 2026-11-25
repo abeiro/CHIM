@@ -461,6 +461,12 @@ namespace chim {
         return cuePage.voiceAllowed() && cuePage.admissionCurrent(argGeneration);
     }
 
+    // Read under the same lock that increments it on every blocking menu, focus loss and hook shutdown.
+    std::uint64_t ChatView::narratorAdmissionWitness() {
+        std::lock_guard lock(cuePage.mutex);
+        return cuePage.foregroundHook && cuePage.foregroundOwned && PushToTalk::gameInForeground() ? cuePage.admission : 0;
+    }
+
     void ChatView::onDomReady(std::uint64_t argGeneration) {
         // Only the newest reported load is taken in. An older one arriving late, or one replaced before
         // its turn, changes nothing: the newer load's own task does the work.
@@ -688,8 +694,10 @@ namespace chim {
         if (openFromMenu()) {
             return;
         }
-        // While a book is open, the key asks the nearest NPC to summarize it instead.
-        if (BookReads::onChatKey()) {
+        // While a book is open, the key asks the nearest NPC to summarize it instead; with Shift held it asks
+        // the selected narrator to read the book. Shift is sampled now, on the key's own event.
+        const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+        if (shift ? BookReads::onNarratorReadKey() : BookReads::onChatKey()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();
@@ -777,9 +785,19 @@ namespace chim {
                 if (!object.empty() && narrator->addressedId != object && !NarratorDialogue::hasPendingReply()) {
                     NarratorDialogue::refreshObjectHistory(*session, object, narrator->token);
                 }
+                // The page's own form edits only the six base settings, so the prompt texts merged into ordinary
+                // definitions are left out of what it is sent; the server keeps them across such an edit.
+                auto definitions = narrator->narrators;
+                for (auto& entry : definitions) {
+                    if (const auto settings = entry.find("settings"); settings != entry.end() && settings->is_object()) {
+                        for (const auto& text : PROMPT_TEXT_LIMITS) {
+                            settings->erase(text.first);
+                        }
+                    }
+                }
                 target["narrator"] = {{"selected", narrator->narratorId.empty() ? nlohmann::json(nullptr) : nlohmann::json(narrator->narratorId)},
                     {"checkpoint", narrator->token}, {"active", active}, {"object", object},
-                    {"definitions", narrator->narrators}, {"history", narrator->history}};
+                    {"definitions", std::move(definitions)}, {"history", narrator->history}};
                 if (!narrator->addressedId.empty()) {
                     target["narrator"]["addressed"] = {{"id", narrator->addressedId}, {"history", narrator->addressedHistory}};
                 }
@@ -1022,6 +1040,19 @@ namespace chim {
             } else {
                 onQuery(page, request);
             }
+        } else if (action == "sceneNote" || action == "sceneNoteQuery") {
+            // A scene note has its own requests and receipt; it never reaches onSend or the submit handler.
+            const auto page = readText("page");
+            const auto request = LoadEpoch::parseToken(readText("request"));
+            if (page.empty() || page.size() > MAX_PAGE_ID_LENGTH || request == 0) {
+                spdlog::warn("chat_command_ignored action={} reason=bad_request", action);
+                return;
+            }
+            if (action == "sceneNote") {
+                onSceneNote(page, request, readText("text"), token, argOriginEpoch);
+            } else {
+                onSceneNoteQuery(page, request);
+            }
         } else {
             spdlog::warn("chat_command_ignored action={}", action);
         }
@@ -1083,6 +1114,8 @@ namespace chim {
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
             if (!text.empty() && session) {
                 if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
+                    // An NPC turn is newer than a narrator reading still waiting to start.
+                    NarratorDialogue::retireBook("npc_turn");
                     outcome = "accepted";
                 } else if (!argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);
@@ -1131,6 +1164,89 @@ namespace chim {
         reportOutcome(argPage, argRequest, receiptOutcome);
     }
 
+    void ChatView::onSceneNote(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+        std::uint64_t argOriginEpoch) {
+        // A request already decided is never posted again; the newest one's outcome is repeated.
+        if (argPage == noteReceiptPage && argRequest <= noteReceiptRequest) {
+            spdlog::info("chat_scene_note_ignored reason=repeated_request request={}", argRequest);
+            if (argRequest == noteReceiptRequest) {
+                reportSceneNote(argPage, argRequest);
+            }
+            return;
+        }
+        noteReceiptPage = argPage;
+        noteReceiptRequest = argRequest;
+        noteReceiptMessage.clear();
+
+        // Like a typed line, the note must belong to the game still played when PrismaUI delivered it.
+        if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
+            noteReceiptOutcome = "not_sent";
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            std::string problem = "The scene note could not be sent.";
+            auto onSettled = [page = argPage, request = argRequest](const std::string& argOutcome, const std::string& argMessage) {
+                settleSceneNote(page, request, argOutcome, argMessage);
+            };
+            if (session && DialogueRequests::sendDirectorNote(argText, *session, std::move(onSettled), problem)) {
+                noteReceiptOutcome = "posting";
+            } else {
+                noteReceiptMessage = problem;
+            }
+        } else if (argToken != 0 && argToken == LoadEpoch::current() && (argOriginEpoch == 0 || argOriginEpoch == argToken)) {
+            noteReceiptOutcome = "not_ready";
+        } else {
+            noteReceiptOutcome = "other_game";
+        }
+        spdlog::info("chat_scene_note_decided request={} outcome={}", argRequest, noteReceiptOutcome);
+        reportSceneNote(argPage, argRequest);
+    }
+
+    void ChatView::onSceneNoteQuery(const std::string& argPage, std::uint64_t argRequest) {
+        // Read back for a note whose outcome the page never got; a newer request never seen is closed off.
+        if (argPage == noteReceiptPage && argRequest < noteReceiptRequest) {
+            spdlog::info("chat_scene_note_query_ignored reason=older_request request={}", argRequest);
+            return;
+        }
+        if (argPage != noteReceiptPage || argRequest > noteReceiptRequest) {
+            noteReceiptPage = argPage;
+            noteReceiptRequest = argRequest;
+            noteReceiptOutcome = "not_received";
+            noteReceiptMessage.clear();
+            spdlog::info("chat_scene_note_query_marked_not_received request={}", argRequest);
+        }
+        reportSceneNote(argPage, argRequest);
+    }
+
+    void ChatView::settleSceneNote(const std::string& argPage, std::uint64_t argRequest, const std::string& argOutcome, const std::string& argMessage) {
+        // Only the note still remembered is settled; a later request of the page has replaced an older one.
+        if (argPage != noteReceiptPage || argRequest != noteReceiptRequest || noteReceiptOutcome != "posting") {
+            spdlog::info("chat_scene_note_settle_ignored request={} outcome={}", argRequest, argOutcome);
+            return;
+        }
+        noteReceiptOutcome = argOutcome;
+        noteReceiptMessage = argMessage;
+        spdlog::info("chat_scene_note_settled request={} outcome={}", argRequest, argOutcome);
+        if (isOpen && argPage == domPageId) {
+            reportSceneNote(argPage, argRequest);
+            return;
+        }
+        // The chat was closed while waiting: the Recent Context keeps the answer; the page asks again on opening.
+        if (argOutcome == "posted") {
+            addLine({}, "Scene note posted for eligible NPCs in this game.", "system");
+        } else if (argOutcome == "unconfirmed") {
+            addLine({}, "The server did not confirm the scene note; it may or may not have been posted.", "system");
+        } else if (argOutcome != "other_game") {
+            addLine({}, argMessage.empty() ? std::string("The scene note was not posted.") : "The scene note was not posted: " + argMessage, "system");
+        }
+    }
+
+    void ChatView::reportSceneNote(const std::string& argPage, std::uint64_t argRequest) {
+        // Carries the current opening; the page ignores an answer for another page, opening or request.
+        callPage(SCENE_NOTE_RESULT_FUNCTION, nlohmann::json{{"page", argPage}, {"request", std::to_string(argRequest)},
+                                                 {"opening", std::to_string(openingSequence)}, {"outcome", noteReceiptOutcome},
+                                                 {"message", Text::limit(noteReceiptMessage, 200)}}
+                                                 .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
     void ChatView::reportOutcome(const std::string& argPage, std::uint64_t argRequest, const std::string& argOutcome) {
         // Carries the current opening: the page ignores an outcome meant for an earlier opening.
         callPage(SEND_RESULT_FUNCTION, nlohmann::json{{"page", argPage}, {"request", std::to_string(argRequest)},
@@ -1176,6 +1292,73 @@ namespace chim {
             }
             const auto profile = staged->settings.find("profile_id");
             settings["profile_id"] = profile != staged->settings.end() && profile->is_number_integer() ? *profile : nlohmann::json(nullptr);
+            // The welcome settings go only as a JSON boolean and a whole minute count from 1 to 1440; anything
+            // else, or a value the staged edit lacks, goes as null and the page shows it as not reported.
+            const auto welcomeEnabled = staged->settings.find("welcome_enabled");
+            settings["welcome_enabled"] =
+                welcomeEnabled != staged->settings.end() && welcomeEnabled->is_boolean() ? *welcomeEnabled : nlohmann::json(nullptr);
+            const auto welcomeCooldown = staged->settings.find("welcome_cooldown");
+            const bool cooldownValid = welcomeCooldown != staged->settings.end() && welcomeCooldown->is_number_integer() &&
+                                       welcomeCooldown->get<std::int64_t>() >= 1 && welcomeCooldown->get<std::int64_t>() <= 1440;
+            settings["welcome_cooldown"] = cooldownValid ? *welcomeCooldown : nlohmann::json(nullptr);
+            // The book cadence goes only as "auto" or "stop" and a whole number of lines from 1 to JavaScript's
+            // largest exact integer; anything else, or a missing value, goes as null and shows as not reported.
+            const auto bookMode = staged->settings.find("book_mode");
+            const bool modeValid = bookMode != staged->settings.end() && bookMode->is_string() &&
+                                   (bookMode->get_ref<const std::string&>() == "auto" || bookMode->get_ref<const std::string&>() == "stop");
+            settings["book_mode"] = modeValid ? *bookMode : nlohmann::json(nullptr);
+            const auto bookLines = staged->settings.find("book_lines_per_batch");
+            constexpr std::int64_t JS_MAX_SAFE_INTEGER = 9007199254740991;
+            const bool linesValid = bookLines != staged->settings.end() && bookLines->is_number_integer() &&
+                                    (bookLines->is_number_unsigned()
+                                            ? bookLines->get<std::uint64_t>() >= 1 &&
+                                                  bookLines->get<std::uint64_t>() <= static_cast<std::uint64_t>(JS_MAX_SAFE_INTEGER)
+                                            : bookLines->get<std::int64_t>() >= 1 && bookLines->get<std::int64_t>() <= JS_MAX_SAFE_INTEGER);
+            settings["book_lines_per_batch"] = linesValid ? *bookLines : nlohmann::json(nullptr);
+            // The trigger settings go only as JSON booleans, whole percents from 1 to 100 and a whole round count
+            // from 0 to 10. Anything else goes as null, and the page then refuses to show the edit at all.
+            const auto copyTrigger = [&](const char* argKey, bool argSwitch, std::int64_t argMin, std::int64_t argMax) {
+                const auto value = staged->settings.find(argKey);
+                const bool valid = value != staged->settings.end() &&
+                                   (argSwitch ? value->is_boolean()
+                                              : value->is_number_integer() && value->get<std::int64_t>() >= argMin && value->get<std::int64_t>() <= argMax);
+                settings[argKey] = valid ? *value : nlohmann::json(nullptr);
+            };
+            copyTrigger("random_enabled", true, 0, 0);
+            copyTrigger("random_chance", false, 1, 100);
+            copyTrigger("random_cooldown", false, 0, 10);
+            copyTrigger("bored_enabled", true, 0, 0);
+            copyTrigger("bored_chance", false, 1, 100);
+            // The quest comment settings and the books-only switch keep their absence: a key the staged edit lacks
+            // is left out, so the page says it is not set and names the default rather than inventing a value. A
+            // present one goes only as a JSON boolean, a whole percent from 0 to 100 or a whole minute count from 1
+            // to 60; any other present value, null included, goes as null and the page then refuses to show the
+            // edit at all.
+            const auto copyUndefaulted = [&](const char* argKey, bool argSwitch, std::int64_t argMin, std::int64_t argMax) {
+                const auto value = staged->settings.find(argKey);
+                if (value == staged->settings.end()) {
+                    return;
+                }
+                const bool valid = argSwitch ? value->is_boolean()
+                                             : value->is_number_integer() && value->get<std::int64_t>() >= argMin && value->get<std::int64_t>() <= argMax;
+                settings[argKey] = valid ? *value : nlohmann::json(nullptr);
+            };
+            copyUndefaulted("quest_comment_enabled", true, 0, 0);
+            copyUndefaulted("quest_comment_chance", false, 0, 100);
+            copyUndefaulted("quest_comment_cooldown", false, 1, 60);
+            copyUndefaulted("books_only_narrator", true, 0, 0);
+            // The prompt texts keep their absence the same way, and "" goes as "" so the page can say it clears. A
+            // present one goes whole, never shortened, only as a string within its UTF-8 byte limit without a NUL;
+            // anything else goes as null and the page then refuses to show the edit, so no text is approved unseen.
+            for (const auto& [key, limit] : PROMPT_TEXT_LIMITS) {
+                const auto value = staged->settings.find(key);
+                if (value == staged->settings.end()) {
+                    continue;
+                }
+                const bool valid = value->is_string() && value->get_ref<const std::string&>().size() <= limit &&
+                                   value->get_ref<const std::string&>().find('\0') == std::string::npos;
+                settings[key] = valid ? *value : nlohmann::json(nullptr);
+            }
             data["pending"] = {{"operation", staged->operation}, {"current", Text::limit(staged->currentName, MAX_LABEL_LENGTH)},
                 {"settings", std::move(settings)}, {"remaining", (std::max)(staged->remaining.count(), static_cast<std::chrono::seconds::rep>(0))}};
             shownWebOperation = staged->operation;

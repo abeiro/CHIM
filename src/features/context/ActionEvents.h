@@ -106,7 +106,9 @@ namespace chim {
         static void beginSkip(SkipStart& argStart);
 
         // Sends a time.skip for argCause ("wait" or "sleep") from argStart to now and clears argStart.
-        // Nothing is sent when the start was not seen in this load, or when almost no time passed.
+        // Nothing is sent when the start was not seen in this load, or when almost no time passed. A wait
+        // or a sleep that was not interrupted also carries a new request_id and its load's session_id at
+        // the root.
         static void endSkip(SkipStart& argStart, const char* argCause, bool argInterrupted);
 
         // True for the player and for NPCs the plugin manages within [Context] ListenDistance of the

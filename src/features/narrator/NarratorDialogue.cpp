@@ -1,8 +1,11 @@
 // Private narrator turns. See NarratorDialogue.h. Object turns freeze their entry and binding when they
 // begin; engine reads happen only on the game thread, and network or audio callbacks use plain witnesses.
+#include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DialogueResults.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
+#include "features/narrator/NarratorTriggerEligibility.h"
 
 #include "audio/WavData.h"
 #include "core/Text.h"
@@ -24,6 +27,7 @@
 #include <cctype>
 #include <deque>
 #include <mutex>
+#include <random>
 
 namespace chim {
     namespace {
@@ -35,7 +39,43 @@ namespace chim {
         constexpr auto PATH = "/api/v1/narrator/checkpoint";
         constexpr auto MESSAGE_PATH = "/api/v1/messages/";
         constexpr std::size_t MAX_AUDIO = 4 * 1024 * 1024;
+        // An automatic reply waits at most this long from enqueue for its result, so a lost notice frees the lane.
+        constexpr auto AUTOMATIC_RESULT_WAIT = std::chrono::seconds(60);
         std::atomic<std::uint64_t> targetEpoch{0};
+        // The book reading request ops and the reading states a reply reports.
+        constexpr auto BOOK_START = "start";
+        constexpr auto BOOK_NEXT = "next";
+        constexpr auto BOOK_RESUME = "resume";
+        // Not a reading op: one private summary of the book, sent as the request's top-level book_summary.
+        constexpr auto BOOK_SUMMARY = "summary";
+        // The definition switch that gives the plain chat key in the book menu to the selected narrator. It is
+        // never filled with a default: absent reads as false and stays absent, as the server keeps it.
+        constexpr auto BOOKS_ONLY_NARRATOR = "books_only_narrator";
+        // The optional prompt texts of an ordinary narrator, with the server's byte limits. The server sends them apart
+        // from the settings, in a manifest's narrator_context, and manifestOf merges them into their entries' settings, so
+        // the web snapshot and exactEdit see one definition. None is ever filled with a default: an absent text stays
+        // absent and an empty one stays empty, as the server keeps them.
+        constexpr std::array<std::pair<const char*, std::size_t>, 7> CONTEXT_TEXTS{{{"prompt_head", 2000}, {"goals", 1000},
+            {"oghma_knowledge_tags", 500}, {"welcome_prompt", 600}, {"random_prompt", 600}, {"bored_prompt", 600},
+            {"quest_comment_prompt", 600}}};
+        constexpr auto BOOK_READING = "reading";
+        constexpr auto BOOK_WAITING = "waiting";
+        constexpr auto BOOK_FINISHED = "finished";
+
+        // One book item asked of the server: the captured book's rid and start, next, resume or summary.
+        struct BookStep {
+            std::string rid;
+            std::string op;
+        };
+
+        // The NPC reservation a quest comment holds beside its narrator claim. The request's answer and the
+        // narrator's notice share it, so the reservation is released once and both read the same outcome.
+        struct QuestRelease {
+            LoadSession session;
+            std::string chain;
+            std::once_flag once;
+            bool released = false;
+        };
 
         struct PendingReply {
             Operation operation;
@@ -43,6 +83,47 @@ namespace chim {
             std::uint64_t admission;
             Addressee addressee;
             bool fetching = false;
+            // Automatic welcome: its failures and skips are logged only, never shown as a narrator status.
+            bool welcome = false;
+            // Set only for automatic work; a manual reply has no result deadline.
+            std::optional<std::chrono::steady_clock::time_point> resultDeadline;
+            // Set only for a book item; a continuation ("next") is logged only, like a welcome.
+            std::optional<BookStep> book;
+            // "random", "bored" or "quest" for an automatic trigger line, else empty; logged only, like a welcome.
+            // Only random and bored lines keep a TriggerReceipt.
+            std::string trigger;
+            // For a trigger line, the manualWork count its decision saw; any manual work since retires it.
+            std::uint64_t manualSeen = 0;
+            // Set only for a quest comment that reserved NPCs; its narrator reply may play only once released.
+            std::shared_ptr<QuestRelease> questRelease;
+        };
+
+        // What became of the newest random or bored line, by its reply id. Callbacks only record it here; the
+        // game thread reads it to settle the trigger it allowed. Guarded by pendingMutex.
+        struct TriggerReceipt {
+            std::string id;
+            bool playing = false;
+            std::optional<bool> delivered;
+        };
+
+        // One armed book item. The witness is the operation that froze the request, or the reply whose applied
+        // child asked for the next item; the narrator, definition, book and admission are frozen with it.
+        struct ArmedBook {
+            Operation witness;
+            std::string narratorId;
+            std::string definitionId;
+            BookStep step;
+            std::uint64_t admission;
+            std::chrono::steady_clock::time_point deadline;
+        };
+
+        // One welcome armed by the load's own restore. The restore operation witnesses that no other narrator
+        // work began since, and the narrator and definition are the restored selection, frozen before waiting.
+        struct ArmedWelcome {
+            Operation restore;
+            std::string narratorId;
+            std::string definitionId;
+            std::chrono::steady_clock::time_point deadline;
         };
 
         // Plain IDs of the addressed object and the checkpoint generation of its newest turn. Event
@@ -56,12 +137,37 @@ namespace chim {
 
         std::mutex pendingMutex;
         std::optional<PendingReply> pending;
+        std::optional<TriggerReceipt> triggerReceipt;
+        // The newest random line tryRandom took, by its load and turn, and what became of it; the paused rechat
+        // reads it from any thread through randomSettlement. Guarded by pendingMutex.
+        struct RandomRecord {
+            LoadSession session;
+            std::uint64_t sequence = 0;
+            NarratorDialogue::RandomSettlement state = NarratorDialogue::RandomSettlement::Pending;
+        };
+        std::optional<RandomRecord> randomRecord;
+        // Counts manual narrator work and cancels from any thread; the game thread compares it to retire an
+        // allowed trigger line, so manual work always wins.
+        std::atomic<std::uint64_t> manualWork{0};
+
+        // False once manual narrator work or a cancel followed the decision of argReply's trigger line.
+        bool triggerCurrent(const PendingReply& argReply) {
+            return argReply.trigger.empty() || manualWork.load() == argReply.manualSeen;
+        }
         std::uint64_t statusEpoch = 0;
         std::uint64_t statusTake = 0;
         std::string statusText;
         // Guarded by pendingMutex. The object id counts only while targetEpoch names the same load.
         std::string targetObjectId;
         std::optional<ObjectWitness> objectWitness;
+        // A leaf lock: nothing else is called while it is held. welcomeArmed lets the player update skip it.
+        std::mutex welcomeMutex;
+        std::optional<ArmedWelcome> armedWelcome;
+        std::atomic_bool welcomeArmed{false};
+        // A leaf lock like welcomeMutex. One slot: a newer request or continuation replaces the older one.
+        std::mutex bookMutex;
+        std::optional<ArmedBook> armedBook;
+        std::atomic_bool bookArmed{false};
 
         std::string field(const Json& argBody, const std::string& argField) {
             if (argBody.is_object()) {
@@ -103,8 +209,36 @@ namespace chim {
             return settings == entry->end() ? std::string() : field(*settings, "name");
         }
 
+        // A prompt text is a string of at most argLimit bytes without a NUL byte; an empty one is valid.
+        bool isContextText(const Json& argValue, std::size_t argLimit) {
+            return argValue.is_string() && argValue.get_ref<const std::string&>().size() <= argLimit &&
+                   argValue.get_ref<const std::string&>().find('\0') == std::string::npos;
+        }
+
+        // The byte limit of one prompt text key, or nothing when argKey is not one.
+        std::optional<std::size_t> contextLimit(std::string_view argKey) {
+            const auto found = std::find_if(CONTEXT_TEXTS.begin(), CONTEXT_TEXTS.end(), [argKey](const auto& argText) {
+                return argKey == argText.first;
+            });
+            return found == CONTEXT_TEXTS.end() ? std::nullopt : std::optional<std::size_t>(found->second);
+        }
+
+        // A reported reading is exactly {"rid","status"}: the rid as BookReads sends it, 8 uppercase hexadecimal
+        // digits, and one of the three reading states.
+        bool isBookState(const Json& argBook) {
+            const auto rid = field(argBook, "rid");
+            const auto status = field(argBook, "status");
+            return argBook.is_object() && argBook.size() == 2 && rid.size() == 8 &&
+                   std::all_of(rid.begin(), rid.end(), [](char argCharacter) {
+                       return (argCharacter >= '0' && argCharacter <= '9') || (argCharacter >= 'A' && argCharacter <= 'F');
+                   }) &&
+                   (status == BOOK_READING || status == BOOK_WAITING || status == BOOK_FINISHED);
+        }
+
         // The selection may be null when only bound objects exist. Every entry, its optional binding and the
-        // optional history of one addressed object are bounded and checked before anything is kept.
+        // optional history of one addressed object are bounded and checked before anything is kept. An optional
+        // book names the reading at this token; a malformed one refuses the whole manifest. So does a malformed
+        // optional narrator_context, whose prompt texts are merged into their ordinary entries' settings.
         std::optional<Manifest> manifestOf(const Json& argBody) {
             if (!argBody.is_object()) {
                 return std::nullopt;
@@ -126,7 +260,32 @@ namespace chim {
                     return std::nullopt;
                 }
             }
-            Manifest manifest{token, {}, {}, {}, *narrators, *history, {}, Json::array()};
+            // Each context names an ordinary entry of this manifest and holds only known prompt texts within their
+            // limits, never one the entry's settings already have. A server that predates them sends none.
+            Json merged = *narrators;
+            const auto context = argBody.find("narrator_context");
+            const bool promptTexts = context != argBody.end() && !context->is_null();
+            if (promptTexts) {
+                if (!context->is_object()) {
+                    return std::nullopt;
+                }
+                for (const auto& [id, texts] : context->items()) {
+                    const auto entry = merged.find(id);
+                    if (entry == merged.end() || entry->contains("object") || !texts.is_object()) {
+                        return std::nullopt;
+                    }
+                    auto& settings = (*entry)["settings"];
+                    for (const auto& [key, value] : texts.items()) {
+                        const auto limit = contextLimit(key);
+                        if (!limit || !isContextText(value, *limit) || settings.contains(key)) {
+                            return std::nullopt;
+                        }
+                        settings[key] = value;
+                    }
+                }
+            }
+            Manifest manifest{token, {}, {}, {}, std::move(merged), *history, {}, Json::array()};
+            manifest.promptTexts = promptTexts;
             if (selected->is_string()) {
                 // An object entry can never be the selected narrator.
                 manifest.narratorId = selected->get<std::string>();
@@ -147,6 +306,13 @@ namespace chim {
                 }
                 manifest.addressedId = addressed->get<std::string>();
                 manifest.addressedHistory = *addressedHistory;
+            }
+            const auto book = argBody.find("book");
+            if (book != argBody.end() && !book->is_null()) {
+                if (!isBookState(*book)) {
+                    return std::nullopt;
+                }
+                manifest.book = *book;
             }
             return manifest;
         }
@@ -193,10 +359,105 @@ namespace chim {
             return body;
         }
 
+        // An automatic reply past its result deadline is no longer pending and must not start playback.
+        bool resultExpired(const PendingReply& argReply) {
+            return argReply.resultDeadline && std::chrono::steady_clock::now() >= *argReply.resultDeadline;
+        }
+
         void discardReply(const Operation& argOperation, const std::string& argId) {
             std::lock_guard lock(pendingMutex);
             if (pending && pending->id == argId && pending->operation.session == argOperation.session) {
                 pending.reset();
+            }
+        }
+
+        // Any thread, never under pendingMutex: true when argReply holds no NPC reservation, or when its exact
+        // reservation was released while still current and before any NPC was chosen. The first caller releases
+        // it; every later caller reads that same answer. False is final: the narrator reply must not play.
+        bool questReleased(const PendingReply& argReply) {
+            if (!argReply.questRelease) {
+                return true;
+            }
+            auto& gate = *argReply.questRelease;
+            std::call_once(gate.once, [&gate]() { gate.released = DialogueRequests::releaseQuestComment(gate.session, gate.chain); });
+            return gate.released;
+        }
+
+        // A manual reply's failure is shown to the player. A welcome was not asked for, so its failure or the
+        // server's skip (disabled, cooldown) is logged by reason code only. A book item is always logged; only
+        // the player's own start or resume is also shown, never a continuation.
+        void replyStatus(const PendingReply& argReply, std::string_view argText, const char* argReason) {
+            if (!argReply.trigger.empty()) {
+                spdlog::info("narrator_trigger_skipped kind={} reason={}", argReply.trigger, argReason);
+                return;
+            }
+            if (argReply.welcome) {
+                spdlog::info("narrator_welcome_skipped reason={}", argReason);
+                return;
+            }
+            if (argReply.book) {
+                spdlog::info("narrator_book_skipped op={} reason={}", argReply.book->op, argReason);
+                if (argReply.book->op == BOOK_NEXT) {
+                    return;
+                }
+            }
+            setStatus(argReply.operation, argText);
+        }
+
+        // Fills the single book slot, replacing an older request or continuation. A late call for an older
+        // load, or for an older checkpoint generation of the same load, never replaces a newer item, such as
+        // a press that began after the continuation's turn. Only the frozen witnesses are compared, so the
+        // checkpoint lock is never taken under bookMutex.
+        void armBook(ArmedBook argItem) {
+            const auto op = argItem.step.op;
+            bool stale = false;
+            {
+                std::lock_guard lock(bookMutex);
+                if (armedBook) {
+                    const auto& armed = armedBook->witness;
+                    const auto& incoming = argItem.witness;
+                    stale = armed.session.localEpoch > incoming.session.localEpoch ||
+                            (armed.session.localEpoch == incoming.session.localEpoch && armed.generation > incoming.generation);
+                }
+                if (!stale) {
+                    armedBook = std::move(argItem);
+                    bookArmed = true;
+                }
+            }
+            if (stale) {
+                spdlog::info("narrator_book_skipped op={} reason=newer_armed", op);
+                return;
+            }
+            spdlog::info("narrator_book_armed op={}", op);
+        }
+
+        // API worker or speaker: a book item finished and its child is applied. A reading that is still
+        // reading the same book arms the next item under the same admission, with the applied child as the
+        // witness, so anything that begins in between refuses it. A waiting or finished reading stops here.
+        void continueBook(const PendingReply& argReply, const Manifest& argChild) {
+            const auto status = field(argChild.book, "status");
+            if (field(argChild.book, "rid") != argReply.book->rid) {
+                spdlog::info("narrator_book_stopped reason=other_book");
+                return;
+            }
+            if (status != BOOK_READING) {
+                spdlog::info("narrator_book_stopped reason={}", status);
+                return;
+            }
+            Operation witness{argReply.operation.session, argReply.operation.generation, argChild.token, nullptr};
+            armBook(ArmedBook{std::move(witness), argReply.addressee.narratorId, argReply.addressee.definitionId,
+                BookStep{argReply.book->rid, BOOK_NEXT}, argReply.admission, std::chrono::steady_clock::now() + NarratorDialogue::BOOK_WINDOW});
+        }
+
+        // Records the end of a random or bored line's playback for the game thread; argDelivered is true only
+        // when the output completed and its child was applied.
+        void noteTriggerEnded(const PendingReply& argReply, bool argDelivered) {
+            if (argReply.trigger.empty()) {
+                return;
+            }
+            std::lock_guard lock(pendingMutex);
+            if (triggerReceipt && triggerReceipt->id == argReply.id) {
+                triggerReceipt->delivered = argDelivered;
             }
         }
 
@@ -227,7 +488,7 @@ namespace chim {
                 return;
             }
             if (argResponse.status != 200 || !matches(argResponse.body, operation, argReply.id)) {
-                setStatus(operation, "The narrator reply is no longer available.");
+                replyStatus(argReply, "The narrator reply is no longer available.", "reply_unavailable");
                 return;
             }
             auto child = manifestOf(argResponse.body);
@@ -237,8 +498,27 @@ namespace chim {
                 !speaksAs(*child, *operation.applied, argReply.addressee) || text.empty() || text.size() > 1024) {
                 return;
             }
+            // A reading item's reply must report the reading of the same book; the child carries that state. A
+            // summary reports no reading, so its child must keep the parent's reading exactly where it was. An
+            // ordinary reply omits book while the server keeps its reading state, so an applied parent with no
+            // book only means the reading is unknown here: the child's book, already validated by manifestOf,
+            // then stands. A known parent book must still match exactly.
+            if (argReply.book) {
+                const auto& parentBook = operation.applied->book;
+                const bool mismatch = argReply.book->op == BOOK_SUMMARY
+                                          ? !parentBook.is_null() && child->book != parentBook
+                                          : child->book.is_null() || field(child->book, "rid") != argReply.book->rid;
+                if (mismatch) {
+                    replyStatus(argReply, "The narrator reply is no longer available.", "book_mismatch");
+                    return;
+                }
+            }
             const auto wav = parseAudio(argResponse.body);
-            if (!NarratorCheckpoint::current(operation)) {
+            if (!NarratorCheckpoint::current(operation) || !triggerCurrent(argReply)) {
+                return;
+            }
+            if (resultExpired(argReply)) {
+                replyStatus(argReply, "The narrator reply is no longer available.", "result_expired");
                 return;
             }
             SpeechLine line;
@@ -247,18 +527,36 @@ namespace chim {
             line.originEpoch = operation.session.localEpoch;
             line.microphoneEpoch = SpeakerManager::get().microphoneEpoch();
             line.narrator = NarratorPresentation{entryName(child->narrators, argReply.addressee.narratorId), wav, argReply.admission,
-                [operation, admission = argReply.admission]() {
-                    return NarratorCheckpoint::current(operation) && ChatView::narratorAdmissionCurrent(admission);
+                [reply = argReply]() {
+                    return NarratorCheckpoint::current(reply.operation) && triggerCurrent(reply) &&
+                           ChatView::narratorAdmissionCurrent(reply.admission);
                 }};
-            line.onEnded = [operation, admission = argReply.admission, child = std::move(*child)](SpeechOutcome argOutcome) {
-                if (argOutcome == SpeechOutcome::OUTPUT_COMPLETED || argOutcome == SpeechOutcome::TEXT_COMPLETED) {
-                    ChatView::withNarratorAdmission(admission, false, [&]() { return NarratorCheckpoint::apply(operation, child); });
+            // Only complete output applies the child; only an applied reading child may arm the next item, and a
+            // summary never does.
+            // A trigger line that manual work overtook is never applied, so the manual turn keeps its parent.
+            line.onEnded = [reply = argReply, child = std::move(*child)](SpeechOutcome argOutcome) {
+                if (!triggerCurrent(reply)) {
+                    noteTriggerEnded(reply, false);
+                } else if (argOutcome == SpeechOutcome::OUTPUT_COMPLETED || argOutcome == SpeechOutcome::TEXT_COMPLETED) {
+                    const bool applied = ChatView::withNarratorAdmission(reply.admission, false, [&]() {
+                        return NarratorCheckpoint::apply(reply.operation, child);
+                    });
+                    if (applied && reply.book && reply.book->op != BOOK_SUMMARY) {
+                        continueBook(reply, child);
+                    }
+                    noteTriggerEnded(reply, applied);
                 } else {
-                    setStatus(operation, "The narrator reply could not be played.");
+                    noteTriggerEnded(reply, false);
+                    replyStatus(reply, "The narrator reply could not be played.", "playback");
                 }
             };
             if (!SpeakerManager::get().say(std::move(line))) {
-                setStatus(operation, "The narrator reply could not be queued for playback.");
+                replyStatus(argReply, "The narrator reply could not be queued for playback.", "playback_queue");
+            } else if (!argReply.trigger.empty()) {
+                std::lock_guard lock(pendingMutex);
+                if (triggerReceipt && triggerReceipt->id == argReply.id) {
+                    triggerReceipt->playing = true;
+                }
             }
         }
 
@@ -283,14 +581,30 @@ namespace chim {
             return scene.empty() ? Json(nullptr) : std::move(scene);
         }
 
-        // Requests the reply of the turn's frozen addressee; an object repeats its exact binding.
-        bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false) {
+        // Requests the reply of the turn's frozen addressee; an object repeats its exact binding. A non-null
+        // argTrigger marks automatic work, such as {"kind":"welcome","occurrence_id":<session>}, which the
+        // server may skip; the reply then follows the same private path as any other. A book item sends
+        // {"book":{"rid","op"}}, or a summary {"book_summary":{"rid"}}, alone: never with a scene, commentary,
+        // trigger, bound object or the other of the two. A random or
+        // bored trigger's occurrence_id is also its operation_id, and it claims the lane only while no other
+        // reply is pending and no manual work followed argManualSeen, the manualWork count its decision saw.
+        bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr,
+            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0) {
             const auto& operation = argTurn.checkpoint;
             const auto admission = argTurn.admission;
             if (!operation.applied || !NarratorCheckpoint::current(operation) || !ChatView::narratorAdmissionCurrent(admission)) {
                 return false;
             }
-            const auto id = Uuid::random();
+            if (argBook && (!argScene.is_null() || argCommentary || argVoice || !argTrigger.is_null() || !argTurn.addressee.object.is_null())) {
+                return false;
+            }
+            const auto kind = field(argTrigger, "kind");
+            const bool welcome = kind == "welcome";
+            const bool automatic = kind == "random" || kind == "bored";
+            if (!argTrigger.is_null() && ((!welcome && !automatic) || (automatic && !Uuid::isValid(field(argTrigger, "occurrence_id"))))) {
+                return false;
+            }
+            const auto id = automatic ? field(argTrigger, "occurrence_id") : Uuid::random();
             auto body = request(operation, "generate", id);
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (!argTurn.addressee.object.is_null()) {
@@ -302,21 +616,52 @@ namespace chim {
             if (!argScene.is_null()) {
                 body["scene"] = std::move(argScene);
             }
+            if (!argTrigger.is_null()) {
+                body["trigger"] = std::move(argTrigger);
+            }
+            if (argBook && argBook->op == BOOK_SUMMARY) {
+                body["book_summary"] = {{"rid", argBook->rid}};
+            } else if (argBook) {
+                body["book"] = {{"rid", argBook->rid}, {"op", argBook->op}};
+            }
+            PendingReply reply{operation, id, admission, argTurn.addressee, false, welcome};
+            if (welcome || automatic || argBook) {
+                reply.resultDeadline = std::chrono::steady_clock::now() + AUTOMATIC_RESULT_WAIT;
+            }
+            reply.book = std::move(argBook);
+            if (automatic) {
+                reply.trigger = kind;
+                reply.manualSeen = argManualSeen;
+            }
             {
                 std::lock_guard lock(pendingMutex);
-                if (!NarratorCheckpoint::current(operation)) {
+                if (!NarratorCheckpoint::current(operation) || !triggerCurrent(reply) ||
+                    (automatic && pending && NarratorCheckpoint::current(pending->operation) && !resultExpired(*pending))) {
                     return false;
                 }
-                pending = PendingReply{operation, id, admission, argTurn.addressee};
+                pending = reply;
+                if (automatic) {
+                    triggerReceipt = TriggerReceipt{id};
+                }
             }
             const auto post = [&]() {
                 if (argVoice && (!NarratorDialogue::isTarget(operation.session) || !NarratorCheckpoint::current(operation))) {
                     return false;
                 }
-                return ApiClient::get().post(PATH, std::move(body), [operation, id](const ApiResponse& argResponse) {
+                if (!triggerCurrent(reply)) {
+                    return false;
+                }
+                return ApiClient::get().post(PATH, std::move(body), [reply](const ApiResponse& argResponse) {
                     if (argResponse.status != 202) {
-                        discardReply(operation, id);
-                        setStatus(operation, "The narrator model or voice is unavailable.");
+                        discardReply(reply.operation, reply.id);
+                        // A welcome or trigger the server declines (disabled, cooldown or any refusal) is a quiet skip.
+                        if (!reply.trigger.empty()) {
+                            spdlog::info("narrator_trigger_skipped kind={} reason=server status={}", reply.trigger, argResponse.status);
+                        } else if (reply.welcome) {
+                            spdlog::info("narrator_welcome_skipped reason=server status={}", argResponse.status);
+                        } else {
+                            replyStatus(reply, "The narrator model or voice is unavailable.", "server");
+                        }
                     }
                 }, operation.session.localEpoch);
             };
@@ -382,9 +727,44 @@ namespace chim {
             }
             return postMutation(*operation, argAction, std::move(argNarrator), std::move(argSettings), std::move(argObject));
         }
+
+        // The welcome a restored manifest allows, frozen from that exact manifest: its selected ordinary
+        // narrator must have welcome_enabled exactly true, so a disabled or legacy definition sends nothing.
+        // The server still decides opt-in and cooldown.
+        std::optional<ArmedWelcome> welcomeOf(const Operation& argRestore, const Manifest& argSaved) {
+            if (argSaved.narratorId.empty() || !Uuid::isValid(argRestore.session.sessionId)) {
+                return std::nullopt;
+            }
+            // manifestOf already checked that the selection is an ordinary entry with object settings.
+            const auto& settings = argSaved.narrators.at(argSaved.narratorId).at("settings");
+            const auto enabled = settings.find("welcome_enabled");
+            if (enabled == settings.end() || !enabled->is_boolean() || !enabled->get<bool>()) {
+                spdlog::info("narrator_welcome_skipped reason=disabled");
+                return std::nullopt;
+            }
+            return ArmedWelcome{argRestore, argSaved.narratorId, argSaved.definitionId,
+                std::chrono::steady_clock::now() + NarratorDialogue::WELCOME_WINDOW};
+        }
+
+        // Removes the armed welcome only while it is still the one argRestore armed; true when it was.
+        bool retireWelcome(const Operation& argRestore, const char* argReason) {
+            {
+                std::lock_guard lock(welcomeMutex);
+                if (!armedWelcome || armedWelcome->restore.session != argRestore.session ||
+                    armedWelcome->restore.generation != argRestore.generation || armedWelcome->restore.parent != argRestore.parent) {
+                    return false;
+                }
+                armedWelcome.reset();
+                welcomeArmed = false;
+            }
+            if (argReason) {
+                spdlog::info("narrator_welcome_retired reason={}", argReason);
+            }
+            return true;
+        }
     }
 
-    void NarratorDialogue::onLoad(const LoadSession& argSession) {
+    void NarratorDialogue::onLoad(const LoadSession& argSession, LoadOrigin argOrigin) {
         if (NarratorCheckpoint::view(argSession)) {
             return;
         }
@@ -392,15 +772,31 @@ namespace chim {
         if (!operation) {
             return;
         }
+        // No saved checkpoint (a new game, or a save made without narrators): nothing to restore or welcome.
         if (operation->parent.empty()) {
             NarratorCheckpoint::abandon(*operation);
             return;
         }
-        const auto queued = ApiClient::get().post(PATH, request(*operation, "resolve"), [operation = *operation](const ApiResponse& argResponse) {
+        const bool ready = argOrigin == LoadOrigin::LoadReady;
+        const auto queued = ApiClient::get().post(PATH, request(*operation, "resolve"), [operation = *operation, ready](const ApiResponse& argResponse) {
             if (argResponse.status == 200 && matches(argResponse.body, operation, {})) {
                 if (auto saved = manifestOf(argResponse.body)) {
                     setStatus(operation, {});
+                    // Frozen before the restore: a later chat retry restores without ever arming a welcome.
+                    auto welcome = ready ? welcomeOf(operation, *saved) : std::nullopt;
                     if (NarratorCheckpoint::restore(operation, std::move(*saved))) {
+                        // A late callback of an older load never replaces a newer load's welcome.
+                        bool armed = false;
+                        if (welcome) {
+                            std::lock_guard lock(welcomeMutex);
+                            if (!armedWelcome || armedWelcome->restore.session.localEpoch < welcome->restore.session.localEpoch) {
+                                armedWelcome = std::move(welcome);
+                                welcomeArmed = armed = true;
+                            }
+                        }
+                        if (armed) {
+                            spdlog::info("narrator_welcome_armed");
+                        }
                         return;
                     }
                 }
@@ -413,10 +809,238 @@ namespace chim {
         }
     }
 
+    // Waits, frame by frame, for the closed game world: loading done, no menu, chat closed, game in the
+    // foreground, nothing speaking or recording and no narrator reply pending. Then the welcome is consumed
+    // and begins only if the restore is still the newest narrator work, so a manual turn always wins.
+    void NarratorDialogue::pollWelcome() {
+        if (!welcomeArmed.load()) {
+            return;
+        }
+        std::optional<ArmedWelcome> welcome;
+        {
+            std::lock_guard lock(welcomeMutex);
+            welcome = armedWelcome;
+        }
+        if (!welcome) {
+            return;
+        }
+        if (std::chrono::steady_clock::now() >= welcome->deadline) {
+            retireWelcome(welcome->restore, "expired");
+            return;
+        }
+        if (!NarratorCheckpoint::current(welcome->restore)) {
+            retireWelcome(welcome->restore, "superseded");
+            return;
+        }
+        const auto admission = ChatView::narratorVoiceAdmission();
+        if (admission == 0 || SpeakerManager::get().busyForCompanionComment() || hasPendingReply()) {
+            return;
+        }
+        // Consumed from here: whatever follows, this load never tries another welcome.
+        if (!retireWelcome(welcome->restore, nullptr)) {
+            return;
+        }
+        std::optional<Operation> operation;
+        ChatView::withNarratorAdmission(admission, true, [&]() {
+            operation = NarratorCheckpoint::beginIfIdle(welcome->restore, welcome->narratorId, welcome->definitionId);
+            return operation.has_value();
+        });
+        const auto addressee = operation && operation->applied ? addresseeOf(*operation->applied, {}) : std::nullopt;
+        if (!addressee) {
+            spdlog::info("narrator_welcome_skipped reason=not_idle");
+            return;
+        }
+        Json trigger{{"kind", "welcome"}, {"occurrence_id", operation->session.sessionId}};
+        if (!generate(Turn{*operation, admission, *addressee}, nullptr, false, false, std::move(trigger))) {
+            spdlog::info("narrator_welcome_skipped reason=not_queued");
+            return;
+        }
+        spdlog::info("narrator_welcome_requested");
+    }
+
+    // The press happens with the book menu open, so no admission is current yet: the raw admission is frozen
+    // instead, and any menu that opens, focus loss or load after the press changes it. Beginning here retires
+    // older narrator work and its playback, as any player turn does; an armed welcome becomes stale too.
+    bool NarratorDialogue::requestBook(const LoadSession& argSession, const std::string& argRid) {
+        const auto admission = ChatView::narratorAdmissionWitness();
+        const auto view = NarratorCheckpoint::view(argSession);
+        if (admission == 0 || !view || view->narratorId.empty() || argRid.empty()) {
+            spdlog::info("narrator_book_refused reason={}", admission == 0 ? "no_admission" : "no_narrator");
+            return false;
+        }
+        ++manualWork;
+        const auto operation = NarratorCheckpoint::begin(argSession, false, {}, view->narratorId + "/" + view->definitionId);
+        if (!operation || !operation->applied) {
+            spdlog::info("narrator_book_refused reason=not_ready");
+            return false;
+        }
+        SpeakerManager::get().stopObsoleteNarrator();
+        // Only the applied checkpoint says the reading of this book waits for the player; anything else starts,
+        // and the server continues a valid reading of the same book from its confirmed progress.
+        const auto& applied = *operation->applied;
+        const bool waiting = field(applied.book, "rid") == argRid && field(applied.book, "status") == BOOK_WAITING;
+        armBook(ArmedBook{*operation, applied.narratorId, applied.definitionId, BookStep{argRid, waiting ? BOOK_RESUME : BOOK_START}, admission,
+            std::chrono::steady_clock::now() + BOOK_WINDOW});
+        return true;
+    }
+
+    std::optional<NarratorDialogue::BookSummaryClaim> NarratorDialogue::claimBookSummary(const LoadSession& argSession) {
+        // Only the approved definition the applied checkpoint holds decides; manifestOf already made sure a
+        // selection is an ordinary entry. Anything but a JSON true leaves the press with the NPC summary.
+        const auto view = NarratorCheckpoint::view(argSession);
+        if (!view || view->narratorId.empty() || !Uuid::isValid(view->definitionId)) {
+            return std::nullopt;
+        }
+        const auto entry = view->narrators.find(view->narratorId);
+        if (entry == view->narrators.end() || !entry->is_object() || entry->contains("object")) {
+            return std::nullopt;
+        }
+        const auto settings = entry->find("settings");
+        if (settings == entry->end() || !settings->is_object()) {
+            return std::nullopt;
+        }
+        const auto enabled = settings->find(BOOKS_ONLY_NARRATOR);
+        if (enabled == settings->end() || !enabled->is_boolean() || !enabled->get<bool>()) {
+            return std::nullopt;
+        }
+        return BookSummaryClaim{argSession, view->narratorId, view->definitionId, view->token};
+    }
+
+    // The press happens with the book menu open, so, as for a reading, the raw admission is frozen and any
+    // menu, focus loss or load after the press retires the summary. Other narrator work already waiting is
+    // never superseded: the press is refused instead, and is never handed to an NPC either.
+    bool NarratorDialogue::requestBookSummary(const BookSummaryClaim& argClaim, const std::string& argRid, bool argRecorded) {
+        const auto refuse = [&argClaim](const char* argReason, std::string_view argText) {
+            spdlog::info("narrator_book_summary_refused reason={}", argReason);
+            noteStatus(argClaim.session, argText);
+            return false;
+        };
+        if (!argRecorded || argRid.empty()) {
+            return refuse("not_recorded", "The narrator can summarize this book once it has been recorded. Reopen the book and try again.");
+        }
+        const auto admission = ChatView::narratorAdmissionWitness();
+        if (admission == 0) {
+            return refuse("no_admission", "The narrator cannot summarize this book right now.");
+        }
+        if (hasPendingReply() || bookArmed.load()) {
+            return refuse("busy", "The narrator is still busy. Try again once it has finished.");
+        }
+        ++manualWork;
+        // The frozen parent and definition must still be the applied ones, so an edit, selection or restore
+        // since the claim refuses the press rather than speaking with another definition.
+        const auto operation = NarratorCheckpoint::begin(argClaim.session, false, argClaim.parent, argClaim.narratorId + "/" + argClaim.definitionId);
+        if (!operation || !operation->applied) {
+            return refuse("not_ready", "The narrator cannot summarize this book right now.");
+        }
+        SpeakerManager::get().stopObsoleteNarrator();
+        armBook(ArmedBook{*operation, argClaim.narratorId, argClaim.definitionId, BookStep{argRid, BOOK_SUMMARY}, admission,
+            std::chrono::steady_clock::now() + BOOK_WINDOW});
+        return true;
+    }
+
+    void NarratorDialogue::retireBook(const char* argReason) {
+        // Unconditional: the player asked for something else, so no armed item may start afterwards.
+        {
+            std::lock_guard lock(bookMutex);
+            if (!armedBook) {
+                return;
+            }
+            armedBook.reset();
+            bookArmed = false;
+        }
+        spdlog::info("narrator_book_retired reason={}", argReason);
+    }
+
+    // Waits, frame by frame, for the closed game world under the exact admission frozen with the item: a
+    // menu, focus loss or load since then retires it rather than waiting for a newer admission. Then the
+    // item is consumed and begins only if its witness is still the newest narrator work.
+    void NarratorDialogue::pollBook() {
+        if (!bookArmed.load()) {
+            return;
+        }
+        std::optional<ArmedBook> item;
+        {
+            std::lock_guard lock(bookMutex);
+            item = armedBook;
+        }
+        if (!item) {
+            return;
+        }
+        // Removes the slot only while it still holds this item, so a newer request is never dropped.
+        const auto take = [&item](const char* argReason) {
+            {
+                std::lock_guard lock(bookMutex);
+                if (!armedBook || armedBook->witness.session != item->witness.session || armedBook->witness.generation != item->witness.generation ||
+                    armedBook->witness.parent != item->witness.parent || armedBook->step.op != item->step.op) {
+                    return false;
+                }
+                armedBook.reset();
+                bookArmed = false;
+            }
+            if (argReason) {
+                spdlog::info("narrator_book_retired op={} reason={}", item->step.op, argReason);
+            }
+            return true;
+        };
+        if (std::chrono::steady_clock::now() >= item->deadline) {
+            take("expired");
+            return;
+        }
+        if (!NarratorCheckpoint::current(item->witness)) {
+            take("superseded");
+            return;
+        }
+        if (ChatView::narratorAdmissionWitness() != item->admission) {
+            take("blocking_transition");
+            return;
+        }
+        // Zero while any menu is still open, the chat is focused or a voice take runs.
+        const auto admission = ChatView::narratorVoiceAdmission();
+        if (admission == 0 || SpeakerManager::get().busyForCompanionComment() || hasPendingReply()) {
+            return;
+        }
+        if (admission != item->admission) {
+            take("blocking_transition");
+            return;
+        }
+        // Consumed from here: a refused item is never retried.
+        if (!take(nullptr)) {
+            return;
+        }
+        std::optional<Operation> operation;
+        ChatView::withNarratorAdmission(admission, true, [&]() {
+            operation = NarratorCheckpoint::beginIfIdle(item->witness, item->narratorId, item->definitionId);
+            return operation.has_value();
+        });
+        const auto addressee = operation && operation->applied ? addresseeOf(*operation->applied, {}) : std::nullopt;
+        if (!addressee) {
+            spdlog::info("narrator_book_skipped op={} reason=not_idle", item->step.op);
+            return;
+        }
+        const auto op = item->step.op;
+        if (!generate(Turn{*operation, admission, *addressee}, nullptr, false, false, nullptr, std::move(item->step))) {
+            spdlog::info("narrator_book_skipped op={} reason=not_queued", op);
+            return;
+        }
+        spdlog::info("narrator_book_requested op={}", op);
+    }
+
     // Uses the existing pending reply; no new narrator state.
     bool NarratorDialogue::hasPendingReply() {
         std::lock_guard lock(pendingMutex);
-        return pending && NarratorCheckpoint::current(pending->operation);
+        return pending && NarratorCheckpoint::current(pending->operation) && !resultExpired(*pending);
+    }
+
+    bool NarratorDialogue::hasPendingReplyOtherThan(const std::string& argChain) {
+        // The same test as hasPendingReply under the same lock; only the quest occurrence's own claim is exempt.
+        std::lock_guard lock(pendingMutex);
+        return pending && NarratorCheckpoint::current(pending->operation) && !resultExpired(*pending) &&
+               !(pending->trigger == "quest" && pending->id == argChain);
+    }
+
+    std::uint64_t NarratorDialogue::manualWorkCount() {
+        // The same count that retires a random or bored line, so quest work yields to the player in the same way.
+        return manualWork.load();
     }
 
     void NarratorDialogue::onMessageAvailable(const Json& argFrame) {
@@ -440,7 +1064,7 @@ namespace chim {
             std::optional<PendingReply> reply;
             {
                 std::lock_guard lock(pendingMutex);
-                if (!pending || pending->fetching || pending->operation.session.localEpoch != epoch ||
+                if (!pending || pending->fetching || resultExpired(*pending) || pending->operation.session.localEpoch != epoch ||
                     field(notice, "session_id") != pending->operation.session.sessionId ||
                     field(notice, "playthrough_id") != pending->operation.session.playthroughId ||
                     field(notice, "operation_id") != pending->id || !NarratorCheckpoint::current(pending->operation)) {
@@ -449,9 +1073,16 @@ namespace chim {
                 pending->fetching = true;
                 reply = *pending;
             }
+            // A quest comment's narrator reply follows only the release of its own NPC reservation; a reservation
+            // already chosen, retired or expired ends the reply here, whichever came first, the notice or the answer.
+            if (!questReleased(*reply)) {
+                discardReply(reply->operation, reply->id);
+                spdlog::info("quest_comment_retired chain_id={} reason=reservation_lost", reply->id);
+                return;
+            }
             if (field(notice, "outcome") != "ready") {
                 discardReply(reply->operation, reply->id);
-                setStatus(reply->operation, "The narrator could not prepare a reply.");
+                replyStatus(*reply, "The narrator could not prepare a reply.", "not_prepared");
                 return;
             }
             const auto body = request(reply->operation, "reply", reply->id);
@@ -465,6 +1096,7 @@ namespace chim {
     }
 
     void NarratorDialogue::cancel(const LoadSession& argSession) {
+        ++manualWork;
         {
             std::lock_guard lock(pendingMutex);
             NarratorCheckpoint::cancel(argSession);
@@ -472,6 +1104,8 @@ namespace chim {
                 pending.reset();
             }
         }
+        // The cancel already makes an armed reading stale; retiring it here frees the slot at once.
+        retireBook("cancel");
         SpeakerManager::get().stopObsoleteNarrator();
     }
 
@@ -528,6 +1162,10 @@ namespace chim {
                 if (argResponse.status == 200 && matches(argResponse.body, operation, {}) &&
                     targetObject(operation.session) == object) {
                     auto refreshed = manifestOf(argResponse.body);
+                    // The same token keeps the reading state it was applied with; a refresh only adds history.
+                    if (refreshed) {
+                        refreshed->book = operation.applied->book;
+                    }
                     if (refreshed && refreshed->addressedId == object &&
                         speaksAs(*refreshed, *operation.applied, addressee) &&
                         NarratorCheckpoint::refresh(operation, std::move(*refreshed))) {
@@ -585,6 +1223,7 @@ namespace chim {
     // object is in reach. The turn then freezes the entry, definition and binding from the applied manifest.
     std::optional<NarratorDialogue::Turn> NarratorDialogue::beginTurn(const LoadSession& argSession, std::string_view argExpectedTarget,
         std::uint64_t argAdmission, bool argVoice) {
+        ++manualWork;
         noteStatus(argSession, {});
         // A voice take follows the target. A typed line or commentary names its entry, and becomes an object
         // turn only when it names the addressed object; any other name must be the selected narrator.
@@ -676,6 +1315,7 @@ namespace chim {
     // Voice deliberately omits scene. Input applies under the original admission before generating.
     bool NarratorDialogue::sendInput(Turn argTurn, std::string argText, VoiceCommit argCommit) {
         DialogueRequests::invalidateCompanionComment();
+        CombatBark::get().invalidate("narrator_line");
         ConfirmedTrading::get().cancelPending("narrator_line");
         const bool voice = static_cast<bool>(argCommit);
         auto& operation = argTurn.checkpoint;
@@ -916,15 +1556,204 @@ namespace chim {
             return argNonce.size() == 32 && std::all_of(argNonce.begin(), argNonce.end(), isLowerHex);
         }
 
+        // Optional welcome narration settings. A definition saved before they existed holds neither, and
+        // reads as welcome off with a 10 minute cooldown.
+        constexpr auto WELCOME_ENABLED = "welcome_enabled";
+        constexpr auto WELCOME_COOLDOWN = "welcome_cooldown";
+        constexpr std::int64_t WELCOME_COOLDOWN_MIN = 1;
+        constexpr std::int64_t WELCOME_COOLDOWN_MAX = 1440;
+        constexpr std::int64_t WELCOME_COOLDOWN_DEFAULT = 10;
+
+        // Strict checks: only a JSON boolean is a welcome switch, and only a whole number of minutes in range
+        // is a cooldown. A number written as 10.0 or "10" is refused.
+        bool isWelcomeEnabled(const Json& argValue) {
+            return argValue.is_boolean();
+        }
+
+        bool isWelcomeCooldown(const Json& argValue) {
+            return argValue.is_number_integer() && argValue.get<std::int64_t>() >= WELCOME_COOLDOWN_MIN &&
+                   argValue.get<std::int64_t>() <= WELCOME_COOLDOWN_MAX;
+        }
+
+        // Optional book reading cadence. A definition saved before it existed holds neither, and reads as auto
+        // with 8 lines per batch. A batch size is a positive whole number no larger than JavaScript's largest
+        // exact integer, so the browser shows and returns exactly the value approved.
+        constexpr auto BOOK_MODE = "book_mode";
+        constexpr auto BOOK_LINES_PER_BATCH = "book_lines_per_batch";
+        constexpr auto BOOK_MODE_DEFAULT = "auto";
+        constexpr std::int64_t BOOK_LINES_PER_BATCH_DEFAULT = 8;
+        constexpr std::uint64_t BOOK_LINES_PER_BATCH_MAX = 9007199254740991;
+
+        // Strict checks: only "auto" or "stop" is a mode, and only a whole number from 1 to
+        // BOOK_LINES_PER_BATCH_MAX is a batch size. A number written as 8.0 or "8" is refused.
+        bool isBookMode(const Json& argValue) {
+            return argValue.is_string() && (argValue.get_ref<const std::string&>() == "auto" || argValue.get_ref<const std::string&>() == "stop");
+        }
+
+        bool isBookLinesPerBatch(const Json& argValue) {
+            // The JSON reader keeps a non-negative whole number unsigned and a negative one signed.
+            if (argValue.is_number_unsigned()) {
+                return argValue.get<std::uint64_t>() >= 1 && argValue.get<std::uint64_t>() <= BOOK_LINES_PER_BATCH_MAX;
+            }
+            return argValue.is_number_integer() && argValue.get<std::int64_t>() >= 1 &&
+                   static_cast<std::uint64_t>(argValue.get<std::int64_t>()) <= BOOK_LINES_PER_BATCH_MAX;
+        }
+
+        // Optional automatic narration triggers. A definition saved before they existed holds none, and reads
+        // as random off at 15% with a 2 round cooldown and bored off at 25%.
+        constexpr auto RANDOM_ENABLED = "random_enabled";
+        constexpr auto RANDOM_CHANCE = "random_chance";
+        constexpr auto RANDOM_COOLDOWN = "random_cooldown";
+        constexpr auto BORED_ENABLED = "bored_enabled";
+        constexpr auto BORED_CHANCE = "bored_chance";
+        constexpr std::int64_t TRIGGER_CHANCE_MIN = 1;
+        constexpr std::int64_t TRIGGER_CHANCE_MAX = 100;
+        constexpr std::int64_t RANDOM_COOLDOWN_MIN = 0;
+        constexpr std::int64_t RANDOM_COOLDOWN_MAX = 10;
+        constexpr std::int64_t RANDOM_CHANCE_DEFAULT = 15;
+        constexpr std::int64_t RANDOM_COOLDOWN_DEFAULT = 2;
+        constexpr std::int64_t BORED_CHANCE_DEFAULT = 25;
+
+        // Strict checks: a switch is a JSON boolean, a chance is a whole percent from 1 to 100 and a cooldown
+        // is a whole number of conversation rounds from 0 to 10. A number written as 15.0 or "15" is refused;
+        // an unsigned value too large for a signed number reads as negative and is refused too.
+        bool isTriggerEnabled(const Json& argValue) {
+            return argValue.is_boolean();
+        }
+
+        bool isTriggerChance(const Json& argValue) {
+            return argValue.is_number_integer() && argValue.get<std::int64_t>() >= TRIGGER_CHANCE_MIN &&
+                   argValue.get<std::int64_t>() <= TRIGGER_CHANCE_MAX;
+        }
+
+        bool isRandomCooldown(const Json& argValue) {
+            return argValue.is_number_integer() && argValue.get<std::int64_t>() >= RANDOM_COOLDOWN_MIN &&
+                   argValue.get<std::int64_t>() <= RANDOM_COOLDOWN_MAX;
+        }
+
+        // Optional quest comment settings. Unlike the others they are never filled with a default: the server
+        // reads an absent one as off, 10% and 3 minutes, and keeps it absent, so a definition without them must
+        // stay without them for an edit to match its child exactly.
+        constexpr auto QUEST_COMMENT_ENABLED = "quest_comment_enabled";
+        constexpr auto QUEST_COMMENT_CHANCE = "quest_comment_chance";
+        constexpr auto QUEST_COMMENT_COOLDOWN = "quest_comment_cooldown";
+        constexpr std::int64_t QUEST_CHANCE_MIN = 0;
+        constexpr std::int64_t QUEST_CHANCE_MAX = 100;
+        constexpr std::int64_t QUEST_COOLDOWN_MIN = 1;
+        constexpr std::int64_t QUEST_COOLDOWN_MAX = 60;
+
+        // Strict checks: a whole percent from 0 to 100 and a whole number of minutes from 1 to 60. The switch
+        // uses isTriggerEnabled.
+        bool isQuestChance(const Json& argValue) {
+            return argValue.is_number_integer() && argValue.get<std::int64_t>() >= QUEST_CHANCE_MIN && argValue.get<std::int64_t>() <= QUEST_CHANCE_MAX;
+        }
+
+        bool isQuestCooldown(const Json& argValue) {
+            return argValue.is_number_integer() && argValue.get<std::int64_t>() >= QUEST_COOLDOWN_MIN &&
+                   argValue.get<std::int64_t>() <= QUEST_COOLDOWN_MAX;
+        }
+
+        // Copies each valid quest comment setting, the books-only switch and each prompt text stored in argStored into
+        // argSettings wherever argSettings lacks it, as the server carries a stored one forward on edit. An absent or
+        // malformed stored value stays absent, and an empty prompt text stays empty. Prompt texts are carried only when
+        // argPromptTexts says the manifest's server stores them.
+        void carryUndefaulted(Json& argSettings, const Json& argStored, bool argPromptTexts) {
+            const std::array<std::pair<const char*, bool (*)(const Json&)>, 4> kept{{{QUEST_COMMENT_ENABLED, isTriggerEnabled},
+                {QUEST_COMMENT_CHANCE, isQuestChance}, {QUEST_COMMENT_COOLDOWN, isQuestCooldown}, {BOOKS_ONLY_NARRATOR, isTriggerEnabled}}};
+            for (const auto& [key, valid] : kept) {
+                const auto value = argStored.is_object() ? argStored.find(key) : argStored.end();
+                if (!argSettings.contains(key) && value != argStored.end() && valid(*value)) {
+                    argSettings[key] = *value;
+                }
+            }
+            for (const auto& [key, limit] : CONTEXT_TEXTS) {
+                const auto value = argStored.is_object() ? argStored.find(key) : argStored.end();
+                if (argPromptTexts && !argSettings.contains(key) && value != argStored.end() && isContextText(*value, limit)) {
+                    argSettings[key] = *value;
+                }
+            }
+        }
+
+        // Copies the optional welcome, book and trigger settings stored in argStored into argSettings wherever
+        // argSettings lacks them. A missing or malformed stored value reads as its default, so legacy definitions
+        // keep parsing.
+        void fillOptional(Json& argSettings, const Json& argStored) {
+            const auto stored = [&argStored](const char* argKey, bool (*argValid)(const Json&)) {
+                const auto value = argStored.is_object() ? argStored.find(argKey) : argStored.end();
+                return value != argStored.end() && argValid(*value) ? std::optional<Json>(*value) : std::nullopt;
+            };
+            if (!argSettings.contains(WELCOME_ENABLED)) {
+                argSettings[WELCOME_ENABLED] = stored(WELCOME_ENABLED, isWelcomeEnabled).value_or(false);
+            }
+            if (!argSettings.contains(WELCOME_COOLDOWN)) {
+                argSettings[WELCOME_COOLDOWN] = stored(WELCOME_COOLDOWN, isWelcomeCooldown).value_or(WELCOME_COOLDOWN_DEFAULT);
+            }
+            if (!argSettings.contains(BOOK_MODE)) {
+                argSettings[BOOK_MODE] = stored(BOOK_MODE, isBookMode).value_or(BOOK_MODE_DEFAULT);
+            }
+            if (!argSettings.contains(BOOK_LINES_PER_BATCH)) {
+                argSettings[BOOK_LINES_PER_BATCH] = stored(BOOK_LINES_PER_BATCH, isBookLinesPerBatch).value_or(BOOK_LINES_PER_BATCH_DEFAULT);
+            }
+            if (!argSettings.contains(RANDOM_ENABLED)) {
+                argSettings[RANDOM_ENABLED] = stored(RANDOM_ENABLED, isTriggerEnabled).value_or(false);
+            }
+            if (!argSettings.contains(RANDOM_CHANCE)) {
+                argSettings[RANDOM_CHANCE] = stored(RANDOM_CHANCE, isTriggerChance).value_or(RANDOM_CHANCE_DEFAULT);
+            }
+            if (!argSettings.contains(RANDOM_COOLDOWN)) {
+                argSettings[RANDOM_COOLDOWN] = stored(RANDOM_COOLDOWN, isRandomCooldown).value_or(RANDOM_COOLDOWN_DEFAULT);
+            }
+            if (!argSettings.contains(BORED_ENABLED)) {
+                argSettings[BORED_ENABLED] = stored(BORED_ENABLED, isTriggerEnabled).value_or(false);
+            }
+            if (!argSettings.contains(BORED_CHANCE)) {
+                argSettings[BORED_CHANCE] = stored(BORED_CHANCE, isTriggerChance).value_or(BORED_CHANCE_DEFAULT);
+            }
+        }
+
         // The browser's settings in the server's exact shape and byte limits, trimmed as the server stores
         // them; empty when any of the six fields is missing, unknown, of the wrong type or too long, or the
-        // name is blank. A partial edit would blank the missing fields, so it is refused.
+        // name is blank. A partial edit would blank the missing fields, so it is refused. The two welcome, two
+        // book, five trigger and three quest comment settings, the books-only switch and the seven prompt texts are
+        // optional and strictly typed; a missing one is carried from the stored definition later, so an older web page
+        // leaves them unchanged. A prompt text is trimmed like the six fields, and an empty one is kept to clear it.
         std::optional<Json> settingsOf(const Json& argSettings) {
             constexpr std::array<std::pair<const char*, std::size_t>, 5> texts{{{"name", 120}, {"personality", 4000}, {"background", 8000},
                 {"style", 4000}, {"voice", 256}}};
+            const std::array<std::pair<const char*, bool (*)(const Json&)>, 13> optional{{{WELCOME_ENABLED, isWelcomeEnabled},
+                {WELCOME_COOLDOWN, isWelcomeCooldown}, {BOOK_MODE, isBookMode}, {BOOK_LINES_PER_BATCH, isBookLinesPerBatch},
+                {RANDOM_ENABLED, isTriggerEnabled}, {RANDOM_CHANCE, isTriggerChance}, {RANDOM_COOLDOWN, isRandomCooldown},
+                {BORED_ENABLED, isTriggerEnabled}, {BORED_CHANCE, isTriggerChance}, {QUEST_COMMENT_ENABLED, isTriggerEnabled},
+                {QUEST_COMMENT_CHANCE, isQuestChance}, {QUEST_COMMENT_COOLDOWN, isQuestCooldown}, {BOOKS_ONLY_NARRATOR, isTriggerEnabled}}};
             // The characters PHP's trim() removes; a NUL byte is refused before trimming.
             constexpr std::string_view blank = " \t\r\n\v";
-            if (!argSettings.is_object() || argSettings.size() != texts.size() + 1) {
+            const auto trimmed = [blank](const std::string& argText) {
+                const auto first = argText.find_first_not_of(blank);
+                return first == std::string::npos ? std::string() : argText.substr(first, argText.find_last_not_of(blank) - first + 1);
+            };
+            if (!argSettings.is_object()) {
+                return std::nullopt;
+            }
+            std::size_t optionalCount = 0;
+            for (const auto& [key, valid] : optional) {
+                const auto value = argSettings.find(key);
+                if (value != argSettings.end()) {
+                    if (!valid(*value)) {
+                        return std::nullopt;
+                    }
+                    ++optionalCount;
+                }
+            }
+            for (const auto& [key, limit] : CONTEXT_TEXTS) {
+                const auto value = argSettings.find(key);
+                if (value != argSettings.end()) {
+                    if (!isContextText(*value, limit)) {
+                        return std::nullopt;
+                    }
+                    ++optionalCount;
+                }
+            }
+            if (argSettings.size() != texts.size() + 1 + optionalCount) {
                 return std::nullopt;
             }
             Json settings = Json::object();
@@ -934,9 +1763,7 @@ namespace chim {
                     value->get_ref<const std::string&>().find('\0') != std::string::npos) {
                     return std::nullopt;
                 }
-                const auto& text = value->get_ref<const std::string&>();
-                const auto first = text.find_first_not_of(blank);
-                settings[key] = first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(blank) - first + 1);
+                settings[key] = trimmed(value->get_ref<const std::string&>());
             }
             const auto profile = argSettings.find("profile_id");
             if (profile == argSettings.end() ||
@@ -947,6 +1774,16 @@ namespace chim {
             settings["profile_id"] = *profile;
             if (settings["name"].get_ref<const std::string&>().empty()) {
                 return std::nullopt;
+            }
+            for (const auto& entry : optional) {
+                if (const auto value = argSettings.find(entry.first); value != argSettings.end()) {
+                    settings[entry.first] = *value;
+                }
+            }
+            for (const auto& [key, limit] : CONTEXT_TEXTS) {
+                if (const auto value = argSettings.find(key); value != argSettings.end()) {
+                    settings[key] = trimmed(value->get_ref<const std::string&>());
+                }
             }
             return settings;
         }
@@ -968,11 +1805,22 @@ namespace chim {
                 }
                 const auto profile = source.find("profile_id");
                 settings["profile_id"] = profile != source.end() && profile->is_number_integer() ? *profile : Json(nullptr);
+                // Always all nine optional welcome, book and trigger settings, defaults included, so the browser
+                // compares complete values. A stored quest comment or books-only setting or prompt text is added as
+                // stored; an absent one stays absent.
+                fillOptional(settings, source);
+                carryUndefaulted(settings, source, manifest.promptTexts);
                 narrators.push_back({{"id", id}, {"name", entryName(manifest.narrators, id)}, {"settings", std::move(settings)},
                     {"selected", id == manifest.narratorId}});
             }
-            return {{"guard", argSnapshot.guard}, {"selected", manifest.narratorId.empty() ? Json(nullptr) : Json(manifest.narratorId)},
+            Json projection{{"guard", argSnapshot.guard}, {"selected", manifest.narratorId.empty() ? Json(nullptr) : Json(manifest.narratorId)},
                 {"narrators", std::move(narrators)}};
+            // Only a server that stores the prompt texts is advertised, so the browser offers them even before any is
+            // set; a pre-v24 snapshot has no such key and keeps its exact earlier shape.
+            if (manifest.promptTexts) {
+                projection["prompt_texts"] = true;
+            }
+            return projection;
         }
 
         // A refusal answer carries only a short code, never the request's content.
@@ -1156,11 +2004,24 @@ namespace chim {
             if (snapshot == webSnapshots.end() || !current || current->token != snapshot->manifest->token) {
                 return refusal("stale_snapshot");
             }
+            // A server from before the prompt texts would drop them and the edit would fail after consent, so it is
+            // refused here, before the player is asked.
+            if (!snapshot->manifest->promptTexts && std::any_of(CONTEXT_TEXTS.begin(), CONTEXT_TEXTS.end(), [&settings](const auto& argText) {
+                    return settings->contains(argText.first);
+                })) {
+                return refusal("bad_request");
+            }
             const auto& narrators = snapshot->manifest->narrators;
             const auto entry = narrators.find(narrator);
             if (entry == narrators.end() || !entry->is_object() || entry->contains("object") || !Uuid::isValid(field(*entry, "definition_id"))) {
                 return refusal("unknown_entry");
             }
+            // The server receives complete settings: a welcome, book or trigger value the browser left out stays as stored.
+            // A quest comment, books-only or prompt text value it left out is carried only when stored, as the server
+            // carries it into the child.
+            const auto stored = entry->find("settings");
+            fillOptional(*settings, stored != entry->end() ? *stored : Json(nullptr));
+            carryUndefaulted(*settings, stored != entry->end() ? *stored : Json(nullptr), snapshot->manifest->promptTexts);
             webEdit = WebEdit{Uuid::random(), snapshot->manifest->token, narrator, field(*entry, "definition_id"), entryName(narrators, narrator),
                 std::move(*settings), EditState::AwaitingConsent, argNow + NarratorWeb::CONSENT_LIFETIME};
             spdlog::info("narration_edit_staged");
@@ -1205,7 +2066,10 @@ namespace chim {
 
         // True when argChild is exactly the confirmed edit of argParent: the entry is still ordinary, has a new
         // definition and exactly the confirmed settings, and every other entry, the selection and the selected
-        // narrator's history, private and audio fields included, are unchanged.
+        // narrator's history, private and audio fields included, are unchanged. An optional welcome, book or trigger
+        // setting the child omits reads as its default, so it matches only when the confirmed value was that
+        // default. The child's prompt texts are those manifestOf merged from its narrator_context, never defaulted,
+        // so an absent, empty or changed one matches only exactly.
         bool exactEdit(const Manifest& argParent, const Manifest& argChild, const WebEdit& argEdit) {
             if (argChild.narratorId != argParent.narratorId || argChild.history != argParent.history ||
                 argChild.narrators.size() != argParent.narrators.size()) {
@@ -1224,7 +2088,13 @@ namespace chim {
                 }
                 const auto settings = child->find("settings");
                 if (!child->is_object() || child->size() != 2 || child->contains("object") || field(*child, "definition_id") == argEdit.definitionId ||
-                    settings == child->end() || *settings != argEdit.settings) {
+                    settings == child->end() || !settings->is_object()) {
+                    return false;
+                }
+                // Defaults are filled only where a key is absent; a present but malformed value never matches.
+                Json applied = *settings;
+                fillOptional(applied, Json(nullptr));
+                if (applied != argEdit.settings) {
                     return false;
                 }
             }
@@ -1559,5 +2429,520 @@ namespace chim {
         reply["id"] = id;
         reply["nonce"] = nonce;
         ServerSocket::get().send(std::move(reply), argConnection, [generation] { return webGeneration.load() == generation; });
+    }
+
+    namespace {
+        using TriggerEligibility = NarratorTriggerEligibility;
+
+        // The random or bored line the eligibility allowed and its reply id, while it is outstanding.
+        struct TriggerLine {
+            TriggerEligibility::Occurrence occurrence;
+            std::string id;
+        };
+
+        // Records how the random line of argOccurrence settled, once, and asks the rechat poll on the game
+        // thread to read it; a bored line or an already settled record changes nothing. Never called while
+        // any rechat lock is held: the poll runs later as its own task.
+        void settleRandom(const TriggerEligibility::Occurrence& argOccurrence, NarratorDialogue::RandomSettlement argState) {
+            if (argOccurrence.kind != TriggerEligibility::Kind::Random) {
+                return;
+            }
+            {
+                std::lock_guard lock(pendingMutex);
+                if (!randomRecord || randomRecord->sequence != argOccurrence.sequence ||
+                    randomRecord->session.localEpoch != argOccurrence.epoch ||
+                    randomRecord->state != NarratorDialogue::RandomSettlement::Pending) {
+                    return;
+                }
+                randomRecord->state = argState;
+            }
+            spdlog::info("narrator_random_settled sequence={} resume={}", argOccurrence.sequence,
+                argState == NarratorDialogue::RandomSettlement::Resume);
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([]() { DialogueResults::pollRechat(); });
+            }
+        }
+
+        // Game thread only: the eligibility, the load it is bound to and the line it allowed. No callback
+        // touches these; callbacks record only into triggerReceipt and manualWork, which the game thread reads.
+        TriggerEligibility triggerEligibility;
+        std::optional<LoadSession> triggerSession;
+        std::optional<TriggerLine> triggerLine;
+        std::uint64_t triggerManualSeen = 0;
+
+        // The five trigger settings of the selected ordinary narrator in argManifest. A setting the definition
+        // lacks reads as its default; one present but malformed reads as out of range, so the eligibility
+        // refuses that trigger rather than guessing. No selected narrator leaves both triggers off.
+        TriggerEligibility::Settings triggerSettingsOf(const Manifest& argManifest) {
+            TriggerEligibility::Settings settings;
+            if (argManifest.narratorId.empty()) {
+                return settings;
+            }
+            // manifestOf already checked that the selection is an ordinary entry with object settings.
+            const auto& stored = argManifest.narrators.at(argManifest.narratorId).at("settings");
+            const auto read = [&stored](const char* argKey, bool (*argValid)(const Json&)) -> std::optional<Json> {
+                const auto value = stored.find(argKey);
+                if (value == stored.end()) {
+                    return std::nullopt;
+                }
+                return argValid(*value) ? *value : Json(nullptr);
+            };
+            const auto flag = [&read](const char* argKey, bool& argOut, bool& argValid) {
+                if (const auto value = read(argKey, isTriggerEnabled)) {
+                    argValid = argValid && value->is_boolean();
+                    argOut = value->is_boolean() && value->get<bool>();
+                }
+            };
+            const auto number = [&read](const char* argKey, bool (*argCheck)(const Json&), std::int32_t& argOut) {
+                if (const auto value = read(argKey, argCheck)) {
+                    argOut = value->is_number_integer() ? static_cast<std::int32_t>(value->get<std::int64_t>()) : -1;
+                }
+            };
+            bool boredValid = true;
+            bool randomValid = true;
+            flag(BORED_ENABLED, settings.boredEnabled, boredValid);
+            flag(RANDOM_ENABLED, settings.randomEnabled, randomValid);
+            number(BORED_CHANCE, isTriggerChance, settings.boredChance);
+            number(RANDOM_CHANCE, isTriggerChance, settings.randomChance);
+            number(RANDOM_COOLDOWN, isRandomCooldown, settings.randomCooldown);
+            // A malformed switch cannot be read as on or off: the trigger is refused as invalid.
+            if (!boredValid) {
+                settings.boredEnabled = true;
+                settings.boredChance = -1;
+            }
+            if (!randomValid) {
+                settings.randomEnabled = true;
+                settings.randomChance = -1;
+            }
+            return settings;
+        }
+
+        // Game thread: a whole-number roll from 1 to 100.
+        std::int32_t triggerRoll() {
+            static std::mt19937 generator{std::random_device{}()};
+            return std::uniform_int_distribution<std::int32_t>(TriggerEligibility::CHANCE_MIN, TriggerEligibility::CHANCE_MAX)(generator);
+        }
+
+        // Drops the receipt only while it is still argId's, so settling an older line never clears a newer one.
+        void forgetReceipt(const std::string& argId) {
+            std::lock_guard lock(pendingMutex);
+            if (triggerReceipt && triggerReceipt->id == argId) {
+                triggerReceipt.reset();
+            }
+        }
+
+        // Game thread: binds the eligibility to the ready load, retires the allowed line after manual work or a
+        // cancel, and settles it from its receipt. Returns the ready session, or empty when none is ready.
+        std::optional<LoadSession> syncTriggers(std::chrono::steady_clock::time_point argNow) {
+            const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            const auto dropLine = [] {
+                if (triggerLine) {
+                    settleRandom(triggerLine->occurrence, NarratorDialogue::RandomSettlement::Drop);
+                    triggerLine.reset();
+                }
+            };
+            if (!session) {
+                if (triggerSession) {
+                    triggerEligibility.unbind();
+                    triggerSession.reset();
+                    dropLine();
+                }
+                return std::nullopt;
+            }
+            if (!triggerSession || *triggerSession != *session) {
+                // A newer load forgets everything from the older one; an older or repeated epoch binds nothing.
+                if (triggerEligibility.bind(session->localEpoch, argNow)) {
+                    triggerSession = session;
+                    dropLine();
+                    triggerManualSeen = manualWork.load();
+                } else {
+                    triggerEligibility.unbind();
+                    triggerSession.reset();
+                    dropLine();
+                    return std::nullopt;
+                }
+            }
+            const auto manual = manualWork.load();
+            if (manual != triggerManualSeen) {
+                triggerManualSeen = manual;
+                triggerEligibility.invalidate(session->localEpoch, argNow);
+                if (triggerLine) {
+                    spdlog::info("narrator_trigger_retired reason=manual");
+                    forgetReceipt(triggerLine->id);
+                    dropLine();
+                }
+            }
+            if (triggerLine) {
+                std::optional<bool> delivered;
+                bool live = false;
+                {
+                    std::lock_guard lock(pendingMutex);
+                    if (triggerReceipt && triggerReceipt->id == triggerLine->id) {
+                        delivered = triggerReceipt->delivered;
+                        live = triggerReceipt->playing;
+                    }
+                    live = live || (pending && pending->id == triggerLine->id && NarratorCheckpoint::current(pending->operation) &&
+                                       !resultExpired(*pending));
+                }
+                if (delivered && *delivered && triggerEligibility.confirmDelivery(triggerLine->occurrence) == TriggerEligibility::Delivery::Delivered) {
+                    spdlog::info("narrator_trigger_delivered");
+                    forgetReceipt(triggerLine->id);
+                    settleRandom(triggerLine->occurrence, NarratorDialogue::RandomSettlement::Resume);
+                    triggerLine.reset();
+                } else if (delivered || !live) {
+                    triggerEligibility.release(triggerLine->occurrence);
+                    forgetReceipt(triggerLine->id);
+                    settleRandom(triggerLine->occurrence, NarratorDialogue::RandomSettlement::Resume);
+                    triggerLine.reset();
+                }
+            }
+            return session;
+        }
+
+        // Game thread: the narrator's own part of a quiet moment. No menu, chat focus or voice take, nothing
+        // speaking, no reply pending and no welcome, book item or trigger line waiting, so a trigger never
+        // interrupts manual speech, a welcome or a book reading.
+        bool narratorQuiet() {
+            return ChatView::narratorVoiceAdmission() != 0 && !SpeakerManager::get().busyForCompanionComment() &&
+                   !NarratorDialogue::hasPendingReply() && !welcomeArmed.load() && !bookArmed.load() && !triggerLine;
+        }
+
+        // Game thread, after a hit: begins the selected narrator's trigger line with argKind and a new
+        // occurrence UUID through the shared pending lane, only while argWitness is still the newest turn and
+        // no manual work followed argManualSeen. The hit is spent whatever happens; a line that cannot be
+        // posted is released and nothing else is tried for that occurrence. True when it was posted.
+        bool startTrigger(const Operation& argWitness, std::uint64_t argManualSeen, const TriggerEligibility::Occurrence& argOccurrence,
+            const char* argKind, std::string argOccurrenceId) {
+            const auto skip = [&](const char* argReason) {
+                triggerEligibility.release(argOccurrence);
+                spdlog::info("narrator_trigger_skipped kind={} reason={}", argKind, argReason);
+                return false;
+            };
+            // Without a scene there is nothing to remark on: end quietly before any checkpoint or API work.
+            auto scene = currentScene();
+            if (scene.is_null()) {
+                return skip("no_scene");
+            }
+            const auto admission = ChatView::narratorVoiceAdmission();
+            if (admission == 0 || manualWork.load() != argManualSeen || !argWitness.applied) {
+                return skip("not_idle");
+            }
+            std::optional<Operation> operation;
+            ChatView::withNarratorAdmission(admission, true, [&]() {
+                operation = NarratorCheckpoint::beginIfIdle(argWitness, argWitness.applied->narratorId, argWitness.applied->definitionId);
+                return operation.has_value();
+            });
+            const auto addressee = operation && operation->applied ? addresseeOf(*operation->applied, {}) : std::nullopt;
+            if (!addressee) {
+                if (operation) {
+                    NarratorCheckpoint::abandon(*operation);
+                }
+                return skip("not_idle");
+            }
+            Json trigger{{"kind", argKind}, {"occurrence_id", argOccurrenceId}};
+            if (!generate(NarratorDialogue::Turn{*operation, admission, *addressee}, std::move(scene), false, false, std::move(trigger), std::nullopt,
+                    argManualSeen)) {
+                NarratorCheckpoint::abandon(*operation);
+                return skip("not_queued");
+            }
+            triggerLine = TriggerLine{argOccurrence, std::move(argOccurrenceId)};
+            if (argOccurrence.kind == TriggerEligibility::Kind::Random) {
+                std::lock_guard lock(pendingMutex);
+                randomRecord = RandomRecord{argWitness.session, argOccurrence.sequence};
+            }
+            spdlog::info("narrator_trigger_requested kind={}", argKind);
+            return true;
+        }
+    }
+
+    std::optional<NarratorDialogue::IdleCandidate> NarratorDialogue::pollIdle(bool argQuiet) {
+        if (!ActorCondition::onMainThread()) {
+            return std::nullopt;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        const auto session = syncTriggers(now);
+        if (!session) {
+            return std::nullopt;
+        }
+        const auto occurrence = triggerEligibility.takeIdle(session->localEpoch, now, argQuiet && narratorQuiet());
+        if (!occurrence) {
+            return std::nullopt;
+        }
+        // The settings and the line come from one witness of the newest turn, read after the manual count.
+        const auto manualSeen = triggerManualSeen;
+        const auto witness = NarratorCheckpoint::witness(*session);
+        const auto settings = witness && witness->applied ? triggerSettingsOf(*witness->applied) : TriggerEligibility::Settings{};
+        const auto decision = triggerEligibility.decideIdle(*occurrence, settings, triggerRoll);
+        using Outcome = TriggerEligibility::Outcome;
+        if (decision.outcome == Outcome::Hit) {
+            // The narrator won this occurrence: a later refusal or failure ends it, with no NPC fallback.
+            if (witness && decision.occurrence) {
+                startTrigger(*witness, manualSeen, *decision.occurrence, "bored", Uuid::random());
+            } else if (decision.occurrence) {
+                triggerEligibility.release(*decision.occurrence);
+            }
+            return std::nullopt;
+        }
+        // Only a narrator that is off, ineligible or missed hands the moment to an NPC; a busy, stale or
+        // faulty decision ends it.
+        if (decision.outcome != Outcome::Disabled && decision.outcome != Outcome::InvalidSettings && decision.outcome != Outcome::Miss) {
+            return std::nullopt;
+        }
+        return IdleCandidate{*session, Uuid::random()};
+    }
+
+    bool NarratorDialogue::tryRandom(const LoadSession& argSession, std::uint64_t argSequence, bool argRechat) {
+        if (!ActorCondition::onMainThread()) {
+            return false;
+        }
+        const auto session = syncTriggers(std::chrono::steady_clock::now());
+        if (!session || *session != argSession) {
+            return false;
+        }
+        const auto manualSeen = triggerManualSeen;
+        const auto witness = NarratorCheckpoint::witness(*session);
+        const bool selected = witness && witness->applied;
+        // A busy lane or world still counts the turn towards the cooldown, but checks no chance.
+        const bool open = argRechat && selected && narratorQuiet();
+        const auto settings = selected ? triggerSettingsOf(*witness->applied) : TriggerEligibility::Settings{};
+        const auto decision = triggerEligibility.decideRandom(session->localEpoch, TriggerEligibility::Boundary{argSequence, open}, settings,
+            triggerRoll);
+        if (decision.outcome != TriggerEligibility::Outcome::Hit || !decision.occurrence) {
+            return false;
+        }
+        return startTrigger(*witness, manualSeen, *decision.occurrence, "random", Uuid::random());
+    }
+
+    bool NarratorDialogue::randomArmed(const LoadSession& argSession) {
+        if (!LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        const auto manifest = NarratorCheckpoint::view(argSession);
+        if (!manifest) {
+            return false;
+        }
+        const auto settings = triggerSettingsOf(*manifest);
+        return settings.randomEnabled && settings.randomChance > 0;
+    }
+
+    NarratorDialogue::RandomSettlement NarratorDialogue::randomSettlement(const LoadSession& argSession, std::uint64_t argSequence) {
+        std::lock_guard lock(pendingMutex);
+        if (!randomRecord || randomRecord->session != argSession || randomRecord->sequence != argSequence) {
+            return RandomSettlement::Drop;
+        }
+        return randomRecord->state;
+    }
+
+    namespace {
+        // What the single answer to one quest comment request needs: its load, occurrence and cancel, whether
+        // NPCs were reserved, the narrator claim when the selected narrator takes part, and the turn and manual
+        // count the request was decided on.
+        struct QuestPost {
+            LoadSession session;
+            std::string occurrence;
+            bool reserved = false;
+            std::optional<PendingReply> reply;
+            Json cancel;
+            Operation fence;
+            std::uint64_t manualSeen = 0;
+        };
+
+        // API worker: settles one quest comment request with its single answer. Nothing is retried.
+        // 1. The claimed narrator's acceptance of this occurrence releases the NPC reservation at once. The
+        //    narrator's notice reads the same release, so a lost reservation ends the narrator reply either way.
+        // 2. An NPC acceptance must name a reserved pair while the request's turn and manual count still hold. Its
+        //    first exact pair is confirmed, even when the queued line already bound it, and only this occurrence's
+        //    narrator claim is dropped. Any other NPC acceptance drops the claim, releases the reservation and asks
+        //    the server to cancel the chain.
+        // 3. Every other answer, a withdrawal included, drops the claim and releases the reservation.
+        void settleQuest(const QuestPost& argPost, const ApiResponse& argResponse) {
+            const auto& body = argResponse.body;
+            const auto status = field(body, "status");
+            const auto speaker = field(body, "speaker");
+            const bool accepted = argResponse.status == 202 && field(body, "type") == "dialogue.quest_comment" && status == "accepted";
+            const auto dropClaim = [&argPost]() {
+                if (argPost.reply) {
+                    discardReply(argPost.reply->operation, argPost.occurrence);
+                }
+            };
+            const auto unreserve = [&argPost]() {
+                if (argPost.reserved) {
+                    DialogueRequests::releaseQuestComment(argPost.session, argPost.occurrence);
+                }
+            };
+            if (accepted && speaker == "narrator" && argPost.reply && field(body, "narrator_id") == argPost.reply->addressee.narratorId &&
+                field(body, "operation_id") == argPost.occurrence) {
+                if (!questReleased(*argPost.reply)) {
+                    dropClaim();
+                    spdlog::info("quest_comment_retired chain_id={} reason=reservation_lost", argPost.occurrence);
+                    return;
+                }
+                spdlog::info("quest_comment_accepted chain_id={} speaker=narrator", argPost.occurrence);
+                return;
+            }
+            if (accepted && speaker == "npc") {
+                const auto rid = field(body, "speaker_rid");
+                const auto character = body.find("speaker_character_id");
+                const bool chosen = argPost.reserved && character != body.end() && character->is_number_integer() &&
+                                    NarratorCheckpoint::current(argPost.fence) && manualWork.load() == argPost.manualSeen &&
+                                    DialogueRequests::selectQuestComment(argPost.session, argPost.occurrence, rid, character->get<std::int64_t>());
+                dropClaim();
+                if (chosen) {
+                    spdlog::info("quest_comment_accepted chain_id={} speaker=npc rid={}", argPost.occurrence, rid);
+                    return;
+                }
+                // Stale or invalid: the line, if it ever arrives, finds no reservation and is never played.
+                unreserve();
+                spdlog::info("quest_comment_retired chain_id={} reason=npc_refused", argPost.occurrence);
+                if (LoadEpoch::matches(argPost.session)) {
+                    ApiClient::get().post(DialogueRequests::CANCEL_PATH, argPost.cancel, nullptr, argPost.session.localEpoch);
+                }
+                return;
+            }
+            dropClaim();
+            unreserve();
+            // Only the server's own skip codes are logged; anything else is a refusal.
+            constexpr std::array<std::string_view, 6> known{"stale_session", "duplicate", "busy", "cooldown", "not_selected", "unavailable"};
+            const auto reason = field(body, "reason");
+            const bool skipped = argResponse.status == 200 && status == "skipped" && std::find(known.begin(), known.end(), reason) != known.end();
+            spdlog::info("quest_comment_skipped chain_id={} reason={} status={}", argPost.occurrence, skipped ? reason : std::string("server"),
+                argResponse.status);
+        }
+    }
+
+    NarratorDialogue::QuestSend NarratorDialogue::sendQuest(const LoadSession& argSession, std::uint64_t argManualSeen, bool argQuiet,
+        const std::vector<QuestCommentCandidate>& argCandidates, Json argBody) {
+        // 1. An occurrence of another load or one manual work followed is over; otherwise wait for a quiet world.
+        // 2. Read the newest turn as the witness. The selected narrator takes part only with its quest comment
+        //    switch on; with no such narrator and no NPC to offer, nothing could speak and nothing is sent.
+        // 3. Reserve the exact offered NPCs first, then, for an enabled narrator, freeze it and claim the pending
+        //    reply under the occurrence, so a cancel, manual turn or load discards a late notice as for a generate.
+        // 4. Post once with that same set; settleQuest handles the answer.
+        const auto occurrence = field(argBody, "chain_id");
+        const auto skip = [&occurrence](const char* argReason) {
+            spdlog::info("quest_comment_skipped chain_id={} reason={}", occurrence, argReason);
+            return QuestSend::Skipped;
+        };
+        if (!ActorCondition::onMainThread()) {
+            return skip("not_game_thread");
+        }
+        const auto gamets = argBody.find("gamets");
+        const auto gametm = argBody.find("gametm");
+        if (!Uuid::isValid(occurrence) || argBody.contains("narrator") || argBody.contains("candidates") || gamets == argBody.end() ||
+            !gamets->is_number_integer() || gametm == argBody.end() || !gametm->is_number_integer() ||
+            argCandidates.size() > DialogueRequests::MAX_QUEST_COMMENT_CANDIDATES) {
+            return skip("bad_request");
+        }
+        if (LoadEpoch::ready() != argSession.localEpoch || !LoadEpoch::matches(argSession)) {
+            return skip("session_changed");
+        }
+        if (manualWork.load() != argManualSeen) {
+            return skip("manual");
+        }
+        if (!argQuiet || !narratorQuiet()) {
+            return QuestSend::Wait;
+        }
+        // The switch is read from the same witness that freezes the narrator, so both name one definition.
+        // No witness (an edit or the load's restore still running) waits for the window. A witness with no
+        // applied checkpoint, as for an idle line, has no narrator and lets only NPCs speak, still fenced on it.
+        const auto witness = NarratorCheckpoint::witness(argSession);
+        if (!witness) {
+            return QuestSend::Wait;
+        }
+        // manifestOf already checked that the selection is an ordinary entry; a legacy or disabled one only lets NPCs speak.
+        const auto* applied = witness->applied.get();
+        const bool selected = applied && !applied->narratorId.empty();
+        bool narratorEnabled = false;
+        if (selected) {
+            const auto& settings = applied->narrators.at(applied->narratorId).at("settings");
+            const auto enabled = settings.find(QUEST_COMMENT_ENABLED);
+            narratorEnabled = enabled != settings.end() && enabled->is_boolean() && enabled->get<bool>();
+        }
+        if (!narratorEnabled && argCandidates.empty()) {
+            return skip(selected ? "disabled" : "no_narrator");
+        }
+        const auto admission = ChatView::narratorVoiceAdmission();
+        if (admission == 0) {
+            return QuestSend::Wait;
+        }
+
+        // The reservation refuses while any other narrator reply is pending and holds nothing when it refuses.
+        const bool reserved = !argCandidates.empty();
+        if (reserved && !DialogueRequests::reserveQuestComment(argSession, occurrence, gamets->get<std::int64_t>(), gametm->get<std::int64_t>(),
+                            argCandidates, &NarratorDialogue::hasPendingReplyOtherThan)) {
+            return skip("reservation_refused");
+        }
+        // Gives the reservation back when nothing is posted after all.
+        const auto unreserve = [&]() {
+            if (reserved) {
+                DialogueRequests::releaseQuestComment(argSession, occurrence);
+            }
+        };
+        std::optional<Operation> operation;
+        std::optional<PendingReply> reply;
+        if (narratorEnabled) {
+            ChatView::withNarratorAdmission(admission, true, [&]() {
+                operation = NarratorCheckpoint::beginIfIdle(*witness, applied->narratorId, applied->definitionId);
+                return operation.has_value();
+            });
+            const auto addressee = operation && operation->applied ? addresseeOf(*operation->applied, {}) : std::nullopt;
+            if (!addressee || operation->parent.empty()) {
+                if (operation) {
+                    NarratorCheckpoint::abandon(*operation);
+                }
+                unreserve();
+                return skip("not_idle");
+            }
+            reply = PendingReply{*operation, occurrence, admission, *addressee};
+            reply->resultDeadline = std::chrono::steady_clock::now() + AUTOMATIC_RESULT_WAIT;
+            reply->trigger = "quest";
+            reply->manualSeen = argManualSeen;
+            if (reserved) {
+                reply->questRelease = std::make_shared<QuestRelease>();
+                reply->questRelease->session = argSession;
+                reply->questRelease->chain = occurrence;
+            }
+            bool claimed = false;
+            {
+                std::lock_guard lock(pendingMutex);
+                if (NarratorCheckpoint::current(*operation) && triggerCurrent(*reply) &&
+                    !(pending && NarratorCheckpoint::current(pending->operation) && !resultExpired(*pending))) {
+                    pending = reply;
+                    claimed = true;
+                }
+            }
+            if (!claimed) {
+                NarratorCheckpoint::abandon(*operation);
+                unreserve();
+                return skip("not_idle");
+            }
+        }
+
+        // The request is withdrawn unsent once any narrator turn, edit or cancel follows the turn it was decided
+        // on, or manual work follows; with a narrator claim that turn is the claim's own operation.
+        QuestPost post{argSession, occurrence, reserved, reply,
+            {{"type", "dialogue.cancel"}, {"companion_comment_only", true}, {"playthrough_id", argSession.playthroughId},
+                {"session_id", argSession.sessionId}, {"chain_id", occurrence}, {"gamets", *gamets}, {"gametm", *gametm}},
+            operation ? *operation : *witness, argManualSeen};
+        auto candidates = Json::array();
+        for (const auto& candidate : argCandidates) {
+            candidates.push_back({{"rid", candidate.rid}, {"character_id", candidate.characterId}});
+        }
+        argBody["candidates"] = std::move(candidates);
+        argBody["narrator"] = reply ? Json{{"parent", operation->parent}, {"narrator_id", reply->addressee.narratorId}} : Json(nullptr);
+        const auto fence = post.fence;
+        const auto queued = ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(argBody),
+            [post = std::move(post)](const ApiResponse& argResponse) { settleQuest(post, argResponse); }, argSession.localEpoch,
+            [fence, argManualSeen]() { return NarratorCheckpoint::current(fence) && manualWork.load() == argManualSeen; });
+        if (!queued) {
+            if (operation) {
+                discardReply(*operation, occurrence);
+                NarratorCheckpoint::abandon(*operation);
+            }
+            unreserve();
+            return skip("not_queued");
+        }
+        spdlog::info("quest_comment_requested chain_id={} candidates={} narrator={}", occurrence, argCandidates.size(), reply.has_value());
+        return QuestSend::Sent;
     }
 }

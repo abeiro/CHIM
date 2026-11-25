@@ -11,8 +11,10 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
@@ -33,11 +35,13 @@
 #include "skyrim/ActorPosition.h"
 #include "skyrim/ActorSpells.h"
 #include "skyrim/ActorSkills.h"
+#include "skyrim/NearbyEquippedItems.h"
 #include "skyrim/QuestJournal.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -361,6 +365,7 @@ namespace chim {
 
     bool DialogueRequests::sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
         invalidateCompanionComment();
+        CombatBark::get().invalidate("typed_line");
         // A typed line goes to whoever would answer right now, in the session it was typed for. The
         // chat keeps the player's text unless this returns true.
         DialogueResults::resetRechat(true);
@@ -400,6 +405,7 @@ namespace chim {
             return false;
         }
         invalidateCompanionComment();
+        CombatBark::get().invalidate("director_line");
         invalidateObservation();
         DialogueResults::resetRechat(true);
         ConfirmedTrading::get().cancelPending("director_order");
@@ -444,6 +450,77 @@ namespace chim {
         orders.withdrawOffer(chainId);
         tellPlayer("The server queue is full. Try Direct again.");
         return false;
+    }
+
+    bool DialogueRequests::sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
+        std::string& argProblem) {
+        // A scene note belongs to the game it was written in, and is checked here before anything is queued.
+        if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+            argProblem = "The game changed since the chat opened.";
+            return false;
+        }
+        if (argText.empty() || argText.size() > MAX_DIRECTOR_NOTE_BYTES) {
+            argProblem = "Keep your scene note to 500 bytes or fewer.";
+            return false;
+        }
+        if (!argOnSettled) {
+            argProblem = "The scene note could not be sent.";
+            return false;
+        }
+        const auto connection = ServerHandshake::get().directorSceneNotesGeneration();
+        if (!connection) {
+            argProblem = "The server has not confirmed scene note support.";
+            return false;
+        }
+        nlohmann::json body = {{"type", DIRECTOR_NOTE_TYPE}, {"playthrough_id", argSession.playthroughId},
+            {"session_id", argSession.sessionId}, {"chain_id", Uuid::random()}, {"text", argText}};
+
+        // The answer arrives on the API worker. Only a 2xx answer counts as posted; an answer that never
+        // clearly arrived is reported as unconfirmed, so the page never claims success it cannot know.
+        const auto onAnswer = [session = argSession, onSettled = std::move(argOnSettled)](const ApiResponse& argResponse) {
+            std::string outcome = "unconfirmed";
+            std::string message;
+            if (argResponse.withdrawn) {
+                outcome = "not_sent";
+                message = "The game or server connection changed before the note was sent.";
+            } else if (argResponse.status >= 200 && argResponse.status < 300) {
+                outcome = "posted";
+            } else if (argResponse.status == 404) {
+                outcome = "unavailable";
+                message = "Update the server to use scene notes.";
+            } else if (argResponse.status >= 400 && argResponse.status < 500) {
+                outcome = "refused";
+                if (argResponse.body.is_object()) {
+                    const auto error = argResponse.body.find("error");
+                    if (error != argResponse.body.end() && error->is_string()) {
+                        message = Text::limit(error->get<std::string>(), 200);
+                    }
+                }
+            }
+            spdlog::info("director_note_answer status={} outcome={} connected={}", argResponse.status, outcome, argResponse.connected);
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                spdlog::warn("director_note_answer_dropped reason=no_task_interface");
+                return;
+            }
+            tasks->AddTask([session, onSettled, outcome = std::move(outcome), message = std::move(message)]() {
+                // A note of a game no longer played is settled quietly, so the new game hears nothing of it.
+                if (LoadEpoch::matches(session)) {
+                    onSettled(outcome, message);
+                } else {
+                    onSettled("other_game", std::string());
+                }
+            });
+        };
+        const auto canSend = [connection]() {
+            return ServerHandshake::get().directorSceneNotesGeneration() == connection;
+        };
+        if (!ApiClient::get().post(DIRECTOR_NOTE_PATH, std::move(body), onAnswer, argSession.localEpoch, canSend)) {
+            argProblem = "The server queue is full. Try posting the scene note again.";
+            return false;
+        }
+        spdlog::info("director_note_queued bytes={}", argText.size());
+        return true;
     }
 
     std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup) {
@@ -511,6 +588,17 @@ namespace chim {
         // no longer hear the player, so the voice path keeps returning true.
         sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId);
         return true;
+    }
+
+    std::optional<DialogueRequests::SpeechCandidate> DialogueRequests::idleSpeaker(RE::Actor* argActor, const LoadSession& argSession) {
+        // The same eligibility and identity a group member needs, so an idle line never names an NPC that
+        // actors.present would leave out. The form must still resolve to this exact actor.
+        auto member = groupCandidate(argActor, argSession);
+        if (!member || RE::TESForm::LookupByID<RE::Actor>(member->formId) != argActor) {
+            return std::nullopt;
+        }
+        return SpeechCandidate{member->formId, member->handle, 0, std::move(member->registration), member->characterId, std::move(member->name),
+            distanceToPlayer(argActor)};
     }
 
     std::vector<DialogueRequests::SpeechCandidate> DialogueRequests::speechCandidates(const DialogueTarget& argOrigin) {
@@ -696,15 +784,27 @@ namespace chim {
         const auto observerLevel = powerGeneration && LoadEpoch::matches(argSession) ?
             ActorCondition::readLevel(argListener) : std::nullopt;
         auto powerTargets = nlohmann::json::array();
+        // Equipped gear of other present NPCs is read only for a direct line of the session still played,
+        // and only while the current server has confirmed nearby_equipped_items, checked again before sending.
+        const auto equipmentGeneration = directPlayerLine ? ServerHandshake::get().nearbyEquippedItemsGeneration() : std::nullopt;
+        const bool readEquipment = equipmentGeneration && ActorCondition::onMainThread() && LoadEpoch::matches(argSession);
+        auto equipmentTargets = nlohmann::json::array();
+        // A typed or spoken line asks for the reply's narration as separate parts only while the current
+        // server has confirmed inline_narration_parts; an older server would keep the unknown field.
+        const auto narrationGeneration = directPlayerLine ? ServerHandshake::get().inlineNarrationPartsGeneration() : std::nullopt;
 
         nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"gamets", gamets}, {"gametm", gametm},
-            {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround(observerLevel ? &powerTargets : nullptr, listenerRef)},
+            {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround(observerLevel ? &powerTargets : nullptr, listenerRef, directPlayerLine,
+                readEquipment ? &equipmentTargets : nullptr)},
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
                     {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
             {"listener_inventory", listenerInventory(argListener)}};
+        if (narrationGeneration) {
+            body["inline_narration_parts"] = true;
+        }
         // A Soulgaze scene, an action's result and a book summary are observations the NPC comments on,
         // never player speech. A book summary names the book; the server reads its stored text.
         const bool bookSummary = std::string_view(argInputMode) == BOOK_SUMMARY_INPUT_MODE;
@@ -727,6 +827,36 @@ namespace chim {
             body["actor_power_observation"] = {{"owner_rid", ReferenceResolver::toRid(listenerRef)},
                 {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
                 {"observer_level", *observerLevel}, {"targets", std::move(powerTargets)}};
+        }
+        // nearby_equipped_items carries the same stamps as actor_power_observation. Rows are added whole
+        // while the compact JSON stays within EQUIPMENT_JSON_BYTES; a row that does not fit is skipped
+        // and the rows already added stay valid.
+        if (readEquipment && !equipmentTargets.empty() && LoadEpoch::matches(argSession)) {
+            nlohmann::json equipment = {{"owner_rid", ReferenceResolver::toRid(listenerRef)},
+                {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
+                {"targets", nlohmann::json::array()}};
+            auto& targets = equipment["targets"];
+            auto bytes = compactSize(equipment);
+            std::size_t skipped = 0;
+            for (auto& target : equipmentTargets) {
+                const auto rowBytes = compactSize(target) + (targets.empty() ? 0 : 1);
+                if (bytes + rowBytes > EQUIPMENT_JSON_BYTES) {
+                    ++skipped;
+                    continue;
+                }
+                bytes += rowBytes;
+                targets.push_back(std::move(target));
+            }
+            spdlog::debug("nearby_equipped_items targets={} skipped={} bytes={}", targets.size(), skipped, bytes);
+            if (!targets.empty()) {
+                body["nearby_equipped_items"] = std::move(equipment);
+            }
+        }
+        // The equipped gear of the NPC this direct line is routed to, by its exact RID and this line's
+        // stamps; DialogueTargetEquipment checks its own capability, thread and load.
+        std::optional<DialogueTargetEquipment::Turn> targetEquipment;
+        if (directPlayerLine) {
+            targetEquipment = DialogueTargetEquipment::attach(body, argListener, listenerRef, argSession, chainId, gamets, gametm);
         }
         // Only ordinary typed and spoken lines join the player conversation; a Soulgaze scene never does.
         // The group members still eligible now are captured for this chain alone: a member added later
@@ -1007,13 +1137,37 @@ namespace chim {
         }
         // A reconnect, disconnect or API failure while the line waits in the queue changes the
         // generation; the line is then still sent, only without the levels.
+        // nearby_equipped_items and inline_narration_parts are dropped the same way when their own
+        // capability answer changes.
         ApiClient::PrepareBody preparePower;
-        if (body.contains("actor_power_observation")) {
-            preparePower = [generation = *powerGeneration](nlohmann::json& argBody) {
-                if (ServerHandshake::get().actorPowerObservationGeneration() != generation) {
+        const bool sendsPower = body.contains("actor_power_observation");
+        const bool sendsEquipment = body.contains("nearby_equipped_items");
+        const bool sendsNarration = body.contains("inline_narration_parts");
+        if (sendsPower || sendsEquipment || sendsNarration) {
+            preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
+                               equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
+                               narrationGeneration = sendsNarration ? narrationGeneration : std::nullopt](nlohmann::json& argBody) {
+                if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
                     argBody.erase("actor_power_observation");
                     spdlog::info("actor_power_observation_dropped reason=server_capability_changed");
                 }
+                if (equipmentGeneration && ServerHandshake::get().nearbyEquippedItemsGeneration() != equipmentGeneration) {
+                    argBody.erase("nearby_equipped_items");
+                    spdlog::info("nearby_equipped_items_dropped reason=server_capability_changed");
+                }
+                if (narrationGeneration && ServerHandshake::get().inlineNarrationPartsGeneration() != narrationGeneration) {
+                    argBody.erase("inline_narration_parts");
+                    spdlog::info("inline_narration_parts_dropped reason=server_capability_changed");
+                }
+            };
+        }
+        // dialogue_target_equipment has its own check, run after the ones above on the same worker step.
+        if (targetEquipment) {
+            preparePower = [previous = std::move(preparePower), turn = std::move(*targetEquipment)](nlohmann::json& argBody) {
+                if (previous) {
+                    previous(argBody);
+                }
+                DialogueTargetEquipment::prepare(argBody, turn);
             };
         }
         std::optional<bool> queued;
@@ -1375,6 +1529,7 @@ namespace chim {
 
     void DialogueRequests::cancelRepliesForMicrophone() {
         invalidateCompanionComment();
+        CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();
         CompanionOrders::get().cancelPending("push_to_talk");
         ConfirmedTrading::get().cancelPending("push_to_talk");
@@ -1479,7 +1634,8 @@ namespace chim {
         return nearest;
     }
 
-    nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef) {
+    nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine,
+        nlohmann::json* argEquipmentTargets) {
         // Every managed-kind actor within the listen distance; companions are the player's teammates.
         // nearby holds the other loaded actors within [Context] NearbyDistance (creatures, other kinds,
         // the dead, managed NPCs too far to listen), so a player line can name one, such as a giant to
@@ -1513,6 +1669,7 @@ namespace chim {
             }
         };
         addPowerTarget(player);
+        std::size_t equipmentReads = 0;
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
             if (!actor || actor->IsPlayerRef() || !actor->Is3DLoaded()) {
@@ -1536,14 +1693,73 @@ namespace chim {
                 }
                 continue;
             }
-            const auto rid = ReferenceResolver::toRid(actor->GetFormID());
+            const auto ref = actor->GetFormID();
+            const auto rid = ReferenceResolver::toRid(ref);
             const auto agent = AgentRegistry::get().find(rid);
-            present.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}, {"distance", std::round(distance * 100.0f) / 100.0f},
-                {"is_creature", !actor->HasKeywordString("ActorTypeNPC")}, {"managed", agent && agent->state == Agent::State::MANAGED}});
+            auto actorName = Text::from(actor->GetDisplayFullName());
+            // An actor whose name is blank cannot be told apart in the prompt, so its gear is not read.
+            const bool namedActor = actorName.find_first_not_of(" \t\r\n") != std::string::npos;
+            nlohmann::json row = {{"rid", rid}, {"name", std::move(actorName)}, {"distance", std::round(distance * 100.0f) / 100.0f},
+                {"is_creature", !actor->HasKeywordString("ActorTypeNPC")}, {"managed", agent && agent->state == Agent::State::MANAGED}};
+            // A direct player line also says whether this actor is fighting, read here with its rid so
+            // the two always describe the same actor at the same moment. Other turns leave the key out.
+            if (argDirectPlayerLine) {
+                row["in_combat"] = actor->IsInCombat();
+            }
+            present.push_back(std::move(row));
             addPowerTarget(actor.get());
+            // The equipped gear of this same row's actor, read in the same pass, never of the responder.
+            // Every attempted read counts against the limit, whether or not it yields a row.
+            if (argEquipmentTargets && namedActor && ref != argObserverRef && equipmentReads < MAX_EQUIPMENT_READS) {
+                ++equipmentReads;
+                if (const auto reading = NearbyEquippedItems::read(actor.get(), ref)) {
+                    auto items = nlohmann::json::array();
+                    for (const auto& item : *reading) {
+                        // A name the cleanup leaves empty is skipped rather than given a placeholder.
+                        const auto name = inventoryName(item.name);
+                        if (items.size() >= MAX_EQUIPMENT_ITEMS || name == "Unnamed item" || item.plugin.size() > 255) {
+                            continue;
+                        }
+                        nlohmann::json entry = {{"name", name}, {"base_rid", ReferenceResolver::toRid(item.baseId)},
+                            {"base_plugin", item.plugin}};
+                        try {
+                            // The strict dump refuses plugin text that is not valid UTF-8.
+                            (void)entry.dump();
+                        } catch (const nlohmann::json::type_error&) {
+                            continue;
+                        }
+                        items.push_back(std::move(entry));
+                    }
+                    // An actor with no confirmed item gets no row, so absence never reads as wearing nothing.
+                    if (!items.empty()) {
+                        argEquipmentTargets->push_back({{"rid", rid}, {"items", std::move(items)}});
+                    }
+                }
+            }
             if (actor->IsPlayerTeammate()) {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});
             }
+        }
+        // A rid present twice cannot name one actor, so its equipment row is dropped. Only the at most
+        // MAX_EQUIPMENT_READS sampled rids are counted, against each present row once.
+        if (argEquipmentTargets && !argEquipmentTargets->empty()) {
+            std::array<std::size_t, MAX_EQUIPMENT_READS> seen{};
+            const auto sampled = std::min(argEquipmentTargets->size(), MAX_EQUIPMENT_READS);
+            for (const auto& row : present) {
+                const auto& rid = row.at("rid").get_ref<const std::string&>();
+                for (std::size_t index = 0; index < sampled; ++index) {
+                    if ((*argEquipmentTargets)[index].at("rid").get_ref<const std::string&>() == rid) {
+                        ++seen[index];
+                    }
+                }
+            }
+            auto kept = nlohmann::json::array();
+            for (std::size_t index = 0; index < sampled; ++index) {
+                if (seen[index] == 1) {
+                    kept.push_back(std::move((*argEquipmentTargets)[index]));
+                }
+            }
+            *argEquipmentTargets = std::move(kept);
         }
         return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
     }

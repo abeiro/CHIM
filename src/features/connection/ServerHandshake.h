@@ -46,14 +46,22 @@ namespace chim {
         };
 
         // One classified health answer. version and the protocol numbers are set only for Compatible
-        // and Mismatch. actorPowerObservation is true only for Compatible with
-        // server.capabilities.actor_power_observation exactly JSON true.
+        // and Mismatch. actorPowerObservation, nearbyEquippedItems and combatBark are true only for
+        // Compatible with server.capabilities.actor_power_observation, nearby_equipped_items or
+        // combat_bark respectively exactly JSON true. dialogueTargetEquipment follows the same rule for
+        // server.capabilities.dialogue_target_equipment, independently of the others, and
+        // inlineNarrationParts for server.capabilities.inline_narration_parts.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
             int         protocol = 0;
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
+            bool        nearbyEquippedItems = false;
+            bool        combatBark = false;
+            bool        dialogueTargetEquipment = false;
+            bool        directorSceneNotes = false;
+            bool        inlineNarrationParts = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -94,6 +102,32 @@ namespace chim {
         // accepts actor_power_observation, else nothing. A sender asks before reading levels and asks
         // again right before sending; a different answer means the field must be left out.
         std::optional<std::uint64_t> actorPowerObservationGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts nearby_equipped_items, else nothing. Asked before reading equipment and again right
+        // before sending, as actorPowerObservationGeneration().
+        std::optional<std::uint64_t> nearbyEquippedItemsGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts dialogue.combat_bark, else nothing. CombatBark asks before it looks for a speaker, at
+        // the recheck and on the API worker right before the request is written; any other answer
+        // means no bark is chosen or sent. A server may advertise combat_bark only once it binds a
+        // bark result to its live speaker at playback and can cancel a bark on its own.
+        std::optional<std::uint64_t> combatBarkGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts dialogue_target_equipment, else nothing. DialogueTargetEquipment asks before and after
+        // it reads the addressed NPC's items and again right before sending, as
+        // actorPowerObservationGeneration().
+        std::optional<std::uint64_t> dialogueTargetEquipmentGeneration() const;
+
+        // Identifies the current connection only if it explicitly accepts scene note text.
+        std::optional<std::uint64_t> directorSceneNotesGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts inline_narration_parts, else nothing. An ordinary direct line asks before it sets the
+        // request flag and again right before sending, as actorPowerObservationGeneration().
+        std::optional<std::uint64_t> inlineNarrationPartsGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

@@ -15,7 +15,8 @@ namespace chim {
     class NarratorCheckpoint {
     public:
         // narratorId, definitionId and name describe the selected narrator and are empty when only objects
-        // exist. addressedId names the bound object whose private history the server returned, if any.
+        // exist. addressedId names the bound object whose private history the server returned, if any. book
+        // is the private narrator reading this exact token reports, {"rid","status"}, or null when it names none.
         struct Manifest {
             std::string token;
             std::string narratorId;
@@ -25,6 +26,10 @@ namespace chim {
             nlohmann::json history;
             std::string addressedId;
             nlohmann::json addressedHistory;
+            nlohmann::json book;
+            // True only when the server sent a valid narrator_context object, an empty one included: that server
+            // stores the narrator prompt texts. A server from before them sends none, and this stays false.
+            bool promptTexts = false;
         };
 
         struct Operation {
@@ -93,6 +98,29 @@ namespace chim {
                 return std::nullopt;
             }
             exclusive = true;
+            return Operation{*session, generation, token, manifest};
+        }
+
+        // Freeze automatic work that follows argWitness only while nothing began since: the same load,
+        // generation and parent, no exclusive work, and the selected narrator still exactly argNarrator with
+        // argDefinition. Any manual turn, edit, selection or cancel since argWitness refuses it.
+        static std::optional<Operation> beginIfIdle(const Operation& argWitness, std::string_view argNarrator, std::string_view argDefinition) {
+            std::lock_guard lock(mutex);
+            if (!matches(argWitness) || exclusive || !manifest || manifest->token != token || argNarrator.empty() ||
+                manifest->narratorId != argNarrator || manifest->definitionId != argDefinition || !advance()) {
+                return std::nullopt;
+            }
+            return Operation{*session, generation, token, manifest};
+        }
+
+        // Reads the newest turn of argSession as a witness for beginIfIdle without beginning anything, so
+        // automatic work decided after this read is refused if any turn, edit, selection or cancel follows.
+        static std::optional<Operation> witness(const LoadSession& argSession) {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || recordState == State::Invalid || exclusive ||
+                generation == std::numeric_limits<std::uint64_t>::max()) {
+                return std::nullopt;
+            }
             return Operation{*session, generation, token, manifest};
         }
 

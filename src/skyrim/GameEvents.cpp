@@ -12,6 +12,7 @@
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -21,6 +22,7 @@
 #include "features/npcs/NpcActivationChoice.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/quests/QuestObjectiveComments.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -52,8 +54,18 @@ namespace chim {
 
         using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
-        // True when the hook also serves push-to-talk; it may be installed for companion orders or trading alone.
+        // True when the hook also serves push-to-talk; it may be installed without it, for companion orders,
+        // trading, the narrator welcome and the narrator book reading.
         std::atomic_bool voicePolling{false};
+
+        // Game thread. The world part of an idle moment for the narrator's bored poll: the player is not in combat,
+        // attacking, sneaking or in a scene, and no dialogue menu is open. The narrator adds its own speech checks.
+        bool playerIdle(RE::PlayerCharacter& argPlayer) {
+            auto* ui = RE::UI::GetSingleton();
+            const auto* state = argPlayer.AsActorState();
+            return ui && !ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) && state && state->GetAttackState() == RE::ATTACK_STATE_ENUM::kNone &&
+                !argPlayer.IsInCombat() && !argPlayer.IsSneaking() && !argPlayer.GetCurrentScene();
+        }
 
         void pollVoiceAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
             originalPlayerUpdate.load()(argPlayer, argDelta);
@@ -67,18 +79,43 @@ namespace chim {
                     spdlog::info("push_to_talk_update_actor_thread_ready");
                 }
                 PushToTalk::get().onInputPoll();
-                DialogueRequests::pollCompanionComment(*argPlayer);
+            }
+            // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
+            if (LoadEpoch::ready()) {
+                DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
+            }
+            if (voicePolling.load() && LoadEpoch::ready()) {
+                CombatBark::get().onPlayerUpdate(*argPlayer);
                 DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall();
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
+            // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
+            NarratorDialogue::pollWelcome();
+            // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
+            NarratorDialogue::pollBook();
+            // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
+            DialogueResults::pollNarratorWait();
+            // A live combat bark owns the output, so neither poll below may claim the narrator lane until it is
+            // released; the idle poll waits and its quiet time starts over.
+            const bool idle = playerIdle(*argPlayer) && !CombatBark::get().ownsOutput();
+            // A prepared quest comment waits here for the same quiet world and is posted before an idle roll can
+            // claim the narrator lane; it returns at once when none is armed.
+            QuestObjectiveComments::poll(idle);
+            // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
+            if (const auto candidate = NarratorDialogue::pollIdle(idle)) {
+                // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
+                DialogueRequests::requestNpcBored(candidate->session, candidate->occurrenceId);
+            }
             StatusHudView::poll(*argPlayer);
         }
 
         // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
         // belong to another plugin, in which case the existing guarded input path remains.
-        // argVoice says whether push-to-talk started; without it the hook serves companion orders and trading only.
+        // argVoice says whether push-to-talk started; without it the hook serves companion orders, trading,
+        // the narrator welcome and the narrator book reading. A slot that already holds this hook is not
+        // written again: it stays installed, and push-to-talk polling is turned on, never off, by a later call.
         bool installVoiceUpdate(bool argVoice) {
             if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
                 return false;
@@ -87,6 +124,14 @@ namespace chim {
             constexpr std::size_t updateSlot = 0xAD;  // Actor::Update(float)
             const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
             const auto expected = REL::Module::get().base() + 0x732660;
+            const auto owned = reinterpret_cast<std::uintptr_t>(&pollVoiceAfterPlayerUpdate);
+            if (slots[updateSlot] == owned && originalPlayerUpdate.load() == reinterpret_cast<PlayerUpdate>(expected)) {
+                if (argVoice) {
+                    voicePolling = true;
+                }
+                spdlog::info("push_to_talk_update_already_installed voice={}", voicePolling.load());
+                return true;
+            }
             if (slots[updateSlot] != expected) {
                 spdlog::warn("push_to_talk_update_refused reason=slot_mismatch");
                 return false;
@@ -281,6 +326,7 @@ namespace chim {
 
     void GameEvents::onServerDisconnected(bool argWasOpen) {
         DialogueRequests::invalidateCompanionComment();
+        CombatBark::get().invalidate("disconnect");
         if (argWasOpen) {
             CompanionOrders::get().onDisconnected();
             ConfirmedTrading::get().onDisconnected();
@@ -333,14 +379,16 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
-                // Companion orders and trading need the player update hook too, so it is installed for any one.
+                // Companion orders, trading, the narrator welcome and the narrator book reading need the player
+                // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
+                // an unqualified runtime or slot it is not installed, and those features stay off quietly.
                 {
                     const bool voice = PushToTalk::get().start();
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
                     // Background Life drive mode only needs its records and the alias helpers.
                     BglDrive::get().install();
-                    if ((voice || orders || trading) && installVoiceUpdate(voice)) {
+                    if (installVoiceUpdate(voice)) {
                         if (orders) {
                             CompanionOrders::get().enable();
                         }
@@ -371,6 +419,7 @@ namespace chim {
                         // Withdraws a waiting purchase even while the narrator is the target, where the
                         // NPC replies below are left alone.
                         ConfirmedTrading::get().cancelPending("player_cancel");
+                        CombatBark::get().invalidate("player_cancel");
                         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                         if (!session || !NarratorDialogue::isTarget(*session)) {
                             DialogueRequests::cancelReplies();
@@ -417,7 +466,7 @@ namespace chim {
                     // for the whole handler.
                     const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                     if (session) {
-                        NarratorDialogue::onLoad(*session);
+                        NarratorDialogue::onLoad(*session, NarratorDialogue::LoadOrigin::LoadReady);
                     }
                     ReferenceResolver::sendPluginManifest();
                     NpcRegistration::sendUnfinished();
@@ -436,6 +485,7 @@ namespace chim {
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
                 DialogueRequests::invalidateCompanionComment();
+                CombatBark::get().invalidate("load");
                 CompanionOrders::get().onGameEnding();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
@@ -446,6 +496,7 @@ namespace chim {
                 BackgroundVision::get().cancel();
                 PushToTalk::get().cancel("load");
                 DialogueResults::resetRechat();
+                QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("pre_load");
                 break;
@@ -454,6 +505,7 @@ namespace chim {
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
                 DialogueRequests::invalidateCompanionComment();
+                CombatBark::get().invalidate("new_game");
                 CompanionOrders::get().onGameEnding();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
@@ -465,6 +517,7 @@ namespace chim {
                 BackgroundVision::get().cancel();
                 PushToTalk::get().cancel("new_game");
                 DialogueResults::resetRechat();
+                QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("new_game");
                 SaveState::onNewGame();
@@ -781,5 +834,18 @@ namespace chim {
         listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) { ItemEvents::get().onEquip(argEvent); });
 
         spdlog::info("script_events_registered count=20");
+
+        // A quest objective changed state. This is the engine's own objective source, not a script event; it is
+        // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first
+        // checks its own thread before it follows the objective.
+        if (!QuestObjectiveComments::supported()) {
+            spdlog::info("quest_objective_events_disabled reason=unsupported_runtime");
+        } else if (auto* objectives = RE::ObjectiveState::GetEventSource()) {
+            objectives->AddEventSink(new CallbackEventSink<RE::ObjectiveState::Event>(
+                [](const RE::ObjectiveState::Event& argEvent) { QuestObjectiveComments::onObjectiveChanged(argEvent); }));
+            spdlog::info("quest_objective_events_registered");
+        } else {
+            spdlog::warn("quest_objective_events_disabled reason=no_event_source");
+        }
     }
 }

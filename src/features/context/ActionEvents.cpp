@@ -5,6 +5,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "core/Uuid.h"
 #include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
@@ -15,6 +16,7 @@
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -171,8 +173,26 @@ namespace chim {
             return;
         }
         // Two decimals are enough for the text the server writes ("2.5 hours", "40 minutes").
-        const auto rounded = std::round(hours * 100.0) / 100.0;
-        ContextEvents::send("time.skip", {{player, "actor"}}, {{"cause", argCause}, {"hours", rounded}, {"interrupted", argInterrupted}});
+        const auto     rounded = std::round(hours * 100.0) / 100.0;
+        nlohmann::json payload = {{"cause", argCause}, {"hours", rounded}, {"interrupted", argInterrupted}};
+        if (argInterrupted) {
+            ContextEvents::send("time.skip", {{player, "actor"}}, std::move(payload));
+            return;
+        }
+        // A wait or a sleep that ran to its end gets one request_id, made here and never again, with the
+        // session it began in, so the server can tell this skip from a repeat of it (a full night's sleep
+        // may be what the server writes a diary entry for). The audience is the same as send() reads: the
+        // player as actor and the loaded party, with no bystanders added.
+        std::optional<ContextEvents::EventIdentity> identity;
+        if (const auto session = LoadEpoch::sessionOf(start.epoch)) {
+            identity = ContextEvents::EventIdentity{Uuid::random(), *session};
+        } else {
+            spdlog::info("time_skip_identity_omitted cause={} reason=no_session", argCause);
+        }
+        auto characters = nlohmann::json::array();
+        characters.push_back({{"rid", ReferenceResolver::toRid(player->GetFormID())}, {"role", "actor"}});
+        ContextEvents::sendCaptured("time.skip", std::move(characters), ContextEvents::party(), std::move(payload), start.epoch,
+            ContextEvents::currentGametm(), {}, identity);
     }
 
     void ActionEvents::onSpellCast(RE::Actor* argCaster, RE::FormID argSpellId) {

@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,18 +38,65 @@ namespace chim {
         std::uint64_t groupJoined = 0;
     };
 
+    // One NPC offered to the server for a quest comment: its rid and the character the server registered for it.
+    struct QuestCommentCandidate {
+        std::string rid;
+        std::int64_t characterId = 0;
+    };
+
     struct SpeechLine;
 
     class DialogueRequests {
     public:
-        // Game thread: observe the current encounter on the qualified player update.
-        static void pollCompanionComment(RE::PlayerCharacter& player);
+        // Game thread: observe the current encounter on the qualified player update. With argTrackPostCombat
+        // false the owned comment is still validated and retired, but no encounter is tracked or commented on.
+        static void pollCompanionComment(RE::PlayerCharacter& player, bool argTrackPostCombat = true);
 
         // Any thread: retire the owned automatic comment on new input or lifecycle changes.
         static void invalidateCompanionComment();
 
+        // Any thread, read-only for CombatBark: true while an automatic companion comment owns its slot.
+        static bool companionCommentPending();
+
         // API worker: bind a fetched result to its single qualified encounter.
         static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result);
+
+        // Game thread, right after NarratorDialogue::pollIdle offered an idle moment to the NPCs: asks the
+        // nearest eligible NPC to speak once, as dialogue.npc_bored with chain_id argOccurrenceId in argSession.
+        // The speaker is chosen once here and never replaced; the line takes the automatic comment's single
+        // place, so its reply, playback checks and cancellation are the companion comment's. Returns true
+        // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
+        static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
+
+        // Most NPCs one quest comment may offer, the same limit the server's speaker choice accepts.
+        static constexpr std::size_t MAX_QUEST_COMMENT_CANDIDATES = 16;
+
+        // Game thread, before the quest comment request argChain is posted: takes the automatic comment's single
+        // place for argCandidates in argSession. Every candidate must be a distinct NPC that is an idle speaker now
+        // (idleSpeaker) with that character and is not fighting; the list is kept unchanged and is the only set a
+        // reply may be bound to. False, holding nothing, when the list is empty, too long or has a bad entry, or
+        // when any speech, capture, fight or other comment has priority; the request must then not be sent.
+        // argNarratorBlocks is required (null refuses): the request owner's test, called with argChain on the game
+        // thread, that is true while a narrator reply other than this request's own exact occurrence is pending. It
+        // is checked here and replaces the ordinary narrator test for this comment, before and after binding.
+        static bool reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
+            std::int64_t argGametm, const std::vector<QuestCommentCandidate>& argCandidates,
+            bool (*argNarratorBlocks)(const std::string& argChain));
+
+        // Any thread: the server chose the reserved candidate argRid with argCharacterId to speak for argChain. The
+        // first choice is kept; the same pair again, after its line was already bound, is confirmed with true only
+        // while that line is current or once it was delivered (spoken, or its output or text completed). False for a
+        // pair that was not offered, a different pair, a bound line retired, skipped or interrupted before delivery,
+        // a released or replaced reservation, or another load, input or server connection. False never cancels.
+        static bool selectQuestComment(const LoadSession& argSession, const std::string& argChain, const std::string& argRid,
+            std::int64_t argCharacterId);
+
+        // Any thread: gives up the reservation for argChain after a narrator reply or a failed request. Only the
+        // exact reservation, while no NPC has been chosen, is released; it never asks the server to cancel. True
+        // only when this call removed that reservation from the slot while it was current, with the same load, input
+        // and connection after removal, so a narrator reply may follow. False (stale, already chosen, lost the slot
+        // or fenced) never authorizes the narrator reply; cancelling the request stays with its sender.
+        static bool releaseQuestComment(const LoadSession& argSession, const std::string& argChain);
 
         static constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
         static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";
@@ -72,6 +120,13 @@ namespace chim {
         static constexpr std::size_t INVENTORY_JSON_BYTES = 16384;
         // condition_snapshot limit, the same one the server checks, in bytes of compact JSON.
         static constexpr std::size_t CONDITION_JSON_BYTES = 1024;
+        // nearby_equipped_items limits: at most this many present NPCs are read, each row keeps at most
+        // this many items, and the whole field stays within this many bytes of compact JSON. The server
+        // allows 16384 bytes of its own encoding, which escapes "/" and U+2028/U+2029 and so is at most
+        // twice as long; half of that bound minus a margin holds whatever the text is.
+        static constexpr std::size_t MAX_EQUIPMENT_READS = 8;
+        static constexpr std::size_t MAX_EQUIPMENT_ITEMS = 8;
+        static constexpr std::size_t EQUIPMENT_JSON_BYTES = 8000;
 
         // Sends argText as said by the player to the NPC under the crosshair, or else the nearest NPC,
         // in argSession: LoadEpoch::sessionOf() the epoch captured when the line was typed. When nobody
@@ -82,6 +137,23 @@ namespace chim {
 
         // Sends a typed instruction for the current eligible NPC, without entering dialogue.
         static bool sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession);
+
+        // POST path, request type and longest text of a Director scene note.
+        static constexpr auto DIRECTOR_NOTE_PATH = "/api/v1/dialogue/director-note";
+        static constexpr auto DIRECTOR_NOTE_TYPE = "dialogue.director.note";
+        static constexpr std::size_t MAX_DIRECTOR_NOTE_BYTES = 500;
+
+        // Called on the game thread once the server answered a scene note, with "posted", "refused",
+        // "unavailable" (the server has no scene notes), "unconfirmed" (no clear answer, so it may or
+        // may not be stored), "not_sent" or "other_game", and a short reason for the player or "".
+        using DirectorNoteSettled = std::function<void(const std::string& argOutcome, const std::string& argMessage)>;
+
+        // Game thread. Queues a public scene note written by the Director for argSession. It is never an
+        // order, a dialogue line or a narrator line: no listener is chosen and no reply is fenced. Returns
+        // false, with argProblem for the player, when the text is empty or too long, the session is no
+        // longer played or the queue is full; argOnSettled is then never called.
+        static bool sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
+            std::string& argProblem);
 
         // Name of the NPC who would answer now, or a short reason why nobody would.
         static std::string describeTarget();
@@ -135,6 +207,11 @@ namespace chim {
 
         // Freeze the eligible identities in the original listener scope, on the game thread.
         static std::vector<SpeechCandidate> speechCandidates(const DialogueTarget& argOrigin);
+
+        // Game thread. argActor as an idle speaker in argSession, by the group member rules: a living, loaded,
+        // enabled NPC within the group range that the server registered and made active in this session. The
+        // result carries no joining. Nothing for any other actor.
+        static std::optional<SpeechCandidate> idleSpeaker(RE::Actor* argActor, const LoadSession& argSession);
 
         // Resolve the selected live identity, or nearest eligible fallback in the original scope.
         static std::optional<DialogueTarget> resolveSpeechTarget(const DialogueTarget& argOrigin,
@@ -213,12 +290,20 @@ namespace chim {
         static RE::Actor* nearestListener();
 
         // actors.present and actors.companions: managed-kind actors around the player with their distance.
+        // With argDirectPlayerLine (standard or voice input), each present row also carries in_combat,
+        // read in the same pass as its rid; other turns leave it out, and a missing key means unknown.
         // actors.nearby: the other loaded actors within [Context] NearbyDistance (creatures, unmanaged
         // kinds, the dead, managed NPCs out of listening range), at most MAX_NEARBY_ACTORS, with name,
         // distance and dead/hostile/in_combat flags; far is true beyond [Context] ListenDistance, out of earshot.
         // If argPowerTargets is supplied, collect levels from the player speaker and up to 16 total
         // distinct targets in the scene, excluding the actor identified by argObserverRef.
-        static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef);
+        // If argEquipmentTargets is supplied, the first MAX_EQUIPMENT_READS present rows with a non-blank
+        // name, other than argObserverRef, are read with NearbyEquippedItems in the same pass, and each
+        // with a confirmed item adds {rid, items: [{name, base_rid, base_plugin}]}; a rid present twice
+        // adds no row.
+        // Equipped means equipped now: it says nothing about what is visible or covered.
+        static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine,
+            nlohmann::json* argEquipmentTargets = nullptr);
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
         // them, plus position {worldspace_rid, x, y, z} outdoors; unknown keys are left out (game thread).

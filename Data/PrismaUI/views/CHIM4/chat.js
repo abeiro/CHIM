@@ -65,6 +65,44 @@
  * "narratorWebConfirm" | "narratorWebDecline", "operation", "token", "opening"}. The code is sent once, never logged
  * and cleared from the page. A staged edit changes nothing until the player presses Approve, and each shown edit is
  * answered at most once. Nothing is polled in the background: the player presses Refresh to check again.
+ * Welcome review (page version 18): pending settings also carry "welcome_enabled" (boolean or null) and
+ * "welcome_cooldown" (whole minutes 1-1440 or null); null is shown as not reported. An older page would hide them.
+ * Book review: pending settings may also carry "book_mode" ("auto" or "stop") and "book_lines_per_batch" (a whole
+ * number above 0). Either may be missing or null when an older CHIM build staged the edit; the review then says it
+ * was not reported and names the default (Auto, 8 lines). A reported value of any other form hides the edit.
+ * Director scene note (page version 20 on its own branch, merged in 21): a public note, written in its own box
+ * behind the Scene Note button, never the message box or a narrator draft. Web -> native: {"action": "sceneNote",
+ * "text", "token", "page", "request", "opening"} and {"action": "sceneNoteQuery", "page", "request", "opening"},
+ * numbered apart from lines. Native -> web:
+ * window.chim4ChatSceneNoteResult(json) {"page", "request", "opening", "outcome", "message"}, outcome "posting"
+ * (queued, not answered yet), "posted" (the server confirmed it), "refused", "unavailable", "unconfirmed" (no clear
+ * answer), "not_sent", "not_ready", "other_game" or "not_received". Only "posted" is shown as a success.
+ * Trigger review (page version 20 on its own branch, merged in 21): pending settings also carry "random_enabled" and
+ * "bored_enabled" (booleans), "random_chance" and "bored_chance" (whole percents 1-100) and "random_cooldown"
+ * (whole conversation rounds 0-10).
+ * The plugin always reports all five, so a missing, null or malformed one hides the edit. A version 19 page would
+ * hide them, which is why the version changed.
+ * Version 21 joins the scene note and the trigger review, which each shipped as version 20 apart; a version 20
+ * page lacks one or the other, so the plugin refuses to open it and no staged edit can be approved through it.
+ * Quest comment review (page version 22): pending settings may also carry "quest_comment_enabled" (boolean),
+ * "quest_comment_chance" (whole percent 0-100) and "quest_comment_cooldown" (whole minutes 1-60). A key the staged
+ * edit lacks is left out, and the review says it is not set and names the default (Off, 10%, 3 minutes). A reported
+ * null or malformed value hides the edit. A version 21 page would hide them, which is why the version changed.
+ * Book summary review (page version 23): pending settings may also carry "books_only_narrator" (boolean), shown as
+ * "Narrator book summaries". It only chooses who summarizes a book when the plain CHIM chat key is pressed in the
+ * Book Menu: On, the selected narrator; Off, an NPC. Other narrator interactions are unchanged. A staged edit that
+ * lacks it comes from an older build, and the review says it is not set and names the default (Off). A reported
+ * null or any value other than true or false hides the edit. The page version is checked by the plugin apart from
+ * the native protocol header; a version 22 page would hide the setting.
+ * Narrator prompt review (page version 24): pending settings may also carry seven prompt texts of an ordinary narrator,
+ * "prompt_head", "goals", "oghma_knowledge_tags", "welcome_prompt", "random_prompt", "bored_prompt" and
+ * "quest_comment_prompt", each a string of at most 2000, 1000, 500, 600, 600, 600 and 600 UTF-8 bytes without a NUL.
+ * The plugin has already carried a stored text forward, so a key the staged edit lacks means the narrator has no such
+ * text and the edit adds none; the review says "Keep current text". A carried non-empty text is shown as it is. "" is
+ * a reported value: the edit stores an empty text, which clears any earlier one, and the review says "Clear text",
+ * apart from the kept one. Neither ever has a default. A reported null,
+ * a value of another type, an over-long text or one with a NUL hides the edit. The texts the target's definitions now
+ * carry are never shown outside this review. A version 23 page would hide them, which is why the version changed.
  */
 (function () {
     'use strict';
@@ -77,7 +115,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 17;
+    window.chim4ChatVersion = 24;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -125,6 +163,18 @@
     // The one line sent and not yet answered, or null. While set, no other line is sent.
     var pending = null;
 
+    // Director scene note: its own box, requests and outcome, so a message or narrator draft never goes with it.
+    var sceneNoteButton = document.getElementById('chat-scene-note');
+    var sceneNotePanel = document.getElementById('scene-note');
+    var sceneNoteInput = document.getElementById('scene-note-input');
+    var sceneNotePost = document.getElementById('scene-note-post');
+    var sceneNoteClose = document.getElementById('scene-note-close');
+    var sceneNoteStatus = document.getElementById('scene-note-status');
+    var nextNoteRequest = 1;
+    var noteRevision = 0;
+    // The one note sent and not yet settled by the server, or null. While set, no other note is posted.
+    var notePending = null;
+
     var narratorPanel = document.getElementById('narrator-panel');
     var narratorToggle = document.getElementById('narrator-toggle');
     var narratorToggleName = document.getElementById('narrator-toggle-name');
@@ -159,8 +209,55 @@
     // The 32-character code the web editor shows, once dashes and spaces between its groups are removed.
     var WEB_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{32}$/;
     var WEB_OPERATION_PATTERN = /^[0-9A-Za-z-]{1,64}$/;
+    // The staged values shown for approval, in order. The welcome and book settings follow the text fields; a
+    // CHIM build that does not report them sends neither, and the review then says so instead of guessing their
+    // values. The five trigger settings follow and are always reported. The quest comment settings come last and,
+    // like the book settings, may be left out of an edit, which the review then says. The narrator book summary
+    // switch follows the book settings and, when an edit leaves it out, is shown as not set with its default. The
+    // seven prompt texts come last; each is shown as kept, as cleared or as its text, never with a default.
     var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
-        ['voice', 'Voice'], ['profile_id', 'Profile ID']];
+        ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
+        ['welcome_cooldown', 'Welcome cooldown'], ['book_mode', 'Book reading'],
+        ['book_lines_per_batch', 'Book lines per batch'], ['books_only_narrator', 'Narrator book summaries'],
+        ['random_enabled', 'Random narration'],
+        ['random_chance', 'Random narration chance'], ['random_cooldown', 'Random narration cooldown'],
+        ['bored_enabled', 'Bored narration'], ['bored_chance', 'Bored narration chance'],
+        ['quest_comment_enabled', 'Quest comments'], ['quest_comment_chance', 'Quest comment chance'],
+        ['quest_comment_cooldown', 'Quest comment cooldown'], ['prompt_head', 'Prompt head'], ['goals', 'Goals'],
+        ['oghma_knowledge_tags', 'Oghma knowledge tags'], ['welcome_prompt', 'Welcome prompt'],
+        ['random_prompt', 'Random narration prompt'], ['bored_prompt', 'Bored narration prompt'],
+        ['quest_comment_prompt', 'Quest comment prompt']];
+    // The longest each prompt text may be, in UTF-8 bytes, as the server and the plugin check it.
+    var WEB_PROMPT_LIMITS = {prompt_head: 2000, goals: 1000, oghma_knowledge_tags: 500, welcome_prompt: 600,
+        random_prompt: 600, bored_prompt: 600, quest_comment_prompt: 600};
+    var WEB_WELCOME_COOLDOWN_MIN = 1;
+    var WEB_WELCOME_COOLDOWN_MAX = 1440;
+    // Book reading modes the plugin may report, with the player-facing text for each.
+    var WEB_BOOK_MODES = {auto: 'Auto (keep reading)', stop: 'Stop after each batch'};
+    var WEB_BOOK_MODE_DEFAULT = 'auto';
+    var WEB_BOOK_LINES_DEFAULT = 8;
+    // Narrator book summaries are off (an NPC summarizes) when an edit from an older build does not set them.
+    var WEB_BOOKS_ONLY_DEFAULT = false;
+    // Trigger chances are whole percents, and the random cooldown is whole conversation rounds.
+    var WEB_TRIGGER_CHANCE_MIN = 1;
+    var WEB_TRIGGER_CHANCE_MAX = 100;
+    var WEB_RANDOM_COOLDOWN_MIN = 0;
+    var WEB_RANDOM_COOLDOWN_MAX = 10;
+    // Quest comment chances are whole percents from 0, the cooldown whole minutes, each with the value used
+    // when an edit does not set it.
+    var WEB_QUEST_CHANCE_MIN = 0;
+    var WEB_QUEST_CHANCE_MAX = 100;
+    var WEB_QUEST_COOLDOWN_MIN = 1;
+    var WEB_QUEST_COOLDOWN_MAX = 60;
+    var WEB_QUEST_ENABLED_DEFAULT = false;
+    var WEB_QUEST_CHANCE_DEFAULT = 10;
+    var WEB_QUEST_COOLDOWN_DEFAULT = 3;
+    var WEB_NOT_SET = 'Not set in this edit';
+    var WEB_NOT_REPORTED = 'Not reported by this CHIM version';
+    // A prompt text the edit lacks (the narrator has none, and nothing changes) and one it sets empty (any earlier
+    // text is cleared).
+    var WEB_PROMPT_NOT_SET = 'Keep current text';
+    var WEB_PROMPT_CLEARED = 'Clear text';
     var WEB_NO_GAME = 'Load a game to pair the web editor.';
     var WEB_REASONS = {
         bad_code: 'That is not a pairing code. Check it and try again.',
@@ -500,17 +597,145 @@
     }
 
     // Shows one staged value. An empty one is marked as such, since the edit replaces every field.
-    function addWebValue(label, value) {
+    // Adds one staged value to the review. muted greys a value that is not a setting the player typed: an empty
+    // text field, or a prompt text that is not set or set empty.
+    function addWebValue(label, value, muted) {
         var term = document.createElement('dt');
         var detail = document.createElement('dd');
         term.textContent = label;
         detail.textContent = value === '' ? '(empty)' : value;
-        detail.classList.toggle('empty', value === '');
+        detail.classList.toggle('empty', value === '' || muted === true);
         // Until it can be measured, a long or many-line value is taken to scroll.
         detail.setAttribute('data-likely-scrolls', value.length > WEB_VALUE_SCROLL_LENGTH ||
             value.split('\n').length >= WEB_VALUE_SCROLL_LINES ? 'true' : 'false');
         webReviewValues.appendChild(term);
         webReviewValues.appendChild(detail);
+    }
+
+    // Whether a staged value may be shown for approval. Text fields are strings and the profile is a whole
+    // number or null. A welcome setting may be missing or null (not reported), but a reported one must be a
+    // boolean switch or a whole minute count from 1 to 1440, so a malformed edit is never shown. A trigger
+    // setting must always be reported: a boolean switch, a whole percent from 1 to 100 or a whole round count
+    // from 0 to 10, so the player never approves a trigger value the review did not show. A quest comment
+    // setting may be missing (not set), but a reported one must be a boolean switch, a whole percent from 0 to
+    // 100 or a whole minute count from 1 to 60; null is a reported value and hides the edit. The narrator
+    // book summary switch may be missing (not set) but is otherwise strictly true or false. A prompt text may be
+    // missing (not set) but is otherwise a string within its UTF-8 byte limit without a NUL; "" is valid and clears.
+    function webValueValid(key, value) {
+        if (Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, key)) {
+            return value === undefined || (typeof value === 'string' && value.indexOf('\u0000') < 0 &&
+                utf8Length(value) <= WEB_PROMPT_LIMITS[key]);
+        }
+        if (key === 'profile_id') {
+            return value === null || Number.isSafeInteger(value);
+        }
+        if (key === 'welcome_enabled') {
+            return value === undefined || value === null || typeof value === 'boolean';
+        }
+        if (key === 'welcome_cooldown') {
+            return value === undefined || value === null ||
+                (Number.isSafeInteger(value) && value >= WEB_WELCOME_COOLDOWN_MIN && value <= WEB_WELCOME_COOLDOWN_MAX);
+        }
+        if (key === 'book_mode') {
+            return value === undefined || value === null ||
+                (typeof value === 'string' && Object.prototype.hasOwnProperty.call(WEB_BOOK_MODES, value));
+        }
+        if (key === 'book_lines_per_batch') {
+            return value === undefined || value === null || (Number.isSafeInteger(value) && value >= 1);
+        }
+        if (key === 'books_only_narrator') {
+            return value === undefined || typeof value === 'boolean';
+        }
+        if (key === 'random_enabled' || key === 'bored_enabled') {
+            return typeof value === 'boolean';
+        }
+        if (key === 'random_chance' || key === 'bored_chance') {
+            return Number.isSafeInteger(value) && value >= WEB_TRIGGER_CHANCE_MIN && value <= WEB_TRIGGER_CHANCE_MAX;
+        }
+        if (key === 'random_cooldown') {
+            return Number.isSafeInteger(value) && value >= WEB_RANDOM_COOLDOWN_MIN && value <= WEB_RANDOM_COOLDOWN_MAX;
+        }
+        if (key === 'quest_comment_enabled') {
+            return value === undefined || typeof value === 'boolean';
+        }
+        if (key === 'quest_comment_chance') {
+            return value === undefined ||
+                (Number.isSafeInteger(value) && value >= WEB_QUEST_CHANCE_MIN && value <= WEB_QUEST_CHANCE_MAX);
+        }
+        if (key === 'quest_comment_cooldown') {
+            return value === undefined ||
+                (Number.isSafeInteger(value) && value >= WEB_QUEST_COOLDOWN_MIN && value <= WEB_QUEST_COOLDOWN_MAX);
+        }
+        return typeof value === 'string';
+    }
+
+    // The player-facing text for one valid staged value.
+    function webValueText(key, value) {
+        if (Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, key)) {
+            return value === undefined ? WEB_PROMPT_NOT_SET : value === '' ? WEB_PROMPT_CLEARED : value;
+        }
+        if (key === 'profile_id') {
+            return value === null ? 'Default' : String(value);
+        }
+        if (key === 'welcome_enabled') {
+            return typeof value === 'boolean' ? welcomeEnabledText(value) : WEB_NOT_REPORTED;
+        }
+        if (key === 'welcome_cooldown') {
+            return typeof value === 'number' ? welcomeCooldownText(value) : WEB_NOT_REPORTED;
+        }
+        if (key === 'book_mode') {
+            return typeof value === 'string' ? WEB_BOOK_MODES[value] :
+                WEB_NOT_REPORTED + ' (default: ' + WEB_BOOK_MODES[WEB_BOOK_MODE_DEFAULT] + ')';
+        }
+        if (key === 'book_lines_per_batch') {
+            return typeof value === 'number' ? bookLinesText(value) :
+                WEB_NOT_REPORTED + ' (default: ' + bookLinesText(WEB_BOOK_LINES_DEFAULT) + ')';
+        }
+        if (key === 'books_only_narrator') {
+            return typeof value === 'boolean' ? booksOnlyText(value) :
+                WEB_NOT_SET + ' (default: ' + booksOnlyText(WEB_BOOKS_ONLY_DEFAULT) + ')';
+        }
+        if (key === 'random_enabled' || key === 'bored_enabled') {
+            return value ? 'On' : 'Off';
+        }
+        if (key === 'random_chance' || key === 'bored_chance') {
+            return value + '%';
+        }
+        if (key === 'random_cooldown') {
+            return value + (value === 1 ? ' conversation round' : ' conversation rounds');
+        }
+        if (key === 'quest_comment_enabled') {
+            return typeof value === 'boolean' ? welcomeEnabledText(value) :
+                WEB_NOT_SET + ' (default: ' + welcomeEnabledText(WEB_QUEST_ENABLED_DEFAULT) + ')';
+        }
+        if (key === 'quest_comment_chance') {
+            return typeof value === 'number' ? value + '%' : WEB_NOT_SET + ' (default: ' + WEB_QUEST_CHANCE_DEFAULT + '%)';
+        }
+        if (key === 'quest_comment_cooldown') {
+            return typeof value === 'number' ? welcomeCooldownText(value) :
+                WEB_NOT_SET + ' (default: ' + welcomeCooldownText(WEB_QUEST_COOLDOWN_DEFAULT) + ')';
+        }
+        return value;
+    }
+
+    // The welcome switch as the player reads it.
+    function welcomeEnabledText(enabled) {
+        return enabled ? 'On' : 'Off';
+    }
+
+    // Who summarizes a book from the Book Menu chat key, as the player reads it.
+    function booksOnlyText(enabled) {
+        return enabled ? 'On — selected narrator summarizes' : 'Off — an NPC summarizes';
+    }
+
+    // The welcome cooldown in whole minutes, with the singular for one minute.
+    function welcomeCooldownText(minutes) {
+        return minutes.toLocaleString('en-US') + (minutes === 1 ? ' minute' : ' minutes');
+    }
+
+    // The book batch size in whole lines, with the singular for one line.
+    function bookLinesText(lines) {
+        return lines.toLocaleString('en-US') + (lines === 1 ? ' line' : ' lines');
     }
 
     // Lets every staged value that scrolls inside its box take keyboard focus, so a keyboard or controller
@@ -584,7 +809,9 @@
                 'The web editor proposes the values below. Nothing changes unless you approve.';
             WEB_FIELDS.forEach(function (field) {
                 var value = edit.settings[field[0]];
-                addWebValue(field[1], field[0] === 'profile_id' ? (value === null ? 'Default' : String(value)) : value);
+                var unsetPrompt = Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, field[0]) &&
+                    (value === undefined || value === '');
+                addWebValue(field[1], webValueText(field[0], value), unsetPrompt);
             });
             webApprove.disabled = false;
             webDecline.disabled = false;
@@ -642,8 +869,7 @@
         var valid = !!edit && typeof edit === 'object' && typeof edit.operation === 'string' && WEB_OPERATION_PATTERN.test(edit.operation) &&
             typeof edit.current === 'string' && !!edit.settings && typeof edit.settings === 'object' &&
             Number.isSafeInteger(edit.remaining) && edit.remaining >= 0 && edit.remaining <= 3600 &&
-            (edit.settings.profile_id === null || Number.isSafeInteger(edit.settings.profile_id)) &&
-            WEB_FIELDS.every(function (field) { return field[0] === 'profile_id' || typeof edit.settings[field[0]] === 'string'; });
+            WEB_FIELDS.every(function (field) { return webValueValid(field[0], edit.settings[field[0]]); });
         return valid ? data : null;
     }
 
@@ -905,7 +1131,7 @@
     // whether the plugin got it.
     function sendCommand(command) {
         if (typeof window.chim4ChatCommand !== 'function') {
-            if (command.action !== 'direct' && !command.action.startsWith('narrator') && !(command.action === 'send' && command.target !== 'npc')) {
+            if (command.action !== 'direct' && command.action !== 'sceneNote' && !command.action.startsWith('narrator') && !(command.action === 'send' && command.target !== 'npc')) {
                 console.log('chim4ChatCommand', command);
             }
             return 'missing';
@@ -1075,6 +1301,15 @@
             var narrator = typeof activeId === 'string' ? data.narrator.definitions[activeId] : null;
             currentTarget = narrator ? activeId + '/' + narrator.definition_id : '';
         }
+        // A scene note belongs to one game: another game's note is cleared and no longer waited on. Within the
+        // same game it survives a target change, since it is not addressed to anyone.
+        if (token !== draftToken) {
+            sceneNoteInput.value = '';
+            noteRevision++;
+            notePending = null;
+            setNoteBusy(false);
+            showNoteStatus('', '');
+        }
         if (token !== draftToken || currentTarget !== draftTarget) {
             input.value = '';
             editRevision++;
@@ -1084,6 +1319,14 @@
         }
         opening = data.opening;
         directButton.disabled = draftTarget !== 'npc';
+        // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
+        sceneNoteButton.disabled = draftTarget !== 'npc';
+        if (sceneNoteButton.disabled) {
+            setSceneNoteOpen(false, false);
+        }
+        if (notePending) {
+            queryNote();
+        }
         showNarrator(data.narrator);
         // The web editor state of an earlier opening is never shown or answered; the plugin sends this one's next.
         clearWebCode();
@@ -1233,6 +1476,169 @@
         editRevision++;
     });
 
+    // Outcomes of a scene note. "posting" means queued and not yet answered; only "posted" is a success.
+    var NOTE_OUTCOMES = ['posting', 'posted', 'refused', 'unavailable', 'unconfirmed', 'not_sent', 'not_ready', 'other_game', 'not_received'];
+
+    // UTF-8 length of text, counted by hand so an engine without TextEncoder still checks it.
+    function utf8Length(text) {
+        var length = 0;
+        for (var i = 0; i < text.length; i++) {
+            var code = text.charCodeAt(i);
+            if (code < 0x80) {
+                length += 1;
+            } else if (code < 0x800) {
+                length += 2;
+            } else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+                length += 4;
+                i++;
+            } else {
+                length += 3;
+            }
+        }
+        return length;
+    }
+
+    // Shows the scene note status; tone is 'posted', 'problem' or '' for a neutral notice.
+    function showNoteStatus(text, tone) {
+        sceneNoteStatus.textContent = text;
+        if (sceneNotePanel.hidden && tone !== '') {
+            showStatus(text);
+        }
+        sceneNoteStatus.classList.toggle('is-posted', tone === 'posted');
+        sceneNoteStatus.classList.toggle('is-problem', tone === 'problem');
+    }
+
+    // While a note waits for the server the Post button takes no presses, and the panel says it is busy.
+    function setNoteBusy(busy) {
+        sceneNotePost.disabled = busy;
+        sceneNotePost.textContent = busy ? 'Posting...' : 'Post scene note';
+        sceneNotePanel.setAttribute('aria-busy', busy ? 'true' : 'false');
+    }
+
+    // Opens or closes the scene note panel. Opening focuses its box; closing can return focus to its button.
+    function setSceneNoteOpen(open, restoreFocus) {
+        if (open && sceneNoteButton.disabled) {
+            return;
+        }
+        sceneNotePanel.hidden = !open;
+        sceneNoteButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            sceneNoteInput.focus();
+        } else if (restoreFocus) {
+            sceneNoteButton.focus();
+        }
+    }
+
+    // Asks the plugin again for the outcome of the note still waited on; never posts it again.
+    function queryNote() {
+        var asked = notePending;
+        var result = sendCommand({action: 'sceneNoteQuery', page: pageId, request: asked.request, opening: opening});
+        if (notePending === asked && result !== 'sent') {
+            // Post is enabled again, but only to ask once more; the note itself is never sent twice.
+            asked.needsCheck = true;
+            setNoteBusy(false);
+            showNoteStatus('The scene note may or may not have been posted. Reopen the chat or press Post to check.', 'problem');
+        }
+    }
+
+    // Posts the scene note box only, never the message box. The text stays until the server confirms it;
+    // a press while a note is waited on only asks for its outcome again.
+    function submitSceneNote() {
+        if (notePending) {
+            if (notePending.needsCheck) {
+                queryNote();
+            } else {
+                showNoteStatus('Still waiting for the server to confirm your last scene note.', '');
+            }
+            return;
+        }
+        if (sceneNoteButton.disabled) {
+            showNoteStatus('Choose Talk to NPCs to post a scene note.', 'problem');
+            return;
+        }
+        var text = sceneNoteInput.value.replace(/[\r\n]+/g, ' ').trim();
+        if (text === '') {
+            showNoteStatus('Write the scene note first.', 'problem');
+            sceneNoteInput.focus();
+            return;
+        }
+        if (utf8Length(text) > 500) {
+            showNoteStatus('Keep your scene note to 500 bytes or fewer.', 'problem');
+            sceneNoteInput.focus();
+            return;
+        }
+        var sent = {request: String(nextNoteRequest++), value: sceneNoteInput.value, token: draftToken, revision: noteRevision, needsCheck: false};
+        notePending = sent;
+        setNoteBusy(true);
+        showNoteStatus('Sending the scene note...', '');
+        var result = sendCommand({action: 'sceneNote', text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
+        if (notePending === sent && result === 'missing') {
+            notePending = null;
+            setNoteBusy(false);
+            showNoteStatus('The chat is not connected to the game. Your scene note was kept.', 'problem');
+        } else if (notePending === sent && result === 'failed') {
+            sent.needsCheck = true;
+            setNoteBusy(false);
+            showNoteStatus('The scene note may or may not have been sent. Press Post to check before writing it again.', 'problem');
+        }
+    }
+
+    // Settles the note waited on. Only an outcome for this page, opening and request counts. "posting" keeps
+    // it waited on; the box is cleared only on "posted" and only if the player has not edited it since.
+    window.chim4ChatSceneNoteResult = function (json) {
+        var data = parse(json);
+        if (!data || !notePending || data.page !== pageId || data.request !== notePending.request || data.opening !== opening
+            || NOTE_OUTCOMES.indexOf(data.outcome) < 0) {
+            return;
+        }
+        var sent = notePending;
+        var message = typeof data.message === 'string' ? data.message : '';
+        if (data.outcome === 'posting') {
+            sent.needsCheck = false;
+            setNoteBusy(true);
+            showNoteStatus('Posting... waiting for the server to confirm.', '');
+            return;
+        }
+        notePending = null;
+        setNoteBusy(false);
+        var unedited = noteRevision === sent.revision && sceneNoteInput.value === sent.value && draftToken === sent.token;
+        var kept = unedited ? ' Your note was kept.' : '';
+        if (data.outcome === 'posted') {
+            if (unedited) {
+                sceneNoteInput.value = '';
+            }
+            showNoteStatus('Scene note posted. Eligible NPCs in this loaded game can see it for five minutes.', 'posted');
+        } else if (data.outcome === 'unconfirmed') {
+            showNoteStatus('The server did not confirm the scene note. It may or may not have been posted.' + kept, 'problem');
+        } else if (data.outcome === 'unavailable') {
+            showNoteStatus('This server does not accept scene notes. Update the server.' + kept, 'problem');
+        } else if (data.outcome === 'refused') {
+            showNoteStatus('The server refused the scene note' + (message ? ': ' + message : '.') + kept, 'problem');
+        } else if (data.outcome === 'not_ready') {
+            showNoteStatus('The game is not ready yet, so the scene note was not sent.' + kept, 'problem');
+        } else if (data.outcome === 'other_game') {
+            showNoteStatus('The game changed, so the scene note was not posted.', 'problem');
+        } else if (data.outcome === 'not_received') {
+            showNoteStatus('The scene note never reached the game and was not posted.' + kept, 'problem');
+        } else {
+            showNoteStatus((message ? message + ' ' : '') + 'The scene note was not sent.' + kept, 'problem');
+        }
+    };
+
+    sceneNoteInput.addEventListener('input', function () {
+        noteRevision++;
+    });
+    sceneNoteButton.addEventListener('click', function () { setSceneNoteOpen(sceneNotePanel.hidden, true); });
+    sceneNoteClose.addEventListener('click', function () { setSceneNoteOpen(false, true); });
+    sceneNotePost.addEventListener('click', submitSceneNote);
+    // Ctrl+Enter posts; plain Enter is left alone so a note is never posted by the key that sends a message.
+    sceneNoteInput.addEventListener('keydown', function (event) {
+        if ((event.key === 'Enter' || event.keyCode === 13) && event.ctrlKey && !event.isComposing) {
+            event.preventDefault();
+            submitSceneNote();
+        }
+    });
+
     // The Send button sends the typed line.
     sendButton.addEventListener('click', function () { submitLine('send'); });
     directButton.addEventListener('click', function () { submitLine('direct'); });
@@ -1253,6 +1659,10 @@
             event.preventDefault();
             if (!narratorPanel.hidden) {
                 setNarratorPanelOpen(false, true);
+                return;
+            }
+            if (!sceneNotePanel.hidden) {
+                setSceneNoteOpen(false, true);
                 return;
             }
             sendCommand({action: 'close', opening: opening});

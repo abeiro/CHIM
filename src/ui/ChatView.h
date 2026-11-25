@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace chim {
     struct NarratorObjectSelection;
@@ -29,6 +31,7 @@ namespace chim {
         static constexpr auto SET_CONTEXT_VISIBLE_FUNCTION = "chim4ChatSetContextVisible";
         static constexpr auto SET_GROUP_FUNCTION = "chim4ChatSetGroup";
         static constexpr auto SET_NARRATOR_WEB_FUNCTION = "chim4ChatSetNarratorWeb";
+        static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
         // Longest pairing code or staged operation id a narrator web command may carry; longer is malformed.
         static constexpr std::size_t MAX_PAIR_CODE_LENGTH = 64;
         static constexpr std::size_t MAX_OPERATION_LENGTH = 64;
@@ -37,11 +40,23 @@ namespace chim {
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
         // Longest page id a send or query may carry; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_PAGE_ID_LENGTH = 64;
+        // Each narrator prompt text a staged web edit may carry, with its largest size in UTF-8 bytes. The same
+        // limits are checked by the server, NarratorDialogue and chat.js; a longer text hides the edit, never shortened.
+        static constexpr std::array<std::pair<const char*, std::size_t>, 7> PROMPT_TEXT_LIMITS{{{"prompt_head", 2000},
+            {"goals", 1000}, {"oghma_knowledge_tags", 500}, {"welcome_prompt", 600}, {"random_prompt", 600},
+            {"bored_prompt", 600}, {"quest_comment_prompt", 600}}};
         // Longest NPC name the Soulgaze button shows.
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
         // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
-        // check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "17";
+        // check script gets the page load's generation appended when it is run. Version 19 adds the book
+        // reading cadence to the web edit review. Version 21 joins the Director scene note and the random and
+        // bored narration trigger review, each of which shipped alone as version 20, so a version 20 page that
+        // lacks either is never opened to approve an edit. Version 22 adds the quest comment settings to the same
+        // review, so a version 21 page that would hide them is never opened either. Version 23 adds the
+        // books-only narrator switch to the same review, so a version 22 page that would hide it is never opened.
+        // Version 24 adds the seven narrator prompt texts to the same review, so a version 23 page that would hide
+        // them is never opened either.
+        static constexpr auto PAGE_VERSION = "24";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -105,6 +120,10 @@ namespace chim {
         static bool narratorAdmissionCurrent(std::uint64_t argGeneration);
         static std::uint64_t narratorVoiceAdmission();
         static bool narratorVoiceAdmissionCurrent(std::uint64_t argGeneration);
+        // Any thread: the admission generation as it is now, even while a menu blocks narration, or 0 while the
+        // game window is not owned. Work frozen behind a menu compares it later: any menu that opened, focus
+        // loss or load since then has changed it.
+        static std::uint64_t narratorAdmissionWitness();
         static bool withNarratorAdmission(std::uint64_t argGeneration, bool argVoice, const std::function<bool()>& argWork);
 
         // Speaker worker only. A cue receipt attests to the page's render step, not audio output.
@@ -134,7 +153,8 @@ namespace chim {
         // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu),
         // {"action":"group","rid","selected","token","opening","connection","cell"} (add or remove a group
         // conversation member; connection and cell are those of the list it was chosen in) or
-        // {"action":"soulgaze","token","opening"} (Describe Scene), or a narrator web command:
+        // {"action":"soulgaze","token","opening"} (Describe Scene), {"action":"sceneNote"|"sceneNoteQuery",...}
+        // (a public Director scene note, see onSceneNote), or a narrator web command:
         // {"action":"narratorPair","code","token","opening"}, {"action":"narratorUnpair","token","opening"},
         // {"action":"narratorWebRefresh","token","opening"} and {"action":"narratorWebConfirm"|"narratorWebDecline",
         // "operation","token","opening"}. A command of an earlier opening or page is ignored. argOriginEpoch
@@ -157,6 +177,23 @@ namespace chim {
         // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
         // request never seen is marked not received, so it can never be sent later. Never sends a line.
         static void onQuery(const std::string& argPage, std::uint64_t argRequest);
+
+        // Handles a Director scene note of the current opening, {"action":"sceneNote","text","token","page",
+        // "request","opening"}: refuses a repeated or older request, otherwise queues the note once and
+        // reports "posting", or why it was not sent. The final outcome follows from settleSceneNote.
+        static void onSceneNote(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+            std::uint64_t argOriginEpoch);
+
+        // {"action":"sceneNoteQuery","page","request","opening"}: repeats the remembered scene note outcome;
+        // a request never seen is marked not received, so it can never be posted later. Never posts.
+        static void onSceneNoteQuery(const std::string& argPage, std::uint64_t argRequest);
+
+        // Game thread: the server's answer to the scene note argRequest of argPage. Remembers it and tells
+        // the open page, or, while the chat is closed, says it in the Recent Context instead.
+        static void settleSceneNote(const std::string& argPage, std::uint64_t argRequest, const std::string& argOutcome, const std::string& argMessage);
+
+        // Tells the page the remembered outcome of its scene note request, with the current opening.
+        static void reportSceneNote(const std::string& argPage, std::uint64_t argRequest);
 
         // Tells the page the outcome of its request: "accepted" (queued for the server), "not_ready",
         // "not_sent", "other_game" or "not_received".
@@ -201,6 +238,12 @@ namespace chim {
         static inline std::string         receiptPage;
         static inline std::uint64_t       receiptRequest = 0;
         static inline std::string         receiptOutcome;
+        // The same for Director scene notes, kept apart so a note never settles or repeats a line. The
+        // outcome stays "posting" until the server answers. Game thread only.
+        static inline std::string         noteReceiptPage;
+        static inline std::uint64_t       noteReceiptRequest = 0;
+        static inline std::string         noteReceiptOutcome;
+        static inline std::string         noteReceiptMessage;
         // The staged web edit shown to an opening, game thread only; cleared once answered or the chat closes.
         static inline std::string         shownWebOperation;
         static inline std::uint64_t       shownWebOpening = 0;

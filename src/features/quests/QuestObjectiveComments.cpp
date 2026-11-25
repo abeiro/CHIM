@@ -1,0 +1,374 @@
+// Quest objective comments. See QuestObjectiveComments.h. The engine's event pointer is read only inside the
+// callback on the game thread; the queued task finds the quest, objective and journal instance again from plain
+// numbers, and nothing the game owns is kept after either returns. The armed comment holds only copies.
+
+#include "features/quests/QuestObjectiveComments.h"
+
+#include "core/Uuid.h"
+#include "features/context/ContextEvents.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/narrator/NarratorDialogue.h"
+#include "features/quests/ObjectiveTransition.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
+#include "skyrim/ActorCondition.h"
+#include "skyrim/QuestJournal.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <mutex>
+
+namespace chim {
+    namespace {
+        using State = QuestCommentQueue::State;
+
+        // Changes between the event and the task, and the objectives this load already prepared.
+        QuestCommentQueue queue;
+        // True from the moment one drain task is queued until it starts, so at most one task waits.
+        std::atomic_bool drainQueued{false};
+
+        // The one prepared comment waiting to be posted, until its deadline. A leaf lock: nothing else is called
+        // while it is held. armedFlag lets the player update skip the lock while nothing is armed.
+        struct Armed {
+            QuestObjectiveComments::Prepared prepared;
+            std::chrono::steady_clock::time_point deadline;
+        };
+        std::mutex armedMutex;
+        std::optional<Armed> armed;
+        std::atomic_bool armedFlag{false};
+
+        // The outcome the server stores for a change the player could notice.
+        State stateOf(ObjectiveTransition::Kind argKind) {
+            switch (argKind) {
+                case ObjectiveTransition::Kind::COMPLETED:
+                    return State::COMPLETED;
+                case ObjectiveTransition::Kind::FAILED:
+                    return State::FAILED;
+                default:
+                    return State::DISPLAYED;
+            }
+        }
+
+        // True when a journal row in argInstanceState shows the outcome argState: displayed is the one shown
+        // state, while completed and failed each have a plain and a displayed variant.
+        bool showsOutcome(RE::QUEST_OBJECTIVE_STATE argInstanceState, State argState) {
+            using Objective = RE::QUEST_OBJECTIVE_STATE;
+            switch (argState) {
+                case State::DISPLAYED:
+                    return argInstanceState == Objective::kDisplayed;
+                case State::COMPLETED:
+                    return argInstanceState == Objective::kCompleted || argInstanceState == Objective::kCompletedDisplayed;
+                case State::FAILED:
+                    return argInstanceState == Objective::kFailed || argInstanceState == Objective::kFailedDisplayed;
+            }
+            return false;
+        }
+
+        // Game thread: the only objective of argQuest with argIndex, or null when none or several have it. The
+        // quest is taken by non-const reference only because CommonLib's list cannot be walked through const.
+        const RE::BGSQuestObjective* uniqueObjective(RE::TESQuest& argQuest, std::uint16_t argIndex) {
+            const RE::BGSQuestObjective* found = nullptr;
+            for (const auto* objective : argQuest.objectives) {
+                if (objective && objective->index == argIndex) {
+                    if (found) {
+                        return nullptr;
+                    }
+                    found = objective;
+                }
+            }
+            return found;
+        }
+
+        // Why the journal gave no single instance.
+        enum class InstanceProblem { NONE, UNREADABLE, INCOMPLETE, MISSING, AMBIGUOUS };
+
+        // Game thread: the instance ID of the one row of the player's journal that holds argObjective in a state
+        // showing argState. The journal array and its bounds are the ones QuestJournal reads on the qualified
+        // runtime. A second matching row, an unreadable array or a scan past its time bound gives no answer, so
+        // a repeated or instanced quest is never given the wrong instance.
+        InstanceProblem journalInstance(RE::PlayerCharacter& argPlayer, const RE::BGSQuestObjective& argObjective, State argState,
+            std::uint32_t& argInstance) {
+            constexpr std::ptrdiff_t OBJECTIVES_OFFSET = 0x588;
+            const auto& entries = REL::RelocateMember<RE::BSTArray<RE::BGSInstancedQuestObjective>>(&argPlayer, OBJECTIVES_OFFSET);
+            if (entries.size() > 4096 || entries.size() > entries.capacity() || (entries.size() && !entries.data())) {
+                return InstanceProblem::UNREADABLE;
+            }
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+            std::size_t matches = 0;
+            for (std::size_t index = 0; index < entries.size(); ++index) {
+                if (std::chrono::steady_clock::now() >= deadline) {
+                    return InstanceProblem::INCOMPLETE;
+                }
+                const auto& entry = entries[index];
+                if (entry.Objective == &argObjective && showsOutcome(entry.InstanceState, argState)) {
+                    argInstance = entry.instanceID;
+                    ++matches;
+                }
+            }
+            if (matches == 0) {
+                return InstanceProblem::MISSING;
+            }
+            return matches == 1 ? InstanceProblem::NONE : InstanceProblem::AMBIGUOUS;
+        }
+
+        // The log name of a journal problem.
+        const char* problemName(InstanceProblem argProblem) {
+            switch (argProblem) {
+                case InstanceProblem::UNREADABLE:
+                    return "journal_unreadable";
+                case InstanceProblem::INCOMPLETE:
+                    return "journal_incomplete";
+                case InstanceProblem::MISSING:
+                    return "instance_missing";
+                case InstanceProblem::AMBIGUOUS:
+                    return "instance_ambiguous";
+                default:
+                    return "none";
+            }
+        }
+
+        // The plugin file name as the server keys a record: lowercase, and only a real .esm, .esp or .esl.
+        // Empty for a form created at run time or an unknown load order slot.
+        std::string canonicalPlugin(RE::FormID argFormId) {
+            auto plugin = ReferenceResolver::owningPlugin(argFormId);
+            std::ranges::transform(plugin, plugin.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+            const bool file = plugin.size() > 4 && (plugin.ends_with(".esm") || plugin.ends_with(".esp") || plugin.ends_with(".esl"));
+            return file ? plugin : std::string();
+        }
+    }
+
+    bool QuestObjectiveComments::supported() {
+        // The instance is read from the same journal array as QuestJournal, verified on one runtime only.
+        return QuestJournal::supported();
+    }
+
+    void QuestObjectiveComments::onObjectiveChanged(const RE::ObjectiveState::Event& argEvent) {
+        // 1. The two states alone decide whether the player could notice the change; nothing else is read first.
+        // 2. Only on the game thread with a ready load is the objective followed to its quest, and only its
+        //    FormID and index are kept. The task that prepares the comment runs after this callback returns.
+        const auto kind = ObjectiveTransition::classify(argEvent.oldState, argEvent.newState);
+        if (kind == ObjectiveTransition::Kind::IGNORED) {
+            return;
+        }
+        const auto oldState = std::to_underlying(argEvent.oldState);
+        const auto newState = std::to_underlying(argEvent.newState);
+        if (!ActorCondition::onMainThread()) {
+            spdlog::warn("quest_comment_dropped reason=off_thread old={} new={}", oldState, newState);
+            return;
+        }
+        // Before the load is ready, including every change the load itself replays, nothing is queued.
+        const auto epoch = LoadEpoch::ready();
+        if (epoch == 0) {
+            return;
+        }
+        const auto* objective = argEvent.objective;
+        const auto* quest = objective ? objective->ownerQuest : nullptr;
+        if (!quest || quest->GetFormType() != RE::FormType::Quest) {
+            spdlog::info("quest_comment_dropped reason=unresolved old={} new={}", oldState, newState);
+            return;
+        }
+        const QuestCommentQueue::Observation observation{epoch, quest->GetFormID(), objective->index, stateOf(kind),
+            NarratorDialogue::manualWorkCount()};
+        const auto refusal = queue.push(observation);
+        if (refusal != QuestCommentQueue::Refusal::NONE) {
+            spdlog::info("quest_comment_dropped reason={} quest={:08X} objective={}", refusal == QuestCommentQueue::Refusal::FULL ? "queue_full" : "not_ready",
+                observation.questFormId, observation.objectiveIndex);
+            return;
+        }
+        if (drainQueued.exchange(true)) {
+            return;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            drainQueued.store(false);
+            spdlog::warn("quest_comment_dropped reason=no_task_interface dropped={}", queue.cancel());
+            return;
+        }
+        tasks->AddTask([]() { drain(); });
+    }
+
+    void QuestObjectiveComments::cancel(const char* argReason) {
+        // The task may still run once; it then finds nothing, or only changes of a load that is no longer ready.
+        auto dropped = queue.cancel();
+        {
+            std::lock_guard lock(armedMutex);
+            if (armed) {
+                armed.reset();
+                ++dropped;
+            }
+            armedFlag = false;
+        }
+        if (dropped > 0) {
+            spdlog::info("quest_comment_cancelled reason={} dropped={}", argReason, dropped);
+        }
+    }
+
+    void QuestObjectiveComments::poll(bool argQuiet) {
+        // 1. Copy the armed comment; expire it once its window has passed.
+        // 2. Offer it to the narrator lane, which waits, sends or refuses. A sent or refused comment is consumed
+        //    here and never offered again, so one change makes one request at most.
+        if (!armedFlag.load()) {
+            return;
+        }
+        std::optional<Armed> item;
+        {
+            std::lock_guard lock(armedMutex);
+            item = armed;
+        }
+        if (!item) {
+            return;
+        }
+        // Removes the slot only while it still holds this occurrence, so a newer comment is never dropped.
+        const auto take = [&item](const char* argReason) {
+            {
+                std::lock_guard lock(armedMutex);
+                if (!armed || armed->prepared.occurrence != item->prepared.occurrence) {
+                    return;
+                }
+                armed.reset();
+                armedFlag = false;
+            }
+            if (argReason) {
+                spdlog::info("quest_comment_skipped chain_id={} reason={}", item->prepared.occurrence, argReason);
+            }
+        };
+        if (std::chrono::steady_clock::now() >= item->deadline) {
+            take("expired");
+            return;
+        }
+        if (NarratorDialogue::sendQuest(item->prepared.session, item->prepared.manualSeen, argQuiet, item->prepared.candidates,
+                requestOf(item->prepared)) != NarratorDialogue::QuestSend::Wait) {
+            take(nullptr);
+        }
+    }
+
+    nlohmann::json QuestObjectiveComments::requestOf(const Prepared& argPrepared) {
+        // The candidates are left to sendQuest, which writes the exact set it reserved, so the body and the
+        // reservation can never offer different NPCs.
+        const auto& key = argPrepared.key;
+        return {{"type", "dialogue.quest_comment"}, {"playthrough_id", argPrepared.session.playthroughId},
+            {"session_id", argPrepared.session.sessionId}, {"chain_id", argPrepared.occurrence}, {"gamets", argPrepared.gamets},
+            {"gametm", argPrepared.gametm}, {"state", QuestCommentQueue::stateName(key.state)},
+            {"objective", {{"plugin", key.plugin}, {"baseid", key.baseid}, {"objective_index", key.objectiveIndex}, {"instance_id", key.instanceId}}}};
+    }
+
+    void QuestObjectiveComments::drain() {
+        // Cleared first, so a change queued while this runs asks for its own task. The queue holds at most
+        // MAX_PENDING changes, which bounds the work of one task.
+        drainQueued.store(false);
+        if (!ActorCondition::onMainThread()) {
+            spdlog::error("quest_comment_dropped reason=wrong_thread dropped={}", queue.cancel());
+            return;
+        }
+        std::size_t stale = 0;
+        const auto epoch = LoadEpoch::ready();
+        const auto manual = NarratorDialogue::manualWorkCount();
+        while (const auto observation = queue.take(epoch, manual, stale)) {
+            if (auto prepared = prepare(*observation)) {
+                hand(std::move(*prepared));
+            }
+        }
+        if (stale > 0) {
+            spdlog::info("quest_comment_dropped reason=superseded count={}", stale);
+        }
+    }
+
+    std::optional<QuestObjectiveComments::Prepared> QuestObjectiveComments::prepare(const QuestCommentQueue::Observation& argObservation) {
+        // 1. The load the change happened in must still be the ready one, and the quest must resolve again from
+        //    its FormID with exactly one objective of that index.
+        // 2. The journal gives the one instance showing the outcome; the quest's plugin and local FormID give
+        //    the canonical record. Each objective instance and outcome is prepared once per load.
+        const auto drop = [&argObservation](const char* argReason) -> std::optional<Prepared> {
+            spdlog::info("quest_comment_dropped reason={} quest={:08X} objective={} state={}", argReason, argObservation.questFormId,
+                argObservation.objectiveIndex, QuestCommentQueue::stateName(argObservation.state));
+            return std::nullopt;
+        };
+        const auto session = LoadEpoch::sessionOf(argObservation.epoch);
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!session || !player) {
+            return drop("load_changed");
+        }
+        if (!supported()) {
+            return drop("unsupported_runtime");
+        }
+        auto* quest = RE::TESForm::LookupByID<RE::TESQuest>(argObservation.questFormId);
+        if (!quest || quest->GetFormType() != RE::FormType::Quest || quest->IsDeleted()) {
+            return drop("quest_missing");
+        }
+        const auto* objective = uniqueObjective(*quest, argObservation.objectiveIndex);
+        if (!objective) {
+            return drop("objective_unresolved");
+        }
+        std::uint32_t instance = 0;
+        if (const auto problem = journalInstance(*player, *objective, argObservation.state, instance); problem != InstanceProblem::NONE) {
+            return drop(problemName(problem));
+        }
+        QuestCommentQueue::Key key{canonicalPlugin(argObservation.questFormId),
+            ReferenceResolver::toRid(ReferenceResolver::localFormId(argObservation.questFormId)), argObservation.objectiveIndex, instance,
+            argObservation.state};
+        if (key.plugin.empty() || key.baseid == "00000000") {
+            return drop("no_canonical_record");
+        }
+        if (!queue.remember(argObservation.epoch, key)) {
+            return drop("repeat");
+        }
+        return Prepared{*session, std::move(key), candidates(*session), argObservation.manualSeen, Uuid::random(), SaveState::currentGamets(),
+            ContextEvents::currentGametm()};
+    }
+
+    std::vector<QuestObjectiveComments::Candidate> QuestObjectiveComments::candidates(const LoadSession& argSession) {
+        // The idle speaker rules of the dialogue owner decide eligibility: a living, loaded, enabled NPC near the
+        // player that the server registered and made active in this session, follower or not. A crowd past the
+        // scan bound offers nobody rather than an arbitrary part of it.
+        auto* process = RE::ProcessLists::GetSingleton();
+        if (!process || process->highActorHandles.size() > MAX_ACTORS_SCANNED) {
+            spdlog::info("quest_comment_candidates_skipped reason=actor_census");
+            return {};
+        }
+        std::vector<DialogueRequests::SpeechCandidate> found;
+        for (const auto& handle : process->highActorHandles) {
+            const auto actor = handle.get();
+            if (auto candidate = actor ? DialogueRequests::idleSpeaker(actor.get(), argSession) : std::nullopt;
+                candidate && candidate->characterId > 0 && candidate->characterId <= MAX_CHARACTER_ID) {
+                found.push_back(std::move(*candidate));
+            }
+        }
+        // Nearest first, equal distances by the lower form ID, so the list is the same for the same scene.
+        std::ranges::sort(found, [](const auto& argLeft, const auto& argRight) {
+            return argLeft.distance != argRight.distance ? argLeft.distance < argRight.distance : argLeft.formId < argRight.formId;
+        });
+        std::vector<Candidate> offered;
+        for (const auto& candidate : found) {
+            if (offered.size() == MAX_CANDIDATES) {
+                break;
+            }
+            const auto same = [&candidate](const Candidate& argKnown) { return argKnown.characterId == candidate.characterId; };
+            if (std::ranges::none_of(offered, same)) {
+                offered.push_back({ReferenceResolver::toRid(candidate.formId), candidate.characterId});
+            }
+        }
+        return offered;
+    }
+
+    void QuestObjectiveComments::hand(Prepared argPrepared) {
+        // The occurrence was minted once in prepare and travels unchanged to the one request that may follow.
+        const auto summary = fmt::format("state={} plugin={} baseid={} objective={} instance={} candidates_held={}",
+            QuestCommentQueue::stateName(argPrepared.key.state), argPrepared.key.plugin, argPrepared.key.baseid, argPrepared.key.objectiveIndex,
+            argPrepared.key.instanceId, argPrepared.candidates.size());
+        const auto occurrence = argPrepared.occurrence;
+        const auto now = std::chrono::steady_clock::now();
+        {
+            // A comment past its window counts as gone even when no player update expired it.
+            std::lock_guard lock(armedMutex);
+            if (armed && now < armed->deadline) {
+                spdlog::info("quest_comment_dropped reason=armed_busy chain_id={} {}", occurrence, summary);
+                return;
+            }
+            armed = Armed{std::move(argPrepared), now + SEND_WINDOW};
+            armedFlag = true;
+        }
+        spdlog::info("quest_comment_armed chain_id={} {}", occurrence, summary);
+    }
+}
