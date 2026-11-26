@@ -789,9 +789,11 @@ namespace chim {
         const auto equipmentGeneration = directPlayerLine ? ServerHandshake::get().nearbyEquippedItemsGeneration() : std::nullopt;
         const bool readEquipment = equipmentGeneration && ActorCondition::onMainThread() && LoadEpoch::matches(argSession);
         auto equipmentTargets = nlohmann::json::array();
-        // A typed or spoken line asks for the reply's narration as separate parts only while the current
-        // server has confirmed inline_narration_parts; an older server would keep the unknown field.
-        const auto narrationGeneration = directPlayerLine ? ServerHandshake::get().inlineNarrationPartsGeneration() : std::nullopt;
+        // A typed or spoken line asks for narration parts from a server that advertises them. The receipt
+        // flag and checkpoint are sent only when both capabilities return the same generation.
+        const auto narrationPartsGeneration = directPlayerLine ? ServerHandshake::get().inlineNarrationPartsGeneration() : std::nullopt;
+        const auto narrationReceiptsGeneration = directPlayerLine ? ServerHandshake::get().inlineNarrationPartReceiptsGeneration() : std::nullopt;
+        const bool narrationV2 = narrationPartsGeneration && narrationReceiptsGeneration && *narrationPartsGeneration == *narrationReceiptsGeneration;
 
         nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"gamets", gamets}, {"gametm", gametm},
@@ -802,8 +804,15 @@ namespace chim {
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
                     {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
             {"listener_inventory", listenerInventory(argListener)}};
-        if (narrationGeneration) {
+        if (narrationPartsGeneration) {
             body["inline_narration_parts"] = true;
+        }
+        if (narrationV2) {
+            body["inline_narration_part_receipts"] = true;
+            // The checkpoint is the live ordinary narrator, read again for each request.
+            if (const auto checkpoint = DialogueResults::inlineNarrationCheckpoint(argSession)) {
+                body["inline_narration_checkpoint"] = *checkpoint;
+            }
         }
         // A Soulgaze scene, an action's result and a book summary are observations the NPC comments on,
         // never player speech. A book summary names the book; the server reads its stored text.
@@ -964,7 +973,7 @@ namespace chim {
             ConfirmedTrading::get().cancelPending("new_line");
         }
         if (directPlayerLine) {
-            DialogueResults::beginRechat(body, argSession, argListener, groupRids);
+            DialogueResults::beginRechat(body, argSession, argListener, groupRids, narrationV2 ? narrationPartsGeneration : std::nullopt);
         } else {
             DialogueResults::resetRechat();
         }
@@ -1137,16 +1146,17 @@ namespace chim {
         }
         // A reconnect, disconnect or API failure while the line waits in the queue changes the
         // generation; the line is then still sent, only without the levels.
-        // nearby_equipped_items and inline_narration_parts are dropped the same way when their own
-        // capability answer changes.
+        // nearby_equipped_items is dropped when its capability answer changes. The parts flag leaves when
+        // its own generation changes. Receipts and the checkpoint leave when either v2 generation changes.
         ApiClient::PrepareBody preparePower;
         const bool sendsPower = body.contains("actor_power_observation");
         const bool sendsEquipment = body.contains("nearby_equipped_items");
-        const bool sendsNarration = body.contains("inline_narration_parts");
+        const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
-                               narrationGeneration = sendsNarration ? narrationGeneration : std::nullopt](nlohmann::json& argBody) {
+                               narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
+                               narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt](nlohmann::json& argBody) {
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
                     argBody.erase("actor_power_observation");
                     spdlog::info("actor_power_observation_dropped reason=server_capability_changed");
@@ -1155,9 +1165,21 @@ namespace chim {
                     argBody.erase("nearby_equipped_items");
                     spdlog::info("nearby_equipped_items_dropped reason=server_capability_changed");
                 }
-                if (narrationGeneration && ServerHandshake::get().inlineNarrationPartsGeneration() != narrationGeneration) {
-                    argBody.erase("inline_narration_parts");
-                    spdlog::info("inline_narration_parts_dropped reason=server_capability_changed");
+                if (narrationPartsGeneration && ServerHandshake::get().inlineNarrationPartsGeneration() != narrationPartsGeneration) {
+                    if (argBody.erase("inline_narration_parts") > 0) {
+                        spdlog::info("inline_narration_parts_dropped reason=server_capability_changed");
+                    }
+                }
+                if (narrationReceiptsGeneration) {
+                    const auto parts = ServerHandshake::get().inlineNarrationPartsGeneration();
+                    const auto receipts = ServerHandshake::get().inlineNarrationPartReceiptsGeneration();
+                    if (!parts || !receipts || *parts != *narrationPartsGeneration || *receipts != *narrationReceiptsGeneration) {
+                        const bool hadReceipts = argBody.erase("inline_narration_part_receipts") > 0;
+                        const bool hadCheckpoint = argBody.erase("inline_narration_checkpoint") > 0;
+                        if (hadReceipts || hadCheckpoint) {
+                            spdlog::info("inline_narration_part_receipts_dropped reason=server_capability_changed");
+                        }
+                    }
                 }
             };
         }

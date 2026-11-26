@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Turns dialogue.result messages into spoken lines. Only the guarded input poll
@@ -42,8 +43,15 @@ namespace chim {
         // the group conversation captured for this line, rid to the number of its joining: when it is not
         // empty only those members may follow up (rechat_roster), and only while each is still that same
         // joining, while the audience and its hearers stay everyone who can hear.
+        // argNarrationV2Generation is set only when both narration capabilities returned that same
+        // generation. Follow-ups send both flags only while both still return it, and neither without it.
         static void beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder,
-            const std::map<std::string, std::uint64_t>& argGroup = {});
+            const std::map<std::string, std::uint64_t>& argGroup = {},
+            std::optional<std::uint64_t> argNarrationV2Generation = std::nullopt);
+
+        // The active load's selected ordinary narrator token, when that narrator and token are usable.
+        // Empty for object-only state, a private narrator, or a token this plugin would not accept.
+        static std::optional<std::string> inlineNarrationCheckpoint(const LoadSession& argSession);
 
         // Samples active Rechat hearing and queues a confirmed child from the guarded input poll.
         static void onInputPoll();
@@ -71,10 +79,12 @@ namespace chim {
         // NPC line spoken or drops it. Called on the speaker's worker thread.
         // argOriginEpoch and argSessionId are the session the reply belongs to; a report of a replaced
         // game or session is dropped. argTiming, when set, adds the line's durations (fetch, download,
-        // wait and playing time in milliseconds) as the optional "timing" object.
+        // wait and playing time in milliseconds) as the optional "timing" object. argPartProofs, when set,
+        // is the echoed result's part proofs; a none is sent as skipped and an empty list is left off.
         static void reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
             std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation = nullptr, bool argSubtitleDispatched = false,
-            const std::shared_ptr<SpeechTiming>& argTiming = nullptr);
+            const std::shared_ptr<SpeechTiming>& argTiming = nullptr,
+            std::optional<std::vector<SpeechOutputProof>> argPartProofs = std::nullopt);
 
         // API worker: the answer to GET /api/v1/messages/{id}. argMicrophoneEpoch is the speaker's
         // microphone epoch when the message was announced, so a reply announced before push-to-talk

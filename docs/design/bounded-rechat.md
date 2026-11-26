@@ -10,6 +10,8 @@ The plugin checks registered actor handles on the guarded engine input poll. It 
 
 Each segment's spoken receipt is sent as the segment starts playing, so the server can choose and generate the next turn while the final segment is playing. This works with or without TTS: a line without audio plays as timed subtitles with mouth movement, like any other line. The follow-up line waits in the speech queue until the current line ends. New input, cancellation, load, disconnect, an interrupted segment and departure invalidate the exchange.
 
+A segment with an inline stage direction can carry ordered playback parts when both the game and server support part receipts. The NPC still owns the reply and its listener. The direction does not get a separate turn, change the addressed actor, or trigger a gesture. This segment sends one playback receipt after its parts end. The receipt distinguishes finished audio, timed text, and parts whose delivery could not be proven. An interrupted multipart segment never advances the exchange. A completed multipart segment still participates in the existing rules for picking the next speaker.
+
 In a [group conversation](group-conversations.md) the root request also carries `rechat_roster`, the members chosen in the chat. Only they can take a follow-up; the audience, hearers and presence are unchanged.
 
 A follow-up belongs to the same conversation as its root line: the server copies the root request's stored `conversation_id` to every follow-up and its context events, and ignores any value the client sends with `dialogue.rechat` (see "Conversation continuity" in the README). The Rechat choice, `RechatMaxTurns` and the turn rules above are unchanged.

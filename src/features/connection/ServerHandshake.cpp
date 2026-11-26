@@ -104,8 +104,11 @@ namespace chim {
             const auto notes = capabilities->find("director_scene_notes");
             result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
             // Only a server that can return a reply's narration as its own parts may be asked for them.
+            // Per-part receipts are a separate boolean, so a parts-only server is not asked to echo them.
             const auto narration = capabilities->find("inline_narration_parts");
             result.inlineNarrationParts = narration != capabilities->end() && narration->is_boolean() && narration->get<bool>();
+            const auto receipts = capabilities->find("inline_narration_part_receipts");
+            result.inlineNarrationPartReceipts = receipts != capabilities->end() && receipts->is_boolean() && receipts->get<bool>();
         }
         return result;
     }
@@ -280,6 +283,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::inlineNarrationPartReceiptsGeneration() const {
+        // The same connection generation rule, for inline_narration_part_receipts alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.inlineNarrationPartReceipts) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -306,7 +318,8 @@ namespace chim {
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
             && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
-            && logged.inlineNarrationParts == argResult.inlineNarrationParts) {
+            && logged.inlineNarrationParts == argResult.inlineNarrationParts
+            && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts) {
             return;
         }
         anythingLogged = true;
@@ -314,10 +327,11 @@ namespace chim {
         switch (argResult.state) {
             case State::Compatible:
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
-                             "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={}",
+                             "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
+                             "inline_narration_part_receipts={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
-                    argResult.inlineNarrationParts);
+                    argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

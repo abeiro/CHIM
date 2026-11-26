@@ -191,6 +191,20 @@ namespace chim {
             auto line = std::move(argGroup.parts[index]);
             line.microphoneEpoch = argGroup.microphoneEpoch;
             line.originEpoch = argGroup.originEpoch;
+            // The group's Rechat check is copied only after groupRefusal accepted every part. A first
+            // grouped part still stops when that check fails. The shared clock stays on the first part.
+            if (argGroup.rechatCheck) {
+                line.checkRechatOutput = argGroup.rechatCheck;
+                line.rechatActorsCurrent = argGroup.rechatActors;
+                line.rechatChild = argGroup.rechatFollowUp;
+                line.rechatGrouped = true;
+                if (index > 0) {
+                    line.rechatBetweenParts = argGroup.rechatBetweenParts;
+                }
+            }
+            if (index == 0 && argGroup.timing) {
+                line.timing = argGroup.timing;
+            }
             // report() prefers onPresentation, so a refused player part must not keep it.
             line.onPresentation = nullptr;
             line.onEnded = [state, index, proof](SpeechOutcome argOutcome) { recordGroupPart(state, index, argOutcome, proof->load()); };
@@ -207,9 +221,16 @@ namespace chim {
                 refusal = "not_running";
             } else if (queue.size() + partCount > MAX_QUEUED_LINES) {
                 refusal = "queue_full";
+            } else if (readingChain != entries.front().line.chainId) {
+                // Grouping is decided before any Rechat callback. A group for a chain the player has
+                // already left is not queued, so a late fetch cannot start it.
+                refusal = "turn_changed";
             } else {
                 state->generation = stopGeneration.load();
+                const auto epoch = readingEpoch.load();
                 for (auto& entry : entries) {
+                    entry.line.groupTurnBound = true;
+                    entry.line.groupReadingEpoch = epoch;
                     queue.push_back(std::move(entry));
                 }
             }
@@ -267,7 +288,7 @@ namespace chim {
             std::any_of(queue.begin(), queue.end(), [](const QueuedLine& entry) { return !entry.line.commentCurrent; });
     }
 
-    // Withdraws queued or active book speech without stopping unrelated dialogue.
+    // Withdraws queued or active book speech and grouped dialogue without stopping unrelated lines.
     void SpeakerManager::setReadingChain(const std::string& argChain) {
         std::lock_guard lock(mutex);
         readingChain = argChain;
@@ -532,8 +553,14 @@ namespace chim {
                 return;
             }
         }
+        const auto groupOrigin = argLine.groupReadingEpoch;
+        if (argLine.groupTurnBound && readingEpoch.load() != groupOrigin) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         const auto stoppedByInput = [&]() {
             return stopGeneration.load() != argGeneration || (argLine.readingPassage && readingEpoch.load() != readingOrigin) ||
+                (argLine.groupTurnBound && readingEpoch.load() != groupOrigin) ||
                 (argLine.commentCurrent && !argLine.commentCurrent()) || (argLine.journalCurrent && !argLine.journalCurrent());
         };
         const auto& audio = Config::get().audio;
@@ -542,7 +569,12 @@ namespace chim {
         if (timeDownload) {
             argLine.timing->downloadStarted = SpeechTiming::Clock::now();
         }
-        const auto  wav = download(argLine);
+        // A later grouped part marks the segment between parts before the existing synchronous download.
+        // The refresh after the download asks for one new sample; nothing is polled while the file loads.
+        if (argLine.rechatBetweenParts) {
+            argLine.rechatBetweenParts();
+        }
+        const auto wav = download(argLine);
         if (timeDownload) {
             argLine.timing->downloaded = SpeechTiming::Clock::now();
         }
@@ -558,6 +590,8 @@ namespace chim {
         // Rechat follows the line whether it plays audio or timed subtitles.
         const bool trackRechat = argLine.checkRechatOutput && argLine.checkRechatOutput();
         const bool trackPresentation = static_cast<bool>(argLine.onPresentation);
+        // A follow-up stops when it fails to qualify. A root, grouped or not, still plays; its exchange
+        // is closed later and is not advanced.
         if (argLine.rechatChild && !trackRechat) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
@@ -577,8 +611,9 @@ namespace chim {
         // The task gets its own copy of the line and result, because it may run after a timeout.
         auto began = std::make_shared<std::atomic<bool>>(false);
         auto subtitleDispatched = std::make_shared<std::atomic<bool>>(false);
-        if (!runOnGameThread([began, subtitleDispatched, line = argLine, readingOrigin, argGeneration]() {
-                if (get().stopGeneration.load() == argGeneration && (!line.readingPassage || get().readingEpoch.load() == readingOrigin)) {
+        if (!runOnGameThread([began, subtitleDispatched, line = argLine, readingOrigin, groupOrigin, argGeneration]() {
+                if (get().stopGeneration.load() == argGeneration && (!line.readingPassage || get().readingEpoch.load() == readingOrigin) &&
+                    (!line.groupTurnBound || get().readingEpoch.load() == groupOrigin)) {
                     *began = beginOnGameThread(line, subtitleDispatched.get());
                 }
             })) {
@@ -647,7 +682,14 @@ namespace chim {
             });
         }
 
-        aborted = aborted || stoppedByInput() || (argLine.rechatChild && !argLine.rechatActorsCurrent());
+        if (!aborted && argLine.rechatActorsCurrent) {
+            if (argLine.rechatChild) {
+                aborted = !argLine.rechatActorsCurrent();
+            } else {
+                argLine.rechatActorsCurrent();
+            }
+        }
+        aborted = aborted || stoppedByInput();
         if (!aborted && argLine.commentActorsCurrent) {
             aborted = !argLine.commentActorsCurrent();
         }
@@ -705,11 +747,12 @@ namespace chim {
                 hasSnapshot = state->hasSnapshot;
             }
             if (stoppedByInput() || (hasSnapshot && snapshot.speakerGone) ||
-                (argLine.rechatChild && !argLine.rechatActorsCurrent())) {
+                (argLine.rechatChild && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent())) {
                 aborted = true;
                 break;
             }
-            // A root line that set the check only asks for fresh actor samples; its answer never cuts the reply.
+            // A root, including a grouped one, only asks for a fresh sample. A false answer does not cut it.
+            // Actor departure and cancellation above still do.
             if (!argLine.rechatChild && argLine.rechatActorsCurrent) {
                 argLine.rechatActorsCurrent();
             }
@@ -756,11 +799,23 @@ namespace chim {
                 const bool syncFacial = writeMouth && !textFallback;
                 const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
                 tasks->AddTask([state, speakerId, writeMouth, syncFacial, frame, facial, audioSeconds, originEpoch,
-                                   handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
+                                   groupActorId = argLine.groupActorId, handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
                     // A line of a replaced game reads as a gone speaker, so the same FormID in the new
-                    // game is never touched. BFA follows the audio clock; while it animates, our own
-                    // mouth frames are not written.
+                    // game is never touched. The actor lookup waits until that load check has passed.
+                    // BFA follows the audio clock; while it animates, our own mouth frames are not written.
                     if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(speakerId)))) {
+                        std::lock_guard lock(state->mutex);
+                        state->snapshot = Snapshot{};
+                        state->snapshot.speakerGone = true;
+                        state->hasSnapshot = true;
+                        state->taskPending = false;
+                        return;
+                    }
+                    auto* groupActor = groupActorId != 0 && groupActorId != speakerId
+                        ? RE::TESForm::LookupByID<RE::Actor>(groupActorId) : nullptr;
+                    const bool groupActorGone = groupActorId != 0 && groupActorId != speakerId &&
+                        (!groupActor || !groupActor->Is3DLoaded() || groupActor->IsDead());
+                    if (groupActorGone) {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = Snapshot{};
                         state->snapshot.speakerGone = true;
@@ -834,12 +889,13 @@ namespace chim {
                 argLine.rechatOutputProof->store(SpeechOutputProof::SUBTITLE_COMPLETED);
             }
         }
-        // A group part proves its audio only by the device's report of this line's end, and its text only by
-        // a dispatched subtitle that stayed up for the part's whole time. A stopped part proves nothing.
+        // A group part proves its audio only by the device's report of this line's end. Text counts only
+        // when there was no usable audio, or the audio failed and the timed subtitle then ran out. A
+        // subtitle shown under audio that never finished does not count. A stopped part proves nothing.
         if (argOutputProof && !aborted && !stoppedByInput()) {
             if (lineId && player.outputCompletedId() == lineId) {
                 argOutputProof->store(SpeechOutputProof::AUDIO_COMPLETED);
-            } else if (*subtitleDispatched) {
+            } else if (textFallback && *subtitleDispatched) {
                 argOutputProof->store(SpeechOutputProof::SUBTITLE_COMPLETED);
             }
         }
@@ -888,9 +944,10 @@ namespace chim {
     }
 
     const char* SpeakerManager::groupRefusal(const SpeechGroup& argGroup) {
-        // Only plain ordinary lines may join a group. A feature's callback or check would run that feature's
-        // own behavior (books, companion comments and combat barks, Rechat, relationships, player lines, the
-        // private narrator) for a line whose single report belongs to the group.
+        // Only plain ordinary lines may join a group. A feature callback would run that feature's own
+        // behavior (books, companion comments, combat barks, relationships, player lines, the private
+        // narrator, Rechat) for a line whose single report belongs to the group. The part count is
+        // decided before any part is inspected, so a huge group never runs a callback.
         if (argGroup.parts.empty() || argGroup.parts.size() > MAX_GROUP_PARTS) {
             return "part_count";
         }
@@ -905,7 +962,8 @@ namespace chim {
             if (part.commentSpeaker || part.commentCurrent || part.commentActorsCurrent || part.commentStarted) {
                 return "companion_comment";
             }
-            if (part.rechatChild || part.checkRechatOutput || part.rechatActorsCurrent || part.onRechatStarted || part.rechatOutputProof) {
+            if (part.rechatChild || part.checkRechatOutput || part.rechatActorsCurrent || part.onRechatStarted ||
+                part.rechatOutputProof || part.rechatGrouped || part.rechatBetweenParts) {
                 return "rechat";
             }
             if (part.relationshipOutputCompleted) {
@@ -914,8 +972,11 @@ namespace chim {
             if (part.onPresentation || part.speakerId == SpeechLine::PLAYER_ID) {
                 return "player_line";
             }
-            if (part.onEnded || part.timing) {
+            if (part.onEnded || part.timing || part.groupTurnBound) {
                 return "part_report";
+            }
+            if (part.chainId != argGroup.parts.front().chainId) {
+                return "chain_mismatch";
             }
             if (part.text.empty()) {
                 return "empty_text";
@@ -1025,6 +1086,13 @@ namespace chim {
         if (!isCurrent(argLine.originEpoch) || (argLine.journalCurrent && !argLine.journalCurrent())) {
             return false;
         }
+        // A narration part is voiced by the player, so the reply's NPC is checked on its own.
+        if (argLine.groupActorId != 0 && argLine.groupActorId != argLine.speakerId) {
+            auto* owner = RE::TESForm::LookupByID<RE::Actor>(argLine.groupActorId);
+            if (!owner || !owner->Is3DLoaded() || owner->IsDead()) {
+                return false;
+            }
+        }
         auto* actor = speakerActor(argLine.speakerId);
         if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
             return false;
@@ -1037,8 +1105,18 @@ namespace chim {
             *argSubtitleDispatched = dispatched;
         }
         if (!argLine.onPresentation) {
-            ChatView::addLine(argLine.speakerId == SpeechLine::NARRATOR_ID ? std::string("Narrator") : Text::from(actor->GetDisplayFullName()),
-                argLine.subtitle.empty() ? argLine.text : argLine.subtitle, "npc");
+            // Narration stays on the centered voice. The chat line keeps the NPC who owns the reply.
+            std::string author = "Narrator";
+            if (argLine.speakerId == SpeechLine::NARRATOR_ID) {
+                if (argLine.groupActorId != 0 && argLine.groupActorId != argLine.speakerId) {
+                    if (auto* owner = RE::TESForm::LookupByID<RE::Actor>(argLine.groupActorId)) {
+                        author = Text::from(owner->GetDisplayFullName());
+                    }
+                }
+            } else {
+                author = Text::from(actor->GetDisplayFullName());
+            }
+            ChatView::addLine(author, argLine.subtitle.empty() ? argLine.text : argLine.subtitle, "npc");
         }
 
         // The vanilla voice stays silent until the line's cleanup task gives it back.

@@ -6,10 +6,13 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
@@ -26,6 +29,8 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -250,10 +255,10 @@ namespace chim {
         }
 
         // Why a reply carrying presentation_parts keeps the single-line path, or nullptr when its parts
-        // may be grouped. Only a plain npc_reply is grouped: Rechat, book, relationship and player lines
-        // keep their own per-line tracking, so their parts are ignored and result.speech plays as before.
-        const char* presentationLegacyReason(const nlohmann::json& argPayload, const nlohmann::json& argResult) {
-            if (argResult.contains("rechat")) {
+        // may be grouped. Book, relationship and player lines keep their own tracking. Rechat does too,
+        // unless argAllowRechat says this exchange negotiated v2 and may play the parts as one segment.
+        const char* presentationLegacyReason(const nlohmann::json& argPayload, const nlohmann::json& argResult, bool argAllowRechat) {
+            if (argResult.contains("rechat") && !argAllowRechat) {
                 return "rechat";
             }
             if (argResult.value("journal_grounded", nlohmann::json()) == true) {
@@ -290,6 +295,7 @@ namespace chim {
                 line.chainId = argCanonical.chainId;
                 line.messageId = argCanonical.messageId;
                 line.utteranceId = "message-" + std::to_string(argCanonical.messageId) + "-part-" + std::to_string(index);
+                line.groupActorId = argCanonical.speakerId;
                 group.parts.push_back(std::move(line));
             }
             return group;
@@ -300,6 +306,27 @@ namespace chim {
         SpeechOutcome groupReceiptOutcome(SpeechGroupOutcome argOutcome) {
             return argOutcome == SpeechGroupOutcome::OUTPUT_COMPLETED || argOutcome == SpeechGroupOutcome::TEXT_COMPLETED
                 ? SpeechOutcome::SPOKEN : SpeechOutcome::SKIPPED;
+        }
+
+        // One name per part proof, in order. Empty when the group reported no parts.
+        nlohmann::json presentationPartNames(const std::vector<SpeechOutputProof>& argProofs) {
+            auto names = nlohmann::json::array();
+            for (const auto proof : argProofs) {
+                const char* name = "none";
+                if (proof == SpeechOutputProof::AUDIO_COMPLETED) {
+                    name = "audio_completed";
+                } else if (proof == SpeechOutputProof::SUBTITLE_COMPLETED) {
+                    name = "subtitle_completed";
+                }
+                names.push_back(name);
+            }
+            return names;
+        }
+
+        // True only for the strict boolean the server echoes on a v2 multipart result.
+        bool narrationReceiptEcho(const nlohmann::json& argResult) {
+            const auto found = argResult.find("inline_narration_part_receipts");
+            return found != argResult.end() && found->is_boolean() && found->get<bool>();
         }
 
         using RechatClock = std::chrono::steady_clock;
@@ -315,8 +342,16 @@ namespace chim {
             std::string registration;
         };
 
+        struct RechatQualifiedHearer {
+            std::string rid;
+            std::int64_t characterId = 0;
+        };
+
         struct RechatLine {
             enum class Phase { Starting, Playing, Failed };
+            LoadSession session;
+            std::int64_t rootGamets = 0;
+            std::int64_t rootGametm = 0;
             std::string chain;
             std::string request;
             std::string speaker;
@@ -325,9 +360,24 @@ namespace chim {
             Phase phase = Phase::Starting;
             RechatClock::time_point sampled{};
             std::vector<std::string> hearers;
+            // Hearers who passed the latest sample, with the character ids captured then. The terminal
+            // receipt uses this after the exchange is gone, until the same load is replaced.
+            std::vector<RechatQualifiedHearer> qualifiedHearers;
             nlohmann::json receipt;
+            // The result echoed inline_narration_part_receipts, so its terminal receipt carries the vector.
+            // Qualified hearers are kept only for that echo group, not for a legacy single line.
+            bool narrationReceipts = false;
+            // One complete reply that is only narration. It can settle history and must not select a next speaker.
+            bool directionOnlyReply = false;
+            // Set while a later part of this segment is downloading. Nothing is playing, so a stale sample
+            // does not expire the line. Cleared once the next part is about to play.
+            bool betweenParts = false;
+            // The next sample runs even when the previous one is still inside the 150 ms throttle.
+            bool forceSample = false;
             // Set once the start receipt was sent to the server.
             bool reported = false;
+            // Set once a grouped segment's actor check has admitted the line. Its one receipt is terminal.
+            bool admitted = false;
             // True only for the known last line of a reply split into several; the exchange ends only after it.
             // A streamed reply's lines arrive before the count is known, so they start as not last.
             bool lastSegment = false;
@@ -393,6 +443,9 @@ namespace chim {
             std::optional<RechatClock::time_point> narratorSettleSince;
             std::optional<RechatClock::time_point> narratorWaitSince;
             std::optional<NarratorHold> narratorHold;
+            // Shared generation of both narration capabilities on the root, empty unless they matched.
+            // A follow-up sends both flags only while both still return this generation.
+            std::optional<std::uint64_t> narrationV2Generation;
 
             // True for the follow-up after which no further turn is asked for.
             bool isLastTurn(unsigned argOrdinal) const {
@@ -518,8 +571,33 @@ namespace chim {
         }
 
         // The speaker waits briefly for a real input-poll sample just before the line starts.
+        // A grouped segment calls this again before each later part. That call only refreshes the
+        // sample for the line already admitted; it does not send another start receipt.
         bool checkRechatOutput(const std::shared_ptr<RechatLine>& argLine) {
             std::unique_lock lock(rechatMutex);
+            if (exchange && exchange->line == argLine && exchange->chain == argLine->chain && exchange->ordinal == argLine->ordinal &&
+                LoadEpoch::matches(exchange->session)) {
+                if (argLine->phase != RechatLine::Phase::Playing) {
+                    argLine->forceSample = false;
+                    return false;
+                }
+                // One sample after a between-part download. The 150 ms throttle must not reuse the previous one.
+                argLine->forceSample = true;
+                const auto asked = RechatClock::now();
+                requestRechatSample();
+                if (!rechatReady.wait_for(lock, RECHAT_WAIT, [&]() {
+                        return argLine->phase != RechatLine::Phase::Playing || argLine->sampled >= asked;
+                    })) {
+                    spdlog::info("rechat_line_untracked reason=no_poll ordinal={}", argLine->ordinal);
+                    return false;
+                }
+                if (argLine->phase != RechatLine::Phase::Playing || RechatClock::now() - argLine->sampled >= RECHAT_WAIT) {
+                    spdlog::info("rechat_line_untracked reason=actors_failed ordinal={}", argLine->ordinal);
+                    return false;
+                }
+                argLine->betweenParts = false;
+                return true;
+            }
             if (!exchange || exchange->chain != argLine->chain || exchange->ordinal != argLine->ordinal ||
                 !LoadEpoch::matches(exchange->session) || exchange->line) {
                 spdlog::info("rechat_line_untracked reason=no_exchange ordinal={}", argLine->ordinal);
@@ -537,6 +615,7 @@ namespace chim {
                 spdlog::info("rechat_line_untracked reason=actors_failed ordinal={}", argLine->ordinal);
                 return false;
             }
+            argLine->admitted = true;
             return true;
         }
 
@@ -692,8 +771,12 @@ namespace chim {
             }
             auto& line = *argExchange.line;
             const bool starting = line.phase == RechatLine::Phase::Starting;
-            if (!starting && (line.phase != RechatLine::Phase::Playing || argNow - line.sampled < RECHAT_SAMPLE)) {
+            const bool forced = line.forceSample;
+            if (!starting && !forced && (line.phase != RechatLine::Phase::Playing || argNow - line.sampled < RECHAT_SAMPLE)) {
                 return;
+            }
+            if (forced) {
+                line.forceSample = false;
             }
             const auto speaker = currentRechatActor(argExchange, line.speaker);
             const auto prior = currentRechatActor(argExchange, line.priorSpeaker);
@@ -703,11 +786,15 @@ namespace chim {
             // while the game is paused, and the speaker holds the line's time until the menu closes.
             if (!starting && line.completion && ui && ui->GameIsPaused()) {
                 line.sampled = argNow;
+                rechatReady.notify_all();
                 return;
             }
             // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
+            // Between parts nothing is playing, so an old sample does not expire the line. Actors and hearers
+            // are still checked. Once the part is playing again, a stale sample fails it as before.
+            const bool sampleExpired = !starting && !line.betweenParts && argNow - line.sampled > RECHAT_WAIT;
             if (!speaker || !player ||
-                !ui || ui->GameIsPaused() || (!starting && argNow - line.sampled > RECHAT_WAIT) ||
+                !ui || ui->GameIsPaused() || sampleExpired ||
                 (line.ordinal > 0 && !canHear(speaker.get(), prior.get()))) {
                 if (starting) {
                     spdlog::info("rechat_sample result=failed speaker_present={} ordinal={}", static_cast<bool>(speaker), line.ordinal);
@@ -743,6 +830,16 @@ namespace chim {
                 }
                 return failure != nullptr;
             });
+            if (line.narrationReceipts) {
+                line.qualifiedHearers.clear();
+                line.qualifiedHearers.reserve(line.hearers.size());
+                for (const auto& rid : line.hearers) {
+                    const auto actor = argExchange.audience.find(rid);
+                    if (actor != argExchange.audience.end()) {
+                        line.qualifiedHearers.push_back(RechatQualifiedHearer{rid, actor->second.characterId});
+                    }
+                }
+            }
             line.sampled = argNow;
             if (starting) {
                 auto hearers = nlohmann::json::array();
@@ -752,6 +849,9 @@ namespace chim {
                 spdlog::info("rechat_sample result=playing hearers={} ordinal={}", hearers.size(), line.ordinal);
                 line.receipt = {{"rechat_hearers", std::move(hearers)}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
                 line.phase = RechatLine::Phase::Playing;
+                rechatReady.notify_all();
+            } else {
+                // A grouped segment waits on this refresh between parts. The predicate sees the new sample.
                 rechatReady.notify_all();
             }
         }
@@ -907,6 +1007,209 @@ namespace chim {
             return false;
         }
 
+        // How a Rechat result lines up with the live exchange. StaleChild is a follow-up that is not
+        // this turn; it is refused and the current exchange is left alone.
+        enum class RechatMatch { Absent, Matched, StaleChild, Malformed };
+
+        struct RechatMatchResult {
+            RechatMatch match = RechatMatch::Absent;
+            std::shared_ptr<RechatLine> line;
+        };
+
+        // Reads result.rechat the same way a single line does, and builds the one segment record a
+        // grouped reply will track. The line is not admitted until checkRechatOutput runs.
+        RechatMatchResult matchRechatGroup(const nlohmann::json& argResult, const std::string& argChain, const std::string& argRequest,
+            const std::string& argSessionId, std::uint64_t argOriginEpoch) {
+            RechatMatchResult result;
+            const auto rechat = argResult.find("rechat");
+            if (rechat == argResult.end() || !rechat->is_object()) {
+                result.match = RechatMatch::Malformed;
+                return result;
+            }
+            const auto ordinal = rechat->find("ordinal");
+            const auto speaker = text(argResult, "speaker_rid");
+            const auto speakerCharacter = argResult.find("speaker_character_id");
+            const auto answered = text(*rechat, "answers");
+            const auto priorSpeaker = answered.empty() ? text(argResult.value("speech", nlohmann::json::object()), "listener_rid") : answered;
+            if (ordinal == rechat->end() || !ordinal->is_number_integer() || *ordinal < 0) {
+                result.match = RechatMatch::Malformed;
+                return result;
+            }
+            // A value above unsigned max must be refused before get<unsigned>(), which would wrap it to 0.
+            const auto ordinalTooWide = ordinal->is_number_unsigned()
+                ? ordinal->get<std::uint64_t>() > std::numeric_limits<unsigned>::max()
+                : *ordinal > static_cast<std::int64_t>(std::numeric_limits<unsigned>::max());
+            if (ordinalTooWide) {
+                result.match = RechatMatch::Malformed;
+                return result;
+            }
+            const auto index = ordinal->get<unsigned>();
+            std::lock_guard lock(rechatMutex);
+            bool matches = false;
+            if (exchange && exchange->narrationV2Generation) {
+                const auto actor = exchange->audience.find(speaker);
+                matches = actor != exchange->audience.end() && exchange->chain == argChain && exchange->session.sessionId == argSessionId &&
+                    exchange->session.localEpoch == argOriginEpoch && exchange->ordinal == index && exchange->responder == speaker &&
+                    speakerCharacter != argResult.end() && *speakerCharacter == actor->second.characterId &&
+                    (index == 0 || exchange->priorSpeaker == priorSpeaker);
+            }
+            if (!matches) {
+                // A well-formed root that is no longer this exchange plays as an ordinary group. A follow-up
+                // that does not match, and any malformed rechat object, is refused instead.
+                if (index > 0) {
+                    result.match = RechatMatch::StaleChild;
+                }
+                return result;
+            }
+            auto playback = std::make_shared<RechatLine>();
+            playback->session = exchange->session;
+            playback->rootGamets = exchange->gamets;
+            playback->rootGametm = exchange->gametm;
+            playback->chain = argChain;
+            playback->request = argRequest;
+            playback->speaker = speaker;
+            playback->priorSpeaker = priorSpeaker;
+            playback->ordinal = index;
+            playback->output = std::make_shared<std::atomic<SpeechOutputProof>>(SpeechOutputProof::NONE);
+            const auto segment = argResult.value("segment", nlohmann::json::object());
+            const auto position = segment.find("index");
+            const auto count = segment.find("count");
+            if (position != segment.end() && count != segment.end() && position->is_number_integer() && count->is_number_integer() &&
+                *position >= 0 && *count > 0) {
+                playback->lastSegment = position->get<std::uint64_t>() == count->get<std::uint64_t>() - 1;
+                playback->segmentCount = count->get<std::uint64_t>();
+            }
+            if (position != segment.end() && position->is_number_integer() && *position >= 0) {
+                playback->segmentIndex = position->get<std::uint64_t>();
+            }
+            if (rechat->value("completion", nlohmann::json()) == true) {
+                playback->completion = true;
+            }
+            result.match = RechatMatch::Matched;
+            result.line = std::move(playback);
+            return result;
+        }
+
+        // Posts the one terminal receipt for a grouped segment. The hearers are the line's own snapshot,
+        // so a reset exchange is not read and a newer exchange is not advanced. The receipt is queued
+        // before a rechat-only cancel of this same line. Returns true once the receipt was sent or dropped.
+        bool finishGroupedRechat(const std::shared_ptr<RechatLine>& argPlayback, std::int64_t argMessageId, const SpeechGroupResult& argResult,
+            const std::shared_ptr<SpeechTiming>& argTiming) {
+            // complete follows the group outcome, which is exactly the proof vector. A failed or untracked
+            // line can still own the exchange, but only a qualified one may advance.
+            const bool complete = argResult.outcome == SpeechGroupOutcome::OUTPUT_COMPLETED ||
+                argResult.outcome == SpeechGroupOutcome::TEXT_COMPLETED;
+            std::unique_lock lock(rechatMutex);
+            if (!LoadEpoch::matches(argPlayback->session)) {
+                return true;
+            }
+            // owns is this exchange's line, even when the sample failed or never admitted it. qualified is
+            // the only state that may advance. A different chain, ordinal, session or newer line is left alone.
+            const bool sameTurn = exchange && exchange->chain == argPlayback->chain && exchange->ordinal == argPlayback->ordinal &&
+                exchange->session.sessionId == argPlayback->session.sessionId &&
+                exchange->session.localEpoch == argPlayback->session.localEpoch && LoadEpoch::matches(exchange->session);
+            const bool owns = sameTurn && exchange->line == argPlayback;
+            const bool idleTurn = sameTurn && !exchange->line;
+            const bool qualified = argPlayback->admitted && argPlayback->phase == RechatLine::Phase::Playing;
+            const bool canAdvance = owns && qualified && complete && !argPlayback->directionOnlyReply && !argPlayback->completion &&
+                !exchange->isLastTurn(argPlayback->ordinal);
+            const bool attachParts = argPlayback->narrationReceipts && !argResult.partProofs.empty();
+            const auto& session = argPlayback->session;
+            nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
+                {"chain_id", argPlayback->chain}, {"request_id", argPlayback->request}, {"message_id", argMessageId},
+                {"status", complete ? "spoken" : "skipped"}, {"gamets", argPlayback->rootGamets}, {"gametm", argPlayback->rootGametm}};
+            auto hearers = nlohmann::json::array();
+            // A complete group whose sample is no longer qualified did not prove those hearers. A partial
+            // receipt keeps the earlier snapshot, including after the exchange has been reset.
+            if (!complete || qualified) {
+                for (const auto& hearer : argPlayback->qualifiedHearers) {
+                    hearers.push_back({{"rid", hearer.rid}, {"character_id", hearer.characterId}});
+                }
+            }
+            body["rechat_hearers"] = std::move(hearers);
+            if (argPlayback->receipt.is_object()) {
+                const auto gamets = argPlayback->receipt.find("gamets");
+                const auto gametm = argPlayback->receipt.find("gametm");
+                if (gamets != argPlayback->receipt.end()) {
+                    body["gamets"] = *gamets;
+                }
+                if (gametm != argPlayback->receipt.end()) {
+                    body["gametm"] = *gametm;
+                }
+            }
+            if (attachParts) {
+                body["presentation_parts"] = presentationPartNames(argResult.partProofs);
+            }
+            if (auto durations = playbackTiming(argTiming); !durations.empty()) {
+                body["timing"] = std::move(durations);
+            }
+            const auto cancelThisLine = [&]() {
+                if (!owns && !idleTurn) {
+                    return;
+                }
+                closeServerRechat();
+                clearRechat();
+            };
+            const bool queued = ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [argPlayback, canAdvance](const ApiResponse& response) {
+                std::lock_guard guard(rechatMutex);
+                // A later segment of this same turn may already be the active line. The server admitted the
+                // whole turn, so that alone is not a reason to drop the answer.
+                if (!exchange || exchange->chain != argPlayback->chain || exchange->ordinal != argPlayback->ordinal) {
+                    return;
+                }
+                if (response.withdrawn || response.status != 200) {
+                    if (!exchange->line || exchange->line == argPlayback) {
+                        clearRechat();
+                    }
+                    return;
+                }
+                if (!canAdvance || exchange->isLastTurn(argPlayback->ordinal) || argPlayback->completion || argPlayback->directionOnlyReply) {
+                    return;
+                }
+                const auto next = response.body.find("rechat_next");
+                if (next == response.body.end() || !next->is_object()) {
+                    return;
+                }
+                takeRechatNext(*next, argPlayback);
+            }, session.localEpoch);
+            if (!queued) {
+                spdlog::info("rechat_group_receipt_skipped message_id={} reason=queue_full", argMessageId);
+                cancelThisLine();
+                return true;
+            }
+            spdlog::info("rechat_group_receipt_sent message_id={} ordinal={} status={} parts={}", argMessageId, argPlayback->ordinal,
+                complete ? "spoken" : "skipped", attachParts ? argResult.partProofs.size() : 0);
+            if (!complete || !qualified) {
+                cancelThisLine();
+                return true;
+            }
+            if (!owns) {
+                return true;
+            }
+            argPlayback->reported = true;
+            if (argPlayback->output) {
+                bool allAudio = !argResult.partProofs.empty();
+                for (const auto proof : argResult.partProofs) {
+                    if (proof != SpeechOutputProof::AUDIO_COMPLETED) {
+                        allAudio = false;
+                        break;
+                    }
+                }
+                argPlayback->output->store(allAudio ? SpeechOutputProof::AUDIO_COMPLETED : SpeechOutputProof::SUBTITLE_COMPLETED);
+            }
+            exchange->line.reset();
+            if (exchange->isLastTurn(argPlayback->ordinal)) {
+                if (argPlayback->lastSegment) {
+                    clearRechat();
+                }
+            } else if (argPlayback->completion && !argPlayback->directionOnlyReply) {
+                attestRechatOutput(argPlayback, argMessageId);
+            } else {
+                noteTurnOutput(argPlayback);
+            }
+            return true;
+        }
+
         // LLM moods to expression names. Unknown moods leave the face unchanged.
         const std::unordered_map<std::string, std::string> MOOD_EXPRESSIONS = {{"happy", "DialogueHappy"}, {"joy", "DialogueHappy"},
             {"amused", "DialogueHappy"}, {"sad", "DialogueSad"}, {"angry", "DialogueAnger"}, {"anger", "DialogueAnger"}, {"annoyed", "DialogueAnger"},
@@ -932,7 +1235,7 @@ namespace chim {
     }
 
     void DialogueResults::beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder,
-        const std::map<std::string, std::uint64_t>& argGroup) {
+        const std::map<std::string, std::uint64_t>& argGroup, std::optional<std::uint64_t> argNarrationV2Generation) {
         // Capture stable handles only on the main thread. Ordinary dialogue still proceeds on failure.
         resetRechat();
         const auto& mode = Config::get().rechatMode;
@@ -950,6 +1253,7 @@ namespace chim {
         }
         RechatExchange fresh;
         fresh.session = argSession;
+        fresh.narrationV2Generation = argNarrationV2Generation;
         fresh.chain = text(argRequest, "chain_id");
         fresh.responder = ReferenceResolver::toRid(argResponder->GetFormID());
         fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
@@ -1138,6 +1442,36 @@ namespace chim {
         if (!relationship.is_null()) {
             body["relationship_context"] = std::move(relationship);
         }
+        // A follow-up carries both v2 flags only while both capabilities still return the root's
+        // generation. A change removes both flags and the checkpoint together. The checkpoint is read now.
+        ApiClient::PrepareBody prepareNarration;
+        if (exchange->narrationV2Generation) {
+            const auto expected = *exchange->narrationV2Generation;
+            const auto partsNow = ServerHandshake::get().inlineNarrationPartsGeneration();
+            const auto receiptsNow = ServerHandshake::get().inlineNarrationPartReceiptsGeneration();
+            if (partsNow && receiptsNow && *partsNow == expected && *receiptsNow == expected) {
+                body["inline_narration_parts"] = true;
+                body["inline_narration_part_receipts"] = true;
+                if (const auto checkpoint = DialogueResults::inlineNarrationCheckpoint(exchange->session)) {
+                    body["inline_narration_checkpoint"] = *checkpoint;
+                }
+            }
+            prepareNarration = [expected](nlohmann::json& argBody) {
+                const auto parts = ServerHandshake::get().inlineNarrationPartsGeneration();
+                const auto receipts = ServerHandshake::get().inlineNarrationPartReceiptsGeneration();
+                if (parts && receipts && *parts == expected && *receipts == expected) {
+                    return;
+                }
+                if (!argBody.contains("inline_narration_parts") && !argBody.contains("inline_narration_part_receipts") &&
+                    !argBody.contains("inline_narration_checkpoint")) {
+                    return;
+                }
+                argBody.erase("inline_narration_parts");
+                argBody.erase("inline_narration_part_receipts");
+                argBody.erase("inline_narration_checkpoint");
+                spdlog::info("inline_narration_part_receipts_dropped reason=server_capability_changed");
+            };
+        }
         if (!ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(body), [chain](const ApiResponse& response) {
                 if (response.withdrawn || response.status != 202) {
                     std::lock_guard guard(rechatMutex);
@@ -1145,7 +1479,7 @@ namespace chim {
                         clearRechat();
                     }
                 }
-            }, epoch)) {
+            }, epoch, {}, std::move(prepareNarration))) {
             clearRechat();
         }
     }
@@ -1214,23 +1548,64 @@ namespace chim {
         }
         // An ordinary npc_reply with presentation_parts is spoken as one group with one receipt. A
         // malformed list is refused and reported skipped, never falling back to result.speech or its
-        // action. A reply whose kind keeps per-line tracking ignores the parts and continues below.
-        // The opt-in check reads result in place, so a legacy reply without parts copies nothing here.
+        // action. Book, relationship and player replies ignore the parts. Rechat multipart is admitted
+        // only when this result echoes inline_narration_part_receipts as true. Without that echo a
+        // direct group still plays and its receipt stays the legacy one. The check reads result in
+        // place, so a legacy reply without parts copies nothing here.
         if (const auto foundResult = payload->find("result"); foundResult != payload->end() && foundResult->is_object() &&
             foundResult->contains("presentation_parts") && text(*foundResult, "kind") == "npc_reply") {
             const auto& groupResult = *foundResult;
-            if (const char* legacy = presentationLegacyReason(*payload, groupResult)) {
+            const auto requestId = text(*payload, "origin_request_id");
+            const auto chainId = text(*payload, "chain_id");
+            const bool echoed = narrationReceiptEcho(groupResult);
+            const bool rechatResult = groupResult.contains("rechat");
+            if (const char* legacy = presentationLegacyReason(*payload, groupResult, echoed && rechatResult)) {
                 spdlog::info("presentation_parts_ignored message_id={} reason={}", argMessageId, legacy);
             } else {
                 // 1. Fix the reply's own identity: its NPC, listener, request, chain and message.
-                // 2. Refuse a malformed list, a missing NPC, or a reply held by an unconfirmed cancel, with one skipped report.
-                // 3. Take an order or sale offer only when a valid group includes the NPC's own words, then queue
-                //    the group; sayGroup reports every refusal through the group's single report.
-                const auto requestId = text(*payload, "origin_request_id");
-                const auto chainId = text(*payload, "chain_id");
+                // 2. Refuse a malformed list, a missing NPC, a stale or malformed Rechat child, or a reply
+                //    held by an unconfirmed cancel. A matched Rechat refusal posts its skipped receipt
+                //    before it cancels. A Rechat child that carries the echo is never played as an ordinary group.
+                // 3. Take an order or sale only when a valid group includes the NPC's own words, then queue
+                //    the group. A grouped Rechat segment reports once, when the group ends.
+                auto rechat = echoed && rechatResult ? matchRechatGroup(groupResult, chainId, requestId, sessionId, argOriginEpoch) : RechatMatchResult{};
+                if (echoed && rechatResult && (rechat.match == RechatMatch::StaleChild || rechat.match == RechatMatch::Malformed)) {
+                    spdlog::info("presentation_parts_refused message_id={} reason={}", argMessageId,
+                        rechat.match == RechatMatch::Malformed ? "malformed_rechat" : "stale_rechat");
+                    reportSpoken(argMessageId, requestId, chainId, SpeechOutcome::SKIPPED, argOriginEpoch, sessionId);
+                    return;
+                }
                 const auto refuse = [&](const char* argReason) {
                     spdlog::info("presentation_parts_refused message_id={} reason={}", argMessageId, argReason);
-                    reportSpoken(argMessageId, requestId, chainId, SpeechOutcome::SKIPPED, argOriginEpoch, sessionId);
+                    if (rechat.match != RechatMatch::Matched || !rechat.line) {
+                        reportSpoken(argMessageId, requestId, chainId, SpeechOutcome::SKIPPED, argOriginEpoch, sessionId);
+                        return;
+                    }
+                    const auto playback = rechat.line;
+                    const auto* tasks = SKSE::GetTaskInterface();
+                    if (!tasks) {
+                        std::lock_guard lock(rechatMutex);
+                        if (exchange && exchange->chain == chainId && exchange->ordinal == playback->ordinal && !exchange->line) {
+                            closeServerRechat();
+                            clearRechat();
+                        }
+                        return;
+                    }
+                    tasks->AddTask([playback, argMessageId, requestId, chainId, argOriginEpoch, sessionId]() {
+                        if (!LoadEpoch::matches(argOriginEpoch, sessionId)) {
+                            return;
+                        }
+                        nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", SaveState::playthroughId()},
+                            {"session_id", sessionId}, {"message_id", argMessageId}, {"request_id", requestId}, {"chain_id", chainId},
+                            {"status", "skipped"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
+                        ApiClient::get().post(SPOKEN_PATH, std::move(body), nullptr, argOriginEpoch);
+                        std::lock_guard lock(rechatMutex);
+                        if (exchange && exchange->chain == chainId && exchange->ordinal == playback->ordinal &&
+                            exchange->session.sessionId == sessionId && !exchange->line) {
+                            closeServerRechat();
+                            clearRechat();
+                        }
+                    });
                 };
                 auto speakerRid = text(groupResult, "speaker_rid");
                 if (speakerRid.empty()) {
@@ -1262,17 +1637,51 @@ namespace chim {
                     refuse("cancel_unconfirmed");
                     return;
                 }
+                auto timing = std::make_shared<SpeechTiming>();
+                timing->notified = argNotifiedAt;
+                timing->fetched = fetchedAt;
                 auto group = buildPresentationGroup(parsed.parts, canonical);
                 group.microphoneEpoch = argMicrophoneEpoch;
                 group.originEpoch = argOriginEpoch;
-                group.onEnded = [argMessageId, requestId, chainId, argOriginEpoch, sessionId](const SpeechGroupResult& argResult) {
-                    reportSpoken(argMessageId, requestId, chainId, groupReceiptOutcome(argResult.outcome), argOriginEpoch, sessionId);
-                };
-                spdlog::info("dialogue_result_received message_id={} speaker={:08X} parts={} npc={}", argMessageId, canonical.speakerId,
-                    parsed.parts.size(), parsed.hasNpc);
-                // A narration-only group never carries the NPC's action.
+                group.timing = timing;
+                if (rechat.match == RechatMatch::Matched && rechat.line) {
+                    const auto playback = rechat.line;
+                    playback->narrationReceipts = true;
+                    playback->directionOnlyReply = !parsed.hasNpc && playback->segmentIndex && *playback->segmentIndex == 0 &&
+                        playback->segmentCount == 1;
+                    group.rechatFollowUp = playback->ordinal > 0;
+                    group.rechatCheck = [playback]() { return checkRechatOutput(playback); };
+                    group.rechatBetweenParts = [playback]() {
+                        std::lock_guard lock(rechatMutex);
+                        if (exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing) {
+                            playback->betweenParts = true;
+                        }
+                    };
+                    group.rechatActors = [playback]() {
+                        requestRechatSample();
+                        std::lock_guard lock(rechatMutex);
+                        return exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing &&
+                            RechatClock::now() - playback->sampled < RECHAT_PLAYBACK_FRESH && LoadEpoch::matches(exchange->session);
+                    };
+                    group.onEnded = [playback, timing, argMessageId](const SpeechGroupResult& argResult) {
+                        finishGroupedRechat(playback, argMessageId, argResult, timing);
+                    };
+                } else {
+                    group.onEnded = [argMessageId, requestId, chainId, argOriginEpoch, sessionId, timing, echoed](const SpeechGroupResult& argResult) {
+                        std::optional<std::vector<SpeechOutputProof>> proofs;
+                        if (echoed) {
+                            proofs = argResult.partProofs;
+                        }
+                        reportSpoken(argMessageId, requestId, chainId, groupReceiptOutcome(argResult.outcome), argOriginEpoch, sessionId, nullptr, false,
+                            timing, std::move(proofs));
+                    };
+                }
+                spdlog::info("dialogue_result_received message_id={} speaker={:08X} parts={} npc={} rechat={}", argMessageId, canonical.speakerId,
+                    parsed.parts.size(), parsed.hasNpc, rechat.match == RechatMatch::Matched);
+                // A narration-only group never carries the NPC's action. A Rechat follow-up still may not trade.
+                const bool rechatChild = rechat.match == RechatMatch::Matched && rechat.line && rechat.line->ordinal > 0;
                 auto order = parsed.hasNpc ? CompanionOrders::get().takeReplyOrder(groupResult, canonical, sessionId) : std::nullopt;
-                auto trade = parsed.hasNpc ? ConfirmedTrading::get().takeReplyOffer(groupResult, canonical, sessionId) : std::nullopt;
+                auto trade = parsed.hasNpc && !rechatChild ? ConfirmedTrading::get().takeReplyOffer(groupResult, canonical, sessionId) : std::nullopt;
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
                     tasks->AddTask([argOriginEpoch, sessionId]() {
                         if (LoadEpoch::matches(argOriginEpoch, sessionId)) {
@@ -1560,18 +1969,34 @@ namespace chim {
 
     void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
         std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation, bool argSubtitleDispatched,
-        const std::shared_ptr<SpeechTiming>& argTiming) {
+        const std::shared_ptr<SpeechTiming>& argTiming, std::optional<std::vector<SpeechOutputProof>> argPartProofs) {
         // Speaker thread: the playthrough and the game time are read on the game thread, then the
         // request is queued like any other. A report of a replaced game or session never borrows the
-        // new one.
+        // new one. The caller passes part proofs only for a result that echoed part receipts. An empty
+        // list forces skipped and is left off the wire. A none forces skipped and is still sent.
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             return;
         }
         const char* status = (argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED) ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
+        std::optional<nlohmann::json> parts;
+        if (argPartProofs) {
+            if (argPartProofs->empty()) {
+                status = "skipped";
+                spdlog::info("presentation_parts_refused message_id={} reason=invalid_receipt", argMessageId);
+            } else {
+                parts = presentationPartNames(*argPartProofs);
+                for (const auto proof : *argPartProofs) {
+                    if (proof == SpeechOutputProof::NONE) {
+                        status = "skipped";
+                        break;
+                    }
+                }
+            }
+        }
         // The durations are worked out here, on the thread that just finished with the line.
         tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId, argPresentation, argSubtitleDispatched,
-                           timing = playbackTiming(argTiming)]() {
+                           timing = playbackTiming(argTiming), parts = std::move(parts)]() {
             if (!LoadEpoch::matches(argOriginEpoch, argSessionId)) {
                 spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced", argMessageId);
                 return;
@@ -1581,6 +2006,11 @@ namespace chim {
                 {"gametm", ContextEvents::currentGametm()}};
             if (argPresentation) {
                 body["player_presentation"] = {{"outcome", argPresentation}, {"subtitle_dispatched", argSubtitleDispatched}};
+            }
+            // The result already echoed part receipts, so the vector stays with this load even if the
+            // connection has since changed. A result without that echo never reaches here with parts.
+            if (parts) {
+                body["presentation_parts"] = *parts;
             }
             // Optional diagnostics: a server that does not know the field ignores it.
             if (!timing.empty()) {
@@ -1599,6 +2029,23 @@ namespace chim {
             };
             ApiClient::get().post(SPOKEN_PATH, std::move(body), onAnswer, argOriginEpoch);
         });
+    }
+
+    std::optional<std::string> DialogueResults::inlineNarrationCheckpoint(const LoadSession& argSession) {
+        // Only a selected ordinary narrator is named. Object entries and an empty selection stay off the request.
+        const auto view = NarratorCheckpoint::view(argSession);
+        if (!view || view->narratorId.empty() || view->definitionId.empty() || view->name.empty() || !Uuid::isValid(view->token)) {
+            return std::nullopt;
+        }
+        const auto entry = view->narrators.find(view->narratorId);
+        if (entry == view->narrators.end() || !entry->is_object() || entry->contains("object")) {
+            return std::nullopt;
+        }
+        const auto definition = entry->find("definition_id");
+        if (definition == entry->end() || !definition->is_string() || definition->get_ref<const std::string&>() != view->definitionId) {
+            return std::nullopt;
+        }
+        return view->token;
     }
 
     std::optional<SpeechLine> DialogueResults::toSpeechLine(const nlohmann::json& argPayload) {
