@@ -590,9 +590,9 @@ namespace chim {
         // Rechat follows the line whether it plays audio or timed subtitles.
         const bool trackRechat = argLine.checkRechatOutput && argLine.checkRechatOutput();
         const bool trackPresentation = static_cast<bool>(argLine.onPresentation);
-        // A grouped segment stops when it fails to qualify, including its first part. A plain root line
-        // still plays when the check does not track it.
-        if ((argLine.rechatChild || argLine.rechatGrouped) && !trackRechat) {
+        // A follow-up stops when it fails to qualify. A root, grouped or not, still plays; its exchange
+        // is closed later and is not advanced.
+        if (argLine.rechatChild && !trackRechat) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -682,8 +682,14 @@ namespace chim {
             });
         }
 
-        aborted = aborted || stoppedByInput() ||
-            ((argLine.rechatChild || argLine.rechatGrouped) && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent());
+        if (!aborted && argLine.rechatActorsCurrent) {
+            if (argLine.rechatChild) {
+                aborted = !argLine.rechatActorsCurrent();
+            } else {
+                argLine.rechatActorsCurrent();
+            }
+        }
+        aborted = aborted || stoppedByInput();
         if (!aborted && argLine.commentActorsCurrent) {
             aborted = !argLine.commentActorsCurrent();
         }
@@ -741,12 +747,13 @@ namespace chim {
                 hasSnapshot = state->hasSnapshot;
             }
             if (stoppedByInput() || (hasSnapshot && snapshot.speakerGone) ||
-                ((argLine.rechatChild || argLine.rechatGrouped) && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent())) {
+                (argLine.rechatChild && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent())) {
                 aborted = true;
                 break;
             }
-            // A plain root line that set the check only asks for fresh actor samples; its answer never cuts the reply.
-            if (!argLine.rechatChild && !argLine.rechatGrouped && argLine.rechatActorsCurrent) {
+            // A root, including a grouped one, only asks for a fresh sample. A false answer does not cut it.
+            // Actor departure and cancellation above still do.
+            if (!argLine.rechatChild && argLine.rechatActorsCurrent) {
                 argLine.rechatActorsCurrent();
             }
             const bool shouldPause = audio.pauseWithMenus && hasSnapshot && snapshot.gamePaused;

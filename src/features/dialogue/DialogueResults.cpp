@@ -29,6 +29,8 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -1007,7 +1009,7 @@ namespace chim {
 
         // How a Rechat result lines up with the live exchange. StaleChild is a follow-up that is not
         // this turn; it is refused and the current exchange is left alone.
-        enum class RechatMatch { Absent, Matched, StaleChild };
+        enum class RechatMatch { Absent, Matched, StaleChild, Malformed };
 
         struct RechatMatchResult {
             RechatMatch match = RechatMatch::Absent;
@@ -1021,6 +1023,7 @@ namespace chim {
             RechatMatchResult result;
             const auto rechat = argResult.find("rechat");
             if (rechat == argResult.end() || !rechat->is_object()) {
+                result.match = RechatMatch::Malformed;
                 return result;
             }
             const auto ordinal = rechat->find("ordinal");
@@ -1029,12 +1032,21 @@ namespace chim {
             const auto answered = text(*rechat, "answers");
             const auto priorSpeaker = answered.empty() ? text(argResult.value("speech", nlohmann::json::object()), "listener_rid") : answered;
             if (ordinal == rechat->end() || !ordinal->is_number_integer() || *ordinal < 0) {
+                result.match = RechatMatch::Malformed;
+                return result;
+            }
+            // A value above unsigned max must be refused before get<unsigned>(), which would wrap it to 0.
+            const auto ordinalTooWide = ordinal->is_number_unsigned()
+                ? ordinal->get<std::uint64_t>() > std::numeric_limits<unsigned>::max()
+                : *ordinal > static_cast<std::int64_t>(std::numeric_limits<unsigned>::max());
+            if (ordinalTooWide) {
+                result.match = RechatMatch::Malformed;
                 return result;
             }
             const auto index = ordinal->get<unsigned>();
             std::lock_guard lock(rechatMutex);
             bool matches = false;
-            if (exchange) {
+            if (exchange && exchange->narrationV2Generation) {
                 const auto actor = exchange->audience.find(speaker);
                 matches = actor != exchange->audience.end() && exchange->chain == argChain && exchange->session.sessionId == argSessionId &&
                     exchange->session.localEpoch == argOriginEpoch && exchange->ordinal == index && exchange->responder == speaker &&
@@ -1042,6 +1054,8 @@ namespace chim {
                     (index == 0 || exchange->priorSpeaker == priorSpeaker);
             }
             if (!matches) {
+                // A well-formed root that is no longer this exchange plays as an ordinary group. A follow-up
+                // that does not match, and any malformed rechat object, is refused instead.
                 if (index > 0) {
                     result.match = RechatMatch::StaleChild;
                 }
@@ -1081,18 +1095,23 @@ namespace chim {
         // before a rechat-only cancel of this same line. Returns true once the receipt was sent or dropped.
         bool finishGroupedRechat(const std::shared_ptr<RechatLine>& argPlayback, std::int64_t argMessageId, const SpeechGroupResult& argResult,
             const std::shared_ptr<SpeechTiming>& argTiming) {
-            // complete follows the group outcome, which is exactly the proof vector. current is whether this
-            // line may still advance. A failed actor or chain blocks advance and does not rewrite a proved part.
+            // complete follows the group outcome, which is exactly the proof vector. A failed or untracked
+            // line can still own the exchange, but only a qualified one may advance.
             const bool complete = argResult.outcome == SpeechGroupOutcome::OUTPUT_COMPLETED ||
                 argResult.outcome == SpeechGroupOutcome::TEXT_COMPLETED;
             std::unique_lock lock(rechatMutex);
             if (!LoadEpoch::matches(argPlayback->session)) {
                 return true;
             }
-            const bool current = exchange && exchange->line == argPlayback && exchange->ordinal == argPlayback->ordinal &&
-                exchange->chain == argPlayback->chain && LoadEpoch::matches(exchange->session) &&
-                argPlayback->admitted && argPlayback->phase == RechatLine::Phase::Playing;
-            const bool canAdvance = current && complete && !argPlayback->directionOnlyReply && !argPlayback->completion &&
+            // owns is this exchange's line, even when the sample failed or never admitted it. qualified is
+            // the only state that may advance. A different chain, ordinal, session or newer line is left alone.
+            const bool sameTurn = exchange && exchange->chain == argPlayback->chain && exchange->ordinal == argPlayback->ordinal &&
+                exchange->session.sessionId == argPlayback->session.sessionId &&
+                exchange->session.localEpoch == argPlayback->session.localEpoch && LoadEpoch::matches(exchange->session);
+            const bool owns = sameTurn && exchange->line == argPlayback;
+            const bool idleTurn = sameTurn && !exchange->line;
+            const bool qualified = argPlayback->admitted && argPlayback->phase == RechatLine::Phase::Playing;
+            const bool canAdvance = owns && qualified && complete && !argPlayback->directionOnlyReply && !argPlayback->completion &&
                 !exchange->isLastTurn(argPlayback->ordinal);
             const bool attachParts = argPlayback->narrationReceipts && !argResult.partProofs.empty();
             const auto& session = argPlayback->session;
@@ -1100,8 +1119,12 @@ namespace chim {
                 {"chain_id", argPlayback->chain}, {"request_id", argPlayback->request}, {"message_id", argMessageId},
                 {"status", complete ? "spoken" : "skipped"}, {"gamets", argPlayback->rootGamets}, {"gametm", argPlayback->rootGametm}};
             auto hearers = nlohmann::json::array();
-            for (const auto& hearer : argPlayback->qualifiedHearers) {
-                hearers.push_back({{"rid", hearer.rid}, {"character_id", hearer.characterId}});
+            // A complete group whose sample is no longer qualified did not prove those hearers. A partial
+            // receipt keeps the earlier snapshot, including after the exchange has been reset.
+            if (!complete || qualified) {
+                for (const auto& hearer : argPlayback->qualifiedHearers) {
+                    hearers.push_back({{"rid", hearer.rid}, {"character_id", hearer.characterId}});
+                }
             }
             body["rechat_hearers"] = std::move(hearers);
             if (argPlayback->receipt.is_object()) {
@@ -1121,18 +1144,11 @@ namespace chim {
                 body["timing"] = std::move(durations);
             }
             const auto cancelThisLine = [&]() {
-                if (current) {
-                    closeServerRechat();
-                    clearRechat();
+                if (!owns && !idleTurn) {
                     return;
                 }
-                if (exchange) {
-                    return;
-                }
-                nlohmann::json cancel = {{"type", "dialogue.cancel"}, {"playthrough_id", session.playthroughId},
-                    {"session_id", session.sessionId}, {"chain_id", argPlayback->chain}, {"gamets", argPlayback->rootGamets},
-                    {"gametm", argPlayback->rootGametm}, {"rechat_only", true}};
-                ApiClient::get().post(DialogueRequests::CANCEL_PATH, std::move(cancel), nullptr, session.localEpoch);
+                closeServerRechat();
+                clearRechat();
             };
             const bool queued = ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [argPlayback, canAdvance](const ApiResponse& response) {
                 std::lock_guard guard(rechatMutex);
@@ -1158,18 +1174,16 @@ namespace chim {
             }, session.localEpoch);
             if (!queued) {
                 spdlog::info("rechat_group_receipt_skipped message_id={} reason=queue_full", argMessageId);
-                if (!complete) {
-                    cancelThisLine();
-                }
+                cancelThisLine();
                 return true;
             }
             spdlog::info("rechat_group_receipt_sent message_id={} ordinal={} status={} parts={}", argMessageId, argPlayback->ordinal,
                 complete ? "spoken" : "skipped", attachParts ? argResult.partProofs.size() : 0);
-            if (!complete) {
+            if (!complete || !qualified) {
                 cancelThisLine();
                 return true;
             }
-            if (!current) {
+            if (!owns) {
                 return true;
             }
             argPlayback->reported = true;
@@ -1555,8 +1569,9 @@ namespace chim {
                 // 3. Take an order or sale only when a valid group includes the NPC's own words, then queue
                 //    the group. A grouped Rechat segment reports once, when the group ends.
                 auto rechat = echoed && rechatResult ? matchRechatGroup(groupResult, chainId, requestId, sessionId, argOriginEpoch) : RechatMatchResult{};
-                if (echoed && rechatResult && rechat.match != RechatMatch::Matched) {
-                    spdlog::info("presentation_parts_refused message_id={} reason=stale_rechat", argMessageId);
+                if (echoed && rechatResult && (rechat.match == RechatMatch::StaleChild || rechat.match == RechatMatch::Malformed)) {
+                    spdlog::info("presentation_parts_refused message_id={} reason={}", argMessageId,
+                        rechat.match == RechatMatch::Malformed ? "malformed_rechat" : "stale_rechat");
                     reportSpoken(argMessageId, requestId, chainId, SpeechOutcome::SKIPPED, argOriginEpoch, sessionId);
                     return;
                 }
