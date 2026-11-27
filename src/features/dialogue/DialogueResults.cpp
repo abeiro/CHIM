@@ -166,6 +166,43 @@ namespace chim {
             }
         }
 
+        // True when argResult is a Rechat follow-up. Its own first segment is not the sale's reply.
+        bool rechatFollowUp(const nlohmann::json& argResult) {
+            const auto rechat = argResult.find("rechat");
+            if (rechat == argResult.end() || !rechat->is_object()) {
+                return false;
+            }
+            const auto ordinal = rechat->find("ordinal");
+            return ordinal != rechat->end() && ordinal->is_number_integer() && ordinal->get<std::int64_t>() > 0;
+        }
+
+        // True for the NPC reply segment a direct sale is allowed to ride on.
+        bool firstTradeSegment(const nlohmann::json& argResult) {
+            if (text(argResult, "kind") != "npc_reply") {
+                return false;
+            }
+            const auto segment = argResult.find("segment");
+            if (segment == argResult.end() || !segment->is_object()) {
+                return false;
+            }
+            const auto index = segment->find("index");
+            return index != segment->end() && index->is_number_integer() && index->get<std::int64_t>() == 0;
+        }
+
+        // Remembers whether the sale's reply was accepted for playback. No speech line is built for this.
+        void noteBoundSalePlayback(const nlohmann::json& argResult, const std::string& argChainId, const std::string& argRequestId,
+            const std::string& argSessionId, RE::FormID argSpeakerId, bool argRechatChild, bool argAccepted) {
+            if (argRechatChild || rechatFollowUp(argResult) || !firstTradeSegment(argResult)) {
+                return;
+            }
+            const auto characterId = argResult.find("speaker_character_id");
+            if (characterId == argResult.end() || !characterId->is_number_integer()) {
+                return;
+            }
+            ConfirmedTrading::get().noteReplyPlayback(argChainId, argRequestId, argSessionId, argSpeakerId,
+                characterId->get<std::int64_t>(), argAccepted);
+        }
+
         // One part of result.presentation_parts. The wire shape of each part is exactly
         // {"index": n, "role": "narration"|"npc", "text": "...", "subtitle"?: "...", "audio_file"?: "..."}:
         // index counts from 0 in order, text is not empty, and subtitle and audio_file are optional strings.
@@ -1700,6 +1737,11 @@ namespace chim {
                 } else if (trade) {
                     spdlog::info("trade_offer_rejected reason=reply_not_played chain_id={}", trade->chainId);
                 }
+                // The NPC's own first segment, accepted or not. A two-step sale may already be waiting on it,
+                // and a narration-only group is not that segment.
+                if (parsed.hasNpc) {
+                    noteBoundSalePlayback(groupResult, chainId, requestId, sessionId, canonical.speakerId, rechatChild, accepted);
+                }
                 return;
             }
         }
@@ -1947,6 +1989,10 @@ namespace chim {
                 });
             }
         }
+        const auto tradeChainId = line->chainId;
+        const auto tradeRequestId = line->requestId;
+        const auto tradeSpeakerId = line->speakerId;
+        const auto tradeRechatChild = line->rechatChild;
         const bool accepted = SpeakerManager::get().say(std::move(*line));
         if (order && accepted) {
             CompanionOrders::get().queue(std::move(*order));
@@ -1957,6 +2003,11 @@ namespace chim {
             ConfirmedTrading::get().queue(std::move(*trade));
         } else if (trade) {
             spdlog::info("trade_offer_rejected reason=reply_not_played chain_id={}", trade->chainId);
+        }
+        // Direct sales queue above. This latch is what a dialogue.action sale joins, including when that
+        // message was fetched before this reply was accepted.
+        if (!isPlayerLine && kind == "npc_reply") {
+            noteBoundSalePlayback(result, tradeChainId, tradeRequestId, sessionId, tradeSpeakerId, tradeRechatChild, accepted);
         }
     }
 

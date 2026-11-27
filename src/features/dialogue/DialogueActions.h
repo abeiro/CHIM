@@ -1,8 +1,10 @@
 // Two-step action resolution: the server resolves the NPC's intent after the reply's lines and sends
 // it as a dialogue.action message. A typed or spoken player line says the plugin reads them
-// ("dialogue_actions": 1). Companion orders are taken as from a reply line (CompanionOrders); an
-// inspect action walks the NPC to the target through Papyrus (CHIM_Helpers.InspectTarget), which then
-// calls the two CHIM_Functions natives below: sendActionObservation reads what the NPC sees, and
+// ("dialogue_actions": 1). Companion orders are taken as from a reply line (CompanionOrders). A
+// confirmed sale is taken the same way when the line also offered confirmed_trading_two_step
+// (ConfirmedTrading); it still waits until that reply is accepted for playback. An inspect action
+// walks the NPC to the target through Papyrus (CHIM_Helpers.InspectTarget), which then calls the two
+// CHIM_Functions natives below: sendActionObservation reads what the NPC sees, and
 // requestActionDialogue asks the server for the NPC's comment (dialogue/observe, input_mode
 // "action_result"). See docs/design/dialogue-actions.md.
 
