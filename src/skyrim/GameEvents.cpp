@@ -48,6 +48,7 @@
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
 #include "features/trading/CarriageTravel.h"
+#include "features/trading/CarriageDestinations.h"
 #include "features/trading/HireCarriage.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
@@ -741,6 +742,10 @@ namespace chim {
                 VanillaVoiceMute::onTopicInfoBegin(argEvent.speakerRef.get());
             }
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
+            CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
+        });
+        listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
+            CarriageDestinations::noteStockFerryActivity(argEvent.formID, argEvent.stage);
         });
 
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
@@ -804,6 +809,9 @@ namespace chim {
                 OpenInventory::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 // Training reads its trainer only on the game thread, and only after its own claim.
                 Training::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
+                if (argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
+                    CarriageTravel::get().onLoadingMenuOpened();
+                }
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     RoomRental::get().onVanillaDialogueOpened();
                     HireCarriage::get().cancel("interrupted");

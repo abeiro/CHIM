@@ -110,6 +110,7 @@ namespace chim {
             bool        takeGoldFromPlayer = false;
             bool        rentRoom = false;
             bool        hireCarriage = false;
+            bool        hireFerry = false;
             bool        training = false;
             bool        useSoulGaze = false;
         };
@@ -281,6 +282,8 @@ namespace chim {
 
         // The compatible live connection generation, when it supports confirmed carriage trips.
         std::optional<std::uint64_t> hireCarriageGeneration() const;
+        // The compatible live connection generation, when it supports confirmed ferry trips.
+        std::optional<std::uint64_t> hireFerryGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.arrest_player as JSON true, else nothing. A direct line asks before
