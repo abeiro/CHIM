@@ -18,6 +18,12 @@ still the live generation. The flag is an integer `1`, not `true`. It is removed
 the generation changed (`inspect_surroundings_dropped reason=server_capability_changed`). No other
 request carries it. See [Server version handshake](server-version-handshake.md).
 
+The same direct line carries `"check_inventory": 1` only when that health answer has
+`server.capabilities.check_inventory` as the JSON boolean `true` and that answer is still the live
+generation. The flag is an integer `1`. It is removed before the POST if the generation changed
+(`check_inventory_dropped reason=server_capability_changed`). No other request carries it. It is
+independent of `inspect_surroundings`.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -46,6 +52,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
   [Confirmed trading](confirmed-trading.md).
 - `inspect`: see below.
 - `inspect_surroundings`: see below. It does not read a target.
+- `check_inventory`: see below. It reads the answering NPC's own inventory and ignores any target.
 
 ## Inspect
 
@@ -133,7 +140,52 @@ so an actor the game is not processing is absent even when they stand near the N
 
 Not verified in game. The target inspect path is unchanged.
 
-The two natives are generic: another action that finishes in the game can call the same pair
+## Check own inventory
+
+```json
+"result": {"kind": "npc_action", "action": "check_inventory", "owner_rid": "0001A694",
+           "character_id": 42, "check_inventory": true}
+```
+
+The result field `check_inventory` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. Any target
+field is ignored. The action is bound by the message's `origin_request_id`, `chain_id` and
+`session_id`, and by `result.owner_rid` and `result.character_id`.
+
+This follows the donor command `CheckInventory` at CHIM `3764eea9` `Plugin/Commands.cpp` line 2718,
+which is also the server alias `ListInventory`. That handler reads `agentPtr->getActor()` and never
+uses the command parameter. The tool text describes an optional item name, but the native handler
+does not filter by it and lists every stack it walks. This plugin does the same: one read of the
+named NPC, not of another actor, a container, or a trade.
+
+On the game thread `DialogueActions::startCheckInventory()` uses the same NPC gate as look-around:
+this load, a managed agent with that character and session, 3D loaded, alive and not in combat.
+It replaces any pending inspect for that NPC (`cancelled` / `replaced`). The read does not wait, so
+there is no 90-second pending row. Nothing is registered per frame, and nothing is added, removed
+or equipped.
+
+`ActorInventory::read()` supplies the stacks. The observation is at most 4000 bytes. Equipped stacks
+are listed first, then by name and form. Each named stack keeps its count, and an equipped stack is
+marked `(equipped)`. Gold is included only when the reader finished the container. A cut list says
+the list is incomplete. Empty names are left out.
+
+The observation is posted with the existing `dialogue/observe` request: `input_mode` `action_result`,
+`dialogue.observation`, `action_message_id`, and that request's own `session_id`, the action's
+`chain_id` and `routing.listener_rid`. The receipt keeps the same chain and owner. `applied` /
+`observation_captured` means the inventory text was stored. It does not mean the observe request was
+queued, accepted or spoken.
+
+Differences from the donor function, on purpose: `ActorInventory` skips deleted forms, unresolved
+leveled lists and non-playable weapons, armor and ammo, and it reports gold apart from the stacks.
+Equipped state is `InventoryEntryData::IsWorn`, which is the worn extra, rather than a hand-written
+walk of every extra list. Names prefer the entry's display name. The NPC must be the registered
+managed agent and is refused when dead or in combat; the donor did not make those checks. The text
+is a bounded sentence rather than `count name(currently equipped),` with a trailing comma.
+
+Not verified in game. Inspect, look-around, orders and sales keep their previous handlers. A
+check for an NPC does replace that NPC's pending inspect, as a look-around already does.
+
+The two inspect natives are generic: another action that finishes in the game can call the same pair
 from its own Papyrus helper with its own observation, once `DialogueActions` records it.
 `notifyInspectFailed` is not generic. Only `InspectTarget` calls it, and only with the token
 chim.dll passed into that call (`actors_unavailable`, `out_of_reach` or `interrupted`). A call
@@ -189,7 +241,7 @@ Reported only for something the plugin actually observed:
 
 | Reason | What was observed | What it does not mean |
 | --- | --- | --- |
-| `observation_captured` | `sendActionObservation` read the target and stored the text, or a look-around scan stored its text | The NPC arrived, the walk finished, the idle played, or the follow-up comment was sent or spoken. The comment is still the existing `dialogue/observe` request, and that request can still fail after this report. |
+| `observation_captured` | `sendActionObservation` read the target and stored the text, a look-around scan stored its text, or a check of the answering NPC's own inventory stored its text | The NPC arrived, the walk finished, the idle played, the inventory changed, or the follow-up comment was sent or spoken. The comment is still the existing `dialogue/observe` request, and that request can still fail after this report. |
 | `order_bound` | The order slot bound the NPC and set the mode (Follow, Wait, or Sit, including a Sit order that kept a seat, placed a ground seat, or fell back to Wait) | The actor's current package has switched, or the NPC has started walking or reached a seat. The same limit as `companion_order_applied` in the log. |
 | `already_following`, `already_sitting` | The slot was already in that mode, so nothing was changed | A new package was installed. |
 | `own_follower_package` | An active follower's own follow package was resumed, after any CHIM order on that NPC was released | CHIM installed a package, or the NPC is walking. |
@@ -200,11 +252,11 @@ A release that is still pending is not `applied` yet. A Sit order's later seat r
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, or the look-around NPC was not the managed agent, loaded, alive and out of combat), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, or `inspect_surroundings` was not the JSON boolean `true`), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible`, `no_free_order_slot`, `in_other_order_slot`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, or the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, or `inspect_surroundings` or `check_inventory` was not the JSON boolean `true`), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible`, `no_free_order_slot`, `in_other_order_slot`.
 
 ### cancelled
 
-The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, or a look-around, for the same NPC took the pending one). A disconnect or a load uses the drop above instead of `cancelled`.
+The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one). A disconnect or a load uses the drop above instead of `cancelled`.
 
 ### expired
 
@@ -212,7 +264,7 @@ The action was dropped before it was applied. Codes: `cancelled`, `stale` (the c
 
 ### failed
 
-The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued, or the look-around task interface was missing), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `scan_unavailable` (the look-around NPC was usable but the cell or process list was not), `apply_failed`, `recruit_failed`, `release_refused`.
+The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued, or the look-around or inventory task interface was missing), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `scan_unavailable` (the look-around NPC was usable but the cell or process list was not), `apply_failed`, `recruit_failed`, `release_refused`.
 
 `out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed.
 

@@ -7,7 +7,9 @@
 // CHIM_Functions natives below: sendActionObservation reads what the NPC sees, and
 // requestActionDialogue asks the server for the NPC's comment (dialogue/observe, input_mode
 // "action_result"). A look-around action (inspect_surroundings) uses that same comment request after
-// a fresh NPC-relative scan, with no target and no walk. When the action message carries
+// a fresh NPC-relative scan, with no target and no walk. A check of the answering NPC's own inventory
+// (check_inventory) uses that same comment request after one ActorInventory read of that NPC. It does
+// not read another actor and does not change the inventory. When the action message carries
 // action_receipt 1, the outcome is reported once (ActionReceipts). Inspect does not release a
 // Background Life drive; the helper's walk can lose to that package. See docs/design/dialogue-actions.md.
 
@@ -35,6 +37,8 @@ namespace chim {
         // Health capability, direct-request flag and dialogue.action name. The result field is the
         // JSON boolean true; the direct request sends the integer 1.
         static constexpr auto SURROUNDINGS_ACTION = "inspect_surroundings";
+        // Same three roles as SURROUNDINGS_ACTION, for the answering NPC's own inventory.
+        static constexpr auto CHECK_INVENTORY_ACTION = "check_inventory";
         // The input_mode of the follow-up observation, and the field naming the action it answers.
         static constexpr auto RESULT_INPUT_MODE = "action_result";
         static constexpr auto MESSAGE_FIELD = "action_message_id";
@@ -94,6 +98,12 @@ namespace chim {
         // Game thread: rechecks the named NPC, replaces any pending inspect for them, scans once and
         // posts the comment. argReceipt is set only when this message asked for an outcome report.
         void startSurroundings(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+            std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);
+
+        // Game thread: rechecks the named NPC, replaces any pending inspect for them, reads that NPC's
+        // own inventory once and posts the comment. A target on the action is not read. argReceipt is
+        // set only when this message asked for an outcome report.
+        void startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
             std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);
 
         // Takes a report that has not been sent yet, so the caller can post it without holding the lock.
