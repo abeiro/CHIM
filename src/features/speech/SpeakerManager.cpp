@@ -4,10 +4,12 @@
 #include "features/speech/SpeakerManager.h"
 
 #include "features/speech/FacialAnimation.h"
+#include "features/speech/NamedGesture.h"
 #include "features/speech/VanillaVoiceMute.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 #include "core/Text.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
@@ -17,12 +19,19 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <cmath>
 #include <future>
 #include <unordered_map>
 
 namespace chim {
     namespace {
+        // Ids the line already carries. SpeechLine does not keep a session id.
+        std::string playbackIds(const SpeechLine& argLine) {
+            const auto messageId = argLine.messageId > 0 ? std::to_string(argLine.messageId) : std::string("-");
+            return std::format("message_id={} request_id={} chain_id={}", messageId, Log::shown(argLine.requestId), Log::shown(argLine.chainId));
+        }
+
         // Expression names the server may send, mapped to the game's expression override index.
         const std::unordered_map<std::string, int> EXPRESSIONS = {
             {"DialogueAnger", 0}, {"DialogueFear", 1}, {"DialogueHappy", 2}, {"DialogueSad", 3}, {"DialogueSurprise", 4}, {"DialoguePuzzled", 5},
@@ -131,7 +140,7 @@ namespace chim {
         // microphone is held, and for lines announced before the last hold ended, the line is
         // reported skipped so the server does not wait for it.
         if (!isCurrent(argLine.originEpoch)) {
-            spdlog::info("speech_line_skipped reason=game_replaced utterance_id={}", argLine.utteranceId);
+            spdlog::info("speech_line_skipped reason=game_replaced utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
             report(argLine, SpeechOutcome::SKIPPED);
             return false;
         }
@@ -141,14 +150,15 @@ namespace chim {
             heldBack = microphoneHolder != 0 || (argLine.microphoneEpoch && *argLine.microphoneEpoch != currentMicrophoneEpoch.load());
             if (!heldBack) {
                 if (!running || queue.size() >= MAX_QUEUED_LINES || (argLine.commentCurrent && (processingOrdinaryLine || !queue.empty()))) {
-                    spdlog::warn("speech_line_refused reason={} utterance_id={}", running ? "queue_full" : "not_running", argLine.utteranceId);
+                    spdlog::warn("speech_line_refused reason={} utterance_id={} {}", running ? "queue_full" : "not_running", argLine.utteranceId,
+                        playbackIds(argLine));
                     return false;
                 }
                 queue.push_back(QueuedLine{std::move(argLine), nullptr, nullptr});
             }
         }
         if (heldBack) {
-            spdlog::info("speech_line_skipped reason=microphone_hold utterance_id={}", argLine.utteranceId);
+            spdlog::info("speech_line_skipped reason=microphone_hold utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
             report(argLine, SpeechOutcome::SKIPPED);
             return false;
         }
@@ -380,7 +390,7 @@ namespace chim {
                     speak(line, generation, entry.proof.get());
                 }
             } catch (const std::exception& argError) {
-                spdlog::error("speech_line_failed utterance_id={} error={}", line.utteranceId, argError.what());
+                spdlog::error("speech_line_failed utterance_id={} error={} {}", line.utteranceId, argError.what(), playbackIds(line));
                 {
                     std::lock_guard lock(mutex);
                     activeNarrator = nullptr;
@@ -592,7 +602,7 @@ namespace chim {
             speaking = !stopped;
         }
         if (stopped) {
-            spdlog::info("speech_line_skipped reason=stopped_before_start utterance_id={}", argLine.utteranceId);
+            spdlog::info("speech_line_skipped reason=stopped_before_start utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -620,7 +630,7 @@ namespace chim {
                     }
                 });
             }
-            spdlog::warn("speech_line_skipped reason=game_thread_timeout utterance_id={}", argLine.utteranceId);
+            spdlog::warn("speech_line_skipped reason=game_thread_timeout utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
             if (trackPresentation) {
                 report(argLine, SpeechOutcome::SKIPPED, "unknown");
             } else {
@@ -629,10 +639,16 @@ namespace chim {
             return;
         }
         if (!*began) {
-            spdlog::info("speech_line_skipped reason=speaker_unavailable utterance_id={} speaker={:08X}", argLine.utteranceId, argLine.speakerId);
+            spdlog::info("speech_line_skipped reason=speaker_unavailable utterance_id={} speaker={:08X} {}", argLine.utteranceId, argLine.speakerId,
+                playbackIds(argLine));
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+
+        // The guard closes when this line ends, including if playback returns early. Capturing the
+        // speaker does not wait on the game thread.
+        NamedGesture::LineScope gestureScope(NamedGesture::openLine(argLine));
+        NamedGesture::captureSpeaker(gestureScope.get(), argLine.speakerId, argLine.originEpoch);
 
         const bool isHeadVoice = argLine.speakerId == SpeechLine::NARRATOR_ID || argLine.speakerId == SpeechLine::PLAYER_ID;
         const bool moveMouth = argLine.speakerId != SpeechLine::NARRATOR_ID;
@@ -700,8 +716,8 @@ namespace chim {
                 lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
             }
         }
-        spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
-            duration);
+        spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f} {}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
+            duration, playbackIds(argLine));
         // The Rechat receipt goes out as the line starts, so the next turn is prepared while it plays.
         if (trackRechat && !aborted && argLine.onRechatStarted) {
             argLine.onRechatStarted();
@@ -718,6 +734,9 @@ namespace chim {
             (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         bool textFallback = !lineId;
         double playbackSeconds = textFallback ? estimateSeconds(argLine.text) : (fullPlayback ? duration : speakingSeconds);
+        // Set once the audio thread has started this line's voice. The check is inside the loop the
+        // speaker already runs, so it does not wait on the game thread and it does not run twice.
+        bool gestureQueued = false;
         while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);
             const auto now = std::chrono::steady_clock::now();
@@ -735,6 +754,11 @@ namespace chim {
                 (argLine.rechatChild && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent())) {
                 aborted = true;
                 break;
+            }
+            if (gestureScope.get() && !gestureQueued && lineId != 0 && player.playingId() == lineId) {
+                gestureQueued = true;
+                NamedGesture::dispatch(gestureScope.get(), *argLine.gesture, argLine.speakerId, argLine.listenerId, argLine.originEpoch,
+                    [argGeneration]() { return get().stopGeneration.load() == argGeneration; }, argLine.utteranceId);
             }
             // A root, including a grouped one, only asks for a fresh sample. A false answer does not cut it.
             // Actor departure and cancellation above still do.
@@ -824,6 +848,12 @@ namespace chim {
             }
         }
 
+        if (gestureScope.get() && !gestureQueued) {
+            spdlog::info("named_gesture_skipped stage=voice reason=voice_not_started utterance_id={}", argLine.utteranceId);
+        }
+        // Close the line before cleanup. If an idle attempt already holds the guard, finish that attempt first.
+        gestureScope.end();
+
         // Withdraw book audio before a game-thread cleanup can wait on a busy frame.
         if (fullPlayback && lineId && (player.appliedId() < lineId || player.playingId() == lineId)) {
             player.stop();
@@ -846,7 +876,7 @@ namespace chim {
         if (!fullPlayback && lineId && player.playingId() == lineId) {
             player.stop();
         }
-        spdlog::info("speech_line_ended message_id={} request_id={} chain_id={} aborted={}", argLine.messageId, argLine.requestId, argLine.chainId, aborted);
+        spdlog::info("speech_line_ended {} aborted={}", playbackIds(argLine), aborted);
         const bool outputCompleted = trackRechat && !aborted && !stoppedByInput() && lineId && player.outputCompletedId() == lineId;
         if (trackRelationship && !trackRechat && !argLine.checkRechatOutput && !aborted && !stoppedByInput() &&
             lineId && player.outputCompletedId() == lineId) {
@@ -1033,7 +1063,7 @@ namespace chim {
                 argLine.onEnded(argOutcome);
             }
         } catch (const std::exception& argError) {
-            spdlog::error("speech_line_report_failed utterance_id={} error={}", argLine.utteranceId, argError.what());
+            spdlog::error("speech_line_report_failed utterance_id={} error={} {}", argLine.utteranceId, argError.what(), playbackIds(argLine));
         }
     }
 
@@ -1045,7 +1075,7 @@ namespace chim {
         auto path = argLine.audioPath;
         path.erase(0, path.find_first_not_of('/'));
         if (path.find("..") != std::string::npos) {
-            spdlog::warn("speech_audio_refused reason=path_outside_cache path={}", argLine.audioPath);
+            spdlog::warn("speech_audio_refused reason=path_outside_cache {}", playbackIds(argLine));
             return nullptr;
         }
         auto bytes = ApiClient::get().fetch(AUDIO_PATH_PREFIX + path);
@@ -1055,7 +1085,7 @@ namespace chim {
         std::string error;
         auto        wav = WavData::parse(std::move(*bytes), error);
         if (!wav) {
-            spdlog::warn("speech_audio_invalid path={} error={}", argLine.audioPath, error);
+            spdlog::warn("speech_audio_invalid error={} {}", error, playbackIds(argLine));
         }
         return wav;
     }

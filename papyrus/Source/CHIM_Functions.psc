@@ -49,3 +49,6 @@ String function getPluginVersion() Global Native
 bool function isServerConnected() Global Native
 ; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
 bool function isDependencyLoaded(String dependency) Global Native
+
+; A pending native capture owns the request ID and receives the journal counters.
+Function reportSkyrimStats(String requestId, Int[] values) Global Native

@@ -3,6 +3,7 @@
 #include "net/ApiClient.h"
 
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 
 #include <httplib.h>
 #include <spdlog/spdlog.h>
@@ -25,7 +26,7 @@ namespace chim {
         // that is put in front of every request path.
         constexpr std::string_view scheme = "http://";
         if (argBaseUrl.rfind(scheme, 0) != 0) {
-            spdlog::error("api_disabled reason=api_url_must_start_with_http url={}", argBaseUrl);
+            spdlog::error("api_disabled reason=api_url_must_start_with_http transport={}", Log::transport(argBaseUrl));
             return false;
         }
         const auto rest = argBaseUrl.substr(scheme.size());
@@ -40,7 +41,7 @@ namespace chim {
             prefix.resize(prefix.size() - apiSuffix.size());
         }
         if (host.empty() || host.find_first_of("@?#") != std::string::npos || prefix.find_first_of("?#") != std::string::npos) {
-            spdlog::error("api_disabled reason=invalid_api_url url={}", argBaseUrl);
+            spdlog::error("api_disabled reason=invalid_api_url transport={}", Log::transport(argBaseUrl));
             return false;
         }
 
@@ -54,7 +55,7 @@ namespace chim {
         onLink = std::move(argOnLink);
         running = true;
         worker = std::thread(&ApiClient::run, this);
-        spdlog::info("api_started base={}{}", hostAndPort, pathPrefix);
+        spdlog::info("api_started transport={}", Log::transport(hostAndPort));
         return true;
     }
 
@@ -105,11 +106,11 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             if (!running) {
-                spdlog::warn("api_request_refused reason=not_running path={}", argRequest.path);
+                spdlog::warn("api_request_refused reason=not_running path={} {}", argRequest.path, Log::correlation(argRequest.body).format());
                 return false;
             }
             if (queue.size() + withdrawnRequests.size() >= MAX_QUEUED_REQUESTS) {
-                spdlog::warn("api_request_refused reason=queue_full path={}", argRequest.path);
+                spdlog::warn("api_request_refused reason=queue_full path={} {}", argRequest.path, Log::correlation(argRequest.body).format());
                 return false;
             }
             queue.push_back(std::move(argRequest));
@@ -155,7 +156,7 @@ namespace chim {
                 try {
                     request.prepareBody(request.body);
                 } catch (const std::exception& argError) {
-                    spdlog::error("api_prepare_body_failed path={} error={}", request.path, argError.what());
+                    spdlog::error("api_prepare_body_failed path={} error={} {}", request.path, argError.what(), Log::correlation(request.body).format());
                     withdrawn = true;
                 }
             }
@@ -163,12 +164,12 @@ namespace chim {
                 ApiResponse response;
                 response.withdrawn = true;
                 response.error = "withdrawn";
-                spdlog::info("api_request_withdrawn path={} epoch={}", request.path, request.originEpoch);
+                spdlog::info("api_request_withdrawn path={} epoch={} {}", request.path, request.originEpoch, Log::correlation(request.body).format());
                 if (request.callback) {
                     try {
                         request.callback(response);
                     } catch (const std::exception& argError) {
-                        spdlog::error("api_callback_failed path={} error={}", request.path, argError.what());
+                        spdlog::error("api_callback_failed path={} error={} {}", request.path, argError.what(), Log::correlation(request.body).format());
                     }
                 }
                 continue;
@@ -185,7 +186,7 @@ namespace chim {
                 try {
                     request.callback(response);
                 } catch (const std::exception& argError) {
-                    spdlog::error("api_callback_failed path={} error={}", request.path, argError.what());
+                    spdlog::error("api_callback_failed path={} error={} {}", request.path, argError.what(), Log::correlation(request.body).format());
                 }
             }
         }
@@ -216,7 +217,7 @@ namespace chim {
             const auto error = result.error();
             const bool timedOut = std::chrono::steady_clock::now() - startedAt >= std::chrono::seconds(READ_TIMEOUT_SECONDS);
             response.connected = error != httplib::Error::Connection && error != httplib::Error::ConnectionTimeout && (error != httplib::Error::Read || timedOut);
-            spdlog::warn("api_request_failed path={} error={}", argRequest.path, response.error);
+            spdlog::warn("api_request_failed path={} error={} {}", argRequest.path, response.error, Log::correlation(argRequest.body).format());
             return response;
         }
         // Apache answers these itself when the server behind it is not running.
