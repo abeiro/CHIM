@@ -8,6 +8,7 @@
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ItemEvents.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/interact/PluginActions.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
 #include "features/rpc/BglPositionRpc.h"
@@ -52,6 +53,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::NpcRegistration::startPeriodicCheck();
     // Papyrus native functions (CHIM_Functions.psc) can only be registered while the plugin loads.
     chim::Papyrus::install();
+    // Remembers this thread as the game thread and starts the plugin-action deadline wait.
+    chim::PluginActions::get().start();
     // Game call methods are registered before the socket starts, so the first call already finds them.
     chim::InventoryRpc::install();
     chim::BookLookupRpc::install();
