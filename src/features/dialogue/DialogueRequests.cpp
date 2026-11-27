@@ -14,6 +14,7 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/ComeCloser.h"
+#include "features/dialogue/Toast.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -980,6 +981,10 @@ namespace chim {
         // and only for a loaded, awake, managed listener who is not in combat. The same generation is
         // required again immediately before the POST is written.
         const auto comeCloserGeneration = directPlayerLine ? ServerHandshake::get().comeCloserGeneration() : std::nullopt;
+        // Toast is offered only while this connection's health answer still has the capability,
+        // and only for a loaded managed listener who is not seated. The same generation is
+        // required again immediately before the POST is written.
+        const auto toastGeneration = directPlayerLine ? ServerHandshake::get().toastGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
         }
@@ -1000,6 +1005,9 @@ namespace chim {
         }
         if (comeCloserGeneration && ComeCloser::get().offer(*argListener, argSession, chainId, *comeCloserGeneration)) {
             body[ComeCloser::CAPABILITY] = 1;
+        }
+        if (toastGeneration && Toast::get().offer(*argListener, argSession, chainId, *toastGeneration)) {
+            body[Toast::CAPABILITY] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
@@ -1025,11 +1033,13 @@ namespace chim {
             body.erase(EndConversation::CAPABILITY);
             body.erase(SheatheWeapon::CAPABILITY);
             body.erase(ComeCloser::CAPABILITY);
+            body.erase(Toast::CAPABILITY);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
             SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
             ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
+            Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
         }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
@@ -1207,13 +1217,14 @@ namespace chim {
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
-            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration) {
+            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration ||
+            toastGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration](nlohmann::json& argBody) {
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, toastGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
@@ -1240,6 +1251,11 @@ namespace chim {
                 if (comeCloserGeneration && ServerHandshake::get().comeCloserGeneration() != comeCloserGeneration) {
                     if (argBody.erase(ComeCloser::CAPABILITY) > 0) {
                         spdlog::info("come_closer_dropped reason=server_capability_changed");
+                    }
+                }
+                if (toastGeneration && ServerHandshake::get().toastGeneration() != toastGeneration) {
+                    if (argBody.erase(Toast::CAPABILITY) > 0) {
+                        spdlog::info("toast_dropped reason=server_capability_changed");
                     }
                 }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
@@ -1285,6 +1301,7 @@ namespace chim {
                 ConfirmedTrading::get().withdrawOffer(chainId);
                 SheatheWeapon::get().withdrawOffer(chainId);
                 ComeCloser::get().withdrawOffer(chainId);
+                Toast::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -1309,6 +1326,7 @@ namespace chim {
             ConfirmedTrading::get().withdrawOffer(chainId);
             SheatheWeapon::get().withdrawOffer(chainId);
             ComeCloser::get().withdrawOffer(chainId);
+            Toast::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -1624,6 +1642,7 @@ namespace chim {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
+        Toast::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
@@ -1645,6 +1664,7 @@ namespace chim {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
+        Toast::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();

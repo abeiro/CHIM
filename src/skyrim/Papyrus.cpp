@@ -7,6 +7,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/Toast.h"
 #include "features/speech/BFA_API.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorApproach.h"
@@ -130,6 +131,11 @@ namespace chim {
         argVm->RegisterFunction("finishApproachClear", SCRIPT_NAME, finishApproachClear, false);
         argVm->RegisterFunction("notifyComeCloser", SCRIPT_NAME, notifyComeCloser, false);
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
+        argVm->RegisterFunction("toastCurrent", SCRIPT_NAME, toastCurrent, false);
+        argVm->RegisterFunction("toastMayRelease", SCRIPT_NAME, toastMayRelease, false);
+        argVm->RegisterFunction("toastStopOwned", SCRIPT_NAME, toastStopOwned, false);
+        argVm->RegisterFunction("noteToastIdle", SCRIPT_NAME, noteToastIdle, false);
+        argVm->RegisterFunction("notifyToast", SCRIPT_NAME, notifyToast, false);
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
         // state, so they run without waiting for the main thread and a page opens without delay.
@@ -216,6 +222,22 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::toast(RE::Actor* argNpc, const std::string& argToken) {
+        // The helper requests the idles and calls notifyToast. False means that call will not happen.
+        // A queued call is not evidence that either idle finished.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "Toast", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=Toast", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
     void Papyrus::releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken) {
         // The helper clears only when beginApproachClear still accepts this token.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
@@ -279,6 +301,31 @@ namespace chim {
     bool Papyrus::comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
         // Rechecks the bound walk without changing the movement slot.
         return ComeCloser::get().isCurrent(actor, token);
+    }
+
+    bool Papyrus::toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // Rechecks the bound toast before the helper waits or requests the release idle.
+        return Toast::get().isCurrent(actor, token);
+    }
+
+    bool Papyrus::toastMayRelease(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // The speaking window, or the cap, says the release idle may be requested.
+        return Toast::get().mayRelease(actor, token);
+    }
+
+    bool Papyrus::toastStopOwned(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // A cancelled toast may still request the release idle on this standing actor.
+        return Toast::get().stopOwned(actor, token);
+    }
+
+    bool Papyrus::noteToastIdle(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::int32_t idleId, bool accepted) {
+        // idleId is the form the helper just passed to PlayIdle. accepted is that call's return value.
+        return Toast::get().noteIdle(actor, token, static_cast<RE::FormID>(idleId), accepted);
+    }
+
+    void Papyrus::notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason) {
+        // dispatched records that the requests were made. It does not record a finished animation.
+        Toast::get().onResult(actor, token, reason);
     }
 
     bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {

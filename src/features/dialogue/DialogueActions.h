@@ -13,9 +13,11 @@
 // EndConversation, which waits for that chain's closing line. A sheathe_weapon result is handed to
 // SheatheWeapon, which asks that actor to sheathe without unequipping or taking a package, and only
 // after the captured chain is checked again. A come_closer result is handed to ComeCloser, which
-// walks that NPC toward the player on the shared approach slot (ActorApproach). When the action
-// message carries action_receipt 1, the outcome is reported once (ActionReceipts). Inspect and Come
-// Closer do not remove a Background Life or companion package. See docs/design/dialogue-actions.md.
+// walks that NPC toward the player on the shared approach slot (ActorApproach). A toast result is
+// handed to Toast, which requests the two donor idles on that actor. When the action message carries
+// action_receipt 1, the outcome is reported once (ActionReceipts), except toast, which does not post
+// one. Inspect and Come Closer do not remove a Background Life or companion package. See
+// docs/design/dialogue-actions.md.
 
 #pragma once
 

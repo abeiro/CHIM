@@ -58,6 +58,7 @@ namespace chim {
         // endConversation is server.capabilities.end_conversation, JSON true on its own.
         // sheatheWeapon is server.capabilities.sheathe_weapon, JSON true on its own.
         // comeCloser is server.capabilities.come_closer, JSON true on its own.
+        // toast is server.capabilities.toast, JSON true on its own.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -76,6 +77,7 @@ namespace chim {
             bool        endConversation = false;
             bool        sheatheWeapon = false;
             bool        comeCloser = false;
+            bool        toast = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -175,6 +177,11 @@ namespace chim {
         // server.capabilities.come_closer as JSON true, else nothing. A direct line asks before
         // it sets come_closer and again right before the request is written.
         std::optional<std::uint64_t> comeCloserGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.toast as JSON true, else nothing. A direct line asks before
+        // it sets toast and again right before the request is written.
+        std::optional<std::uint64_t> toastGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

@@ -8,6 +8,7 @@
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/Toast.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/orders/CompanionOrders.h"
@@ -215,6 +216,20 @@ namespace chim {
                 ComeCloser::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == Toast::ACTION) {
+            const auto flag = result.find(Toast::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // Both idles are requested on the game thread. A receipt is not posted for this action.
+                Toast::get().onAction(argMessageId, *session, argPayload);
+            } else {
+                spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
+                if (argPayload.contains("action_receipt")) {
+                    spdlog::info("toast_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
+                }
             }
             return;
         }

@@ -43,6 +43,13 @@ generation, and the listener is a managed NPC who is awake, loaded and not in co
 the flag. It is an integer `1`. It is removed before the POST if the generation changed
 (`come_closer_dropped reason=server_capability_changed`). No other request carries it.
 
+The same direct line carries `"toast": 1` only when that health answer has `server.capabilities.toast`
+as the JSON boolean `true`, that answer is still the live generation, and the listener is a managed
+NPC who is loaded and not seated. Rechat removes the flag. It is an integer `1`. It is removed before
+the POST if the generation changed (`toast_dropped reason=server_capability_changed`). No other
+request carries it. Single-step and two-step resolution use this same flag. The plugin does not read
+a toast field off the spoken line.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -75,6 +82,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `end_conversation`: see below. It names no target. The game applies it after the closing line.
 - `sheathe_weapon`: see below. It names no target and no closing line. The game sheathes the named actor.
 - `come_closer`: see below. It names no target. The NPC walks toward the player.
+- `toast`: see below. It names no target. The NPC is asked to play the toast idle, then the release idle.
 
 ## Inspect
 
@@ -327,6 +335,47 @@ clears the ownership record.
 
 Not verified in game.
 
+## Toast
+
+```json
+"result": {"kind": "npc_action", "action": "toast", "owner_rid": "0001A694",
+           "character_id": 42, "toast": true}
+```
+
+The result field `toast` must be the JSON boolean `true`. An integer `1`, a string, `false` or a
+missing field is rejected in the log as `binding_mismatch`. The message must have a server request
+ID. Its chain, load, connection, owner and character must match the direct line that sent
+`toast: 1`. A replay of the same action message is ignored. A second action message for that
+captured line is `binding_mismatch`. A line or capability generation that has moved on is
+`superseded`.
+
+This is the same path for both resolution modes. The server publishes `dialogue.action`. The plugin
+does not take the action from the spoken line.
+
+The donor is HerikaServer `015c076e`. Its ScriptProxy program requests `PlayIdle` `0x0010528A`, then
+`PlayIdle` `0x00103656`. The second command is what keeps the actor from staying in the first pose.
+CHIM_4 asks `CHIM_Helpers.Toast` to make those two requests on the captured actor. The actor's
+native handle, the load and the chain are checked again before the first request and before the
+second. A seat, sleep, combat, death, bleedout, load, new line or a lost capability cancels the gap.
+An eligible actor may still get a cleanup request for `0x00103656` while the engine identifies the
+first idle on that exact actor. Cleanup is logged as cancellation.
+
+`PlayIdle`'s return value is logged as `accepted` with `completion=false`. `toast_requests_issued`
+means both requests were recorded. Neither line means the idle started on screen or finished.
+`toast_requested` means the helper was queued. This slice does not post an action receipt.
+
+The gap before the second request stays open while that actor's line is being prepared or spoken,
+including the download before sound starts. Two quiet reads after that line leaves are required so
+a short pause between sentences is not treated as the end. The wait is capped at 45 seconds, the
+same ceiling used for a text line. The cap only allows the second request.
+
+The flag is offered only for the current listener when, on the game thread, that actor is not the
+player, is enabled, 3D loaded, has a cell and an AI process, is the managed agent for this session
+and character, is alive, awake, outside combat and out of a seat. The corresponding transitions
+also refuse the offer. Eligibility is checked again before issuing or releasing the idle.
+
+Not verified in game.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -354,11 +403,12 @@ load, a new game or a dropped server link discards any report that has yet to be
 written. The server can still show a missing receipt as unknown.
 
 The message's `action` decides which result is reported. Inspect and a companion order in the
-same message both still run; only `action` is reported. A sale, `director_no_action`, or an
-action this plugin does not settle is not reported, even with the flag. The server settles those
-itself. Reply-line orders (the order on the spoken line, not on `dialogue.action`) are not
-reported. Those lines still queue an order only after the line is accepted for playback. A
-`dialogue.action` order is still queued when the message is taken, as it was before receipts.
+same message both still run; only `action` is reported. A sale, `director_no_action`, toast, or an
+action this plugin does not settle is not reported, even with the flag. Toast still requests its
+idles; it does not post a receipt in this slice. The server settles sales itself. Reply-line orders
+(the order on the spoken line, not on `dialogue.action`) are not reported. Those lines still queue
+an order only after the line is accepted for playback. A `dialogue.action` order is still queued
+when the message is taken, as it was before receipts.
 
 ### applied
 

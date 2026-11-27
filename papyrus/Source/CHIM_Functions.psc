@@ -33,6 +33,16 @@ function finishApproachClear(Actor actor, String token) Global Native
 ; ComeCloser finished. chim.dll measures the distance before it will report arrival.
 function notifyComeCloser(Actor npc, String token, String reason) Global Native
 bool function comeCloserCurrent(Actor npc, String token) Global Native
+; Toast helper. toastCurrent is true only for the live token, handle, load and chain.
+; toastMayRelease is the gap before the second idle. toastStopOwned is a cancelled toast that may
+; still request the release idle. noteToastIdle records one PlayIdle request. accepted is that
+; call's return value and is not proof the idle finished. notifyToast reason is "dispatched",
+; "cancelled" or "idle_missing". "dispatched" means both requests were made.
+bool function toastCurrent(Actor npc, String token) Global Native
+bool function toastMayRelease(Actor npc, String token) Global Native
+bool function toastStopOwned(Actor npc, String token) Global Native
+bool function noteToastIdle(Actor npc, String token, int idleId, bool accepted) Global Native
+function notifyToast(Actor npc, String token, String reason) Global Native
 bool function inspectApproachCurrent(Actor npc, String actionId, String token) Global Native
 
 ; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM

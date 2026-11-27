@@ -14,6 +14,7 @@
 #include "features/context/ItemEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
+#include "features/dialogue/Toast.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -510,6 +511,7 @@ namespace chim {
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
+                Toast::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -533,6 +535,7 @@ namespace chim {
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
+                Toast::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();
@@ -745,6 +748,7 @@ namespace chim {
                 ActionEvents::onDeath(dying, argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
                 if (dying) {
                     SheatheWeapon::get().onActorLost(dying->GetFormID());
+                    Toast::get().onActorLost(dying->GetFormID());
                     releaseOwnedApproach(dying);
                 }
             }
@@ -765,6 +769,7 @@ namespace chim {
             ActionEvents::onBleedout(actor);
             if (actor) {
                 SheatheWeapon::get().onActorLost(actor->GetFormID());
+                Toast::get().onActorLost(actor->GetFormID());
                 releaseOwnedApproach(actor);
             }
         });

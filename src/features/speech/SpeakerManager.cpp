@@ -68,14 +68,16 @@ namespace chim {
         // Marks the speaker quiet again when speak() leaves, on every path, and wakes a waiting hold.
         class SpeakingScope {
         public:
-            // speaking was set to true under argMutex by the caller.
-            SpeakingScope(std::mutex& argMutex, bool& argSpeaking, std::condition_variable& argQuiet) : mutex(argMutex), speaking(argSpeaking), quiet(argQuiet) {}
+            // speaking was set to true under argMutex by the caller. actor is cleared with it.
+            SpeakingScope(std::mutex& argMutex, bool& argSpeaking, RE::FormID& argActor, std::condition_variable& argQuiet) :
+                mutex(argMutex), speaking(argSpeaking), actor(argActor), quiet(argQuiet) {}
 
             // Runs after the line's audio was stopped and its face handed back.
             ~SpeakingScope() {
                 {
                     std::lock_guard lock(mutex);
                     speaking = false;
+                    actor = 0;
                 }
                 quiet.notify_all();
             }
@@ -86,7 +88,32 @@ namespace chim {
         private:
             std::mutex&              mutex;
             bool&                    speaking;
+            RE::FormID&              actor;
             std::condition_variable& quiet;
+        };
+
+        // Holds the actor whose line is inside speak(), including the download before sound starts.
+        // Cleared when speak() returns. This is the same line the speaking window already owns.
+        class PreparedSpeaker {
+        public:
+            // Records the actor for the whole of speak(), before sound starts.
+            PreparedSpeaker(std::mutex& argMutex, RE::FormID& argSlot, RE::FormID argActor) : mutex(argMutex), slot(argSlot) {
+                std::lock_guard lock(mutex);
+                slot = argActor;
+            }
+
+            // Clears that record when speak() leaves, on every path.
+            ~PreparedSpeaker() {
+                std::lock_guard lock(mutex);
+                slot = 0;
+            }
+
+            PreparedSpeaker(const PreparedSpeaker&) = delete;
+            PreparedSpeaker& operator=(const PreparedSpeaker&) = delete;
+
+        private:
+            std::mutex& mutex;
+            RE::FormID& slot;
         };
     }
 
@@ -344,6 +371,15 @@ namespace chim {
         return true;
     }
 
+    RE::FormID SpeakerManager::activeSpeaker() {
+        // The speaking flag and the actor are one window. A narrator line keeps actor 0.
+        std::lock_guard lock(mutex);
+        if (speaking && speakingActor != 0) {
+            return speakingActor;
+        }
+        return preparedSpeaker;
+    }
+
     void SpeakerManager::releaseMicrophone(std::uint64_t argTakeId) {
         // A new epoch here as well, so a line announced during the hold but fetched after it stays silent.
         std::lock_guard lock(mutex);
@@ -415,12 +451,13 @@ namespace chim {
             admitted = microphoneHolder == 0 && current() &&
                 (!argLine.microphoneEpoch || *argLine.microphoneEpoch == currentMicrophoneEpoch.load());
             speaking = admitted;
+            speakingActor = admitted ? argLine.speakerId : 0;
         }
         if (!admitted) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
-        SpeakingScope speakingScope(mutex, speaking, quiet);
+        SpeakingScope speakingScope(mutex, speaking, speakingActor, quiet);
         std::uint64_t cue = 0;
         // Reuse the bounded existing cue rather than crop long text or introduce another UI surface.
         const auto showPage = [&](const std::string& argPage, double argSeconds) {
@@ -537,6 +574,7 @@ namespace chim {
         // 4. End: close the mouth and stop the audio.
         // A stop or microphone hold is checked before the begin task, before BFA and play, and on every
         // tick, so a line downloaded across a stop never makes a sound.
+        PreparedSpeaker prepared(mutex, preparedSpeaker, argLine.speakerId);
         std::uint64_t readingOrigin = 0;
         if (argLine.readingPassage) {
             bool current = false;
@@ -590,13 +628,14 @@ namespace chim {
             std::lock_guard lock(mutex);
             stopped = stoppedByInput() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
             speaking = !stopped;
+            speakingActor = stopped ? 0 : argLine.speakerId;
         }
         if (stopped) {
             spdlog::info("speech_line_skipped reason=stopped_before_start utterance_id={}", argLine.utteranceId);
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
-        SpeakingScope speakingScope(mutex, speaking, quiet);
+        SpeakingScope speakingScope(mutex, speaking, speakingActor, quiet);
         // The task gets its own copy of the line and result, because it may run after a timeout.
         auto began = std::make_shared<std::atomic<bool>>(false);
         auto subtitleDispatched = std::make_shared<std::atomic<bool>>(false);
