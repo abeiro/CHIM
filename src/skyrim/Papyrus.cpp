@@ -119,6 +119,7 @@ namespace chim {
         argVm->RegisterFunction("getChimServerVersion", SCRIPT_NAME, getChimServerVersion, false);
         argVm->RegisterFunction("sendActionObservation", SCRIPT_NAME, sendActionObservation, false);
         argVm->RegisterFunction("requestActionDialogue", SCRIPT_NAME, requestActionDialogue, false);
+        argVm->RegisterFunction("notifyInspectFailed", SCRIPT_NAME, notifyInspectFailed, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
         // state, so they run without waiting for the main thread and a page opens without delay.
         argVm->RegisterFunction("getConfigNumber", SCRIPT_NAME, getConfigNumber, true);
@@ -174,16 +175,19 @@ namespace chim {
         }
     }
 
-    void Papyrus::inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId) {
+    bool Papyrus::inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId, const std::string& argHelperToken) {
+        // The VM takes the arguments. A false return means the helper will not call back.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-        if (!vm || !argNpc || !argTarget) {
-            return;
+        if (!vm || !argNpc || !argTarget || argHelperToken.empty()) {
+            return false;
         }
         RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
-        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argActionId));
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argActionId), RE::BSFixedString(argHelperToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "InspectTarget", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=InspectTarget", HELPERS_SCRIPT);
+            return false;
         }
+        return true;
     }
 
     // Registered with the game-thread flag, so the target is read where the NPC stands now.
@@ -193,6 +197,12 @@ namespace chim {
 
     bool Papyrus::requestActionDialogue(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId) {
         return DialogueActions::get().requestDialogue(argNpc, argActionId);
+    }
+
+    bool Papyrus::notifyInspectFailed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId, std::string argHelperToken,
+        std::string argReason) {
+        // Forwards the helper's failure. DialogueActions checks the token before it removes the pending inspect.
+        return DialogueActions::get().notifyInspectFailed(argNpc, argActionId, argHelperToken, argReason);
     }
 
     // The version the current connection's server reported in its health answer; "unknown" while

@@ -6,11 +6,14 @@
 // walks the NPC to the target through Papyrus (CHIM_Helpers.InspectTarget), which then calls the two
 // CHIM_Functions natives below: sendActionObservation reads what the NPC sees, and
 // requestActionDialogue asks the server for the NPC's comment (dialogue/observe, input_mode
-// "action_result"). See docs/design/dialogue-actions.md.
+// "action_result"). When the action message carries action_receipt 1, the outcome is reported once
+// (ActionReceipts). Inspect does not release a Background Life drive; the helper's walk can lose to
+// that package. See docs/design/dialogue-actions.md.
 
 #pragma once
 
 #include "core/LoadEpoch.h"
+#include "features/dialogue/ActionReceipts.h"
 
 #include <nlohmann/json.hpp>
 
@@ -52,6 +55,11 @@ namespace chim {
         // server so argNpc comments on it, and ends the action. Returns false when there is nothing to send.
         bool requestDialogue(RE::Actor* argNpc, const std::string& argActionId);
 
+        // Game thread (CHIM_Functions.notifyInspectFailed): the inspect helper stopped before it could look.
+        // argHelperToken must be the token passed into that helper call. The pending inspect is removed only
+        // after the token, the NPC and the session match, and only when no observation was stored yet.
+        bool notifyInspectFailed(RE::Actor* argNpc, const std::string& argActionId, const std::string& argHelperToken, const std::string& argReason);
+
         // Any thread: a load or a new game drops every started action.
         void clear();
 
@@ -66,13 +74,22 @@ namespace chim {
             RE::FormID targetId = 0;
             std::string targetName;
             std::string chainId;
+            std::string helperToken;
             std::string observation;
+            std::optional<ActionReceipt> receipt;
+            bool receiptSettled = false;
             Clock::time_point expires;
         };
 
         // Game thread: checks the inspect target and starts CHIM_Helpers.InspectTarget.
+        // argReceipt is set only when this message asked for an outcome report.
         void startInspect(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
-            std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId);
+            std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId,
+            std::optional<ActionReceipt> argReceipt);
+
+        // Takes a report that has not been sent yet, so the caller can post it without holding the lock.
+        // A second take returns nothing.
+        std::optional<ActionReceipt> takeReceipt(Pending& argPending);
 
         // Describes argTarget as argNpc sees it now; bounded by OBSERVATION_BYTES.
         static std::string describe(RE::Actor* argTarget, const std::string& argTargetName);

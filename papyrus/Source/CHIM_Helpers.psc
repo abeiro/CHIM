@@ -58,11 +58,13 @@ function ClearLookAt(Actor npc) global
 	npc.ClearLookAt()
 endFunction
 
-function InspectTarget(Actor npc, Actor target, String actionId) global
+function InspectTarget(Actor npc, Actor target, String actionId, String helperToken) global
 	; Called by chim.dll for a dialogue.action "inspect": npc walks to target, kneels by a dead one,
-	; looks, then reports what it saw so the server makes npc comment on it.
+	; looks, then reports what it saw so the server makes npc comment on it. helperToken is echoed
+	; only when this call stops before that look, so chim.dll can match the failure to this call.
 	if (!npc || !target || npc.IsDead() || npc.IsInCombat())
 		Debug.Trace("[CHIM] InspectTarget " + actionId + ": actor unavailable")
+		CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "actors_unavailable")
 		return
 	endIf
 	Debug.Trace("[CHIM] InspectTarget " + actionId + ": start, distance " + npc.GetDistance(target))
@@ -83,12 +85,14 @@ function InspectTarget(Actor npc, Actor target, String actionId) global
 		if (npc.GetDistance(target) > 512.0)
 			Debug.Trace("[CHIM] InspectTarget " + actionId + ": could not reach the target, distance " + npc.GetDistance(target))
 			npc.ClearLookAt()
+			CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "out_of_reach")
 			return
 		endIf
 	endIf
 	if (npc.IsDead() || npc.IsInCombat())
 		Debug.Trace("[CHIM] InspectTarget " + actionId + ": interrupted")
 		npc.ClearLookAt()
+		CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "interrupted")
 		return
 	endIf
 	Debug.Trace("[CHIM] InspectTarget " + actionId + ": arrived, target dead " + target.IsDead())

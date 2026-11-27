@@ -109,6 +109,8 @@ namespace chim {
             result.inlineNarrationParts = narration != capabilities->end() && narration->is_boolean() && narration->get<bool>();
             const auto receipts = capabilities->find("inline_narration_part_receipts");
             result.inlineNarrationPartReceipts = receipts != capabilities->end() && receipts->is_boolean() && receipts->get<bool>();
+            const auto actionReceipts = capabilities->find("action_receipts");
+            result.actionReceipts = actionReceipts != capabilities->end() && actionReceipts->is_boolean() && actionReceipts->get<bool>();
         }
         return result;
     }
@@ -287,6 +289,14 @@ namespace chim {
         // The same connection generation rule, for inline_narration_part_receipts alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.inlineNarrationPartReceipts) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::actionReceiptsGeneration() const {
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.actionReceipts) {
             return std::nullopt;
         }
         return generation;

@@ -15,6 +15,10 @@ bool function sendActionObservation(Actor npc, Actor target, String actionId) Gl
 ; Sends that observation to the server, so npc comments on it, and ends the action. False when
 ; nothing was sent.
 bool function requestActionDialogue(Actor npc, String actionId) Global Native
+; InspectTarget stopped before it looked. helperToken is the token chim.dll passed into that call.
+; reason is "actors_unavailable", "out_of_reach" or "interrupted". Any other call is ignored.
+; False when no matching inspect was waiting.
+bool function notifyInspectFailed(Actor npc, String actionId, String helperToken, String reason) Global Native
 
 ; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM
 ; MCM. setting is "Section.Key" as in chim.ini, for example "Chat.ToggleKey". Only an allowlisted set

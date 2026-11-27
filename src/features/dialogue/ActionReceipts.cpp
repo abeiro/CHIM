@@ -1,0 +1,205 @@
+// Action receipts. See ActionReceipts.h and docs/design/dialogue-actions.md.
+
+#include "features/dialogue/ActionReceipts.h"
+
+#include "net/ApiClient.h"
+
+#include <atomic>
+#include <string_view>
+
+namespace chim {
+    namespace {
+        // True when every character of argText is in the small set used for ids and action names.
+        bool plainText(std::string_view argText, std::size_t argMax) {
+            if (argText.empty() || argText.size() > argMax) {
+                return false;
+            }
+            for (const unsigned char character : argText) {
+                const bool allowed = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+                    (character >= '0' && character <= '9') || character == '_' || character == '-';
+                if (!allowed) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // The wire word for argOutcome. Unknown is never sent; a missing report leaves that to the server.
+        const char* outcomeName(ActionReceipts::Outcome argOutcome) {
+            switch (argOutcome) {
+                case ActionReceipts::Outcome::APPLIED:
+                    return "applied";
+                case ActionReceipts::Outcome::REFUSED:
+                    return "refused";
+                case ActionReceipts::Outcome::CANCELLED:
+                    return "cancelled";
+                case ActionReceipts::Outcome::EXPIRED:
+                    return "expired";
+                case ActionReceipts::Outcome::FAILED:
+                    return "failed";
+            }
+            return nullptr;
+        }
+
+        // A reason code this plugin produces, or nullptr when argReason is not one of them.
+        const char* allowedReason(const char* argReason) {
+            if (!argReason || argReason[0] == '\0') {
+                return nullptr;
+            }
+            static constexpr const char* REASONS[] = {
+                "actors_unavailable",
+                "no_matching_offer",
+                "binding_mismatch",
+                "sit_unsupported",
+                "stale",
+                "cleanup_pending",
+                "actor_unavailable",
+                "actor_not_eligible",
+                "no_free_order_slot",
+                "in_other_order_slot",
+                "no_order",
+                "already_following",
+                "already_sitting",
+                "new_line",
+                "player_cancel",
+                "push_to_talk",
+                "player_reset",
+                "replaced",
+                "cancelled",
+                "lifetime",
+                "transition_timeout",
+                "transition_ended",
+                "helper_unavailable",
+                "out_of_reach",
+                "interrupted",
+                "apply_failed",
+                "recruit_failed",
+                "release_refused",
+                "not_observed",
+                "observation_captured",
+                "order_bound",
+                "released",
+                "own_follower_package",
+                "recruit_follower",
+            };
+            for (const char* allowed : REASONS) {
+                if (std::string_view(argReason) == allowed) {
+                    return allowed;
+                }
+            }
+            return nullptr;
+        }
+
+        // The integer at argObject[argKey], or nothing when it is missing or not a JSON integer.
+        std::optional<std::int64_t> integer(const nlohmann::json& argObject, const char* argKey) {
+            if (!argObject.is_object()) {
+                return std::nullopt;
+            }
+            const auto found = argObject.find(argKey);
+            if (found == argObject.end() || !found->is_number_integer()) {
+                return std::nullopt;
+            }
+            return found->get<std::int64_t>();
+        }
+
+        // The string at argObject[argKey], or empty when it is missing or not a string.
+        std::string text(const nlohmann::json& argObject, const char* argKey) {
+            if (!argObject.is_object()) {
+                return {};
+            }
+            const auto found = argObject.find(argKey);
+            return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
+        }
+    }
+
+    ActionReceipts& ActionReceipts::get() {
+        static ActionReceipts instance;
+        return instance;
+    }
+
+    bool ActionReceipts::requested(const nlohmann::json& argPayload) {
+        // Boolean true, a string, or any integer other than 1 is not this option.
+        const auto flag = integer(argPayload, "action_receipt");
+        return flag && *flag == 1;
+    }
+
+    std::optional<ActionReceipt> ActionReceipts::prepare(std::int64_t argMessageId, const nlohmann::json& argPayload, const LoadSession& argSession) {
+        // The message has to name the same session that fetched it, and every id the body requires.
+        if (!requested(argPayload) || argMessageId <= 0 || !LoadEpoch::matches(argSession)) {
+            return std::nullopt;
+        }
+        const auto result = argPayload.value("result", nlohmann::json::object());
+        const auto origin = text(argPayload, "origin_request_id");
+        const auto chainId = text(argPayload, "chain_id");
+        const auto owner = text(result, "owner_rid");
+        const auto characterId = integer(result, "character_id");
+        const auto action = text(result, "action");
+        const bool usable = text(argPayload, "session_id") == argSession.sessionId && plainText(origin, 64) && plainText(chainId, 64) &&
+            plainText(argSession.sessionId, 64) && plainText(argSession.playthroughId, 64) && plainText(owner, 16) && characterId &&
+            *characterId > 0 && plainText(action, 64);
+        if (!usable) {
+            spdlog::info("action_receipt_dropped message_id={} reason=incomplete", argMessageId);
+            return std::nullopt;
+        }
+        return ActionReceipt{argMessageId, origin, chainId, argSession, owner, *characterId, action, get().dropGeneration.load()};
+    }
+
+    void ActionReceipts::invalidate() {
+        // Only grows, so a report copied earlier can never match again.
+        dropGeneration.fetch_add(1);
+    }
+
+    void ActionReceipts::discard(const ActionReceipt& argReceipt) {
+        // Local only. The server is left to settle the message on its own.
+        spdlog::info("action_receipt_dropped message_id={} reason=load_or_disconnect", argReceipt.messageId);
+    }
+
+    void ActionReceipts::report(const ActionReceipt& argReceipt, Outcome argOutcome, const char* argReason) {
+        // A load or disconnect that already won, or a session that is no longer being played, never posts.
+        if (argReceipt.dropGeneration != dropGeneration.load() || !LoadEpoch::matches(argReceipt.session)) {
+            discard(argReceipt);
+            return;
+        }
+        const char* outcome = outcomeName(argOutcome);
+        if (!outcome) {
+            return;
+        }
+        const char* reason = allowedReason(argReason);
+        if (argReason && argReason[0] != '\0' && !reason) {
+            spdlog::warn("action_receipt_reason_omitted message_id={} reason={}", argReceipt.messageId, argReason);
+        }
+        nlohmann::json body = {{"action_message_id", argReceipt.messageId}, {"origin_request_id", argReceipt.originRequestId},
+            {"chain_id", argReceipt.chainId}, {"session_id", argReceipt.session.sessionId},
+            {"playthrough_id", argReceipt.session.playthroughId}, {"owner_rid", argReceipt.ownerRid},
+            {"character_id", argReceipt.characterId}, {"action", argReceipt.action}, {"outcome", outcome}};
+        if (reason) {
+            body["reason"] = reason;
+        }
+        const auto generation = argReceipt.dropGeneration;
+        const auto session = argReceipt.session;
+        const auto messageId = argReceipt.messageId;
+        // Queued once. canSend runs on the API worker just before the body is written, so a load or
+        // disconnect that landed after this call still withdraws it. A failure is not posted again.
+        const bool queued = ApiClient::get().post(
+            PATH, std::move(body),
+            [messageId](const ApiResponse& argResponse) {
+                if (argResponse.withdrawn) {
+                    spdlog::info("action_receipt_dropped message_id={} reason=withdrawn", messageId);
+                    return;
+                }
+                if (argResponse.status < 200 || argResponse.status >= 300) {
+                    spdlog::warn("action_receipt_not_accepted message_id={} status={}", messageId, argResponse.status);
+                    return;
+                }
+                spdlog::info("action_receipt_answered message_id={} status={}", messageId, argResponse.status);
+            },
+            session.localEpoch,
+            [generation, session]() { return ActionReceipts::get().dropGeneration.load() == generation && LoadEpoch::matches(session); });
+        if (!queued) {
+            spdlog::warn("action_receipt_dropped message_id={} reason=not_queued", messageId);
+            return;
+        }
+        spdlog::info("action_receipt_sent message_id={} action={} outcome={} reason={}", messageId, argReceipt.action, outcome,
+            reason ? reason : "");
+    }
+}

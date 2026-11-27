@@ -65,6 +65,7 @@ namespace chim {
             bool        directorSceneNotes = false;
             bool        inlineNarrationParts = false;
             bool        inlineNarrationPartReceipts = false;
+            bool        actionReceipts = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -136,6 +137,9 @@ namespace chim {
         // else nothing. Independent of inlineNarrationPartsGeneration(). A v2 line asks before it sets the
         // receipt flag and again right before sending.
         std::optional<std::uint64_t> inlineNarrationPartReceiptsGeneration() const;
+
+        // Current compatible connection with an explicit action_receipts capability.
+        std::optional<std::uint64_t> actionReceiptsGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);
