@@ -95,7 +95,7 @@ namespace chim {
     void NamedPlaces::remove(std::int64_t argPlaceId) {
         // Only a place the server named in an earlier answer can be removed.
         if (argPlaceId <= 0) {
-            state.message = "There is no named place here to remove.";
+            state.message = "There is no saved place here to remove.";
             report();
             return;
         }
@@ -143,7 +143,7 @@ namespace chim {
             state.placeId = 0;
             state.placeName.clear();
             state.placeKind.clear();
-            state.message = "Places can only be named outdoors.";
+            state.message = "Places can only be saved outdoors.";
             report();
             return;
         }
@@ -255,7 +255,7 @@ namespace chim {
         }
         if (argAnswer.status == 200) {
             if (argAnswer.outcome == "created") {
-                return "Named this place.";
+                return "Saved this place.";
             }
             if (argAnswer.outcome == "renamed") {
                 return "Renamed.";
@@ -272,13 +272,13 @@ namespace chim {
             return "That place no longer exists.";
         }
         if (argAnswer.status == 404) {
-            return "This CHIM server cannot name places yet; update the server.";
+            return "This CHIM server cannot save places yet; update the server.";
         }
         if (argAnswer.error == "inactive_playthrough") {
-            return "The server does not follow this game yet; save once and try again.";
+            return "The server does not follow this game yet; save the game once and try again.";
         }
         if (argAnswer.error == "place_limit") {
-            return "No more places can be named; remove one first.";
+            return "No more places can be saved; remove one first.";
         }
         if (argAnswer.error == "name_taken") {
             return "Another place already has that name.";
