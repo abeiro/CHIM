@@ -71,7 +71,7 @@ namespace chim {
         // giveGoldTo is server.capabilities.give_gold_to, JSON true on its own.
         // giveItemTo is server.capabilities.give_item_to, JSON true on its own.
         // followActor is server.capabilities.follow_actor, JSON true on its own.
-        // takeGoldFromPlayer is server.capabilities.take_gold_from_player, JSON true on its own.
+        // takeGoldFromPlayer and rentRoom are separate JSON boolean capabilities.
         // arrestPlayer is server.capabilities.arrest_player, JSON true on its own.
         // training is server.capabilities.training, JSON true on its own.
         // useSoulGaze is server.capabilities.use_soulgaze, JSON true on its own.
@@ -107,6 +107,7 @@ namespace chim {
             bool        giveItemTo = false;
             bool        followActor = false;
             bool        takeGoldFromPlayer = false;
+            bool        rentRoom = false;
             bool        training = false;
             bool        useSoulGaze = false;
         };
@@ -272,6 +273,9 @@ namespace chim {
         // server.capabilities.take_gold_from_player as JSON true, else nothing. A direct line asks
         // before it sets take_gold_from_player and again right before the request is written.
         std::optional<std::uint64_t> takeGoldFromPlayerGeneration() const;
+
+        // The compatible live connection generation, when it supports confirmed room rentals.
+        std::optional<std::uint64_t> rentRoomGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.arrest_player as JSON true, else nothing. A direct line asks before

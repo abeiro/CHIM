@@ -439,3 +439,145 @@ bool function ShowTrainingMenu(Actor npc, String token) global
 	Game.ShowTrainingMenu(npc)
 	return true
 endFunction
+
+function RentRoomGrant(Actor innkeeper, ObjectReference bed, ActorBase playerBase, ActorBase oldActorOwner, Faction oldFactionOwner, String token) global
+	; Grants one unrented bed on this innkeeper's own RentRoomScript. The one-shot begin is the
+	; authority. The 24-hour update is registered on that script before Variable09 or the owner,
+	; so a suspended grant still has the stock expiry. Does not charge, open a menu, or call
+	; RentRoom or ClearRoom: RentRoom takes gold, and ClearRoom replaces a faction with the innkeeper.
+	; A different script or owner leaves the bed untouched.
+	bool factionOwned = oldFactionOwner && !oldActorOwner
+	bool actorOwned = oldActorOwner && !oldFactionOwner
+	if (!innkeeper || !bed || !playerBase || !token || (!factionOwned && !actorOwned) || oldActorOwner == playerBase)
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+		return
+	endIf
+	RentRoomScript rental = innkeeper as RentRoomScript
+	if (!rental || rental.Bed != bed)
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+		return
+	endIf
+	; Idle rental only: Variable09 is 0 and the live owner is exactly the recorded kind.
+	; A player-owned bed is refused even when that flag is idle.
+	bool ownerMatches = false
+	if (factionOwned)
+		ownerMatches = bed.GetFactionOwner() == oldFactionOwner && !bed.GetActorOwner()
+	else
+		ownerMatches = bed.GetActorOwner() == oldActorOwner && !bed.GetFactionOwner()
+	endIf
+	if (bed.GetActorOwner() == playerBase || innkeeper.GetActorValue("Variable09") != 0.0 || !ownerMatches)
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+		return
+	endIf
+	if (!CHIM_Functions.beginRentRoomGrant(innkeeper, bed, token))
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+		return
+	endIf
+	if (factionOwned)
+		ownerMatches = bed.GetFactionOwner() == oldFactionOwner && !bed.GetActorOwner()
+	else
+		ownerMatches = bed.GetActorOwner() == oldActorOwner && !bed.GetFactionOwner()
+	endIf
+	if (!ownerMatches || innkeeper.GetActorValue("Variable09") != 0.0 || !CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, false))
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+		return
+	endIf
+	rental.RegisterForSingleUpdateGameTime(24.0)
+	if (!CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, false))
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+		return
+	endIf
+	innkeeper.SetActorValue("Variable09", 1.0)
+	if (innkeeper.GetActorValue("Variable09") != 1.0)
+		if (innkeeper.GetActorValue("Variable09") != 0.0 && CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, false))
+			innkeeper.SetActorValue("Variable09", 0.0)
+		endIf
+		if (innkeeper.GetActorValue("Variable09") == 0.0 && CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, false))
+			rental.UnregisterForUpdateGameTime()
+		endIf
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+		return
+	endIf
+	if (!CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, false))
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+		return
+	endIf
+	bed.SetActorOwner(playerBase)
+	if (bed.GetActorOwner() == playerBase && !bed.GetFactionOwner() && innkeeper.GetActorValue("Variable09") == 1.0)
+		CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, true)
+		return
+	endIf
+	; If ownership changed, leave the timer armed. Only the coordinator can authorize
+	; rollback after checking whether another rental may have acquired this bed.
+	if (factionOwned)
+		ownerMatches = bed.GetFactionOwner() == oldFactionOwner && !bed.GetActorOwner()
+	else
+		ownerMatches = bed.GetActorOwner() == oldActorOwner && !bed.GetFactionOwner()
+	endIf
+	if (ownerMatches && CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, false))
+		innkeeper.SetActorValue("Variable09", 0.0)
+		if (innkeeper.GetActorValue("Variable09") == 0.0 && CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, false))
+			rental.UnregisterForUpdateGameTime()
+		endIf
+	endIf
+	CHIM_Functions.noteRentRoomGrant(innkeeper, bed, token, false)
+endFunction
+
+function RentRoomRollback(Actor innkeeper, ObjectReference bed, ActorBase playerBase, ActorBase oldActorOwner, Faction oldFactionOwner, String token) global
+	; Rolls back one grant only while this innkeeper's bound bed is still owned by playerBase
+	; and by no faction. Restores the recorded actor or faction, then clears Variable09.
+	; Does not call ClearRoom, so a faction owner is not replaced by the innkeeper's base.
+	; A different bed, owner, or script is left on its stock timer.
+	bool factionOwned = oldFactionOwner && !oldActorOwner
+	bool actorOwned = oldActorOwner && !oldFactionOwner
+	if (!innkeeper || !bed || !playerBase || !token || (!factionOwned && !actorOwned) || oldActorOwner == playerBase)
+		CHIM_Functions.noteRentRoomRollback(innkeeper, bed, token, false)
+		return
+	endIf
+	RentRoomScript rental = innkeeper as RentRoomScript
+	if (!rental || rental.Bed != bed || bed.GetActorOwner() != playerBase || bed.GetFactionOwner())
+		CHIM_Functions.noteRentRoomRollback(innkeeper, bed, token, false)
+		return
+	endIf
+	if (innkeeper.GetActorValue("Variable09") != 1.0)
+		CHIM_Functions.noteRentRoomRollback(innkeeper, bed, token, false)
+		return
+	endIf
+	if (!CHIM_Functions.beginRentRoomRollback(innkeeper, bed, token))
+		CHIM_Functions.noteRentRoomRollback(innkeeper, bed, token, false)
+		return
+	endIf
+	if (rental.Bed != bed || bed.GetActorOwner() != playerBase || bed.GetFactionOwner() || innkeeper.GetActorValue("Variable09") != 1.0 || !CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, true))
+		CHIM_Functions.noteRentRoomRollback(innkeeper, bed, token, false)
+		return
+	endIf
+	if (factionOwned)
+		bed.SetFactionOwner(oldFactionOwner)
+	else
+		bed.SetActorOwner(oldActorOwner)
+	endIf
+	bool ownerRestored = false
+	if (factionOwned)
+		ownerRestored = bed.GetFactionOwner() == oldFactionOwner && !bed.GetActorOwner()
+	else
+		ownerRestored = bed.GetActorOwner() == oldActorOwner && !bed.GetFactionOwner()
+	endIf
+	if (!ownerRestored || !CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, true))
+		; Leave the original expiry armed when the recorded owner could not be restored.
+		CHIM_Functions.noteRentRoomRollback(innkeeper, bed, token, false)
+		return
+	endIf
+	innkeeper.SetActorValue("Variable09", 0.0)
+	bool proved = innkeeper.GetActorValue("Variable09") == 0.0
+	if (factionOwned)
+		proved = proved && bed.GetFactionOwner() == oldFactionOwner && !bed.GetActorOwner()
+	else
+		proved = proved && bed.GetActorOwner() == oldActorOwner && !bed.GetFactionOwner()
+	endIf
+	if (proved && CHIM_Functions.canContinueRentRoomMutation(innkeeper, bed, token, true))
+		rental.UnregisterForUpdateGameTime()
+	else
+		proved = false
+	endIf
+	CHIM_Functions.noteRentRoomRollback(innkeeper, bed, token, proved)
+endFunction

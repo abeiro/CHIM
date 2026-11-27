@@ -24,6 +24,7 @@
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/saves/SaveState.h"
 #include "features/trading/ConfirmedTrading.h"
+#include "features/trading/RoomRental.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
 
@@ -255,8 +256,10 @@ namespace chim {
             if (characterId == argResult.end() || !characterId->is_number_integer()) {
                 return;
             }
-            ConfirmedTrading::get().noteReplyPlayback(argChainId, argRequestId, argSessionId, argSpeakerId,
-                characterId->get<std::int64_t>(), argAccepted);
+            const auto speakerCharacterId = characterId->get<std::int64_t>();
+            ConfirmedTrading::get().noteReplyPlayback(argChainId, argRequestId, argSessionId, argSpeakerId, speakerCharacterId, argAccepted);
+            // The same first segment gates a room. A sale still uses only the call above.
+            RoomRental::get().noteReplyPlayback(argChainId, argRequestId, argSessionId, argSpeakerId, speakerCharacterId, argAccepted);
         }
 
         // One part of result.presentation_parts. The wire shape of each part is exactly

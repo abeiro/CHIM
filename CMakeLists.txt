@@ -142,6 +142,8 @@ add_commonlibsse_plugin(
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
 		src/features/trading/ConfirmedTrading.cpp src/features/trading/ConfirmedTrading.h
 		src/features/trading/TradeTransfer.cpp src/features/trading/TradeTransfer.h
+		src/features/trading/RoomRentalBed.cpp src/features/trading/RoomRentalBed.h
+		src/features/trading/RoomRental.cpp src/features/trading/RoomRental.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h

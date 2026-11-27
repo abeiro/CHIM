@@ -84,3 +84,18 @@ bool function isDependencyLoaded(String dependency) Global Native
 
 ; A pending native capture owns the request ID and receives the journal counters.
 Function reportSkyrimStats(String requestId, Int[] values) Global Native
+
+; RentRoomGrant calls this immediately before the stock timer. True only once, for this session's
+; token, innkeeper and bed. A false result must not register, set Variable09, or assign the bed.
+bool function beginRentRoomGrant(Actor innkeeper, ObjectReference bed, String token) Global Native
+; Rechecks the token and current save before a helper makes another mutation after yielding.
+bool function canContinueRentRoomMutation(Actor innkeeper, ObjectReference bed, String token, bool rollback) Global Native
+; Queues grant proof for the game thread. proved is the helper's checked result. This does not
+; charge, write the bed, or change the timer.
+function noteRentRoomGrant(Actor innkeeper, ObjectReference bed, String token, bool proved) Global Native
+; RentRoomRollback calls this before it restores ownership. True only once, while
+; this session still owns the token, innkeeper and bed. A false result must not restore ownership.
+bool function beginRentRoomRollback(Actor innkeeper, ObjectReference bed, String token) Global Native
+; Queues rollback proof for the game thread. proved is the helper's checked result. This does not
+; write the bed or change the timer.
+function noteRentRoomRollback(Actor innkeeper, ObjectReference bed, String token, bool proved) Global Native

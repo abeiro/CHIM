@@ -15,6 +15,7 @@
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/ArrestPlayer.h"
+#include "features/trading/RoomRental.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
@@ -245,6 +246,31 @@ namespace {
         return argFallback;
     }
 
+    // Last check before CHIM_Helpers.RentRoomGrant changes the bed. False must leave the bed alone.
+    bool beginRentRoomGrant(RE::StaticFunctionTag*, RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, std::string argToken) {
+        return chim::RoomRental::get().beginRentRoomGrant(argInnkeeper, argBed, argToken);
+    }
+
+    // Queues the helper's grant report. The bed is read later, on the game thread.
+    void noteRentRoomGrant(RE::StaticFunctionTag*, RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, std::string argToken, bool argProved) {
+        chim::RoomRental::get().noteRentRoomGrant(argInnkeeper, argBed, argToken, argProved);
+    }
+
+    // Last check before CHIM_Helpers.RentRoomRollback restores the captured owner. False must not write the bed.
+    bool beginRentRoomRollback(RE::StaticFunctionTag*, RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, std::string argToken) {
+        return chim::RoomRental::get().beginRentRoomRollback(argInnkeeper, argBed, argToken);
+    }
+
+    // Queues the helper's rollback report. The restored owner is read later, on the game thread.
+    void noteRentRoomRollback(RE::StaticFunctionTag*, RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, std::string argToken, bool argProved) {
+        chim::RoomRental::get().noteRentRoomRollback(argInnkeeper, argBed, argToken, argProved);
+    }
+
+    // Rechecks the one-shot grant or rollback after Papyrus has yielded.
+    bool canContinueRentRoomMutation(RE::StaticFunctionTag*, RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, std::string argToken, bool argRollback) {
+        return chim::RoomRental::get().canContinueMutation(argInnkeeper, argBed, argToken, argRollback);
+    }
+
 }
 
 namespace chim {
@@ -293,6 +319,12 @@ namespace chim {
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
         argVm->RegisterFunction("beginTraining", SCRIPT_NAME, beginTraining, false);
+        // Room callbacks stay on the game thread. The notes only queue proof for the player update.
+        argVm->RegisterFunction("beginRentRoomGrant", SCRIPT_NAME, beginRentRoomGrant, false);
+        argVm->RegisterFunction("noteRentRoomGrant", SCRIPT_NAME, noteRentRoomGrant, false);
+        argVm->RegisterFunction("beginRentRoomRollback", SCRIPT_NAME, beginRentRoomRollback, false);
+        argVm->RegisterFunction("noteRentRoomRollback", SCRIPT_NAME, noteRentRoomRollback, false);
+        argVm->RegisterFunction("canContinueRentRoomMutation", SCRIPT_NAME, canContinueRentRoomMutation, false);
         argVm->RegisterFunction("beginResistArrest", SCRIPT_NAME, beginResistArrest, false);
         argVm->RegisterFunction("noteResistArrest", SCRIPT_NAME, noteResistArrest, false);
         argVm->RegisterFunction("noteEquipGear", SCRIPT_NAME, noteEquipGear, false);
