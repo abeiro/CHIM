@@ -19,6 +19,7 @@
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
+#include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -330,6 +331,16 @@ namespace chim {
             if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The captured recipient and the captured amount are checked again on the game thread.
                 GiveGoldTo::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == GiveItemTo::ACTION) {
+            const auto gift = result.find(GiveItemTo::RESULT_FIELD);
+            if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The captured recipient, base and amount are checked again on the game thread.
+                GiveItemTo::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

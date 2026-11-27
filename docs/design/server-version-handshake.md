@@ -273,11 +273,20 @@ different answer removes the flag and the recipient list. Rechat does not carry 
 arrives later as `dialogue.action` and is described in
 [Dialogue actions](dialogue-actions.md#give-gold).
 
+`give_item_to` allows that same direct line to send `"give_item_to": 1` when the giver has at least
+one plain non-gold stack and one exposed recipient. The line also sends `give_item_recipients` in
+the same shape as `give_gold_recipients`, and `give_item_stacks` as `{base_rid, name, count}` rows.
+It is read by the same rule, on its own. `ServerHandshake::giveItemToGeneration()` returns the
+connection number under the same conditions. `DialogueRequests` asks before it sets the flag and
+again on the API worker before the POST; a different answer removes the flag, the recipient list
+and the stack list. Rechat does not carry them. The gift arrives later as `dialogue.action` and is
+described in [Dialogue actions](dialogue-actions.md#give-item).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `consume=true|false`, `toast=true|false`,
-`forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `give_gold_to=true|false`, `arrest_player=true|false`, `open_inventory=true|false`, `accept_gift=true|false` and `training=true|false`,
+`forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `give_gold_to=true|false`, `give_item_to=true|false`, `arrest_player=true|false`, `open_inventory=true|false`, `accept_gift=true|false` and `training=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

@@ -96,6 +96,18 @@ namespace chim {
         // The gold form, or null when the loaded data does not hold the expected one.
         static RE::TESBoundObject* goldForm();
 
+        // Game thread. The filtered stack read a purchase uses, for one object in one container.
+        static TradeStack captureOne(RE::TESObjectREFR* argOwner, RE::TESBoundObject* argObject);
+
+        // True when argCount plain units can leave argStack. A purchase uses this rule for the item.
+        static bool canGivePlain(const TradeStack& argStack, std::int32_t argCount);
+
+        // True when argStack can take argCount new plain units and stay inside the read limit.
+        static bool canReceivePlain(const TradeStack& argStack, std::int32_t argCount);
+
+        // True when argAfter is argBefore with only argDelta plain units added or removed.
+        static bool plainMoveExact(const TradeStack& argBefore, const TradeStack& argAfter, std::int64_t argDelta);
+
         // Reads the four stacks of argParties.
         static TradeStacks capture(const TradeParties& argParties);
 
