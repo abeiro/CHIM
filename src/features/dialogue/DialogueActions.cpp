@@ -7,6 +7,7 @@
 #include "core/Uuid.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/EndConversation.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/references/ReferenceResolver.h"
@@ -179,6 +180,17 @@ namespace chim {
         // A receipt follows the action the message names. An order and an inspect in one message still
         // both run; only the named action is reported.
         const auto receipt = ActionReceipts::prepare(argMessageId, argPayload, *session);
+        if (action == EndConversation::ACTION) {
+            const auto flag = result.find(EndConversation::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The closing line may already have finished, or it may still be queued.
+                EndConversation::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
         const bool reportOrder = receipt && action != "inspect" && action != SURROUNDINGS_ACTION && action != CHECK_INVENTORY_ACTION;
         if (result.contains(CompanionOrders::RESULT_FIELD)) {
             auto taken = CompanionOrders::get().takeActionOrder(result, chainId, requestId, sessionId);

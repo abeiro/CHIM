@@ -153,6 +153,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
+		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp

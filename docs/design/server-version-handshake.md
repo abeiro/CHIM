@@ -158,9 +158,15 @@ connection number under the same conditions. `DialogueRequests` asks before it s
 again on the API worker before the POST; a different answer removes only that flag. The read itself
 arrives later as `dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#check-own-inventory).
 
+`end_conversation` allows a direct typed or spoken line to send `"end_conversation": 1`.
+It is read by the same rule, on its own. `ServerHandshake::endConversationGeneration()` returns the
+connection number under the same conditions. `DialogueRequests` asks before it sets the flag and
+again on the API worker before the POST; a different answer removes only that flag. The ending
+arrives later as `dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#end-conversation).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
-`dialogue_target_equipment=true|false`, `inspect_surroundings=true|false` and
-`check_inventory=true|false`,
+`dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
+`check_inventory=true|false` and `end_conversation=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

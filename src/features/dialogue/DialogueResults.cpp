@@ -11,6 +11,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/EndConversation.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -1609,6 +1610,7 @@ namespace chim {
                 if (echoed && rechatResult && (rechat.match == RechatMatch::StaleChild || rechat.match == RechatMatch::Malformed)) {
                     spdlog::info("presentation_parts_refused message_id={} reason={}", argMessageId,
                         rechat.match == RechatMatch::Malformed ? "malformed_rechat" : "stale_rechat");
+                    EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, 0, false);
                     reportSpoken(argMessageId, requestId, chainId, SpeechOutcome::SKIPPED, argOriginEpoch, sessionId);
                     return;
                 }
@@ -1663,14 +1665,17 @@ namespace chim {
                 canonical.utteranceId = "message-" + std::to_string(argMessageId);
                 const auto parsed = parsePresentationParts(groupResult);
                 if (parsed.state != PresentationParts::State::VALID) {
+                    EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
                     refuse(parsed.reason ? parsed.reason : "invalid");
                     return;
                 }
                 if (canonical.speakerId == 0 || canonical.speakerId == SpeechLine::PLAYER_ID) {
+                    EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
                     refuse("speaker");
                     return;
                 }
                 if (repliesReleased.load() < repliesHeld.load()) {
+                    EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
                     refuse("cancel_unconfirmed");
                     return;
                 }
@@ -1704,7 +1709,11 @@ namespace chim {
                         finishGroupedRechat(playback, argMessageId, argResult, timing);
                     };
                 } else {
-                    group.onEnded = [argMessageId, requestId, chainId, argOriginEpoch, sessionId, timing, echoed](const SpeechGroupResult& argResult) {
+                    group.onEnded = [argMessageId, requestId, chainId, argOriginEpoch, sessionId, timing, echoed,
+                                        speakerId = canonical.speakerId](const SpeechGroupResult& argResult) {
+                        const bool spoken = argResult.outcome == SpeechGroupOutcome::OUTPUT_COMPLETED ||
+                            argResult.outcome == SpeechGroupOutcome::TEXT_COMPLETED;
+                        EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                         std::optional<std::vector<SpeechOutputProof>> proofs;
                         if (echoed) {
                             proofs = argResult.partProofs;
@@ -1779,7 +1788,11 @@ namespace chim {
             line->timing->notified = argNotifiedAt;
             line->timing->fetched = fetchedAt;
             line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId,
-                                relationship, completed = line->relationshipOutputCompleted, timing = line->timing](SpeechOutcome argOutcome) {
+                                speakerId = line->speakerId, relationship, completed = line->relationshipOutputCompleted,
+                                timing = line->timing](SpeechOutcome argOutcome) {
+                const bool spoken = argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED ||
+                    argOutcome == SpeechOutcome::TEXT_COMPLETED;
+                EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                 if (relationship && completed && completed->load() && argOutcome == SpeechOutcome::SPOKEN) {
                     postRelationshipOutput(*relationship, argMessageId, requestId, chainId, playbackTiming(timing));
                 } else {
