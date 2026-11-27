@@ -214,6 +214,10 @@ namespace chim {
         // Changes on explicit stops and when a microphone hold starts or ends.
         std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
 
+        // Any thread. The value stopAll() and holdForMicrophone() increment before they stop a line.
+        // releaseMicrophone() and setReadingChain() do not change it. A skipped or failed line does not either.
+        std::uint64_t currentStopGeneration() const { return stopGeneration.load(); }
+
     private:
         // Only set while actorless playback has been admitted under mutex.
         std::function<bool()> activeNarrator;
