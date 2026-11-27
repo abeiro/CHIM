@@ -129,6 +129,33 @@ The screenshot stays in memory on the client. The NPC comments on the scene thro
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.
 
+## Use Soul Gaze action
+
+Off unless both the local permission and the connected server allow it. This does not change the
+Soulgaze key above, and it does not change `[Vision] Background`.
+
+```ini
+[Vision]
+UseSoulGaze=1
+```
+
+The default in `chim.ini` is `UseSoulGaze=0`. On an original typed or spoken line, while the server
+health capability `use_soulgaze` is the JSON boolean `true`, the plugin sends `"use_soulgaze": 1`
+and freezes the listener handle, the listener cell, the player cell, the load and the chain. Rechat
+and every other request leave the flag off. The server's `dialogue.action` must come back with
+`result.use_soulgaze` set to the JSON boolean `true`. The plugin then takes one Skyrim window frame
+with the same capture the Soulgaze key uses, and posts it to `/api/v1/vision/describe` with
+`X-Chim-Vision-Mode: soulgaze_action` plus the action, session, chain, playthrough and listener
+headers. The same handle, cells, load, chain and permission are checked again before the frame,
+immediately before the upload, and before the action receipt is applied. Push-to-talk, loading, a
+menu, or a newer direct line cancels it. The returned description queues one bound scene response.
+
+VR is unchanged: there is still no proven headset capture. The original CHIM VR path used the game
+screenshot rather than the HD swap-chain hook, and that hook was not installed in VR. This plugin
+does not guess those renderer offsets and does not capture the desktop or a monitor.
+
+Not verified in game or against a live server.
+
 ## Background vision
 
 Off by default. With both switches on, the plugin sends a frame of the game window now and

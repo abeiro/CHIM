@@ -47,6 +47,7 @@
 #include "features/trading/ConfirmedTrading.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
+#include "features/vision/UseSoulGaze.h"
 #include "features/voices/VoiceExport.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
@@ -561,6 +562,7 @@ namespace chim {
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
                 Soulgaze::get().cancel();
                 BackgroundVision::get().cancel();
+                UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("load");
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
@@ -597,6 +599,7 @@ namespace chim {
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
                 BackgroundVision::get().cancel();
+                UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("new_game");
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
@@ -793,6 +796,7 @@ namespace chim {
                 if (argEvent.opening) {
                     Soulgaze::get().onMenuOpened();
                     BackgroundVision::get().onMenuOpened();
+                    UseSoulGaze::get().cancel("menu_opened");
                     PushToTalk::get().onMenuOpened(argEvent.menuName);
                 }
             }));

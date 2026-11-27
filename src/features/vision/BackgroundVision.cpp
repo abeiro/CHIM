@@ -7,6 +7,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/vision/Soulgaze.h"
+#include "features/vision/UseSoulGaze.h"
 #include "features/vision/WindowCapture.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorsInView.h"
@@ -162,7 +163,7 @@ namespace chim {
         // Read before the scene is judged quiet: a menu that opens from here on, on any thread, stops
         // this check's capture before it starts or before its frame is sent.
         const auto menusSeen = menuOpenings.load();
-        if (!policy.enabled || busy.load() || Soulgaze::get().isBusy() || now < nextAllowedAt || !sceneIsQuiet(now)) {
+        if (!policy.enabled || busy.load() || Soulgaze::get().isBusy() || UseSoulGaze::get().isBusy() || now < nextAllowedAt || !sceneIsQuiet(now)) {
             return;
         }
 

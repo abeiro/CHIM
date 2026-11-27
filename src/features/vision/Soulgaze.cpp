@@ -2,6 +2,7 @@
 #include "features/vision/Soulgaze.h"
 
 #include "features/references/ReferenceResolver.h"
+#include "features/vision/UseSoulGaze.h"
 #include "features/vision/WindowCapture.h"
 #include "net/ApiClient.h"
 #include "ui/ChatView.h"
@@ -45,6 +46,8 @@ namespace chim {
     }
 
     void Soulgaze::onKeyDown(Deliver argDeliver, const DialogueTarget* argExpected) {
+        // The key keeps the window. An autonomous capture in flight is stopped before this one starts.
+        UseSoulGaze::get().cancel("superseded");
         const bool isBusy = busy.load();
         if (REL::Module::IsVR() || isBusy || inputBlocked()) {
             // The key stays silent here. A menu closed itself for this, so it is told why nothing follows.

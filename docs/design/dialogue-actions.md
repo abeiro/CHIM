@@ -18,6 +18,15 @@ still the live generation. The flag is an integer `1`, not `true`. It is removed
 the generation changed (`inspect_surroundings_dropped reason=server_capability_changed`). No other
 request carries it. See [Server version handshake](server-version-handshake.md).
 
+The same original direct line carries `"use_soulgaze": 1` only when local `chim.ini` has
+`[Vision] UseSoulGaze=1`, the health answer has `server.capabilities.use_soulgaze` as the JSON
+boolean `true`, and that answer is still the live generation. The listener must be the managed
+actor for this load, with a live handle, and both that actor's cell and the player's cell must be
+loaded. Rechat removes the flag. It is an integer `1`, not `true`. It is removed before the POST
+if the generation changed (`use_soulgaze_dropped reason=server_capability_changed`). No other
+request carries it. The Soulgaze key and `[Vision] Background` are separate and are not changed by
+this flag.
+
 The same direct line carries `"check_inventory": 1` only when that health answer has
 `server.capabilities.check_inventory` as the JSON boolean `true` and that answer is still the live
 generation. The flag is an integer `1`. It is removed before the POST if the generation changed
@@ -928,6 +937,43 @@ Not verified in game. The distant walk needs the same compiled `GiveGoldApproach
 gold. Until that helper can be queued, the walk is `helper_unavailable` and nothing is moved. A
 close NPC and the player do not need that helper.
 
+## Use Soul Gaze
+
+`use_soulgaze` must be the JSON boolean `true`. `1` and `"true"` are `binding_mismatch`. The action
+names the owner and character frozen when the original direct line offered the flag, on that line's
+chain and load. A companion order in the same result is `binding_mismatch`.
+
+The plugin checks that frozen listener handle, the listener's cell, the player's cell, the load,
+the chain and the permission four times: when the flag is offered, on the game thread before the
+frame is taken, on the game thread immediately before the upload starts, and on the game thread
+again before the receipt is applied. A push-to-talk press, a loading screen or new game, a menu
+opening, or a newer direct chain stops a capture in flight. A manual Soulgaze press stops it too,
+so the key still takes the window. Background vision does not start a frame while this capture is
+busy, and this capture cancels a background frame already in flight, which is the same order the
+Soulgaze key uses.
+
+The frame is the existing one-shot Skyrim window capture (`captureSkyrimWindow`). It is not written
+to disk and it is not a desktop or monitor capture. The upload is one
+`POST /api/v1/vision/describe` with `X-Chim-Vision-Mode: soulgaze_action`,
+`X-Chim-Action-Message-Id`, `X-Chim-Session-Id`, `X-Chim-Chain-Id`, `X-Chim-Playthrough-Id` and
+`X-Chim-Listener-Rid`. A `vision.description` answer with text is offered to the same NPC as a bound scene. The client reports `applied` / `scene_described` after queueing that observation.
+
+VR stays off. The donor command `UseSoulGaze` (`HerikaAI-NG/Commands.cpp`) calls Papyrus
+`AIAgentSoulGazeEffect.Soulgaze(sgmode)`. That script (`AIAgentSoulGazeEffect.psc`) takes the HD
+path only when the game is not VR and Soulgaze HD mode is on. HD mode queues
+`ProcessorScreenShot::DXGIPresentHook`, and `Plugin.cpp` installs that hook only when
+`REL::Module::GetRuntime()` is not VR. The hook's `REL::VariantID(75461, 77246, 0xDBBDD0)` contains
+a VR address, but the install is skipped, and the MCM text tells VR players to disable Soulgaze HD.
+The VR and non-HD path sets `screenshotHandler->screenshotQueued` and relies on the game's own
+screenshot plus `ProcessorNativeScreenShot`, whose `RELOCATION_ID(75522, 77316)` has no VR id.
+`TakeShotToMemory` (`HerikaEyes.cpp`) reads `BSRenderManager` runtime-data `swapChain` buffer 0.
+Those runtime-data offsets are not reused here, and this plugin does not capture the desktop or a
+monitor to stand in for a headset image. `captureSkyrimWindow` accepts only this process's
+foreground window titled `Skyrim Special Edition`. Skyrim VR does not provide that capture, so the
+flag is not offered and a result is `helper_unavailable` while `REL::Module::IsVR()` is true.
+
+Not verified in game or against a live vision provider.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -969,6 +1015,7 @@ Reported only for something the plugin actually observed:
 | Reason | What was observed | What it does not mean |
 | --- | --- | --- |
 | `observation_captured` | `sendActionObservation` read the target and stored the text, a look-around scan stored its text, or a check of the answering NPC's own inventory stored its text | The NPC arrived, the walk finished, the idle played, the inventory changed, or the follow-up comment was sent or spoken. The comment is still the existing `dialogue/observe` request, and that request can still fail after this report. |
+| `scene_described` | The vision endpoint returned text for the frozen listener and the client queued one bound observation | The server admitted the observation or the NPC line was spoken. |
 | `order_bound` | The order slot bound the NPC and set the mode (Follow, Wait, or Sit, including a Sit order that kept a seat, placed a ground seat, or fell back to Wait) | The actor's current package has switched, or the NPC has started walking or reached a seat. The same limit as `companion_order_applied` in the log. |
 | `already_following`, `already_sitting` | The slot was already in that mode, so nothing was changed | A new package was installed. |
 | `own_follower_package` | An active follower's own follow package was resumed, after any CHIM order on that NPC was released | CHIM installed a package, or the NPC is walking. |

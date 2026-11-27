@@ -72,6 +72,7 @@ namespace chim {
         // giveItemTo is server.capabilities.give_item_to, JSON true on its own.
         // arrestPlayer is server.capabilities.arrest_player, JSON true on its own.
         // training is server.capabilities.training, JSON true on its own.
+        // useSoulGaze is server.capabilities.use_soulgaze, JSON true on its own.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -103,6 +104,7 @@ namespace chim {
             bool        giveGoldTo = false;
             bool        giveItemTo = false;
             bool        training = false;
+            bool        useSoulGaze = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -266,6 +268,11 @@ namespace chim {
         // server.capabilities.training as JSON true, else nothing. A direct line asks before
         // it sets training and again right before the request is written.
         std::optional<std::uint64_t> trainingGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.use_soulgaze as JSON true, else nothing. A direct line asks before
+        // it sets use_soulgaze and again right before the request is written.
+        std::optional<std::uint64_t> useSoulGazeGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

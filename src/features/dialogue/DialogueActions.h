@@ -15,7 +15,9 @@
 // absent or gone before the request is written. An end_conversation result is handed to
 // EndConversation, which waits for that chain's closing line. A sheathe_weapon result is handed to
 // SheatheWeapon, which asks that actor to sheathe without unequipping or taking a package, and only
-// after the captured chain is checked again. A come_closer result is handed to ComeCloser, which
+// after the captured chain is checked again. A use_soulgaze result captures one Skyrim window frame
+// for the frozen listener and posts it to vision describe. The returned description queues one bound scene response.
+// A come_closer result is handed to ComeCloser, which
 // walks that NPC toward the player on the shared approach slot (ActorApproach). A toast result is
 // handed to Toast, which requests the two donor idles on that actor. A forgive_crime result is
 // handed to ForgiveCrime, which clears the captured faction's violent and non-violent bounty after
