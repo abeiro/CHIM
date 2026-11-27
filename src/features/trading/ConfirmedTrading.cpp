@@ -131,14 +131,16 @@ namespace chim {
     }
 
     bool ConfirmedTrading::offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId) {
-        // Every new line closes the earlier offer, drops a taken one and withdraws a purchase waiting
-        // for an answer. The ticket must still be current when the offer is published, so a
-        // cancellation in between wins.
+        // Every new line closes the earlier offer, drops a taken one (including a two-step sale still
+        // waiting on its reply) and withdraws a purchase waiting for an answer. The ticket must still
+        // be current when the offer is published, so a cancellation in between wins.
         std::uint64_t ticket = 0;
         {
             std::lock_guard lock(mutex);
             openOffer.reset();
             queued.reset();
+            awaitingPlayback.reset();
+            replyPlayback.reset();
             commandQueued = false;
             ticket = ++fence;
         }
@@ -168,32 +170,50 @@ namespace chim {
         if (openOffer && openOffer->chainId == argChainId) {
             openOffer.reset();
         }
+        if (awaitingPlayback && awaitingPlayback->chainId == argChainId) {
+            awaitingPlayback.reset();
+        }
+        if (replyPlayback && replyPlayback->chainId == argChainId) {
+            replyPlayback.reset();
+        }
     }
 
     std::optional<TradeCommand> ConfirmedTrading::takeReplyOffer(const nlohmann::json& argResult, const SpeechLine& argLine,
         const std::string& argSessionId) {
+        // The direct sale still rides on the reply's first segment and that line's speaker.
+        return takeBoundOffer(argResult, argLine.chainId, argLine.requestId, argLine.speakerId, argSessionId, true);
+    }
+
+    std::optional<TradeCommand> ConfirmedTrading::takeBoundOffer(const nlohmann::json& argResult, const std::string& argChainId,
+        const std::string& argRequestId, RE::FormID argSpeakerId, const std::string& argSessionId, bool argRequireSegment) {
         // Every field must name the offered line, NPC, character and session, with its JSON type; the
         // item name and price are the only things the server chooses, and the count is always one. A
-        // reply of the offered line closes the offer even when it fails, so an offer is taken at most
-        // once; a reply of another line leaves it open.
+        // message of the offered line closes the offer even when it fails, so an offer is taken at most
+        // once; a message of another line leaves it open. A missing field leaves it open too.
         const auto offered = argResult.find(RESULT_FIELD);
         if (offered == argResult.end()) {
             return std::nullopt;
         }
         std::lock_guard lock(mutex);
-        if (!openOffer || !offered->is_object() || argLine.chainId != openOffer->chainId || !hasText(*offered, "chain_id", openOffer->chainId)) {
-            spdlog::info("trade_offer_rejected reason=no_matching_offer chain_id={}", argLine.chainId);
+        if (!openOffer || !offered->is_object() || argChainId != openOffer->chainId || !hasText(*offered, "chain_id", openOffer->chainId)) {
+            // The action message may already be holding this sale while the reply is still queued.
+            const bool alreadyHeld = awaitingPlayback && awaitingPlayback->chainId == argChainId;
+            if (!alreadyHeld) {
+                spdlog::info("trade_offer_rejected reason=no_matching_offer chain_id={}", argChainId);
+            }
             return std::nullopt;
         }
         const auto open = std::move(*openOffer);
         openOffer.reset();
         const auto segment = argResult.find("segment");
-        const bool firstSegment = segment != argResult.end() && segment->is_object() && hasInteger(*segment, "index", 0);
-        if (!firstSegment || !hasText(*offered, "owner_rid", open.rid) || ReferenceResolver::toRid(argLine.speakerId) != open.rid ||
-            argLine.speakerId != open.formId || !hasInteger(*offered, "character_id", open.characterId) ||
-            !hasInteger(argResult, "speaker_character_id", open.characterId) || argSessionId != open.session.sessionId ||
+        const bool firstSegment = !argRequireSegment || (segment != argResult.end() && segment->is_object() && hasInteger(*segment, "index", 0));
+        const bool speakerMatches = !argRequireSegment || (ReferenceResolver::toRid(argSpeakerId) == open.rid && argSpeakerId == open.formId &&
+            hasInteger(argResult, "speaker_character_id", open.characterId));
+        const bool actionOwner = argRequireSegment || (hasText(argResult, "owner_rid", open.rid) && hasInteger(argResult, "character_id", open.characterId));
+        if (!firstSegment || !speakerMatches || !actionOwner || !hasText(*offered, "owner_rid", open.rid) ||
+            !hasInteger(*offered, "character_id", open.characterId) || argSessionId != open.session.sessionId ||
             !LoadEpoch::matches(open.session) || Clock::now() >= open.expires) {
-            spdlog::info("trade_offer_rejected reason=binding_mismatch chain_id={}", argLine.chainId);
+            spdlog::info("trade_offer_rejected reason=binding_mismatch chain_id={}", argChainId);
             return std::nullopt;
         }
         const auto item = offered->find("item_name");
@@ -201,11 +221,87 @@ namespace chim {
         if (!hasInteger(*offered, "count", ITEM_COUNT) || item == offered->end() || !item->is_string() ||
             item->get_ref<const std::string&>().empty() || item->get_ref<const std::string&>().size() > MAX_NAME_BYTES ||
             price == offered->end() || !price->is_number_integer() || price->get<std::int64_t>() < 1 || price->get<std::int64_t>() > MAX_PRICE) {
-            spdlog::info("trade_offer_rejected reason=invalid_offer chain_id={}", argLine.chainId);
+            spdlog::info("trade_offer_rejected reason=invalid_offer chain_id={}", argChainId);
             return std::nullopt;
         }
-        return TradeCommand{open.session, open.actor, open.formId, open.npcName, open.chainId, argLine.requestId, item->get<std::string>(),
-            static_cast<std::int32_t>(price->get<std::int64_t>()), open.expires, fence.load()};
+        return TradeCommand{open.session, open.actor, open.formId, open.npcName, open.chainId, argRequestId, item->get<std::string>(),
+            static_cast<std::int32_t>(price->get<std::int64_t>()), open.characterId, open.expires, fence.load()};
+    }
+
+    void ConfirmedTrading::takeActionOffer(const nlohmann::json& argResult, const std::string& argChainId, const std::string& argRequestId,
+        const std::string& argSessionId) {
+        // The sale is bound here, once. Playback may already have been accepted, or it may still be
+        // waiting behind earlier lines in the ordered fetch queue.
+        if (argRequestId.empty()) {
+            return;
+        }
+        auto command = takeBoundOffer(argResult, argChainId, argRequestId, 0, argSessionId, false);
+        if (!command) {
+            return;
+        }
+        std::optional<TradeCommand> ready;
+        {
+            std::lock_guard lock(mutex);
+            ready = joinPlayback(std::move(*command));
+        }
+        if (ready) {
+            queue(std::move(*ready));
+        }
+    }
+
+    void ConfirmedTrading::noteReplyPlayback(const std::string& argChainId, const std::string& argRequestId, const std::string& argSessionId,
+        RE::FormID argSpeakerId, std::int64_t argCharacterId, bool argAccepted) {
+        // Only the bound seller's first playback result can settle this offer.
+        std::optional<TradeCommand> ready;
+        {
+            std::lock_guard lock(mutex);
+            if (replyPlayback || argRequestId.empty()) {
+                return;
+            }
+            const bool offered = openOffer && openOffer->chainId == argChainId && openOffer->session.sessionId == argSessionId &&
+                openOffer->formId == argSpeakerId && openOffer->characterId == argCharacterId;
+            const bool waiting = awaitingPlayback && awaitingPlayback->chainId == argChainId &&
+                awaitingPlayback->session.sessionId == argSessionId && awaitingPlayback->formId == argSpeakerId &&
+                awaitingPlayback->characterId == argCharacterId && awaitingPlayback->requestId == argRequestId;
+            if (!offered && !waiting) {
+                return;
+            }
+            replyPlayback = ReplyPlayback{argChainId, argRequestId, argSessionId, argSpeakerId, fence.load(), argAccepted};
+            if (waiting) {
+                auto held = std::move(*awaitingPlayback);
+                awaitingPlayback.reset();
+                ready = joinPlayback(std::move(held));
+            }
+        }
+        if (ready) {
+            queue(std::move(*ready));
+        }
+    }
+
+    std::optional<TradeCommand> ConfirmedTrading::joinPlayback(TradeCommand argCommand) {
+        // A cancellation or a load since the sale was taken drops it. Until the reply is seen, the sale
+        // waits; an accepted reply of this same request is ready to queue.
+        if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session) || Clock::now() >= argCommand.expires) {
+            const char* reason = argCommand.fence != fence.load() ? "cancelled" : "stale";
+            spdlog::info("trade_offer_rejected reason={} chain_id={}", reason, argCommand.chainId);
+            return std::nullopt;
+        }
+        if (replyPlayback && replyPlayback->fence != fence.load()) {
+            replyPlayback.reset();
+        }
+        if (!replyPlayback || replyPlayback->chainId != argCommand.chainId || replyPlayback->fence != argCommand.fence) {
+            awaitingPlayback = std::move(argCommand);
+            spdlog::info("trade_offer_held reason=reply_pending chain_id={}", awaitingPlayback->chainId);
+            return std::nullopt;
+        }
+        const bool sameReply = replyPlayback->accepted && replyPlayback->requestId == argCommand.requestId &&
+            replyPlayback->sessionId == argCommand.session.sessionId && replyPlayback->speakerId == argCommand.formId;
+        if (!sameReply) {
+            const char* reason = replyPlayback->accepted ? "stale" : "missed";
+            spdlog::info("trade_offer_rejected reason={} chain_id={}", reason, argCommand.chainId);
+            return std::nullopt;
+        }
+        return argCommand;
     }
 
     void ConfirmedTrading::queue(TradeCommand argCommand) {
@@ -224,11 +320,13 @@ namespace chim {
         // Raising the fence also withdraws a taken offer and the purchase waiting for an answer; the
         // player update notices it before anything moves.
         std::lock_guard lock(mutex);
-        if (openOffer || queued) {
+        if (openOffer || queued || awaitingPlayback) {
             spdlog::info("trade_offer_cancelled reason={}", argReason);
         }
         openOffer.reset();
         queued.reset();
+        awaitingPlayback.reset();
+        replyPlayback.reset();
         commandQueued = false;
         ++fence;
     }

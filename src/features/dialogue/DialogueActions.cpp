@@ -6,6 +6,7 @@
 #include "core/Text.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/trading/ConfirmedTrading.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/Papyrus.h"
@@ -83,9 +84,10 @@ namespace chim {
                 CompanionOrders::get().queue(std::move(*order));
             }
         }
-        if (result.contains("trade_offer")) {
-            // Confirmed trading has no client in this plugin yet; the offer is dropped, the reply was spoken.
-            spdlog::info("dialogue_action_unsupported message_id={} field=trade_offer", argMessageId);
+        if (action == "offer_sale" && result.contains(ConfirmedTrading::RESULT_FIELD)) {
+            // The reply this sale belongs to may still be in the ordered fetch queue, so the sale waits
+            // until that reply is accepted for playback. A speech line is not built here.
+            ConfirmedTrading::get().takeActionOffer(result, chainId, requestId, sessionId);
         }
         const auto inspect = result.find("inspect");
         if (action == "inspect" && inspect != result.end() && inspect->is_object()) {

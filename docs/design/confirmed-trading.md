@@ -19,13 +19,14 @@ step runs on that update.
 A typed (`standard`) or spoken (`voice`) line carries `"confirmed_trading": 1` only when trading
 is enabled and not stopped, the session is current, the NPC is a managed agent of this session
 with a character ID, both actors are alive and out of combat, and the NPC is loaded and within
-`DialogueRequests::MAX_LISTENER_DISTANCE`. No inventory is read for the offer; the line already
-carries `listener_inventory`. Every new line (including a private narrator or object line, typed,
-spoken or manual commentary, even when it is then refused), Cancel reply (also while the narrator
-is the target), accepted push-to-talk press (also when no listener is found or the narrator
-refuses the take), Soulgaze or scene line, load and disconnect drops the open offer and
-withdraws a purchase that is waiting for an answer. A line that could not be queued withdraws
-its own offer.
+`DialogueRequests::MAX_LISTENER_DISTANCE`. When that line also carries `"dialogue_actions": 1`,
+it carries `"confirmed_trading_two_step": 1` beside it. No inventory is read for the offer; the
+line already carries `listener_inventory`. Every new line (including a private narrator or object
+line, typed, spoken or manual commentary, even when it is then refused), Cancel reply (also while
+the narrator is the target), accepted push-to-talk press (also when no listener is found or the
+narrator refuses the take), Soulgaze or scene line, load and disconnect drops the open offer and
+withdraws a purchase that is waiting for an answer, including a two-step sale still waiting on its
+reply. A line that could not be queued withdraws its own offer.
 
 ## The reply
 
@@ -40,6 +41,25 @@ and session, is segment 0, arrives within two minutes of the line, has `count` 1
 `price` from 1 to 100000 and an `item_name` of 1 to 160 bytes. Rechat follow-up lines, player
 lines, companion comments and journal replies never carry it. The offer is handed to the game
 thread only once `SpeakerManager` accepted the line for playback.
+
+## Two-step sale
+
+A server that was told `"confirmed_trading_two_step": 1` may leave the sale off the spoken lines
+and send the same `trade_offer` on `dialogue.action` (see [Dialogue actions](dialogue-actions.md)).
+The message still has to name the original request, chain, actor and character: `origin_request_id`,
+`chain_id`, `session_id`, and `result.owner_rid` / `result.character_id` matching the offer. There
+is no segment on that message, and the plugin does not invent a speech line for it. The count,
+name and price checks are the same ones a reply offer uses. The offer is still taken at most once;
+a reply that also carries `trade_offer` does not take it again.
+
+The action can be fetched before that reply has been accepted. The ordered request queue may still
+be working through the reply, and earlier lines may still be playing. The plugin keeps the two
+facts apart: the sale, once it matches, and whether the NPC's first segment (not a Rechat
+follow-up, and for a grouped reply only a group that includes the NPC's own words) was accepted
+by `SpeakerManager`. The purchase is queued only when both name that same request, actor and
+session and the cancellation fence has not moved. A pending offer cannot be queued after its
+two-minute deadline. A cancel, new line, disconnect or load clears it. A server version that
+ignores the new flag can still deliver a sale in whichever format it already supports.
 
 ## On the player update
 

@@ -969,6 +969,7 @@ namespace chim {
         // A sale is offered only while this NPC may trade now; any other line withdraws a pending one.
         if (directPlayerLine && ConfirmedTrading::get().offer(*argListener, argSession, chainId)) {
             body[ConfirmedTrading::CAPABILITY] = 1;
+            body[ConfirmedTrading::TWO_STEP_CAPABILITY] = 1;
         } else if (!directPlayerLine) {
             ConfirmedTrading::get().cancelPending("new_line");
         }

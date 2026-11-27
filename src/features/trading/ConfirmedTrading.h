@@ -1,11 +1,12 @@
 // Confirmed trading: the player buys one unit of one item from the NPC answering a typed or spoken
 // line, for the price that NPC named. A request offers trading only while that NPC may trade now
-// (confirmed_trading: 1); the server may then return one offer with the reply. The offer is bound to
-// that exact line (chain_id), session, NPC and character, taken at most once, and turned on the player
-// update into a question that names the NPC, the item, the count, the price and the player's gold:
-// the CHIM Buy/Cancel dialog (ui/ConfirmationView) when it can own the screen, else the game's
-// Yes/Cancel box, never both. Only Buy or Yes moves anything, through TradeTransfer. One offer exists
-// at a time; nothing of it is saved, and a purchase leaves nothing behind in the world to clean up.
+// (confirmed_trading: 1). The server may return one offer on the reply, or, when that line also offers
+// two-step actions (confirmed_trading_two_step: 1), on the later dialogue.action message. The offer is
+// bound to that exact line (chain_id), session, NPC and character, taken at most once, and turned on
+// the player update into a question that names the NPC, the item, the count, the price and the
+// player's gold: the CHIM Buy/Cancel dialog (ui/ConfirmationView) when it can own the screen, else the
+// game's Yes/Cancel box, never both. Only Buy or Yes moves anything, through TradeTransfer. One offer
+// exists at a time; nothing of it is saved, and a purchase leaves nothing behind in the world to clean up.
 
 #pragma once
 
@@ -34,6 +35,7 @@ namespace chim {
         std::string requestId;
         std::string itemName;
         std::int32_t price = 0;
+        std::int64_t characterId = 0;
         // When the offer stops waiting for an answer, counted from the player's line.
         std::chrono::steady_clock::time_point expires;
         // The cancellation count when it was taken; any later cancellation drops it.
@@ -45,6 +47,9 @@ namespace chim {
     public:
         // The dialogue.request flag and the dialogue.result field.
         static constexpr auto CAPABILITY = "confirmed_trading";
+        // Sent next to CAPABILITY only when this line also offers two-step actions. The sale may then
+        // arrive on dialogue.action instead of on the reply's first line.
+        static constexpr auto TWO_STEP_CAPABILITY = "confirmed_trading_two_step";
         static constexpr auto RESULT_FIELD = "trade_offer";
         // How long an offer may wait, from the player's line until the box is shown.
         static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
@@ -65,9 +70,9 @@ namespace chim {
         // kDataLoaded, after the player update hook was installed: trading may be offered from now on.
         void enable() { available = installed; }
 
-        // Game thread, for each typed or spoken line to argListener. Replaces any earlier offer and
-        // withdraws a purchase not yet confirmed. Reads no inventory. Returns true when the request may
-        // carry CAPABILITY.
+        // Game thread, for each typed or spoken line to argListener. Replaces any earlier offer, drops a
+        // two-step sale still waiting on its reply, and withdraws a purchase not yet confirmed. Reads no
+        // inventory. Returns true when the request may carry CAPABILITY.
         bool offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId);
 
         // The request of argChainId was not queued, so no reply can bring its offer.
@@ -77,6 +82,20 @@ namespace chim {
         // that offer. Nothing when the reply has no offer, or it does not match. Never throws on a
         // malformed field; a field of the wrong JSON type refuses the offer.
         std::optional<TradeCommand> takeReplyOffer(const nlohmann::json& argResult, const SpeechLine& argLine, const std::string& argSessionId);
+
+        // API worker: takes the offer of a dialogue.action message. The same binding and sale checks as
+        // takeReplyOffer(), without a speech line and without the first-segment rule; the message's
+        // owner and character stand in for the line's speaker. The purchase is queued only when this
+        // reply was already accepted for playback. Otherwise it waits for noteReplyPlayback().
+        void takeActionOffer(const nlohmann::json& argResult, const std::string& argChainId, const std::string& argRequestId,
+            const std::string& argSessionId);
+
+        // API worker: the reply a direct sale would have ridden on (the NPC's first segment, not a
+        // Rechat follow-up) was offered to the speaker. argAccepted is that offer's result. Joins a
+        // two-step sale already taken for this reply, or remembers the outcome until the action arrives.
+        // A missed, cancelled or stale reply never starts a purchase.
+        void noteReplyPlayback(const std::string& argChainId, const std::string& argRequestId, const std::string& argSessionId,
+            RE::FormID argSpeakerId, std::int64_t argCharacterId, bool argAccepted);
 
         // API worker: hands a taken offer to the game thread, once its reply line was accepted for playback.
         void queue(TradeCommand argCommand);
@@ -143,6 +162,28 @@ namespace chim {
             std::string notice;
         };
 
+        // The first segment of the NPC reply a sale belongs to, as SpeakerManager accepted or refused it.
+        // The action message may arrive while that reply is still in the ordered fetch queue.
+        struct ReplyPlayback {
+            std::string chainId;
+            std::string requestId;
+            std::string sessionId;
+            RE::FormID speakerId = 0;
+            std::uint64_t fence = 0;
+            bool accepted = false;
+        };
+
+        // Takes the open offer when argResult carries one for argChainId. argRequireSegment is the direct
+        // reply's first-segment and speaker checks; without it, the action's owner and character are checked
+        // instead. The offer is closed either way once it names this chain. Nothing when the field is absent.
+        std::optional<TradeCommand> takeBoundOffer(const nlohmann::json& argResult, const std::string& argChainId,
+            const std::string& argRequestId, RE::FormID argSpeakerId, const std::string& argSessionId, bool argRequireSegment);
+
+        // Caller holds mutex. Queues nothing itself: returns the offer when the latched reply is this one
+        // and was accepted, keeps it when that reply has not been seen yet, and drops a missed, cancelled
+        // or stale one.
+        std::optional<TradeCommand> joinPlayback(TradeCommand argCommand);
+
         // Turns a taken offer into a proposal: finds the one named item in the NPC's inventory and
         // checks the purchase may start. A refusal is told to the player; no box is shown.
         void prepare(const TradeCommand& argCommand, RE::PlayerCharacter& argPlayer);
@@ -176,6 +217,9 @@ namespace chim {
         std::mutex mutex;
         std::optional<Offer> openOffer;
         std::optional<TradeCommand> queued;
+        // A two-step sale taken before its reply was accepted for playback.
+        std::optional<TradeCommand> awaitingPlayback;
+        std::optional<ReplyPlayback> replyPlayback;
         std::optional<Answer> pendingAnswer;
         std::atomic_bool commandQueued{false};
         std::atomic_bool answerQueued{false};

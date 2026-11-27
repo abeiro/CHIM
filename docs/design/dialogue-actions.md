@@ -8,8 +8,9 @@ reads those messages.
 ## Request
 
 Every typed or spoken player line (`input_mode` `standard` or `voice`) carries
-`"dialogue_actions": 1`. Without it the server keeps the single-call path, where an order rides on
-the reply's first line.
+`"dialogue_actions": 1`. Without it the server keeps the single-call path, where an order or a sale
+rides on the reply's first line. A line that also carries `confirmed_trading` carries
+`confirmed_trading_two_step` beside it, so the sale may arrive on `dialogue.action` instead.
 
 ## dialogue.action
 
@@ -31,7 +32,12 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `companion_order`: `CompanionOrders::takeActionOrder()` checks it against the open offer exactly
   as `takeReplyOrder()` does for a reply line (chain, NPC, character, session, lifetime), without
   the first-segment rule, and queues it. The offer is closed either way.
-- `trade_offer`: logged and dropped; confirmed trading has no client here yet.
+- `trade_offer`: `ConfirmedTrading::takeActionOffer()` checks it against the open sale exactly as
+  `takeReplyOffer()` does (chain, NPC, character, session, lifetime, count, name and price), using
+  the message's owner and character in place of a speech line. The purchase is queued only once the
+  original reply's first NPC segment was accepted for playback. The action may arrive while that
+  reply is still in the ordered fetch queue; a missed, cancelled or stale reply is rejected. See
+  [Confirmed trading](confirmed-trading.md).
 - `inspect`: see below.
 
 ## Inspect
