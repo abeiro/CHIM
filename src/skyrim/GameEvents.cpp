@@ -25,6 +25,7 @@
 #include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
+#include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -78,6 +79,7 @@ namespace chim {
                 Papyrus::releaseOwnedApproach(argActor, *token);
             }
             ComeCloser::get().onActorLost(argActor->GetFormID());
+            GiveGoldTo::get().onActorLost(argActor->GetFormID());
             DialogueActions::get().onActorLost(argActor->GetFormID());
         }
 
@@ -124,6 +126,8 @@ namespace chim {
             EquipGear::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
+            // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
+            GiveGoldTo::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
             OpenInventory::get().onPlayerUpdate();
             // A training menu waiting for its open expires here even when no later menu event arrives.
@@ -546,6 +550,7 @@ namespace chim {
                 AddBounty::get().clear();
                 PayBounty::get().clear();
                 ArrestPlayer::get().clear();
+                GiveGoldTo::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 AgentRegistry::get().clear();
@@ -579,6 +584,7 @@ namespace chim {
                 AddBounty::get().clear();
                 PayBounty::get().clear();
                 ArrestPlayer::get().clear();
+                GiveGoldTo::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);

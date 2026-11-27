@@ -9,6 +9,7 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ComeCloser.h"
+#include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
@@ -280,6 +281,8 @@ namespace chim {
         argVm->RegisterFunction("finishApproachClear", SCRIPT_NAME, finishApproachClear, false);
         argVm->RegisterFunction("notifyComeCloser", SCRIPT_NAME, notifyComeCloser, false);
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
+        argVm->RegisterFunction("notifyGiveGold", SCRIPT_NAME, notifyGiveGold, false);
+        argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
         argVm->RegisterFunction("toastCurrent", SCRIPT_NAME, toastCurrent, false);
         argVm->RegisterFunction("toastMayRelease", SCRIPT_NAME, toastMayRelease, false);
         argVm->RegisterFunction("toastStopOwned", SCRIPT_NAME, toastStopOwned, false);
@@ -374,6 +377,22 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argItem), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "EquipOwnedItem", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=EquipOwnedItem", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::giveGoldApproach(RE::Actor* argNpc, RE::Actor* argRecipient, const std::string& argToken) {
+        // The helper measures or walks, then calls notifyGiveGold. False means that call will not happen.
+        // A queued call does not mean gold moved.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argRecipient || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argRecipient), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "GiveGoldApproach", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=GiveGoldApproach", HELPERS_SCRIPT);
             return false;
         }
         return true;
@@ -580,6 +599,9 @@ namespace chim {
 
     bool Papyrus::beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId) {
         // Check the feature's request and the shared slot immediately before the engine call.
+        if (actionId == GiveGoldTo::ACTION) {
+            return GiveGoldTo::get().isCurrent(actor, token) && ActorApproach::beginIssue(actor, target, token);
+        }
         const bool current = actionId.empty() ? ComeCloser::get().isCurrent(actor, token) :
             DialogueActions::get().isInspectCurrent(actor, actionId, token);
         return current && ActorApproach::beginIssue(actor, target, token);
@@ -613,6 +635,16 @@ namespace chim {
     bool Papyrus::comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
         // Rechecks the bound walk without changing the movement slot.
         return ComeCloser::get().isCurrent(actor, token);
+    }
+
+    void Papyrus::notifyGiveGold(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // Arrival is decided from the distance read in GiveGoldTo, not from this string alone.
+        GiveGoldTo::get().onResult(argNpc, argToken, argReason);
+    }
+
+    bool Papyrus::giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // Rechecks the bound gift walk without changing the movement slot.
+        return GiveGoldTo::get().isCurrent(actor, token);
     }
 
     bool Papyrus::toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {

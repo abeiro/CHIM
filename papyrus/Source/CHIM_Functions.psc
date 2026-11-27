@@ -52,6 +52,9 @@ function finishApproachClear(Actor actor, String token) Global Native
 ; ComeCloser finished. chim.dll measures the distance before it will report arrival.
 function notifyComeCloser(Actor npc, String token, String reason) Global Native
 bool function comeCloserCurrent(Actor npc, String token) Global Native
+; GiveGoldApproach finished. chim.dll measures the distance before it will move gold.
+function notifyGiveGold(Actor npc, String token, String reason) Global Native
+bool function giveGoldCurrent(Actor npc, String token) Global Native
 ; Toast helper. toastCurrent is true only for the live token, handle, load and chain.
 ; toastMayRelease is the gap before the second idle. toastStopOwned is a cancelled toast that may
 ; still request the release idle. noteToastIdle records one PlayIdle request. accepted is that

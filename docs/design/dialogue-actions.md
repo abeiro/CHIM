@@ -121,6 +121,16 @@ Director does not carry it. No other request carries it. It is independent of `f
 and two-step resolution use this same flag. The plugin does not read an arrest field off the spoken
 line, and the model does not choose a faction, an amount, or submit versus resist.
 
+The same direct line carries `"give_gold_to": 1` only when that health answer has
+`server.capabilities.give_gold_to` as the JSON boolean `true`, that answer is still the live
+generation, `dialogue_actions` is on the line, and `listener_inventory.gold` is a positive integer.
+The flag is that integer `1`. The same line then carries `give_gold_recipients`: the player, when
+within 2048 units of the giver, and up to 32 loaded NPCs inside that same range. A name shared by
+two NPCs, or shared with the player, is left out. Each row is `rid`, `name`, `player` and
+`distance`. Rechat removes the flag and the list. It is removed before the POST if the generation
+changed (`give_gold_to_dropped reason=server_capability_changed`). No other request carries it.
+Zero gold and unknown gold send neither the flag nor the list.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -163,6 +173,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `add_bounty`: see below. It names the captured crime faction and one crime. The game adds that crime's gold.
 - `pay_bounty`: see below. It names the captured crime faction, the captured amount, and the last NPC reply. The game pays that bounty.
 - `arrest_player`: see below. It names the captured crime faction and the last NPC reply. The player then submits or resists.
+- `give_gold_to`: see below. It names one exposed recipient and the captured amount. The game gives that gold.
 
 ## Inspect
 
@@ -826,6 +837,48 @@ A dispatch that does not show both is `unknown` / `not_observed`. It is not repe
 
 Not verified in game.
 
+## Give gold
+
+```json
+"result": {"kind": "npc_action", "action": "give_gold_to", "owner_rid": "0001A694",
+           "character_id": 42,
+           "give_gold_to": {"recipient_rid": "00000014", "amount": 50}}
+```
+
+`give_gold_to` must be a JSON object whose only fields are `recipient_rid` and `amount`.
+`recipient_rid` is one rid from that line's `give_gold_recipients`. `amount` is a JSON integer
+greater than zero and no greater than that line's `listener_inventory.gold`. A larger amount, a
+zero, a second field, the giver's own rid, or a rid that was not exposed is `binding_mismatch`.
+The plugin does not choose a smaller amount. Rechat does not carry the flag. Single-step and
+two-step resolution use the same `dialogue.action`.
+
+On the game thread the giver and the recipient must still be the captured handles, on the captured
+load, chain and capability generation. The giver must still be the managed actor, loaded, alive,
+awake and out of combat. Gold001 (`0xF`) is read from inventory. `GetGoldAmount` is not used. The
+giver's gold and the recipient's gold must both be a plain unowned stack, and the giver must still
+hold at least the captured amount.
+
+An NPC already below 512 units receives that amount once, with no prompt and without taking the
+approach slot. A farther NPC uses the shared KeepOffset slot only when Inspect and Come Closer do
+not already hold it. `CHIM_Helpers.GiveGoldApproach` waits at most 15 seconds. If another action
+holds the slot, the result is `movement_held` and no offset is replaced. After the helper reports
+arrival, the distance is read again and must be within 512. A distant NPC gift then requires player confirmation.
+
+The player confirms either a gift to the player or a distant NPC gift with the game's Yes/No message box, not the gift menu and not a Prisma view.
+The box waits until chat, the other CHIM windows, a pause and the blocking game menus are clear,
+for at most 60 seconds, then waits up to 60 seconds for Yes or Cancel. Yes checks the actors, the
+load and the gold again. The amount on the box is the captured amount.
+
+The transfer is one `RemoveItem` of that amount into the recipient. It is `applied` /
+`gold_transferred` only when the giver's gold then reads lower by that amount and the recipient's
+gold reads higher by that amount. A partial change, or a total that cannot be read, is `unknown`
+and is not retried or compensated. The notice is shown only after that proof. Cancel is
+`cancelled`. A box that never gets the screen, or is not answered in time, is `expired`.
+
+Not verified in game. `GiveGoldApproach` has to be compiled into `CHIM_Helpers` before a distant
+NPC walk can be queued. Until then that walk is `helper_unavailable` and no gold is moved. A close
+NPC and the player's box do not need that helper.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -878,6 +931,7 @@ Reported only for something the plugin actually observed:
 | `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
 | `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, or a mismatched pool was corrected. |
 | `bounty_paid` | After `PlayerPayCrimeGold(true, false)`, both pools and the total read 0 and the player's Gold001 count fell by the quoted amount | Stolen items were removed, the player was arrested, or a mismatched gold change was corrected. |
+| `gold_transferred` | After one Gold001 move, the giver's inventory gold fell by the captured amount and the recipient's rose by that same amount | A message box, a walk, or a partial stack that was repaired |
 | `jailed` | After `SendPlayerToJail(true, true)`, the player moved into the cell of the captured faction's exact jail marker | Inventory was confiscated, the bounty was cleared, or a queued jail flag by itself. |
 | `resisted` | After `SetPlayerEnemy(true)` and `StartCombat`, the faction's player-enemy flag is set and that guard's combat target is the player, and at least one of those was new | A Papyrus dispatch, hostility without that combat pair, or combat that was already running. |
 | `menu_opened` | After the one-shot claim, the requested `GiftMenu`, `BarterMenu` or NPC-mode `ContainerMenu` was open on the game thread for the captured handle and FormID | The player moved an item, a later close, or a menu that was already open before the claim. |

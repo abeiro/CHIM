@@ -22,7 +22,9 @@
 // the same line is checked again. An add_bounty result is handed to AddBounty, which adds one crime
 // to that captured faction after the same line is checked again. A pay_bounty result is handed to
 // PayBounty, which pays that captured faction after the bound reply is spoken or the donor wait
-// elapses, and only when the speech-stop generation is still the one the offer captured. An
+// elapses, and only when the speech-stop generation is still the one the offer captured. A
+// give_gold_to result is handed to GiveGoldTo, which gives the captured Gold001 amount to the
+// captured player or nearby NPC after that same line is checked again. An
 // arrest_player result is handed to ArrestPlayer, which asks the player after that same wait.
 // Submit sends the player to jail only when the jail cell is witnessed. Resist starts combat only
 // after a one-shot Papyrus claim, and only a hostile guard fighting the player is applied. An open_inventory or accept_gift

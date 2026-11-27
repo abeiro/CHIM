@@ -118,6 +118,7 @@ namespace chim {
                 "bounty_overflow",
                 "actor_lost",
                 "unobservable",
+                "gold_transferred",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

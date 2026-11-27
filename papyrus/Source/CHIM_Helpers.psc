@@ -161,6 +161,56 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 	endIf
 endFunction
 
+function GiveGoldApproach(Actor npc, Actor recipient, String token) global
+	; Walks npc toward recipient with the same bounded KeepOffsetFromActor as ComeCloser.
+	; Does not take a package, and does not move gold. chim.dll transfers only after it measures 512.
+	if (!npc || !recipient || !token)
+		CHIM_Functions.notifyGiveGold(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] GiveGoldApproach " + token + ": start, distance " + npc.GetDistance(recipient))
+	if (!CHIM_Functions.giveGoldCurrent(npc, token))
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		CHIM_Functions.notifyGiveGold(npc, token, "interrupted")
+		return
+	endIf
+	if (npc.IsDead() || npc.IsInCombat() || recipient.IsDead())
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		CHIM_Functions.notifyGiveGold(npc, token, "interrupted")
+		return
+	endIf
+	if (npc.GetDistance(recipient) <= 512.0)
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		CHIM_Functions.notifyGiveGold(npc, token, "arrived")
+		return
+	endIf
+	if (!CHIM_Functions.beginApproachIssue(npc, recipient, token, "give_gold_to"))
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		if (npc.IsDead() || npc.IsInCombat())
+			CHIM_Functions.notifyGiveGold(npc, token, "interrupted")
+		else
+			CHIM_Functions.notifyGiveGold(npc, token, "movement_held")
+		endIf
+		return
+	endIf
+	npc.KeepOffsetFromActor(recipient, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
+	CHIM_Functions.noteApproachIssued(npc, token)
+	float waited = 0.0
+	while (waited < 15.0 && npc.GetDistance(recipient) > 512.0 && !npc.IsDead() && !npc.IsInCombat() && !recipient.IsDead() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.giveGoldCurrent(npc, token))
+		Utility.Wait(0.5)
+		waited += 0.5
+	endWhile
+	if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
+		Debug.Trace("[CHIM] GiveGoldApproach " + token + ": offset no longer ours")
+		return
+	endIf
+	if (npc.IsDead() || npc.IsInCombat() || recipient.IsDead())
+		CHIM_Functions.notifyGiveGold(npc, token, "interrupted")
+		return
+	endIf
+	CHIM_Functions.notifyGiveGold(npc, token, "arrived")
+endFunction
+
 function ComeCloser(Actor npc, Actor player, String token) global
 	; Walks npc toward the player with the same bounded KeepOffsetFromActor as InspectTarget.
 	; Does not take a package. chim.dll reports arrival only after it measures the distance itself.
