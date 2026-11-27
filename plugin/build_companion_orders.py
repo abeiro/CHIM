@@ -17,6 +17,10 @@ faction, actor or dialogue, and change nothing until chim.dll fills the quest al
   CHIM_OrderQuest   QUST  0x803   0x805   Alias 0 "OrderedActor" (optional, actors only) carries the three packages.
                                           Alias 1 "WaitPoint" (optional) holds the Wait marker or the seat.
   CHIM_OrderSit     PACK  0x804   0x806   Sit on the furniture in alias 1. Runs only while CHIM_OrderMode is 3.
+  CHIM_OrderFollowActor PACK 0x805  0x86B  Follow alias 1. Runs only while CHIM_OrderMode is 4.
+                                  Slot n of CHIM.esp uses 0x86B + (n - 1), after the Background Life block,
+                                  so none of the earlier FormIDs move. A plugin without this record still
+                                  runs Follow, Wait, Sit and Release.
 
 These five records are one order slot: one NPC under one order. CHIM.esp holds SLOTS slots so that
 several NPCs can hold orders at once (each sitting on its own seat, for example). Slot 1 is the table
@@ -98,18 +102,21 @@ class RecordSet(NamedTuple):
     quest: int
     sit: int
     suffix: str = ""
+    follow_actor: int = 0
 
 
-LEGACY = RecordSet("CHIM_CompanionOrders.esp", 0x01000800, 0x01000801, 0x01000802, 0x01000803, 0x01000804)
-CONSOLIDATED = RecordSet("CHIM.esp", 0x01000802, 0x01000803, 0x01000804, 0x01000805, 0x01000806)
+LEGACY = RecordSet("CHIM_CompanionOrders.esp", 0x01000800, 0x01000801, 0x01000802, 0x01000803, 0x01000804, "", 0x01000805)
+CONSOLIDATED = RecordSet("CHIM.esp", 0x01000802, 0x01000803, 0x01000804, 0x01000805, 0x01000806, "", 0x0100086B)
 # How many NPCs may hold an order at once with CHIM.esp: the first slot and SLOTS - 1 more.
 SLOTS = 5
 
 
 def slot(number):
-    # The record set of CHIM.esp slot number (1 to SLOTS); slot 1 is CONSOLIDATED.
+    # The record set of CHIM.esp slot number (1 to SLOTS); slot 1 is CONSOLIDATED. The follow-actor
+    # package is appended after the Background Life block so the earlier FormIDs stay put.
     base = CONSOLIDATED.mode + 5 * (number - 1)
-    return RecordSet("CHIM.esp", base, base + 1, base + 2, base + 3, base + 4, "" if number == 1 else str(number))
+    return RecordSet("CHIM.esp", base, base + 1, base + 2, base + 3, base + 4, "" if number == 1 else str(number),
+                     CONSOLIDATED.follow_actor + (number - 1))
 
 
 CONSOLIDATED_SLOTS = [slot(number) for number in range(1, SLOTS + 1)]
@@ -139,8 +146,10 @@ def bgl_slot(number):
 
 
 BGL_SET = [bgl_slot(number) for number in range(1, BGL_SLOTS + 1)]
-# The next object ID of CHIM.esp: after the last reserved ID of the last Background Life slot.
-CONSOLIDATED_NEXT_OBJECT_ID = (BGL_FIRST + BGL_BLOCK * BGL_SLOTS) & 0xFFFFFF
+# The next object ID of CHIM.esp: after the follow-actor package of the last order slot. Those
+# packages start at the first ID after the Background Life block (0x86B) and take one ID each.
+FOLLOW_ACTOR_FIRST = CONSOLIDATED.follow_actor
+CONSOLIDATED_NEXT_OBJECT_ID = (FOLLOW_ACTOR_FIRST + SLOTS) & 0xFFFFFF
 # The Background Life modes each package runs in, and the Stay radius.
 BGL_TRAVEL_MODE, BGL_STAY_MODE, BGL_SLEEP_MODE, BGL_EAT_MODE = 1, 2, 3, 4
 BGL_STAY_RADIUS = 512
@@ -159,7 +168,7 @@ EAT_PKCU = struct.pack("<III", 21, 0x00019714, 8)
 TARGET_OBJECT_TYPE = 2
 SLEEP_TARGETS = [struct.pack("<III", TARGET_OBJECT_TYPE, 0x1A, 0)]
 EAT_TARGETS = [struct.pack("<III", TARGET_OBJECT_TYPE, 0x0F, 0), struct.pack("<III", TARGET_OBJECT_TYPE, 0x1B, 0)]
-LEGACY_NEXT_OBJECT_ID = 0x805
+LEGACY_NEXT_OBJECT_ID = 0x806
 FOLLOW_TEMPLATE = 0x0010ACD1
 WAIT_TEMPLATE = 0x000A6854
 SIT_TEMPLATE = 0x000659E6
@@ -178,7 +187,7 @@ TEMPLATE_SHA256 = {
     EAT_TEMPLATE: "674e3f6314671f203be367ff95f3e8ef61d287ff7815180cff2a5007c73b6f22",
 }
 # The package kinds the generator writes, and the order mode each one runs in.
-FOLLOW_KIND, WAIT_KIND, SIT_KIND = 1, 2, 3
+FOLLOW_KIND, WAIT_KIND, SIT_KIND, FOLLOW_ACTOR_KIND = 1, 2, 3, 4
 # Package target types (PTDA): a specific reference, or a reference alias of the owning quest.
 TARGET_REFERENCE = 0
 TARGET_ALIAS = 4
@@ -296,9 +305,12 @@ def package(stock, ids, name, kind):
             value = ANY_TIME
         elif tag == b"PLDT" and kind == WAIT_KIND:
             value = struct.pack("<III", 8, 1, HOLD_RADIUS)
-        elif tag == b"CNAM" and kind == FOLLOW_KIND and len(value) == 4:
+        elif tag == b"CNAM" and kind in (FOLLOW_KIND, FOLLOW_ACTOR_KIND) and len(value) == 4:
             value = struct.pack("<f", next(follow_distance))
         elif tag == b"PTDA" and kind == SIT_KIND:
+            value = struct.pack("<III", TARGET_ALIAS, 1, 0)
+        elif tag == b"PTDA" and kind == FOLLOW_ACTOR_KIND:
+            # The stock follow target is the player. This package follows alias 1 instead.
             value = struct.pack("<III", TARGET_ALIAS, 1, 0)
         output += field(tag, value)
         if tag == b"PSDT":
@@ -380,13 +392,14 @@ def order_records(stock, ids):
     mode = text(b"EDID", name("CHIM_OrderMode")) + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
     quest = (text(b"EDID", name("CHIM_OrderQuest")) + field(b"DNAM", struct.pack("<HBBII", 8, QUEST_PRIORITY, 0, 0, 0))
              + field(b"NEXT", b"") + field(b"ANAM", struct.pack("<I", 2))
-             + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, ids.follow, ids.wait, ids.sit)
+             + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, ids.follow, ids.wait, ids.sit, ids.follow_actor)
              + alias(1, "WaitPoint", MARKER_ALIAS_FLAGS))
     return {
         b"GLOB": record(b"GLOB", ids.mode, mode),
         b"PACK": (record(b"PACK", ids.follow, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollow"), FOLLOW_KIND))
                   + record(b"PACK", ids.wait, package(stock[WAIT_TEMPLATE], ids, name("CHIM_OrderWait"), WAIT_KIND))
-                  + record(b"PACK", ids.sit, package(stock[SIT_TEMPLATE], ids, name("CHIM_OrderSit"), SIT_KIND))),
+                  + record(b"PACK", ids.sit, package(stock[SIT_TEMPLATE], ids, name("CHIM_OrderSit"), SIT_KIND))
+                  + record(b"PACK", ids.follow_actor, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollowActor"), FOLLOW_ACTOR_KIND))),
         b"QUST": record(b"QUST", ids.quest, quest),
     }
 
@@ -402,13 +415,13 @@ def slot_records(stock, sets):
 
 def owned_ids(sets):
     # Every order FormID of the slots in sets.
-    return [form_id for ids in sets for form_id in (ids.mode, ids.follow, ids.wait, ids.quest, ids.sit)]
+    return [form_id for ids in sets for form_id in (ids.mode, ids.follow, ids.wait, ids.quest, ids.sit, ids.follow_actor)]
 
 
 def build_legacy(stock):
     # CHIM_CompanionOrders.esp with the earlier IDs and the Sit package; every value is fixed. The
     # header counts its five records and three groups.
-    header = field(b"HEDR", struct.pack("<fII", 1.7, 5 + 3, LEGACY_NEXT_OBJECT_ID))
+    header = field(b"HEDR", struct.pack("<fII", 1.7, 6 + 3, LEGACY_NEXT_OBJECT_ID))
     header += text(b"CNAM", "Dwemer Dynamics")
     header += text(b"SNAM", "CHIM companion orders: owned Follow, Wait and Sit packages.")
     header += text(b"MAST", "Skyrim.esm") + field(b"DATA", bytes(8))
@@ -460,7 +473,8 @@ def records(plugin, sets, extra=None):
             found[form_id] = (tag, values)
     expected = dict(extra or {})
     for ids in sets:
-        expected.update({ids.mode: b"GLOB", ids.follow: b"PACK", ids.wait: b"PACK", ids.quest: b"QUST", ids.sit: b"PACK"})
+        expected.update({ids.mode: b"GLOB", ids.follow: b"PACK", ids.wait: b"PACK", ids.quest: b"QUST", ids.sit: b"PACK",
+                         ids.follow_actor: b"PACK"})
     if {form_id: tag for form_id, (tag, _) in found.items()} != expected:
         raise ValueError(f"{sets[0].plugin} must hold exactly the expected records")
     return found
@@ -531,6 +545,13 @@ def verify_package(values, ids, kind):
             raise ValueError("The Sit template or target differs")
         if b"PLDT" in {tag for tag, _ in values} or [value for tag, value in values if tag == b"CNAM"] != [bytes(4), bytes(1)]:
             raise ValueError("The Sit package has an unexpected input")
+    elif kind == FOLLOW_ACTOR_KIND:
+        # Same Follow template and distances, with alias 1 in place of the player reference.
+        if only(values, b"PKCU") != struct.pack("<III", 6, 0x00019B2C, 4) or only(values, b"PTDA") != struct.pack("<III", TARGET_ALIAS, 1, 0):
+            raise ValueError("The follow-actor template or target differs")
+        distances = [struct.unpack("<f", value)[0] for tag, value in values if tag == b"CNAM" and len(value) == 4]
+        if distances != list(FOLLOW_DISTANCES) or b"PLDT" in {tag for tag, _ in values}:
+            raise ValueError("The follow-actor distances differ")
     else:
         if only(values, b"PKCU") != struct.pack("<III", 6, 0x00019B2C, 4) or only(values, b"PTDA") != struct.pack("<III", TARGET_REFERENCE, 0x14, 0):
             raise ValueError("The Follow template or target differs")
@@ -562,6 +583,7 @@ def verify_slot(found, ids):
     verify_package(found[ids.follow][1], ids, FOLLOW_KIND)
     verify_package(found[ids.wait][1], ids, WAIT_KIND)
     verify_package(found[ids.sit][1], ids, SIT_KIND)
+    verify_package(found[ids.follow_actor][1], ids, FOLLOW_ACTOR_KIND)
     quest = found[ids.quest][1]
     if only(quest, b"DNAM")[2] != QUEST_PRIORITY:
         raise ValueError("The quest priority differs")
@@ -576,7 +598,8 @@ def verify_slot(found, ids):
         elif aliases and tag == b"ALPC":
             aliases[-1]["ALPC"].append(value)
     expected = [
-        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", ids.follow), struct.pack("<I", ids.wait), struct.pack("<I", ids.sit)],
+        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", ids.follow), struct.pack("<I", ids.wait), struct.pack("<I", ids.sit),
+                                              struct.pack("<I", ids.follow_actor)],
          "flags": struct.pack("<I", ACTOR_ALIAS_FLAGS)},
         {"id": struct.pack("<I", 1), "ALPC": [], "flags": struct.pack("<I", MARKER_ALIAS_FLAGS)},
     ]
@@ -654,8 +677,8 @@ def verify_consolidated(plugin, base, stock):
     changed = [index for index in range(len(header[2])) if index >= len(base_header[2]) or header[2][index] != base_header[2][index]]
     if len(header[2]) != len(base_header[2]) or hedr != base_hedr or version != base_version or any(index < hedr + 4 or index >= hedr + 12 for index in changed):
         raise ValueError("The CHIM.esp header differs from the base beyond its counts")
-    # Five order records per order slot, six per Background Life slot and the two new groups (GLOB and PACK).
-    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 5 * SLOTS + 6 * BGL_SLOTS + 2:
+    # Six order records per order slot, six per Background Life slot and the two new groups (GLOB and PACK).
+    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 6 * SLOTS + 6 * BGL_SLOTS + 2:
         raise ValueError("The CHIM.esp header count is wrong")
     if next_id != CONSOLIDATED_NEXT_OBJECT_ID:
         raise ValueError("The CHIM.esp next object ID is wrong")

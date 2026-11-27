@@ -174,6 +174,17 @@ namespace chim {
                 return false;
             }
         }
+        // The follow-actor package is optional in the same way. No record at its ID keeps every earlier
+        // order. Any other record there refuses the whole set, so a bad package is never run.
+        RE::TESPackage* foundFollowActor = nullptr;
+        if (auto* followActorRecord = data->LookupForm(records.followActorId, records.pluginName)) {
+            foundFollowActor = followActorRecord->As<RE::TESPackage>();
+            if (!packageMatches(foundFollowActor, file, foundQuest, foundMode, Mode::FOLLOW_ACTOR, FOLLOW_TEMPLATE_ID, FOLLOW_INPUTS)) {
+                spdlog::warn("companion_orders_unavailable reason=follow_actor_record_differs plugin={} record_set={} slot={}", records.pluginName,
+                    recordSetName, argSlot);
+                return false;
+            }
+        }
         auto* foundActorAlias = foundQuest->aliases.size() == 2 ? ownAlias(*foundQuest, ACTOR_ALIAS, ACTOR_ALIAS_FLAGS) : nullptr;
         auto* foundMarkerAlias = foundActorAlias ? ownAlias(*foundQuest, MARKER_ALIAS, MARKER_ALIAS_FLAGS) : nullptr;
         markerBase = RE::TESForm::LookupByID<RE::TESObjectSTAT>(XMARKER_ID);
@@ -198,6 +209,7 @@ namespace chim {
         followPackage = foundFollow;
         waitPackage = foundWait;
         sitPackage = foundSit;
+        followActorPackage = foundFollowActor;
         actorAlias = foundActorAlias;
         markerAlias = foundMarkerAlias;
 
@@ -208,8 +220,8 @@ namespace chim {
         }
         clear = helpers->clear;
         fill = helpers->fill;
-        spdlog::info("companion_orders_qualified plugin={} record_set={} slot={} sit={} teammates={} runtime=1.6.1170", records.pluginName,
-            recordSetName, argSlot, sitPackage != nullptr, teammatePriority);
+        spdlog::info("companion_orders_qualified plugin={} record_set={} slot={} sit={} follow_actor={} teammates={} runtime=1.6.1170",
+            records.pluginName, recordSetName, argSlot, sitPackage != nullptr, followActorPackage != nullptr, teammatePriority);
         return true;
     }
 
@@ -239,6 +251,7 @@ namespace chim {
         boundActor = {};
         releasedActor = {};
         createdMarker = {};
+        followTarget = {};
         scrub = true;
     }
 
@@ -349,6 +362,25 @@ namespace chim {
         return true;
     }
 
+    bool OrderQuest::followActor(RE::Actor& argActor, RE::Actor& argTarget) {
+        // Alias 1 names the actor to follow. It is not a marker CHIM created, so release() only clears it.
+        if (!hasFollowActor() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker || &argTarget == &argActor ||
+            argTarget.IsPlayerRef() || argTarget.IsDead() || argTarget.IsDisabled() || argTarget.IsDeleted() || !argTarget.Is3DLoaded()) {
+            return false;
+        }
+        const auto handle = referenceHandle(argTarget);
+        followTarget = handle;
+        fill(quest, MARKER_ALIAS, &argTarget);
+        if (binding(MARKER_ALIAS) != handle || !holdsTargetAlias(argTarget)) {
+            spdlog::warn("companion_orders_point_refused point=follow_target reason=fill_unconfirmed");
+            return false;
+        }
+        mode->value = static_cast<float>(Mode::FOLLOW_ACTOR);
+        QuestAliasHelpers::putFirst(argActor, quest);
+        reevaluate(argActor);
+        return true;
+    }
+
     bool OrderQuest::wait(RE::Actor& argActor) {
         // The point is fixed where the actor stands now.
         if (!holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
@@ -453,6 +485,22 @@ namespace chim {
             return Release::FAILED;
         }
         disableMode();
+
+        // Alias 1 on a targeted order is a borrowed actor. Clear our fill even after the target's
+        // handle stops resolving, without touching the actor or delaying the giver's own cleanup.
+        if (followTarget) {
+            const auto bound = binding(MARKER_ALIAS);
+            if (bound && bound != followTarget) {
+                return Release::FAILED;
+            }
+            if (bound) {
+                clear(quest, markerAlias);
+                if (binding(MARKER_ALIAS)) {
+                    return Release::FAILED;
+                }
+            }
+            followTarget = {};
+        }
         if (const auto bound = binding(ACTOR_ALIAS); bound || boundActor) {
             if (bound && bound != boundActor.handle && (boundActor || !scrub)) {
                 spdlog::warn("companion_orders_release_refused reason=alias_holds_other_reference slot={}", slotNumber);
@@ -538,12 +586,26 @@ namespace chim {
             const auto count = [packages, &same](const RE::TESPackage* argExpected) {
                 return std::count_if(packages->begin(), packages->end(), [&](const RE::TESPackage* argPackage) { return same(argPackage, argExpected); });
             };
+            // A save made before Sit, or before the follow-actor package, still holds the shorter list.
+            // That shorter list is accepted only while scrubbing; a new bind has to carry the packages
+            // this plugin's quest actually gives the actor.
             const bool followAndWait = !found.own && packages && count(followPackage) == 1 && count(waitPackage) == 1;
-            if (sitPackage) {
-                found.ownExact = followAndWait && packages->size() == 3 && count(sitPackage) == 1;
-                found.ownEarlier = followAndWait && packages->size() == 2;
-            } else {
-                found.ownExact = followAndWait && packages->size() == 2;
+            if (followAndWait) {
+                const auto size = packages->size();
+                const auto sitCount = sitPackage ? count(sitPackage) : 0;
+                const auto actorCount = followActorPackage ? count(followActorPackage) : 0;
+                if (followActorPackage && sitPackage) {
+                    found.ownExact = size == 4 && sitCount == 1 && actorCount == 1;
+                    found.ownEarlier = actorCount == 0 && ((size == 3 && sitCount == 1) || (size == 2 && sitCount == 0));
+                } else if (followActorPackage) {
+                    found.ownExact = size == 3 && actorCount == 1 && sitCount == 0;
+                    found.ownEarlier = size == 2 && actorCount == 0;
+                } else if (sitPackage) {
+                    found.ownExact = size == 3 && sitCount == 1;
+                    found.ownEarlier = size == 2 && sitCount == 0;
+                } else {
+                    found.ownExact = size == 2;
+                }
             }
             found.own = true;
         }
@@ -553,8 +615,8 @@ namespace chim {
     void OrderQuest::logEntries(RE::Actor& argActor) const {
         // One line per alias entry, with every package it carries, for diagnosing a refused bind.
         const auto expected = [](const RE::TESPackage* argPackage) { return argPackage ? argPackage->GetFormID() : 0u; };
-        spdlog::info("companion_orders_expected follow={:08X} wait={:08X} sit={:08X} quest={:08X}", expected(followPackage), expected(waitPackage),
-            expected(sitPackage), quest ? quest->GetFormID() : 0u);
+        spdlog::info("companion_orders_expected follow={:08X} wait={:08X} sit={:08X} follow_actor={:08X} quest={:08X}", expected(followPackage),
+            expected(waitPackage), expected(sitPackage), expected(followActorPackage), quest ? quest->GetFormID() : 0u);
         auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
         if (!extra) {
             spdlog::info("companion_orders_entry npc={:08X} none", argActor.GetFormID());
@@ -577,6 +639,27 @@ namespace chim {
                 entry->quest ? entry->quest->GetFormID() : 0u, entry->alias ? entry->alias->aliasID : 0u, entry->quest == quest && entry->alias == actorAlias,
                 packages);
         }
+    }
+
+    bool OrderQuest::holdsTargetAlias(RE::TESObjectREFR& argTarget) const {
+        // The follow target keeps any alias another quest already gave it. CHIM's own entry must be
+        // alias 1 of this quest, once, with no package of its own.
+        auto* extra = argTarget.extraList.GetByType<RE::ExtraAliasInstanceArray>();
+        if (!extra) {
+            return false;
+        }
+        const RE::BSReadLockGuard lock(extra->lock);
+        bool own = false;
+        for (const auto* entry : extra->aliases) {
+            if (!entry || entry->quest != quest || entry->alias != markerAlias) {
+                continue;
+            }
+            if (own || (entry->instancedPackages && !entry->instancedPackages->empty())) {
+                return false;
+            }
+            own = true;
+        }
+        return own;
     }
 
     bool OrderQuest::holdsMarkerAlias(RE::TESObjectREFR& argMarker) const {

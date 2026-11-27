@@ -31,11 +31,16 @@ slot number (`CHIM_OrderMode2`, `CHIM_OrderFollow2`, `CHIM_OrderWait2`, `CHIM_Or
 the same order (mode, follow, wait, quest, sit). Each slot's packages read only its own mode
 global and target only its own quest's alias 1. The legacy plugin keeps its single slot.
 
+Each slot also has `CHIM_OrderFollowActor` (PACK), mode 4, which follows alias 1. Those FormIDs
+are 0x86B to 0x86F, after the Background Life block, so 0x802 to 0x86A do not move. A plugin
+built before that package has no record there: Follow, Wait, Sit and Release still run, and an
+explicit player target can still use the existing Follow Player route. A different record at that ID refuses the slot.
+
 `CHIM.esp` keeps its own records unchanged: `CHIM_MCMQuest` (QUST 0x800) and
 `CHIM_SilentVoiceType` (VTYP 0x801). It stays a light (ESL-flagged) plugin with Skyrim.esm as
 its only master; the order records take the next free light IDs, 0x802 to 0x81A. The Background
 Life slots follow at 0x81B to 0x86A (see [bgl-drive.md](bgl-drive.md)), and the header's
-next object ID becomes 0x86B. A light plugin's own records must use 0x800 to 0xFFF, so 0x86B to
+next object ID becomes 0x870. A light plugin's own records must use 0x800 to 0xFFF, so 0x870 to
 0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
 must not use 0x802 to 0x86A: the build refuses a base that already uses them or whose next
 object ID is above 0x802, and the IDs cannot move later without breaking saves.
@@ -80,12 +85,12 @@ For `CHIM.esp` (`--base`) it also refuses the result unless:
   PACK group yet, and uses none of 0x802 to 0x806 (next object ID at most 0x802);
 - every base record is present byte for byte, in its original group and order, and every base
   group keeps its header apart from its size;
-- the header differs from the base only in the HEDR record count (+67: five records for each of
-  the five order slots, four for each of the ten Background Life slots and the new GLOB and PACK
-  groups) and next object ID (0x86B);
+- the header differs from the base only in the HEDR record count (+92: six records for each of
+  the five order slots, six for each of the ten Background Life slots, and the new GLOB and PACK
+  groups) and next object ID (0x870);
 - the added records are exactly the bytes the script generates for the CHIM.esp IDs. The order
   quest goes into the existing QUST group; groups are GLOB, QUST, PACK, VTYP, the game's order.
-  The packages are Follow, Wait, Sit in the PACK group and in alias 0. Within each group the
+  The packages are Follow, Wait, Sit and FollowActor in the PACK group and in alias 0. Within each group the
   slots follow each other, slot 1 first; slot 1's records are byte for byte those of a
   `CHIM.esp` generated before the slots existed.
 
@@ -94,11 +99,13 @@ Wait packages are byte for byte the same; the quest differs by the Sit package a
 and by its priority (100 instead of 10).
 
 The base file is only read; the script refuses to write over it. `--legacy` writes
-`CHIM_CompanionOrders.esp` with the legacy IDs and the Sit package at 0x804: five records, header
-count 8 (five records and three groups) and next object ID 0x805. Its mode global and Follow and
-Wait packages are byte for byte those of the original four-record plugin from the same
-Skyrim.esm, and its quest differs by the Sit package added to alias 0 and by its priority (100
-instead of 10). The build and deploy do not use it.
+`CHIM_CompanionOrders.esp` with the legacy IDs, the Sit package at 0x804 and the follow-actor
+package at 0x805. That is six records, header count 9 (six records and three groups) and next
+object ID 0x806. A plugin built before the follow-actor package keeps next object ID 0x805 and
+simply has no record at 0x805. Its mode global and Follow and Wait packages are byte for byte
+those of the original four-record plugin from the same Skyrim.esm, and its quest differs by the
+Sit package and, when the follow-actor package is present, by that package on alias 0. The build
+and deploy do not use the legacy file.
 
 `cmake --build <dir> --target deploy` (or the `companion_orders_plugin` target) writes
 `<build>/plugin/CHIM.esp` from the base the deploy step would otherwise ship (`Data/`, which is
@@ -214,8 +221,9 @@ At `kDataLoaded`, once, `OrderQuest::qualify()` requires:
 
 The alias packages are checked where they are used: after each fill, CHIM's entry in the
 actor's alias list must hold exactly the selected set's packages, the Follow, Wait and Sit
-packages' FormIDs (Follow and Wait for a set without Sit) once each, all owned by the quest; the
-marker's (or seat's) entry must hold none.
+packages' FormIDs (Follow and Wait for a set without Sit, plus FollowActor when that record
+exists) once each, all owned by the quest; the marker's (or seat's, or follow target's) entry
+must hold none. A save from before FollowActor still scrubs the shorter list.
 
 The player update hook (the qualified 1.6.1170 `PlayerCharacter::Update` slot) must
 also install. It is now installed when push-to-talk or orders need it; push-to-talk, journal,

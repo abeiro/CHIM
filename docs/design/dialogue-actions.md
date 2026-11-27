@@ -150,6 +150,14 @@ and `count`, taken from stacks the purchase stack read will give. Gold is not a 
 the flag and both lists. They are removed before the POST if the generation changed
 (`give_item_to_dropped reason=server_capability_changed`). No other request carries them.
 
+The same direct line carries `"follow_actor": 1` only when that health answer has
+`server.capabilities.follow_actor` as the JSON boolean `true`, that answer is still the live
+generation, and the line already carries `companion_orders`. The flag is that integer `1`. The
+same line then carries `follow_actor_targets`: the player and up to 32 loaded high-process actors in the same attached interior cell or exterior worldspace, within 1024 units of the giver. Each row is
+`rid`, `name`, `player` and `distance`. Rechat removes the flag and the list. They are removed
+before the POST if the generation changed (`follow_actor_dropped reason=server_capability_changed`).
+No other request carries them. A plugin without the follow-actor package lists only the player.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -194,6 +202,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `arrest_player`: see below. It names the captured crime faction and the last NPC reply. The player then submits or resists.
 - `give_gold_to`: see below. It names one exposed recipient and the captured amount. The game gives that gold.
 - `give_item_to`: see below. It names one exposed recipient, one exposed base and the captured count. The game gives that stack. Gold is not a choice.
+- `follow_actor`: see below. It names one exposed target. The NPC follows the selected actor. Selecting the player uses the existing Follow Player route.
 
 ## Inspect
 
@@ -974,6 +983,25 @@ flag is not offered and a result is `helper_unavailable` while `REL::Module::IsV
 
 Not verified in game or against a live vision provider.
 
+## Follow an actor
+
+```json
+{ "action": "follow_actor", "follow_actor": { "target_rid": "0001A694" } }
+```
+
+`follow_actor` has exactly `target_rid`. That rid must be one row from the line's
+`follow_actor_targets`, and the live handle captured with that row must still be the same actor.
+On the player update the plugin checks the turn, the load, the cell and the 1024-unit range again,
+then uses a companion-order slot. Background Life on that NPC is released first, and the usual
+cleanup, reload scrub and alias checks apply.
+
+Another actor is filled into alias 1 and the mode is set to 4, so `CHIM_OrderFollowActor` runs.
+Choosing the player uses the existing Follow Player package and keeps the Targeted Follow receipt.
+
+An older plugin with no follow-actor package refuses another actor (`follow_actor_unsupported`)
+and can still follow the player. `order_bound` means the slot took the order.
+`already_following` means the NPC was already following that actor. A load or disconnect drops a report that has not been sent.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -1016,7 +1044,7 @@ Reported only for something the plugin actually observed:
 | --- | --- | --- |
 | `observation_captured` | `sendActionObservation` read the target and stored the text, a look-around scan stored its text, or a check of the answering NPC's own inventory stored its text | The NPC arrived, the walk finished, the idle played, the inventory changed, or the follow-up comment was sent or spoken. The comment is still the existing `dialogue/observe` request, and that request can still fail after this report. |
 | `scene_described` | The vision endpoint returned text for the frozen listener and the client queued one bound observation | The server admitted the observation or the NPC line was spoken. |
-| `order_bound` | The order slot bound the NPC and set the mode (Follow, Wait, or Sit, including a Sit order that kept a seat, placed a ground seat, or fell back to Wait) | The actor's current package has switched, or the NPC has started walking or reached a seat. The same limit as `companion_order_applied` in the log. |
+| `order_bound` | The order slot bound the NPC and set the mode (Follow, Wait, Sit, or follow-actor, including a player target using Follow) | The actor's current package has switched, or the NPC has started walking or reached a seat. The same limit as `companion_order_applied` in the log. |
 | `already_following`, `already_sitting` | The slot was already in that mode, so nothing was changed | A new package was installed. |
 | `own_follower_package` | An active follower's own follow package was resumed, after any CHIM order on that NPC was released | CHIM installed a package, or the NPC is walking. |
 | `recruit_follower` | `SetFollower` returned success, and any CHIM order on that NPC was released | The NPC is walking. |

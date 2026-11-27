@@ -28,6 +28,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/orders/FollowActor.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -1014,6 +1015,9 @@ namespace chim {
         const auto giveGoldGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().giveGoldToGeneration() : std::nullopt;
         // An item gift is offered only on the original direct line, from plain stacks read on this actor.
         const auto giveItemGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().giveItemToGeneration() : std::nullopt;
+        // Targeted follow is offered only on the original direct line, and only while this connection
+        // still advertises it. The same generation is required again immediately before the POST.
+        const auto followActorGeneration = directPlayerLine ? ServerHandshake::get().followActorGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
         }
@@ -1082,6 +1086,14 @@ namespace chim {
                 body[CompanionOrders::SEAT_CAPABILITY] = 1;
             }
         }
+        if (followActorGeneration && !body.contains("rechat_mode") && body.contains(CompanionOrders::CAPABILITY)) {
+            nlohmann::json targets = nlohmann::json::array();
+            if (FollowActor::get().offer(*argListener, argSession, chainId, *followActorGeneration, CompanionOrders::get().supportsFollowActor(),
+                    targets)) {
+                body[FollowActor::CAPABILITY] = 1;
+                body[FollowActor::TARGETS] = std::move(targets);
+            }
+        }
         // A sale is offered only while this NPC may trade now; any other line withdraws a pending one.
         if (directPlayerLine && ConfirmedTrading::get().offer(*argListener, argSession, chainId)) {
             body[ConfirmedTrading::CAPABILITY] = 1;
@@ -1106,6 +1118,8 @@ namespace chim {
             body.erase(GiveItemTo::CAPABILITY);
             body.erase(GiveItemTo::RECIPIENTS);
             body.erase(GiveItemTo::STACKS);
+            body.erase(FollowActor::CAPABILITY);
+            body.erase(FollowActor::TARGETS);
             body.erase(ConsumeItem::CAPABILITY);
             body.erase(Toast::CAPABILITY);
             body.erase(UseSoulGaze::CAPABILITY);
@@ -1120,6 +1134,7 @@ namespace chim {
             ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
             GiveGoldTo::get().noteDirectLine(chainId, body.contains(GiveGoldTo::CAPABILITY) ? giveGoldGeneration : std::nullopt);
             GiveItemTo::get().noteDirectLine(chainId, body.contains(GiveItemTo::CAPABILITY) ? giveItemGeneration : std::nullopt);
+            FollowActor::get().noteDirectLine(chainId, body.contains(FollowActor::CAPABILITY) ? followActorGeneration : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
@@ -1346,7 +1361,7 @@ namespace chim {
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
-            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || inventoryDetailGeneration || openInventoryGeneration ||
+            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
@@ -1354,7 +1369,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
@@ -1454,6 +1469,13 @@ namespace chim {
                         spdlog::info("give_item_to_dropped reason=server_capability_changed");
                     }
                 }
+                if (followActorGeneration && ServerHandshake::get().followActorGeneration() != followActorGeneration) {
+                    const bool hadFlag = argBody.erase(FollowActor::CAPABILITY) > 0;
+                    const bool hadTargets = argBody.erase(FollowActor::TARGETS) > 0;
+                    if (hadFlag || hadTargets) {
+                        spdlog::info("follow_actor_dropped reason=server_capability_changed");
+                    }
+                }
                 if (arrestPlayerGeneration && ServerHandshake::get().arrestPlayerGeneration() != arrestPlayerGeneration) {
                     if (argBody.erase(ArrestPlayer::CAPABILITY) > 0) {
                         spdlog::info("arrest_player_dropped reason=server_capability_changed");
@@ -1514,6 +1536,7 @@ namespace chim {
                 ArrestPlayer::get().withdrawOffer(chainId);
                 GiveGoldTo::get().withdrawOffer(chainId);
                 GiveItemTo::get().withdrawOffer(chainId);
+                FollowActor::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -1551,6 +1574,7 @@ namespace chim {
             ArrestPlayer::get().withdrawOffer(chainId);
             GiveGoldTo::get().withdrawOffer(chainId);
             GiveItemTo::get().withdrawOffer(chainId);
+            FollowActor::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -1879,6 +1903,7 @@ namespace chim {
         ArrestPlayer::get().noteDirectLine({}, std::nullopt);
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
+        FollowActor::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
@@ -1913,6 +1938,7 @@ namespace chim {
         ArrestPlayer::get().noteDirectLine({}, std::nullopt);
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
+        FollowActor::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();
