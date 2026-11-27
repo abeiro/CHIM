@@ -193,9 +193,12 @@ namespace chim {
             return stack;
         }
 
-        // The owners an NPC's own stacks may carry: its base record and the factions it belongs to.
+        // The owners an NPC's own stacks may carry: its base record, the factions it belongs to, and the
+        // player. A follower or steward carries gold the player gave it (marked as the player's), and the
+        // deals the server sends for it are the player's errands, so that gold is its to spend.
         Owners ownersOf(RE::Actor& argNpc) {
-            Owners owners{argNpc.GetActorBase()};
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            Owners owners{argNpc.GetActorBase(), player ? player->GetActorBase() : nullptr};
             argNpc.VisitFactions([&owners](RE::TESFaction* argFaction, std::int8_t argRank) {
                 if (argFaction && argRank >= 0) {
                     owners.push_back(argFaction);

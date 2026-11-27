@@ -49,9 +49,9 @@ Steps:
 3. The four stacks (item and gold of the NPC and of the container) are read with a filtered inventory
    read. A stack a deal touches must be usable: no quest flag, worn or enchanted units, and extra data
    only of the count, leveled-item and ownership kinds. Ownership is accepted only by the side itself: the
-   NPC's base record or one of its factions for the NPC's stacks, the vendor faction or the merchant for
-   the container's (an NPC's own gold is often marked as its own; the first real purchase in game was
-   refused for that before this rule). Refusals here: `no_item`, `merchant_no_item`, `item_not_plain`,
+   NPC's base record, one of its factions or the player for the NPC's stacks (a follower or steward
+   carries gold the player gave it, marked as the player's: in game Orianne's 267 gold had owner
+   00000007), the vendor faction or the merchant for the container's. Refusals here: `no_item`, `merchant_no_item`, `item_not_plain`,
    `no_funds`, `merchant_no_funds`, `gold_not_plain`; their message lists the four stacks and why a stack
    is not usable (for example `npc_gold=1332(extra_type=1C)`).
 4. The item moves first (`RemoveItem` into the other side, or `kRemove` for the market), and all four
