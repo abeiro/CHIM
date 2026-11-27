@@ -15,6 +15,7 @@
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/AddBounty.h"
 #include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/PayBounty.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/orders/CompanionOrders.h"
@@ -285,6 +286,15 @@ namespace chim {
             if (!result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The faction and both crime-gold pools are checked again on the game thread.
                 AddBounty::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == PayBounty::ACTION) {
+            if (!result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The faction, both crime-gold pools and the player's gold are checked again on the game thread.
+                PayBounty::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

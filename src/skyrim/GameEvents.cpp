@@ -21,6 +21,7 @@
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/AddBounty.h"
 #include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/PayBounty.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -535,6 +536,7 @@ namespace chim {
                 Toast::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
+                PayBounty::get().clear();
                 OpenInventory::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
@@ -564,6 +566,7 @@ namespace chim {
                 Toast::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
+                PayBounty::get().clear();
                 OpenInventory::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();

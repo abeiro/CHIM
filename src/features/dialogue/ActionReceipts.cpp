@@ -105,6 +105,7 @@ namespace chim {
                 "already_equipped",
                 "bounty_cleared",
                 "bounty_added",
+                "bounty_paid",
                 "bounty_overflow",
                 "actor_lost",
                 "unobservable",

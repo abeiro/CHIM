@@ -230,11 +230,20 @@ flag and again on the API worker before the POST; a different answer removes onl
 removes it as well. The add arrives later as `dialogue.action` and is described in
 [Dialogue actions](dialogue-actions.md#add-bounty).
 
+`pay_bounty` allows that same direct line to send `"pay_bounty": 1` when the line's own guard
+bounty read has a known total above zero for a faction with an owning plugin, and the player's
+Gold001 count covers that total. It is read by the same rule, on its own, and does not follow
+`forgive_crime` or `add_bounty`. `ServerHandshake::payBountyGeneration()` returns the connection
+number under the same conditions. `DialogueRequests` asks before it sets the flag and again on
+the API worker before the POST; a different answer removes only that flag. Rechat does not carry
+it. The payment arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#pay-bounty).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `toast=true|false`,
-`forgive_crime=true|false`, `add_bounty=true|false`, `open_inventory=true|false` and `accept_gift=true|false`,
+`forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `open_inventory=true|false` and `accept_gift=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

@@ -14,6 +14,7 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
+#include "features/dialogue/PayBounty.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -1656,6 +1657,7 @@ namespace chim {
                     spdlog::info("presentation_parts_refused message_id={} reason={}", argMessageId,
                         rechat.match == RechatMatch::Malformed ? "malformed_rechat" : "stale_rechat");
                     EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, 0, false);
+                    PayBounty::get().noteReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, 0, false);
                     reportSpoken(argMessageId, requestId, chainId, SpeechOutcome::SKIPPED, argOriginEpoch, sessionId);
                     return;
                 }
@@ -1711,16 +1713,19 @@ namespace chim {
                 const auto parsed = parsePresentationParts(groupResult);
                 if (parsed.state != PresentationParts::State::VALID) {
                     EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
+                    PayBounty::get().noteReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
                     refuse(parsed.reason ? parsed.reason : "invalid");
                     return;
                 }
                 if (canonical.speakerId == 0 || canonical.speakerId == SpeechLine::PLAYER_ID) {
                     EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
+                    PayBounty::get().noteReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
                     refuse("speaker");
                     return;
                 }
                 if (repliesReleased.load() < repliesHeld.load()) {
                     EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
+                    PayBounty::get().noteReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, canonical.speakerId, false);
                     refuse("cancel_unconfirmed");
                     return;
                 }
@@ -1755,6 +1760,7 @@ namespace chim {
                         const bool spoken = argResult.outcome == SpeechGroupOutcome::OUTPUT_COMPLETED ||
                             argResult.outcome == SpeechGroupOutcome::TEXT_COMPLETED;
                         EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
+                        PayBounty::get().noteReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                         std::optional<std::vector<SpeechOutputProof>> proofs;
                         if (echoed) {
                             proofs = argResult.partProofs;
@@ -1791,6 +1797,9 @@ namespace chim {
                 // and a narration-only group is not that segment.
                 if (parsed.hasNpc) {
                     noteBoundSalePlayback(groupResult, chainId, requestId, sessionId, canonical.speakerId, rechatChild, accepted);
+                    if (!rechatChild) {
+                        PayBounty::get().noteReplyQueued(chainId, requestId, sessionId, argOriginEpoch, canonical.speakerId, argMessageId, accepted);
+                    }
                 }
                 return;
             }
@@ -1830,6 +1839,7 @@ namespace chim {
                 const bool spoken = argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED ||
                     argOutcome == SpeechOutcome::TEXT_COMPLETED;
                 EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
+                PayBounty::get().noteReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                 if (relationship && completed && completed->load() && argOutcome == SpeechOutcome::SPOKEN) {
                     postRelationshipOutput(*relationship, argMessageId, requestId, chainId);
                 } else {
@@ -2056,6 +2066,9 @@ namespace chim {
         // message was fetched before this reply was accepted.
         if (!isPlayerLine && kind == "npc_reply") {
             noteBoundSalePlayback(result, tradeChainId, tradeRequestId, sessionId, tradeSpeakerId, tradeRechatChild, accepted);
+            if (!tradeRechatChild) {
+                PayBounty::get().noteReplyQueued(tradeChainId, tradeRequestId, sessionId, argOriginEpoch, tradeSpeakerId, argMessageId, accepted);
+            }
         }
     }
 
