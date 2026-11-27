@@ -25,6 +25,10 @@ bool function beginEquipGear(Actor npc, Form item, String token) Global Native
 ; EquipOwnedItem calls this immediately after EquipItem returns. This is the worn read that can
 ; report that call. An equip event before this return is not that result.
 function noteEquipGear(Actor npc, Form item, String token) Global Native
+; OpenInventoryMenu calls this immediately before the donor menu. True only once, for the token,
+; npc and kind chim.dll passed. kind 2 is the gift, kind 1 the follower inventory, kind 0 barter.
+; A false result must not open a menu.
+bool function beginOpenInventory(Actor npc, int kind, String token) Global Native
 
 ; Shared KeepOffset slot. True only when token may call KeepOffsetFromActor on actor toward target.
 bool function beginApproachIssue(Actor actor, Actor target, String token, String actionId) Global Native

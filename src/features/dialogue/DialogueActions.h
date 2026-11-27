@@ -19,7 +19,9 @@
 // walks that NPC toward the player on the shared approach slot (ActorApproach). A toast result is
 // handed to Toast, which requests the two donor idles on that actor. A forgive_crime result is
 // handed to ForgiveCrime, which clears the captured faction's violent and non-violent bounty after
-// the same line is checked again. When the action message carries
+// the same line is checked again. An open_inventory or accept_gift result is handed to OpenInventory,
+// which opens the donor menu only after a one-shot claim and reports applied only from a later menu
+// witness. When the action message carries
 // action_receipt 1, the outcome is reported once (ActionReceipts), except toast, which does not post
 // one. Inspect and Come Closer do not remove a Background Life or companion package. See
 // docs/design/dialogue-actions.md.

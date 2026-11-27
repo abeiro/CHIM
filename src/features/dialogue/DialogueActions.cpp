@@ -14,6 +14,7 @@
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -197,6 +198,28 @@ namespace chim {
                 !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The closing line may already have finished, or it may still be queued.
                 EndConversation::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == OpenInventory::OPEN_ACTION) {
+            const auto flag = result.find(OpenInventory::OPEN_RESULT);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The actor, reach and menu are checked again on the game thread. There is no closing line.
+                OpenInventory::get().onAction(argMessageId, *session, argPayload, receipt, false);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == OpenInventory::GIFT_ACTION) {
+            const auto flag = result.find(OpenInventory::GIFT_RESULT);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // Gift uses the donor arguments. The menu witness is the only applied result.
+                OpenInventory::get().onAction(argMessageId, *session, argPayload, receipt, true);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
