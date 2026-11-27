@@ -10,6 +10,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/EquipGear.h"
 #include "features/speech/BFA_API.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -275,6 +276,8 @@ namespace chim {
         argVm->RegisterFunction("notifyComeCloser", SCRIPT_NAME, notifyComeCloser, false);
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
+        argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
+        argVm->RegisterFunction("noteEquipGear", SCRIPT_NAME, noteEquipGear, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
         // state, so they run without waiting for the main thread and a page opens without delay.
         argVm->RegisterFunction("getConfigNumber", SCRIPT_NAME, getConfigNumber, true);
@@ -345,6 +348,21 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::equipOwnedItem(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken) {
+        // The helper accepts the token and only then calls EquipItem. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argItem || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argItem), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "EquipOwnedItem", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=EquipOwnedItem", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
     bool Papyrus::comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken) {
         // The helper measures or walks, then calls notifyComeCloser. False means that call will not happen.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
@@ -358,6 +376,16 @@ namespace chim {
             return false;
         }
         return true;
+    }
+
+    bool Papyrus::beginEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {
+        // Registered on the game thread so the live stack is the one EquipItem is about to use.
+        return EquipGear::get().begin(argNpc, argItem, argToken);
+    }
+
+    void Papyrus::noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {
+        // The helper calls this immediately after EquipItem returns, before any later event can be credited.
+        EquipGear::get().note(argNpc, argItem, argToken);
     }
 
     void Papyrus::releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken) {

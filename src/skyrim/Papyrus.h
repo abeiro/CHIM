@@ -54,6 +54,11 @@ namespace chim {
         // only when argToken still owns it.
         static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.EquipOwnedItem(npc, item, token). The helper calls
+        // beginEquipGear and, only when that returns true, Actor.EquipItem(item, true, true) next.
+        // Returns false when the helper could not be queued.
+        static bool equipOwnedItem(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken);
+
         // Game thread only. Queues a bounded journal sample for the ready load.
         static void captureSkyrimStats();
 
@@ -107,6 +112,12 @@ namespace chim {
 
         // Checks the pending Inspect action before the helper resumes its walk.
         static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);
+
+        // CHIM_Functions.beginEquipGear: last check before the helper calls EquipItem. True once per token.
+        static bool beginEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
+
+        // CHIM_Functions.noteEquipGear: EquipItem has returned. The worn read that can report this call.
+        static void noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
 
         // CHIM_Functions.getConfigNumber(setting): the value chim.dll uses for one allowlisted numeric
         // chim.ini setting, named "Section.Key" (for example "Chat.ToggleKey"). Logs and returns

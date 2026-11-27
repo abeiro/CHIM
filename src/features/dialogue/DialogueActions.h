@@ -16,6 +16,7 @@
 // walks that NPC toward the player on the shared approach slot (ActorApproach). When the action
 // message carries action_receipt 1, the outcome is reported once (ActionReceipts). Inspect and Come
 // Closer do not remove a Background Life or companion package. See docs/design/dialogue-actions.md.
+// EquipGear checks the held base and only reports applied after an equipped observation.
 
 #pragma once
 

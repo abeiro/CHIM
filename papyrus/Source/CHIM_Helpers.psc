@@ -58,6 +58,17 @@ function ClearLookAt(Actor npc) global
 	npc.ClearLookAt()
 endFunction
 
+bool function EquipOwnedItem(Actor npc, Form item, String token) global
+	; Equips item on npc only after chim.dll accepts this one-shot token.
+	; EquipItem is the next call: prevent removal true, silent true.
+	if (!CHIM_Functions.beginEquipGear(npc, item, token))
+		return false
+	endIf
+	npc.EquipItem(item, true, true)
+	CHIM_Functions.noteEquipGear(npc, item, token)
+	return true
+endFunction
+
 ; Clears KeepOffsetFromActor only when chim.dll still assigns token to npc on this load and chain.
 ; Does not remove a package. EvaluatePackage runs only after that clear, so the actor's current
 ; package (companion or Background Life) is left in place and simply runs again.

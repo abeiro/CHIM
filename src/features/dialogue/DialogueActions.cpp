@@ -9,6 +9,7 @@
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/EndConversation.h"
+#include "features/dialogue/EquipGear.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -202,6 +203,16 @@ namespace chim {
                 !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The actor is checked again on the game thread. There is no closing line to wait for.
                 SheatheWeapon::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == EquipGear::ACTION) {
+            const auto gear = result.find(EquipGear::RESULT_FIELD);
+            if (gear != result.end() && gear->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The actor and the captured stack are checked again on the game thread.
+                EquipGear::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

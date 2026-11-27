@@ -19,6 +19,12 @@ bool function requestActionDialogue(Actor npc, String actionId) Global Native
 ; reason is "actors_unavailable", "out_of_reach" or "interrupted". Any other call is ignored.
 ; False when no matching inspect was waiting.
 bool function notifyInspectFailed(Actor npc, String actionId, String helperToken, String reason) Global Native
+; EquipOwnedItem calls this immediately before EquipItem. True only once, for the token chim.dll
+; passed for this npc and item. A false result must not equip.
+bool function beginEquipGear(Actor npc, Form item, String token) Global Native
+; EquipOwnedItem calls this immediately after EquipItem returns. This is the worn read that can
+; report that call. An equip event before this return is not that result.
+function noteEquipGear(Actor npc, Form item, String token) Global Native
 
 ; Shared KeepOffset slot. True only when token may call KeepOffsetFromActor on actor toward target.
 bool function beginApproachIssue(Actor actor, Actor target, String token, String actionId) Global Native

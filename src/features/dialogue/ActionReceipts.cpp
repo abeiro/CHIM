@@ -91,6 +91,13 @@ namespace chim {
                 "weapon_sheathed",
                 "arrived",
                 "movement_held",
+                "gear_equipped",
+                "ambiguous_stack",
+                "item_absent",
+                "item_unequippable",
+                "quest_item",
+                "item_unverified",
+                "already_equipped",
                 "actor_lost",
                 "unobservable",
             };

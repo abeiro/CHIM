@@ -159,6 +159,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
 		src/features/dialogue/SheatheWeapon.cpp src/features/dialogue/SheatheWeapon.h
 		src/features/dialogue/ComeCloser.cpp src/features/dialogue/ComeCloser.h
+		src/features/dialogue/EquipGear.cpp src/features/dialogue/EquipGear.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
