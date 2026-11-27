@@ -99,3 +99,9 @@ bool function beginRentRoomRollback(Actor innkeeper, ObjectReference bed, String
 ; Queues rollback proof for the game thread. proved is the helper's checked result. This does not
 ; write the bed or change the timer.
 function noteRentRoomRollback(Actor innkeeper, ObjectReference bed, String token, bool proved) Global Native
+; HireCarriageTravel calls this on the game thread immediately before Game.FastTravel. True only
+; once, for the driver, destination and token chim.dll passed. A false result must not fast travel.
+; This does not speak, take payment, or move anyone.
+bool function beginHireCarriageTravel(Actor driver, ObjectReference destination, String token) Global Native
+; Records the helper's travel call. The client checks the player's arrival separately.
+function noteHireCarriageTravel(Actor driver, ObjectReference destination, String token) Global Native

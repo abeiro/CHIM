@@ -151,6 +151,8 @@ namespace chim {
                 takeGoldFromPlayer->get<bool>();
             const auto rentRoom = capabilities->find("rent_room");
             result.rentRoom = rentRoom != capabilities->end() && rentRoom->is_boolean() && rentRoom->get<bool>();
+            const auto hireCarriage = capabilities->find("hire_carriage");
+            result.hireCarriage = hireCarriage != capabilities->end() && hireCarriage->is_boolean() && hireCarriage->get<bool>();
             const auto arrest = capabilities->find("arrest_player");
             result.arrestPlayer = arrest != capabilities->end() && arrest->is_boolean() && arrest->get<bool>();
             const auto training = capabilities->find("training");
@@ -519,6 +521,14 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::hireCarriageGeneration() const {
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.hireCarriage) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::arrestPlayerGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for arrest_player alone.
         std::lock_guard lock(stateMutex);
@@ -593,6 +603,7 @@ namespace chim {
             && logged.followActor == argResult.followActor
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
             && logged.rentRoom == argResult.rentRoom
+            && logged.hireCarriage == argResult.hireCarriage
             && logged.arrestPlayer == argResult.arrestPlayer
             && logged.training == argResult.training
             && logged.useSoulGaze == argResult.useSoulGaze) {
@@ -605,13 +616,14 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
                     argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
-                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.takeGoldFromPlayer, argResult.rentRoom, argResult.arrestPlayer, argResult.openInventory,
+                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.takeGoldFromPlayer, argResult.rentRoom,
+                    argResult.hireCarriage, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
                     argResult.useSoulGaze);
                 break;

@@ -16,6 +16,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/trading/RoomRental.h"
+#include "features/trading/CarriageTravel.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
@@ -271,6 +272,16 @@ namespace {
         return chim::RoomRental::get().canContinueMutation(argInnkeeper, argBed, argToken, argRollback);
     }
 
+    // Authorizes exactly one travel call for a confirmed carriage trip in the current save.
+    bool beginHireCarriageTravel(RE::StaticFunctionTag*, RE::Actor* argDriver, RE::TESObjectREFR* argDestination, std::string argToken) {
+        return chim::CarriageTravel::get().beginHireCarriageTravel(argDriver, argDestination, argToken);
+    }
+
+    // Associates completion of the helper call with its exact departure request.
+    void noteHireCarriageTravel(RE::StaticFunctionTag*, RE::Actor* argDriver, RE::TESObjectREFR* argDestination, std::string argToken) {
+        chim::CarriageTravel::get().noteHireCarriageTravel(argDriver, argDestination, argToken);
+    }
+
 }
 
 namespace chim {
@@ -325,6 +336,8 @@ namespace chim {
         argVm->RegisterFunction("beginRentRoomRollback", SCRIPT_NAME, beginRentRoomRollback, false);
         argVm->RegisterFunction("noteRentRoomRollback", SCRIPT_NAME, noteRentRoomRollback, false);
         argVm->RegisterFunction("canContinueRentRoomMutation", SCRIPT_NAME, canContinueRentRoomMutation, false);
+        argVm->RegisterFunction("beginHireCarriageTravel", SCRIPT_NAME, beginHireCarriageTravel, false);
+        argVm->RegisterFunction("noteHireCarriageTravel", SCRIPT_NAME, noteHireCarriageTravel, false);
         argVm->RegisterFunction("beginResistArrest", SCRIPT_NAME, beginResistArrest, false);
         argVm->RegisterFunction("noteResistArrest", SCRIPT_NAME, noteResistArrest, false);
         argVm->RegisterFunction("noteEquipGear", SCRIPT_NAME, noteEquipGear, false);
