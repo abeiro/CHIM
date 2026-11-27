@@ -2,17 +2,93 @@
 
 #include "core/Log.h"
 
-#include <spdlog/sinks/rotating_file_sink.h>
+#include <spdlog/details/file_helper.h>
+#include <spdlog/sinks/base_sink.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <format>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <system_error>
 
 namespace chim {
     namespace {
+        // Keeps the current log intact when Windows refuses a rollover rename.
+        class BoundedLogSink final : public spdlog::sinks::base_sink<std::mutex> {
+        public:
+            // Open once at startup so the plugin can report an unavailable log as before.
+            BoundedLogSink(std::filesystem::path argCurrent, std::filesystem::path argBackup)
+                : current(std::move(argCurrent)), backup(std::move(argBackup)) {
+                openFile();
+            }
+
+        protected:
+            // The base sink serializes writes and flushes. A locked archive drops new records until the retry.
+            void sink_it_(const spdlog::details::log_msg& argMessage) override {
+                spdlog::memory_buf_t record;
+                formatter_->format(argMessage, record);
+                if (record.size() > Log::MAX_ACTIVE_BYTES) {
+                    return;
+                }
+                const auto now = std::chrono::steady_clock::now();
+                if (rotationPending || bytesUsed > Log::MAX_ACTIVE_BYTES - record.size()) {
+                    if (now < retryAfter) {
+                        return;
+                    }
+                    retryAfter = now + std::chrono::seconds(1);
+                    rotationPending = true;
+                    file.close();
+                    opened = false;
+                    std::error_code error;
+                    std::filesystem::rename(current, backup, error);
+                    if (error) {
+                        return;
+                    }
+                    rotationPending = false;
+                    bytesUsed = 0;
+                    openFile();
+                } else if (!opened) {
+                    if (now < retryAfter) {
+                        return;
+                    }
+                    retryAfter = now + std::chrono::seconds(1);
+                    openFile();
+                    if (bytesUsed > Log::MAX_ACTIVE_BYTES - record.size()) {
+                        return;
+                    }
+                }
+                // Count before writing so even a partial write stays within the cap.
+                bytesUsed += record.size();
+                file.write(record);
+            }
+
+            // A failed rename leaves no file handle open until the next permitted attempt.
+            void flush_() override {
+                if (opened) {
+                    file.flush();
+                }
+            }
+
+        private:
+            // Opening in append mode preserves any evidence at the current path.
+            void openFile() {
+                file.open(current.string(), false);
+                bytesUsed = file.size();
+                opened = true;
+            }
+
+            std::filesystem::path current;
+            std::filesystem::path backup;
+            spdlog::details::file_helper file;
+            std::size_t bytesUsed = 0;
+            bool opened = false;
+            bool rotationPending = false;
+            std::chrono::steady_clock::time_point retryAfter = std::chrono::steady_clock::time_point::min();
+        };
+
         // True for the short identifiers this log is willing to print.
         bool isToken(std::string_view argValue, std::size_t argMax) {
             if (argValue.empty() || argValue.size() > argMax) {
@@ -165,21 +241,22 @@ namespace chim {
         // The previous session is kept beside the new one: chim.log.1 is its newest file and
         // chim.1.log.1 is the part spdlog had already rotated. A failed move leaves that file in place.
         const auto logPath = *logDirectory / LOG_FILE_NAME;
-        auto backupPath = logPath.parent_path() / (logPath.stem().string() + ".1" + logPath.extension().string());
+        const auto rotationPath = logPath.parent_path() / (logPath.stem().string() + ".1" + logPath.extension().string());
         std::error_code archiveError;
-        const bool keptBackup = archiveFile(backupPath, archiveError);
+        const bool keptBackup = archiveFile(rotationPath, archiveError);
         std::error_code activeError;
         const bool keptActive = archiveFile(logPath, activeError);
         if (!archiveError && activeError) {
             archiveError = activeError;
         }
         if (keptActive && !keptBackup && !archiveError) {
+            auto backupPath = rotationPath;
             backupPath += PREVIOUS_LOG_SUFFIX;
             std::filesystem::remove(backupPath, archiveError);
         }
 
         try {
-            auto sink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(logPath.string(), MAX_ACTIVE_BYTES, MAX_BACKUP_FILES);
+            auto sink = std::make_shared<BoundedLogSink>(logPath, rotationPath);
             auto logger = std::make_shared<spdlog::logger>("chim", std::move(sink));
             // Flush every line, so the log is complete even if the game crashes right after.
             logger->flush_on(spdlog::level::info);

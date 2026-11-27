@@ -177,8 +177,8 @@ namespace chim {
         }
         const char* reason = allowedReason(argReason);
         if (argReason && argReason[0] != '\0' && !reason) {
-            spdlog::warn("action_receipt_reason_omitted message_id={} request_id={} chain_id={} session_id={} reason={}", argReceipt.messageId,
-                Log::shown(argReceipt.originRequestId), Log::shown(argReceipt.chainId), Log::shown(argReceipt.session.sessionId), argReason);
+            spdlog::warn("action_receipt_reason_omitted message_id={} request_id={} chain_id={} session_id={}", argReceipt.messageId,
+                Log::shown(argReceipt.originRequestId), Log::shown(argReceipt.chainId), Log::shown(argReceipt.session.sessionId));
         }
         nlohmann::json body = {{"action_message_id", argReceipt.messageId}, {"origin_request_id", argReceipt.originRequestId},
             {"chain_id", argReceipt.chainId}, {"session_id", argReceipt.session.sessionId},
