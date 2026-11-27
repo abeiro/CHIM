@@ -192,7 +192,7 @@ namespace chim {
             line.microphoneEpoch = argGroup.microphoneEpoch;
             line.originEpoch = argGroup.originEpoch;
             // The group's Rechat check is copied only after groupRefusal accepted every part. A first
-            // grouped part still stops when that check fails. The shared clock stays on the first part.
+            // grouped part still stops when that check fails.
             if (argGroup.rechatCheck) {
                 line.checkRechatOutput = argGroup.rechatCheck;
                 line.rechatActorsCurrent = argGroup.rechatActors;
@@ -201,9 +201,6 @@ namespace chim {
                 if (index > 0) {
                     line.rechatBetweenParts = argGroup.rechatBetweenParts;
                 }
-            }
-            if (index == 0 && argGroup.timing) {
-                line.timing = argGroup.timing;
             }
             // report() prefers onPresentation, so a refused player part must not keep it.
             line.onPresentation = nullptr;
@@ -564,20 +561,12 @@ namespace chim {
                 (argLine.commentCurrent && !argLine.commentCurrent()) || (argLine.journalCurrent && !argLine.journalCurrent());
         };
         const auto& audio = Config::get().audio;
-        // The download is timed for the server's latency page; a text-only line has none.
-        const bool  timeDownload = argLine.timing && !argLine.audioPath.empty();
-        if (timeDownload) {
-            argLine.timing->downloadStarted = SpeechTiming::Clock::now();
-        }
         // A later grouped part marks the segment between parts before the existing synchronous download.
         // The refresh after the download asks for one new sample; nothing is polled while the file loads.
         if (argLine.rechatBetweenParts) {
             argLine.rechatBetweenParts();
         }
         const auto wav = download(argLine);
-        if (timeDownload) {
-            argLine.timing->downloaded = SpeechTiming::Clock::now();
-        }
         if (argLine.journalActorsCurrent && !argLine.journalActorsCurrent()) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
@@ -711,10 +700,6 @@ namespace chim {
                 lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
             }
         }
-        // A line stopped before this point never started, so it reports no wait and no playing time.
-        if (argLine.timing && !aborted) {
-            argLine.timing->started = SpeechTiming::Clock::now();
-        }
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration);
         // The Rechat receipt goes out as the line starts, so the next turn is prepared while it plays.
@@ -837,11 +822,6 @@ namespace chim {
                     state->taskPending = false;
                 });
             }
-        }
-
-        // The line is over here, played to its end or stopped; the cleanup below is not part of its length.
-        if (argLine.timing) {
-            argLine.timing->ended = SpeechTiming::Clock::now();
         }
 
         // Withdraw book audio before a game-thread cleanup can wait on a busy frame.
@@ -972,7 +952,7 @@ namespace chim {
             if (part.onPresentation || part.speakerId == SpeechLine::PLAYER_ID) {
                 return "player_line";
             }
-            if (part.onEnded || part.timing || part.groupTurnBound) {
+            if (part.onEnded || part.groupTurnBound) {
                 return "part_report";
             }
             if (part.chainId != argGroup.parts.front().chainId) {

@@ -37,25 +37,6 @@ namespace chim {
         std::function<bool()> current;
     };
 
-    // When one line reached each stage, on the steady clock; a stage it never reached stays empty.
-    // Only durations between these points are ever reported, never the clock values themselves.
-    // Each point is written once by the thread that holds the line at that stage: the API worker
-    // until say() queues it, then the speaker's worker. The queue's lock orders the two, so the
-    // points need no lock of their own.
-    struct SpeechTiming {
-        using Clock = std::chrono::steady_clock;
-        // The server announced the line's message.
-        std::optional<Clock::time_point> notified;
-        // The message was fetched.
-        std::optional<Clock::time_point> fetched;
-        // The audio download began and ended; both stay empty for a text-only line.
-        std::optional<Clock::time_point> downloadStarted;
-        std::optional<Clock::time_point> downloaded;
-        // The voice, or the timed subtitle of a line without audio, started and ended.
-        std::optional<Clock::time_point> started;
-        std::optional<Clock::time_point> ended;
-    };
-
     // One line to speak, as the server describes it.
     struct SpeechLine {
         // Reference that speaks: an NPC, PLAYER_ID for the player, or NARRATOR_ID for the narrator.
@@ -122,9 +103,6 @@ namespace chim {
         std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.
         std::function<void(const char*, bool)> onPresentation;
-        // Where the line's stage times are noted, for a line whose timing is reported to the server;
-        // empty for every other line. Shared with the line's report callbacks, which read it.
-        std::shared_ptr<SpeechTiming> timing;
 
         // Separate playback path with no actor, mouth, face or subtitle manager.
         std::optional<NarratorPresentation> narrator;
@@ -149,22 +127,20 @@ namespace chim {
     // Ordinary lines of one reply that are queued together and spoken in order, such as a narrator part
     // followed by the NPC's own words. Each part is an ordinary SpeechLine whose speaker is NARRATOR_ID, for
     // the centered narrator voice, or the reply's one NPC. The group owns the single report. Books, comments,
-    // combat barks, relationships, the player and the private narrator are refused. Rechat callbacks and
-    // timing stay off the parts; sayGroup copies the group's own check onto them after they are accepted.
+    // combat barks, relationships, the player and the private narrator are refused. Rechat callbacks
+    // stay off the parts; sayGroup copies the group's own check onto them after they are accepted.
     struct SpeechGroup {
         std::vector<SpeechLine> parts;
         // Shared by every part, as on SpeechLine; a part that sets a different value is refused.
         std::optional<std::uint64_t> microphoneEpoch;
         std::uint64_t                originEpoch = 0;
         // Optional Rechat start/refresh and actor check for the whole group. Copied onto the parts only
-        // after groupRefusal. rechatFollowUp is true when this segment is not the root line. timing is
-        // the one shared clock, written on the first part.
+        // after groupRefusal. rechatFollowUp is true when this segment is not the root line.
         std::function<bool()> rechatCheck;
         std::function<bool()> rechatActors;
         // Called on later parts, immediately before their download, once the segment is already active.
         std::function<void()> rechatBetweenParts;
         bool rechatFollowUp = false;
-        std::shared_ptr<SpeechTiming> timing;
         // Called exactly once for every group offered to sayGroup, on whichever thread ended it (a
         // refusal reports on the caller's thread). Must not touch game objects.
         std::function<void(const SpeechGroupResult&)> onEnded;
