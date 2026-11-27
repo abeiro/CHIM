@@ -1,12 +1,16 @@
 // Confirmed trading: the player buys one unit of one item from the NPC answering a typed or spoken
-// line, for the price that NPC named. A request offers trading only while that NPC may trade now
-// (confirmed_trading: 1). The server may return one offer on the reply, or, when that line also offers
-// two-step actions (confirmed_trading_two_step: 1), on the later dialogue.action message. The offer is
-// bound to that exact line (chain_id), session, NPC and character, taken at most once, and turned on
-// the player update into a question that names the NPC, the item, the count, the price and the
-// player's gold: the CHIM Buy/Cancel dialog (ui/ConfirmationView) when it can own the screen, else the
-// game's Yes/Cancel box, never both. Only Buy or Yes moves anything, through TradeTransfer. One offer
-// exists at a time; nothing of it is saved, and a purchase leaves nothing behind in the world to clean up.
+// line, for the price that NPC named, or gives that NPC a named amount of gold. A request offers
+// trading only while that NPC may trade now (confirmed_trading: 1). The same offer may also ask for
+// gold (take_gold_from_player: 1), except on a rechat line. The server may return one sale or one gold
+// request on the reply, or, when that line also offers two-step actions (confirmed_trading_two_step: 1),
+// on the later dialogue.action message. A message that carries both is refused. The offer is bound to
+// that exact line (chain_id), session, NPC and character, taken at most once, and turned on the player
+// update into a question. A purchase names the NPC, the item, the count, the price and the player's
+// gold, and asks with the CHIM Buy/Cancel dialog (ui/ConfirmationView) when it can own the screen. A
+// gold request names the stored amount and the same NPC, and asks with the Give Gold/Cancel dialog.
+// Either falls back to the game's Yes/Cancel box, never both. Only Buy, Give Gold or Yes moves
+// anything, through TradeTransfer. One offer exists at a time; nothing of it is saved, and a completed
+// transfer leaves nothing behind in the world to clean up.
 
 #pragma once
 
@@ -25,6 +29,9 @@
 namespace chim {
     struct SpeechLine;
 
+    // A purchase buys one named item. A gold request takes a stored amount of gold and names no item.
+    enum class TradeKind : std::uint8_t { PURCHASE, GOLD_REQUEST };
+
     // The offer a reply carried, already matched to the request's offer; see ConfirmedTrading::takeReplyOffer().
     struct TradeCommand {
         LoadSession session;
@@ -40,6 +47,11 @@ namespace chim {
         std::chrono::steady_clock::time_point expires;
         // The cancellation count when it was taken; any later cancellation drops it.
         std::uint64_t fence = 0;
+        // PURCHASE uses itemName and price. GOLD_REQUEST uses amount and leaves the item fields empty.
+        TradeKind kind = TradeKind::PURCHASE;
+        std::int32_t amount = 0;
+        // Health generation that advertised take_gold_from_player when this gold request was taken.
+        std::optional<std::uint64_t> goldGeneration;
     };
 
     // Offers, takes and confirms purchases, and moves the item and gold after Yes.
@@ -51,6 +63,11 @@ namespace chim {
         // arrive on dialogue.action instead of on the reply's first line.
         static constexpr auto TWO_STEP_CAPABILITY = "confirmed_trading_two_step";
         static constexpr auto RESULT_FIELD = "trade_offer";
+        // Request flag and dialogue.action name. Chevo decides from the flag; the plugin only publishes it.
+        static constexpr auto GOLD_CAPABILITY = "take_gold_from_player";
+        static constexpr auto GOLD_ACTION = GOLD_CAPABILITY;
+        // The reply or action field. Exactly chain_id, owner_rid, character_id and amount. No item fields.
+        static constexpr auto GOLD_RESULT_FIELD = "gold_request";
         // How long an offer may wait, from the player's line until the box is shown.
         static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
         // How long the player has to answer once the box is shown.
@@ -72,20 +89,27 @@ namespace chim {
 
         // Game thread, for each typed or spoken line to argListener. Replaces any earlier offer, drops a
         // two-step sale still waiting on its reply, and withdraws a purchase not yet confirmed. Reads no
-        // inventory. Returns true when the request may carry CAPABILITY.
-        bool offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId);
+        // inventory. Returns true when the request may carry CAPABILITY and GOLD_CAPABILITY. A rechat
+        // line keeps the sale and drops the gold request through disallowGold().
+        bool offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
+            std::optional<std::uint64_t> argGoldGeneration);
+
+        // The request of argChainId dropped GOLD_CAPABILITY after offer() succeeded. A later gold_request
+        // for that line is refused and the sale offer stays open.
+        void disallowGold(const std::string& argChainId);
 
         // The request of argChainId was not queued, so no reply can bring its offer.
         void withdrawOffer(const std::string& argChainId);
 
-        // API worker: takes the offer of an NPC reply when it matches the open offer exactly, and closes
-        // that offer. Nothing when the reply has no offer, or it does not match. Never throws on a
-        // malformed field; a field of the wrong JSON type refuses the offer.
+        // API worker: takes the sale or the gold request of an NPC reply when it matches the open offer
+        // exactly, and closes that offer. Nothing when the reply has neither, or it does not match. A
+        // reply that carries both is refused and closes the offer. Never throws on a malformed field; a
+        // field of the wrong JSON type refuses that offer.
         std::optional<TradeCommand> takeReplyOffer(const nlohmann::json& argResult, const SpeechLine& argLine, const std::string& argSessionId);
 
-        // API worker: takes the offer of a dialogue.action message. The same binding and sale checks as
-        // takeReplyOffer(), without a speech line and without the first-segment rule; the message's
-        // owner and character stand in for the line's speaker. The purchase is queued only when this
+        // API worker: takes the sale or the gold request of a dialogue.action message. The same binding
+        // as takeReplyOffer(), without a speech line and without the first-segment rule; the message's
+        // owner and character stand in for the line's speaker. The transfer is queued only when this
         // reply was already accepted for playback. Otherwise it waits for noteReplyPlayback().
         void takeActionOffer(const nlohmann::json& argResult, const std::string& argChainId, const std::string& argRequestId,
             const std::string& argSessionId);
@@ -131,6 +155,9 @@ namespace chim {
             std::string rid;
             std::int64_t characterId = 0;
             Clock::time_point expires;
+            // Health generation that advertised take_gold_from_player. Empty once that flag was dropped.
+            // The sale on this offer stays open either way.
+            std::optional<std::uint64_t> goldGeneration;
         };
 
         // A box answer, as the box gave it.
@@ -140,8 +167,8 @@ namespace chim {
             std::int32_t value = -1;
         };
 
-        // The one purchase waiting for the player; game thread only. The item, its name, the count and
-        // the price are fixed here and never chosen again.
+        // The one purchase or gold request waiting for the player; game thread only. The item, its name,
+        // the count and the price, or the gold amount, are fixed here and never chosen again.
         struct Proposal {
             TradeCommand command;
             RE::FormID itemId = 0;
@@ -149,7 +176,8 @@ namespace chim {
             bool shown = false;
             bool chatNoticeSent = false;
             Clock::time_point confirmBy;
-            // The four stacks the box described; Yes requires them unchanged.
+            // The stacks the box described. A purchase requires all four unchanged. A gold request
+            // requires the two gold stacks unchanged.
             TradeStacks before;
             // True when the CHIM dialog asks instead of the game's box. That dialog can be closed, so
             // a withdrawn purchase leaves no stale box behind.
@@ -160,6 +188,8 @@ namespace chim {
         struct StaleBox {
             std::uint64_t token = 0;
             std::string notice;
+            // A gold request's native box. A purchase box leaves this false.
+            bool gold = false;
         };
 
         // The first segment of the NPC reply a sale belongs to, as SpeakerManager accepted or refused it.
@@ -173,9 +203,10 @@ namespace chim {
             bool accepted = false;
         };
 
-        // Takes the open offer when argResult carries one for argChainId. argRequireSegment is the direct
-        // reply's first-segment and speaker checks; without it, the action's owner and character are checked
-        // instead. The offer is closed either way once it names this chain. Nothing when the field is absent.
+        // Takes the open offer when argResult carries a sale or a gold request for argChainId.
+        // argRequireSegment is the direct reply's first-segment and speaker checks; without it, the
+        // action's owner and character are checked instead. The offer is closed once that one field names
+        // this chain. Both fields close it and take nothing. Nothing when both fields are absent.
         std::optional<TradeCommand> takeBoundOffer(const nlohmann::json& argResult, const std::string& argChainId,
             const std::string& argRequestId, RE::FormID argSpeakerId, const std::string& argSessionId, bool argRequireSegment);
 
@@ -185,15 +216,28 @@ namespace chim {
         std::optional<TradeCommand> joinPlayback(TradeCommand argCommand);
 
         // Turns a taken offer into a proposal: finds the one named item in the NPC's inventory and
-        // checks the purchase may start. A refusal is told to the player; no box is shown.
+        // checks the purchase may start. A gold request resolves the NPC and Gold001 instead, with no
+        // item lookup. A refusal is told to the player; no box is shown.
         void prepare(const TradeCommand& argCommand, RE::PlayerCharacter& argPlayer);
+
+        // The gold-request half of prepare(). Captures the player and NPC gold and asks TradeTransfer
+        // whether that stored amount may move. No box is shown here.
+        void prepareGold(const TradeCommand& argCommand, RE::PlayerCharacter& argPlayer);
 
         // Shows the box of the waiting proposal once nothing blocks it, or withdraws or expires it.
         void present(RE::PlayerCharacter& argPlayer);
 
+        // The gold-request half of present(). Reads the two gold stacks again, then asks with the
+        // payment dialog or the game's box.
+        void presentGold(RE::PlayerCharacter& argPlayer);
+
         // Carries out one box answer. The proposal is taken before any engine call, so a repeated or
         // late answer finds nothing and can never move anything twice.
         void answer(const Answer& argAnswer, RE::PlayerCharacter& argPlayer);
+
+        // The gold-request half of answer(). Decline, withdrawal and a changed stack move nothing.
+        // Only an exact takeGold() is reported as success.
+        void answerGold(const Answer& argAnswer, RE::PlayerCharacter& argPlayer);
 
         // Drops the waiting proposal; a box already on screen keeps argNotice for its answer, while a
         // CHIM dialog is closed and argNotice shown at once.
@@ -203,8 +247,12 @@ namespace chim {
         // loaded, alive, out of combat, within reach, in the same session and with the same forms.
         std::optional<TradeParties> resolveParties(const TradeCommand& argCommand, RE::FormID argItemId, RE::PlayerCharacter& argPlayer) const;
 
-        // Shows argText on the HUD and in the chat, from a game task.
-        static void notify(const std::string& argText);
+        // The player, the offered NPC and Gold001, resolved again, with no item. Null when any of the
+        // three is missing or the two actors can no longer trade.
+        std::optional<TradeParties> resolveGold(const TradeCommand& argCommand, RE::PlayerCharacter& argPlayer) const;
+
+        // Shows argText on the HUD and in the chat, from a game task. argEvent is the log name.
+        static void notify(const std::string& argText, const char* argEvent = "trade_notice");
 
         // Queues the game's Yes/Cancel box with argBody for argToken; false when it could not.
         static bool showBox(const std::string& argBody, std::uint64_t argToken, std::uint64_t argBoxEpoch);

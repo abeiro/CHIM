@@ -1095,9 +1095,17 @@ namespace chim {
             }
         }
         // A sale is offered only while this NPC may trade now; any other line withdraws a pending one.
-        if (directPlayerLine && ConfirmedTrading::get().offer(*argListener, argSession, chainId)) {
+        // take_gold_from_player uses that same offer, only while the server still advertises it and the
+        // line is not rechat. Book, scene and action lines never reach this offer.
+        const auto goldRequestGeneration = directPlayerLine ? ServerHandshake::get().takeGoldFromPlayerGeneration() : std::nullopt;
+        if (directPlayerLine && ConfirmedTrading::get().offer(*argListener, argSession, chainId, goldRequestGeneration)) {
             body[ConfirmedTrading::CAPABILITY] = 1;
             body[ConfirmedTrading::TWO_STEP_CAPABILITY] = 1;
+            if (goldRequestGeneration && body.contains(DialogueActions::CAPABILITY)) {
+                body[ConfirmedTrading::GOLD_CAPABILITY] = 1;
+            } else {
+                ConfirmedTrading::get().disallowGold(chainId);
+            }
         } else if (!directPlayerLine) {
             ConfirmedTrading::get().cancelPending("new_line");
         }
@@ -1123,6 +1131,8 @@ namespace chim {
             body.erase(ConsumeItem::CAPABILITY);
             body.erase(Toast::CAPABILITY);
             body.erase(UseSoulGaze::CAPABILITY);
+            body.erase(ConfirmedTrading::GOLD_CAPABILITY);
+            ConfirmedTrading::get().disallowGold(chainId);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
@@ -1361,7 +1371,7 @@ namespace chim {
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
-            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || inventoryDetailGeneration || openInventoryGeneration ||
+            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || goldRequestGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
@@ -1369,7 +1379,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
@@ -1468,6 +1478,11 @@ namespace chim {
                     if (hadFlag || hadRecipients || hadStacks) {
                         spdlog::info("give_item_to_dropped reason=server_capability_changed");
                     }
+                }
+                if (goldRequestGeneration && ServerHandshake::get().takeGoldFromPlayerGeneration() != goldRequestGeneration &&
+                    argBody.erase(ConfirmedTrading::GOLD_CAPABILITY) > 0) {
+                    ConfirmedTrading::get().disallowGold(chainId);
+                    spdlog::info("take_gold_from_player_dropped reason=server_capability_changed");
                 }
                 if (followActorGeneration && ServerHandshake::get().followActorGeneration() != followActorGeneration) {
                     const bool hadFlag = argBody.erase(FollowActor::CAPABILITY) > 0;
