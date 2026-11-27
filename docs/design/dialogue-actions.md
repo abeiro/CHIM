@@ -37,6 +37,12 @@ in this session. Rechat removes the flag. It is an integer `1`. It is removed be
 the generation changed (`sheathe_weapon_dropped reason=server_capability_changed`). No other request
 carries it. It is independent of the inspect flags and of `end_conversation`.
 
+The same direct line carries `"come_closer": 1` only when that health answer has
+`server.capabilities.come_closer` as the JSON boolean `true`, that answer is still the live
+generation, and the listener is a managed NPC who is awake, loaded and not in combat. Rechat removes
+the flag. It is an integer `1`. It is removed before the POST if the generation changed
+(`come_closer_dropped reason=server_capability_changed`). No other request carries it.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -68,6 +74,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `check_inventory`: see below. It reads the answering NPC's own inventory and ignores any target.
 - `end_conversation`: see below. It names no target. The game applies it after the closing line.
 - `sheathe_weapon`: see below. It names no target and no closing line. The game sheathes the named actor.
+- `come_closer`: see below. It names no target. The NPC walks toward the player.
 
 ## Inspect
 
@@ -85,8 +92,12 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 2. `InspectTarget` (Papyrus) looks at the target. Within 384 units (about 5 m) it does not walk;
    farther, it walks there with `KeepOffsetFromActor`, checking the distance every 0.5 s for at
    most 15 s (`PathToReference` could block forever on an NPC held by a follow package or a
-   conversation), and gives up when it is still beyond 512. Giving up, or finding the NPC dead or
-   in combat, calls `CHIM_Functions.notifyInspectFailed` with that call's token. By a dead target it plays `IdleSearchingChest` for
+   conversation), and gives up when it is still beyond 512. The offset is one engine slot per actor.
+   Inspect and Come Closer share it through `ActorApproach`: the helper calls `beginApproachIssue`
+   before `KeepOffsetFromActor` and `ReleaseOwnedApproach` before any clear. The clear runs only when
+   that call's token still owns the actor on the current load and chain. A token that lost the slot
+   does not clear. Giving up, or finding the NPC dead or in combat, calls
+   `CHIM_Functions.notifyInspectFailed` with that call's token. By a dead target it plays `IdleSearchingChest` for
    2.5 s; by a living one it waits 1 s. Every step is traced to Papyrus.0.log
    (`[CHIM] InspectTarget <id>: ...`), and the natives log `dialogue_action_observed` and
    `dialogue_action_follow_up` to chim.log.
@@ -207,10 +218,13 @@ chim.dll passed into that call (`actors_unavailable`, `out_of_reach` or `interru
 that does not match the pending inspect, or that arrives after an observation was stored, is ignored.
 
 Inspect does not release a Background Life drive and does not take the NPC's package. The helper
-walks with `KeepOffsetFromActor` while that drive package can still be running, then calls
-`EvaluatePackage`. The drive can pull the NPC back. That ends as `out_of_reach` when the helper's
-distance is still above 512. The receipt does not say the NPC arrived, and it does not say the
-drive was released. Companion orders still release the drive before they bind, as before.
+walks with `KeepOffsetFromActor` while that drive package can still be running. `EvaluatePackage`
+runs only after a clear this token still owns, so the current package runs again and is not removed.
+The drive can pull the NPC back. That ends as `out_of_reach` when the helper's distance is still
+above 512. The receipt does not say the NPC arrived, and it does not say the drive was released.
+If Come Closer already holds that actor's offset, the inspect that needs to walk is
+`refused` / `movement_held` and does not clear the other offset. Companion orders still release
+the drive before they bind, as before.
 
 Target inspect, verified in game so far: the action reaches the DLL and Papyrus starts. The walk,
 the idle name and the follow-up still need an in-game check. Action receipts have not been tested
@@ -282,6 +296,37 @@ A player cancellation drops the pending offer before the engine call. The contex
 Not verified in game. Orders, sales, inspect, look-around, inventory and end conversation keep
 their previous handlers.
 
+## Come closer
+
+```json
+"result": {"kind": "npc_action", "action": "come_closer", "owner_rid": "0001A694",
+           "character_id": 42, "come_closer": true}
+```
+
+The result field `come_closer` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. There is
+no target and no `closing_message_id`. The player is the approach target. The action is bound by
+the message's `origin_request_id`, `chain_id` and `session_id`, and by `result.owner_rid` and
+`result.character_id`, and those have to be the actor and chain captured when the direct line
+sent `come_closer: 1`. A replay of the same action message is ignored. A second action message
+for that captured line is `binding_mismatch`. A line or capability generation that has moved on is
+`cancelled/superseded`.
+
+The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 uses the
+same bounded Papyrus `KeepOffsetFromActor` as Inspect. It starts beyond 384 units, waits at most
+15 seconds and stops waiting within 160 units. Companion orders and Background Life keep their
+packages. The owner token coordinates the two CHIM actions that share this offset.
+
+On the game thread the actor must still be the managed agent for this load, character and chain,
+3D loaded, alive, awake and not in combat. A gap above 384 takes the shared slot only when Inspect
+does not hold it (`refused` / `movement_held` otherwise). A gap of 384 or less does not issue
+movement. `applied` / `arrived` requires a measured distance within 512 units while the actor is
+eligible and in the same worldspace or interior cell. A new line, disconnect, combat, death or
+bleedout stops the walk. Its token can release only its own offset on the current load. Loading
+clears the ownership record.
+
+Not verified in game.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -328,12 +373,13 @@ Reported only for something the plugin actually observed:
 | `recruit_follower` | `SetFollower` returned success, and any CHIM order on that NPC was released | The NPC is walking. |
 | `released` | An explicit Release finished with `OrderQuest::release()` returning DONE, either on that update or when the cleanup it left pending later finished cleanly | The NPC's ordinary AI has resumed, or a later reset, combat, scene, or disconnect released it. Those later ends are not a second report. |
 | `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
+| `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that a package changed. A gap of 384 or less can arrive without issuing movement. |
 
 A release that is still pending is not `applied` yet. A Sit order's later seat retry or stand-up is not another report.
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, or the sheathe actor was not that managed loaded actor), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation` or `sheathe_weapon` was not the JSON boolean `true`, or the sheathe actor was not the captured offer), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event), `no_free_order_slot`, `in_other_order_slot`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, or the come-closer actor was not that managed loaded actor), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, or the sheathe or come-closer actor was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat), `no_free_order_slot`, `in_other_order_slot`.
 
 ### cancelled
 
@@ -347,6 +393,6 @@ The action was dropped before it was applied. Codes: `cancelled`, `stale` (the c
 
 The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued, or the look-around or inventory task interface was missing), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `scan_unavailable` (the look-around NPC was usable but the cell or process list was not), `apply_failed`, `recruit_failed`, `release_refused`.
 
-`out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed.
+`out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed. `movement_held` means the other of Inspect and Come Closer already owns that actor's offset, so this action did not take it and did not clear it.
 
 See [Director Mode](director-mode.md) for direct companion instructions.

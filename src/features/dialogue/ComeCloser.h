@@ -1,0 +1,134 @@
+// Come closer: a direct line may offer come_closer for the managed listener when that actor is loaded,
+// awake and out of combat. The dialogue.action walks that NPC toward the player with the same bounded
+// KeepOffsetFromActor Inspect uses. The slot is actor-scoped and shared; this action does not clear
+// an offset Inspect still owns, and it does not add, remove or evaluate a package itself. Arrival is
+// reported only after a fresh distance read. Nothing is saved.
+// See docs/design/dialogue-actions.md.
+
+#pragma once
+
+#include "core/LoadEpoch.h"
+#include "features/dialogue/ActionReceipts.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace chim {
+    // Offers the direct-line flag and runs one approach of the captured actor toward the player.
+    class ComeCloser {
+    public:
+        // Health capability and the integer flag on a direct player line.
+        static constexpr auto CAPABILITY = "come_closer";
+        // dialogue.action name and the result field. The field is JSON true; the request flag is integer 1.
+        static constexpr auto ACTION = "come_closer";
+        static constexpr auto RESULT_FIELD = "come_closer";
+
+        // The one ComeCloser of the plugin.
+        static ComeCloser& get();
+
+        // Game thread: true when argActor may be offered the flag on this direct line. Records the actor,
+        // chain, load and capability generation a later action has to match.
+        bool offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection);
+
+        // Game thread: a direct line moved on. Drops a captured offer that is not this line, and releases
+        // a walk from another chain when this action still owns that movement.
+        void noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection);
+
+        // Any thread: the direct line was not queued, so its offer must not accept an action.
+        void withdrawOffer(const std::string& argChainId);
+
+        // API worker: a dialogue.action whose result.action is come_closer and whose result field is JSON true.
+        // argReceipt is set only when that message asked for an outcome report. The player is the target.
+        void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+            std::optional<ActionReceipt> argReceipt);
+
+        // Game thread (CHIM_Functions.notifyComeCloser): the helper finished or stopped. Arrival is
+        // measured here. A token that is not the live walk is ignored.
+        void onResult(RE::Actor* argNpc, const std::string& argToken, const std::string& argReason);
+
+        // Game thread: the actor died, entered bleedout or entered combat. Ends a walk for them.
+        // The caller releases the offset only when this plugin still owns it.
+        void onActorLost(RE::FormID argActorId);
+
+        // Any thread: a load or a new game drops the offer and a walk that has not reported yet.
+        void clear();
+
+        // Game thread. Checks the exact walk after a Papyrus wait and before it issues movement.
+        bool isCurrent(RE::Actor* actor, const std::string& token);
+
+    private:
+        enum class Block : std::uint8_t { Unavailable, Ineligible };
+
+        struct Gate {
+            std::int64_t characterId = 0;
+            std::uint32_t nativeHandle = 0;
+        };
+
+        struct Offer {
+            LoadSession session;
+            std::string chainId;
+            std::string ownerRid;
+            RE::FormID actorId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::int64_t characterId = 0;
+            std::uint64_t connection = 0;
+            std::optional<std::int64_t> acceptedMessageId;
+        };
+
+        struct Pending {
+            std::int64_t messageId = 0;
+            LoadSession session;
+            std::string chainId;
+            std::string ownerRid;
+            RE::FormID actorId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::int64_t characterId = 0;
+            std::uint64_t connection = 0;
+            std::string token;
+            std::optional<ActionReceipt> receipt;
+        };
+
+        struct Walk {
+            std::int64_t messageId = 0;
+            LoadSession session;
+            std::string chainId;
+            std::string ownerRid;
+            RE::FormID actorId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::int64_t characterId = 0;
+            std::uint64_t connection = 0;
+            std::string token;
+            std::optional<ActionReceipt> receipt;
+        };
+
+        ComeCloser() = default;
+
+        // Game thread. nullopt is Block::Unavailable when the actor is not usable, Ineligible when the
+        // actor is loaded but asleep, dead or in combat. argCharacterId 0 accepts the registered character.
+        std::optional<Gate> gate(RE::Actor& argActor, const LoadSession& argSession, std::int64_t argCharacterId, Block& argBlock);
+
+        // Queues the recheck and the walk. Does not touch a package.
+        void schedule(Pending argPending);
+
+        // Game thread: rechecks the actor, then either measures a short gap or starts the bounded walk.
+        void start(const Pending& argPending);
+
+        // Posts or drops argWalk's receipt once. reason arrived is applied only when argArrived is set.
+        static void finish(Walk argWalk, const char* argReason, bool argArrived);
+
+        // Game thread, caller does not hold mutex. Queues a clear when argToken still owns an offset.
+        static void releaseToken(RE::FormID argActorId, const std::string& argToken);
+
+        std::mutex mutex;
+        std::string activeChain;
+        std::optional<std::uint64_t> activeConnection;
+        std::optional<Offer> capturedOffer;
+        std::unordered_map<RE::FormID, Walk> walks;
+    };
+}

@@ -13,6 +13,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
 #include "features/dialogue/CombatBark.h"
+#include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -35,7 +36,9 @@
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
 #include "features/voices/VoiceExport.h"
+#include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/Papyrus.h"
 #include "skyrim/MissingEvents.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
@@ -53,6 +56,19 @@ namespace chim {
     namespace {
         // The player's FormID, for the events that report only plain FormIDs.
         constexpr RE::FormID PLAYER_FORM_ID = 0x14;
+
+        // Game thread. Clears an offset this plugin still owns, then ends the inspect or come-closer
+        // walk for that actor. A slot owned by neither is left as it is.
+        void releaseOwnedApproach(RE::Actor* argActor) {
+            if (!argActor || !ActorCondition::onMainThread()) {
+                return;
+            }
+            if (const auto token = ActorApproach::currentIssuedToken(argActor->GetFormID())) {
+                Papyrus::releaseOwnedApproach(argActor, *token);
+            }
+            ComeCloser::get().onActorLost(argActor->GetFormID());
+            DialogueActions::get().onActorLost(argActor->GetFormID());
+        }
 
         using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
@@ -493,6 +509,7 @@ namespace chim {
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
+                ComeCloser::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -515,6 +532,7 @@ namespace chim {
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
+                ComeCloser::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();
@@ -727,14 +745,19 @@ namespace chim {
                 ActionEvents::onDeath(dying, argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
                 if (dying) {
                     SheatheWeapon::get().onActorLost(dying->GetFormID());
+                    releaseOwnedApproach(dying);
                 }
             }
         });
         listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
             const auto state = argEvent.newState.get();
             if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
-                ActionEvents::onCombat(argEvent.actor->As<RE::Actor>(), argEvent.targetActor ? argEvent.targetActor->As<RE::Actor>() : nullptr,
+                auto* actor = argEvent.actor->As<RE::Actor>();
+                ActionEvents::onCombat(actor, argEvent.targetActor ? argEvent.targetActor->As<RE::Actor>() : nullptr,
                     state == RE::ACTOR_COMBAT_STATE::kCombat);
+                if (actor && state == RE::ACTOR_COMBAT_STATE::kCombat) {
+                    releaseOwnedApproach(actor);
+                }
             }
         });
         listen<RE::TESEnterBleedoutEvent>([](const RE::TESEnterBleedoutEvent& argEvent) {
@@ -742,6 +765,7 @@ namespace chim {
             ActionEvents::onBleedout(actor);
             if (actor) {
                 SheatheWeapon::get().onActorLost(actor->GetFormID());
+                releaseOwnedApproach(actor);
             }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {

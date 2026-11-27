@@ -88,6 +88,8 @@ namespace chim {
                 "own_follower_package",
                 "recruit_follower",
                 "weapon_sheathed",
+                "arrived",
+                "movement_held",
                 "actor_lost",
                 "unobservable",
             };
