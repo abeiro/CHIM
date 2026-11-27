@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- Interact chooser: lists the actions native code allows for the looked-at target and sends back one choice.
+     Native code supplies every word on the panel and owns opening, closing and what a choice does. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CHIM Interact</title>
+    <link rel="stylesheet" href="interact.css">
+    <link rel="stylesheet" href="theme/default.css">
+    <link rel="stylesheet" href="theme/override.css">
+</head>
+<body>
+    <div id="chim-interact" class="interact-root" role="dialog" aria-modal="true"
+         aria-labelledby="interact-title" aria-describedby="interact-status" data-state="closed" hidden>
+        <div class="interact-backdrop"></div>
+        <div class="interact-panel">
+            <div class="interact-header">
+                <div class="interact-heading">
+                    <h1 id="interact-title" class="interact-title">Interact</h1>
+                    <p id="interact-target" class="interact-target"></p>
+                </div>
+                <button id="interact-close" class="interact-close" type="button" title="Close (Esc)"
+                        aria-label="Close">&times;</button>
+            </div>
+            <p id="interact-status" class="interact-status" role="status" aria-live="polite"></p>
+            <ul id="interact-actions" class="interact-actions" role="listbox" aria-labelledby="interact-title" hidden></ul>
+            <div id="interact-outcome" class="interact-outcome" hidden>
+                <p id="interact-outcome-label" class="interact-outcome-label"></p>
+                <p id="interact-outcome-message" class="interact-outcome-message"></p>
+            </div>
+            <div class="interact-footer">
+                <p class="interact-hint" aria-hidden="true">&uarr;&darr; choose &middot; Enter select &middot; Esc close</p>
+                <button id="interact-cancel" class="interact-button" type="button">Cancel</button>
+            </div>
+        </div>
+    </div>
+    <script src="interact.js"></script>
+</body>
+</html>

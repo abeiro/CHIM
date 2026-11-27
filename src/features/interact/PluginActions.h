@@ -134,6 +134,10 @@ namespace chim {
         // The completion recorded for this load, if the open attempt has already finished.
         std::optional<Completion> playerCompletion() const;
 
+        // Registers the player view's observer. Reports reach it on the game thread in their own load.
+        using CompletionHandler = void (*)(const Completion&);
+        void setCompletionHandler(CompletionHandler argHandler);
+
     private:
         struct Entry {
             Descriptor descriptor;
@@ -212,5 +216,6 @@ namespace chim {
         std::map<std::string, Entry> registry;
         std::optional<Pending> pending;
         std::optional<Completion> completion;
+        CompletionHandler completionHandler = nullptr;
     };
 }

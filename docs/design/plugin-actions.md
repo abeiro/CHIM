@@ -1,12 +1,11 @@
 # Papyrus plugin actions
 
-Other mods can register game actions for a player Interact window. This is the registry and the
-single-action entry that window will call. It is not the Interact window, not an Interact power,
-not a plan, and not narration.
+Mods can register actions for the Interact chooser. Open it from the CHIM Master Menu while aiming
+at a nearby reference. The chooser sends one selected action to its registered handler.
 
 The Papyrus names match original CHIM at `3764eea9ecac6b3d98d0173fc80766e33f24608c`
 (`CHIMInteractExtensions.psc`, `Plugin/InteractExtensions.*`, and the dispatch and load lifetime in
-`Plugin/ItemInteraction.cpp`). The window, the built-in effects, the server plan and the narration
+`Plugin/ItemInteraction.cpp`). The donor built-in effects, item selection, server plan and narration
 from that feature are not in this plugin.
 
 Dialogue actions (`dialogue.action`, inspect, companion orders, sales, and
@@ -43,8 +42,8 @@ SKSE sources on the import path.
 
 ## Starting one action
 
-`PluginActions::beginPlayerAction` is the game-thread entry for the player window. No function in
-`chim.dll` calls it, so loading the game does not run a plugin action.
+`PluginActions::beginPlayerAction` is the game-thread entry. Only the player selecting an offered
+action in the Interact chooser calls it.
 
 The call takes an action id, a target reference, an optional item base form, and a value. It
 refuses a call from any other thread. It then checks, in order:
@@ -88,25 +87,17 @@ The attempt is not sent later and not run again.
 
 This result is not an action receipt. The dialogue receipt post is unchanged.
 
-## Player window
+## Interact chooser
 
-The window is not in this plugin. Before `beginPlayerAction` can be treated as part of play, the
-window has to:
+Aim at a reference within the game's activation reach and choose **Interact** from the CHIM
+Master Menu. The chooser holds that specific reference and shows eligible plugin actions that
+accept zero as their value and do not require an inventory item.
 
-1. Open because the player asked, on the game thread. A chat line, a `dialogue.action` message and
-   Background Life do not open it and do not call `beginPlayerAction`.
-2. Show actions from `eligible` for the reference the player aimed at, and whether an item is
-   selected. Show the description as data.
-3. On confirm, call `beginPlayerAction` once with that id, that reference, the selected item's base
-   form or null, and a value inside the declared bounds.
-4. Read `BeginResult`. `STARTED` means the event was sent. A refusal leaves `requestId` empty.
-   `TARGET_INELIGIBLE`, `HANDLER_UNAVAILABLE` and `DISPATCH_FAILED` can carry a `requestId` when a
-   native completion was stored.
-5. Read `playerCompletion()` for that request id. Show `plugin_reported` as the mod's report.
-   Show `native` as the registry closing the attempt.
-6. Leave the slot alone until the completion arrives. An open attempt stays open until the handler
-   reports or the 15 seconds end, including when the target becomes unusable first.
-7. After a load, drop the old request id. Do not call `beginPlayerAction` again for it.
+A selection rechecks the current load, game focus, reference, distance and registration before
+dispatch. Escape or the close button cancels a pending choice. If the action was already sent,
+closing the window leaves that attempt with its handler until it reports or the deadline ends.
+The matching completion reaches the current window once. An old load, page or request cannot
+open the result again.
 
 ## Narration
 

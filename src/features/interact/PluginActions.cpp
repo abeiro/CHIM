@@ -157,6 +157,7 @@ namespace chim {
 
     void PluginActions::start() {
         // The plugin entry point is the game thread. Later player calls are checked against it.
+        // The timer is detached for the process lifetime; SKSE does not unload the plugin.
         if (timerStarted) {
             return;
         }
@@ -240,6 +241,13 @@ namespace chim {
         spdlog::info("plugin_action_completed request_id={} step={} action={} handler={:08X} outcome={} source={} valid={} raw={} epoch={}",
             completion->requestId, completion->step, completion->actionId, completion->handler, completion->outcome, sourceName(argSource), argValid, diagnostic,
             completion->epoch);
+        if (const auto* tasks = SKSE::GetTaskInterface(); completionHandler && tasks) {
+            tasks->AddTask([handler = completionHandler, result = *completion]() {
+                if (LoadEpoch::isReady(result.epoch)) {
+                    handler(result);
+                }
+            });
+        }
     }
 
     bool PluginActions::failAttempt(const std::string& argRequestId, const char* argOutcome, const char* argDetail) {
@@ -329,7 +337,11 @@ namespace chim {
     std::vector<PluginActions::Descriptor> PluginActions::eligible(RE::TESObjectREFR* argTarget, bool argHasItem) {
         // Copy under the lock, then read the target outside it. The player window calls this when the
         // target changes, not every frame.
-        if (!onGameThread() || LoadEpoch::ready() == 0) {
+        if (!onGameThread()) {
+            spdlog::warn("plugin_action_list_refused reason=not_game_thread");
+            return {};
+        }
+        if (LoadEpoch::ready() == 0) {
             return {};
         }
         std::vector<Descriptor> registered;
@@ -458,6 +470,11 @@ namespace chim {
         result.code = BeginResult::Code::STARTED;
         result.requestId = requestId;
         return result;
+    }
+
+    void PluginActions::setCompletionHandler(CompletionHandler argHandler) {
+        std::lock_guard lock(stateMutex);
+        completionHandler = argHandler;
     }
 
     std::optional<PluginActions::Completion> PluginActions::playerCompletion() const {
