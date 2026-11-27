@@ -57,6 +57,14 @@ the POST if the generation changed (`toast_dropped reason=server_capability_chan
 request carries it. Single-step and two-step resolution use this same flag. The plugin does not read
 a toast field off the spoken line.
 
+The same direct line carries `"forgive_crime": 1` only when that health answer has
+`server.capabilities.forgive_crime` as the JSON boolean `true`, that answer is still the live
+generation, and the line's own `guard_bounty` read has a faction id, an owning plugin, and a known
+total above zero. The flag is that integer `1`. It is removed before the POST if the generation
+changed (`forgive_crime_dropped reason=server_capability_changed`). Rechat does not carry it. No
+other request carries it. It is independent of the inspect flags, of `end_conversation`, and of
+`sheathe_weapon`. A zero or unknown bounty sends `guard_bounty` as before and does not send the flag.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -91,6 +99,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `come_closer`: see below. It names no target. The NPC walks toward the player.
 - `equip_gear`: see below. It names one base from that line's `listener_inventory`. The game equips that stack.
 - `toast`: see below. It names no target. The NPC is asked to play the toast idle, then the release idle.
+- `forgive_crime`: see below. It names the captured crime faction. The game clears that faction's bounty.
 
 ## Inspect
 
@@ -429,6 +438,41 @@ also refuse the offer. Eligibility is checked again before issuing or releasing 
 
 Not verified in game.
 
+## Forgive crime
+
+```json
+"result": {"kind": "npc_action", "action": "forgive_crime", "owner_rid": "0001A694",
+           "character_id": 42, "forgive_crime": {"faction_rid": "00028170", "faction_plugin": "Skyrim.esm"}}
+```
+
+The result field `forgive_crime` must be a JSON object whose only fields are `faction_rid` and
+`faction_plugin`, both strings. A boolean, an integer `1`, a missing object, or any extra field is
+`binding_mismatch` when the message asked for a receipt. There is no model argument and no
+`closing_message_id`. The action is bound by the message's `origin_request_id`, `chain_id` and
+`session_id`, and by `result.owner_rid`, `result.character_id`, and the faction pair captured when
+the direct line sent `forgive_crime: 1`. That pair is the faction on the same line's `guard_bounty`
+read. A replay of the same action message is ignored. A second action message for that captured
+line is `binding_mismatch`. A line, a player cancel, or a capability generation that has moved on
+is `cancelled/superseded`.
+
+The donor command at CHIM `3764eea` sets the guard's crime faction violent and non-violent gold to
+0. It does not take the player's gold, remove stolen items, or send the player to jail. The plugin
+calls `TESFaction::SetCrimeGold(0)` and `TESFaction::SetCrimeGoldViolent(0)` on the game thread.
+Those are the synchronous faction setters. `PlayerPayCrimeGold`, `SendPlayerToJail`, and
+`ClearAllCrimeGold` are not called. No other faction is changed. Nothing is saved.
+
+Before the setters, the game thread reads the captured guard, player, faction, plugin, and total
+again. The guard must still be the managed actor for this load, the player handle must still be
+the captured player, and the live crime faction must still be the captured one with the same
+positive total. `applied` / `bounty_cleared` is posted only when a fresh read then shows violent
+gold 0, non-violent gold 0, and a total of 0 for that same faction. A load or a new game before
+that read drops the offer and discards a receipt that has not been posted. A bounty that is no
+longer the captured total is `refused` / `actor_not_eligible` and is not cleared. An uncertain
+read after the setters is `unknown` and is not tried again.
+
+Not verified in game. Orders, sales, inspect, look-around, inventory, end conversation, sheathe, come closer, equip gear and toast
+keep their previous handlers.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -478,16 +522,17 @@ Reported only for something the plugin actually observed:
 | `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
 | `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that a package changed. A gap of 384 or less can arrive without issuing movement. |
 | `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
+| `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
 
 A release that is still pending is not `applied` yet. A Sit order's later seat retry or stand-up is not another report.
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, or the come-closer actor was not that managed loaded actor), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, or the sheathe or come-closer actor was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat), `no_free_order_slot`, `in_other_order_slot`. Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, or the sheathe, come-closer, or forgive actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one), `no_free_order_slot`, `in_other_order_slot`. Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`.
 
 ### cancelled
 
-The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one). A disconnect or a load uses the drop above instead of `cancelled`.
+The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, or a player cancel moved on before forgive or sheathe changed the game). A disconnect or a load uses the drop above instead of `cancelled`.
 
 ### expired
 
@@ -495,7 +540,9 @@ The action was dropped before it was applied. Codes: `cancelled`, `stale` (the c
 
 ### failed
 
-The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued, the equip helper could not be queued, or the look-around or inventory task interface was missing), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `scan_unavailable` (the look-around NPC was usable but the cell or process list was not), `apply_failed`, `recruit_failed`, `release_refused`.
+The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued, the equip helper could not be queued, the look-around or inventory task interface was missing, or the forgive clear could not be queued onto the game thread), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `scan_unavailable` (the look-around NPC was usable but the cell or process list was not), `apply_failed`, `recruit_failed`, `release_refused`.
+
+After the forgive setters, `unknown` / `not_observed` means the faction was still readable and the fresh gold was not all zero. `unknown` / `unobservable` means that faction could not be read again. That attempt is not repeated.
 
 `out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed. `movement_held` means the other of Inspect and Come Closer already owns that actor's offset, so this action did not take it and did not clear it.
 

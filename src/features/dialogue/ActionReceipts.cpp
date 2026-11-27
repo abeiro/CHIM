@@ -98,6 +98,7 @@ namespace chim {
                 "quest_item",
                 "item_unverified",
                 "already_equipped",
+                "bounty_cleared",
                 "actor_lost",
                 "unobservable",
             };

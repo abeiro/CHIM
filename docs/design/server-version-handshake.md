@@ -193,10 +193,19 @@ flag and again on the API worker before the POST; a different answer removes onl
 removes it as well. The action arrives later as `dialogue.action` for either resolution mode and is
 described in [Dialogue actions](dialogue-actions.md#toast).
 
+`forgive_crime` allows that same direct line to send `"forgive_crime": 1` when the line's own guard
+bounty read has a known total above zero for a faction with an owning plugin. It is read by the
+same rule, on its own. `ServerHandshake::forgiveCrimeGeneration()` returns the connection number
+under the same conditions. `DialogueRequests` asks before it sets the flag and again on the API
+worker before the POST; a different answer removes only that flag. Rechat removes it as well. The
+clear arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#forgive-crime).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
-`come_closer=true|false`, `equip_gear=true|false` and `toast=true|false`,
+`come_closer=true|false`, `equip_gear=true|false`, `toast=true|false` and
+`forgive_crime=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

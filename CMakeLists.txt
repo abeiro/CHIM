@@ -161,6 +161,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/ComeCloser.cpp src/features/dialogue/ComeCloser.h
 		src/features/dialogue/EquipGear.cpp src/features/dialogue/EquipGear.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
+		src/features/dialogue/ForgiveCrime.cpp src/features/dialogue/ForgiveCrime.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp

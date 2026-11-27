@@ -125,6 +125,8 @@ namespace chim {
             result.equipGear = equipGear != capabilities->end() && equipGear->is_boolean() && equipGear->get<bool>();
             const auto toast = capabilities->find("toast");
             result.toast = toast != capabilities->end() && toast->is_boolean() && toast->get<bool>();
+            const auto forgive = capabilities->find("forgive_crime");
+            result.forgiveCrime = forgive != capabilities->end() && forgive->is_boolean() && forgive->get<bool>();
         }
         return result;
     }
@@ -379,6 +381,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::forgiveCrimeGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for forgive_crime alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.forgiveCrime) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -413,7 +424,8 @@ namespace chim {
             && logged.sheatheWeapon == argResult.sheatheWeapon
             && logged.comeCloser == argResult.comeCloser
             && logged.equipGear == argResult.equipGear
-            && logged.toast == argResult.toast) {
+            && logged.toast == argResult.toast
+            && logged.forgiveCrime == argResult.forgiveCrime) {
             return;
         }
         anythingLogged = true;
@@ -423,12 +435,12 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} toast={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} toast={} forgive_crime={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.endConversation, argResult.sheatheWeapon, argResult.comeCloser, argResult.equipGear,
-                    argResult.toast);
+                    argResult.toast, argResult.forgiveCrime);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "
