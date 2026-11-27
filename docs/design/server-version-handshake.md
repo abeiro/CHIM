@@ -158,6 +158,13 @@ connection number under the same conditions. `DialogueRequests` asks before it s
 again on the API worker before the POST; a different answer removes only that flag. The read itself
 arrives later as `dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#check-own-inventory).
 
+`check_inventory_detail` does not add a flag to that line. It allows the bound `check_inventory`
+action result to include `dialogue.inventory_observation`. It is read by the same rule, on its own.
+`ServerHandshake::checkInventoryDetailGeneration()` returns the connection number under the same
+conditions. The result asks before the read and again on the API worker before the POST; a different
+answer removes only `dialogue.inventory_observation` and leaves the legacy observation sentence.
+The field is described in [Dialogue actions](dialogue-actions.md#check-own-inventory).
+
 `end_conversation` allows a direct typed or spoken line to send `"end_conversation": 1`.
 It is read by the same rule, on its own. `ServerHandshake::endConversationGeneration()` returns the
 connection number under the same conditions. `DialogueRequests` asks before it sets the flag and
@@ -203,7 +210,7 @@ clear arrives later as `dialogue.action` and is described in
 
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
-`check_inventory=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
+`check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `toast=true|false` and
 `forgive_crime=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added

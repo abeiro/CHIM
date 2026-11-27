@@ -97,6 +97,7 @@ add_commonlibsse_plugin(
 		src/core/Log.cpp src/core/Log.h
 		src/core/AgentRegistry.cpp src/core/AgentRegistry.h
 		src/core/Text.h
+		src/core/NamedStackOrder.h
 		src/core/Uuid.h
 		src/core/LoadEpoch.h
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
@@ -155,6 +156,7 @@ add_commonlibsse_plugin(
 		src/features/speech/VanillaVoiceMute.cpp src/features/speech/VanillaVoiceMute.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
+		src/features/dialogue/InventoryDetail.cpp src/features/dialogue/InventoryDetail.h
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
 		src/features/dialogue/SheatheWeapon.cpp src/features/dialogue/SheatheWeapon.h
@@ -212,6 +214,18 @@ target_include_directories(chim_resolved_gesture_accept PRIVATE src)
 target_link_libraries(chim_resolved_gesture_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_resolved_gesture_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_resolved_gesture_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks the check-inventory detail object without the game or chim.dll. Not deployed.
+add_executable(chim_inventory_detail_accept EXCLUDE_FROM_ALL
+	tools/inventory_detail_accept.cpp
+	src/features/dialogue/InventoryDetail.cpp
+	src/features/dialogue/InventoryDetail.h
+	src/core/NamedStackOrder.h)
+target_compile_features(chim_inventory_detail_accept PRIVATE cxx_std_23)
+target_include_directories(chim_inventory_detail_accept PRIVATE src)
+target_link_libraries(chim_inventory_detail_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_inventory_detail_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_inventory_detail_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Build time and commit, written into a generated source before every build of chim.dll so the log
 # names the build that runs. It is also written once now, so the file exists when CMake configures.

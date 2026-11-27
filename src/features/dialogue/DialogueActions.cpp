@@ -7,7 +7,9 @@
 #include "core/Uuid.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/ComeCloser.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -103,7 +105,8 @@ namespace chim {
         }
 
         // The answering NPC's own stacks, equipped first, within the observation byte cap. Counts stay
-        // on every named stack. Gold is stated only when the reader finished the container.
+        // on every named stack. Gold is stated only when the retained list is complete. A named-stack
+        // read can know the gold total and still leave it out of this sentence when the list was cut.
         std::string describeInventory(const InventorySnapshot& argSnapshot) {
             auto items = argSnapshot.items;
             std::sort(items.begin(), items.end(), [](const InventoryItem& argLeft, const InventoryItem& argRight) {
@@ -524,22 +527,39 @@ namespace chim {
         for (const auto& replacedReceipt : replaced) {
             ActionReceipts::get().report(replacedReceipt, ActionReceipts::Outcome::CANCELLED, "replaced");
         }
-        const auto snapshot = ActorInventory::read(npc);
+        // One container walk. A server that advertises the detail keeps equipped stacks first and
+        // counts gold past that cap. Any other server keeps the existing first-fit read, so its
+        // sentence stays the one that read already produced.
+        const auto detailGeneration = ServerHandshake::get().checkInventoryDetailGeneration();
+        InventorySnapshot snapshot;
+        bool goldKnown = false;
+        if (detailGeneration) {
+            const auto reading = ActorInventory::readNamedStacks(npc, InventoryDetail::MAX_ITEMS);
+            snapshot = std::move(reading.snapshot);
+            goldKnown = reading.goldKnown;
+        } else {
+            snapshot = ActorInventory::read(npc);
+            goldKnown = !snapshot.truncated && snapshot.gold >= 0;
+        }
         if (!LoadEpoch::matches(argSession)) {
             if (argReceipt) {
                 ActionReceipts::get().discard(*argReceipt);
             }
             return;
         }
+        std::optional<nlohmann::json> detail;
+        if (detailGeneration) {
+            detail = DialogueRequests::checkInventoryDetail(snapshot, goldKnown);
+        }
         const auto observation = describeInventory(snapshot);
-        const bool goldKnown = !snapshot.truncated && snapshot.gold >= 0;
-        spdlog::info("dialogue_action_observed message_id={} action=check_inventory npc={:08X} items={} gold_known={} truncated={} bytes={}",
-            argMessageId, *npcId, snapshot.items.size(), goldKnown, snapshot.truncated, observation.size());
+        spdlog::info("dialogue_action_observed message_id={} action=check_inventory npc={:08X} items={} gold_known={} truncated={} detail={} bytes={}",
+            argMessageId, *npcId, snapshot.items.size(), goldKnown, snapshot.truncated, detail.has_value(), observation.size());
         if (argReceipt) {
             ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::APPLIED, "observation_captured");
         }
         // The observation already holds the inventory read. Do not take another snapshot for it.
-        const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId, false);
+        const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId, false,
+            std::move(detail), detailGeneration);
         spdlog::info("dialogue_action_follow_up message_id={} action=check_inventory sent={}", argMessageId, sent);
     }
 

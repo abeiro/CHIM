@@ -2,9 +2,11 @@
 
 #include "skyrim/ActorInventory.h"
 
+#include "core/NamedStackOrder.h"
 #include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
 
+#include <limits>
 #include <utility>
 
 namespace chim {
@@ -67,6 +69,82 @@ namespace chim {
             snapshot.items.push_back(std::move(item));
         }
         return snapshot;
+    }
+
+    InventoryObservationRead ActorInventory::readNamedStacks(RE::Actor* argActor, std::size_t argLimit) {
+        // The filters match read(): gold stays out of the item list, and deleted forms, unresolved
+        // leveled lists and non-playable weapons, armor and ammo are not stacks anyone can use.
+        // The walk does not stop at argLimit, so gold behind that cap is still counted and worn
+        // stacks are not dropped just because the container listed them late.
+        InventoryObservationRead reading;
+        if (!argActor) {
+            return reading;
+        }
+
+        std::int64_t gold = 0;
+        bool         goldOverflow = false;
+        bool         omitted = false;
+        auto         inventory = argActor->GetInventory();
+        for (const auto& [object, data] : inventory) {
+            const auto& [count, entry] = data;
+            const std::int64_t stackCount = count;
+            if (!object || stackCount <= 0) {
+                continue;
+            }
+            if (object->IsGold()) {
+                if (!goldOverflow) {
+                    gold += stackCount;
+                    if (gold > std::numeric_limits<std::int32_t>::max()) {
+                        goldOverflow = true;
+                    }
+                }
+                continue;
+            }
+            if (object->IsDeleted()) {
+                continue;
+            }
+            if (object->Is(RE::FormType::LeveledItem)) {
+                continue;
+            }
+            if ((object->IsArmor() || object->IsWeapon() || object->IsAmmo()) && !object->GetPlayable()) {
+                continue;
+            }
+            if (stackCount > std::numeric_limits<std::int32_t>::max()) {
+                omitted = true;
+                continue;
+            }
+
+            InventoryItem item;
+            item.formId = object->GetFormID();
+            item.plugin = ReferenceResolver::owningPlugin(item.formId);
+            item.name = entry ? Text::from(entry->GetDisplayName()) : std::string();
+            if (item.name.empty()) {
+                item.name = Text::from(object->GetName());
+            }
+            if (item.name.empty()) {
+                continue;
+            }
+            item.type = std::string(RE::FormTypeToString(object->GetFormType()));
+            item.count = static_cast<std::int32_t>(stackCount);
+            item.equipped = entry && entry->IsWorn();
+            item.value = entry ? entry->GetValue() : object->GetGoldValue();
+            item.weight = object->GetWeight();
+            reading.snapshot.items.push_back(std::move(item));
+        }
+
+        NamedStackOrder::retain(reading.snapshot.items, argLimit, reading.snapshot.truncated);
+        if (omitted) {
+            reading.snapshot.truncated = true;
+        }
+        if (!goldOverflow && gold >= 0 && gold <= std::numeric_limits<std::int32_t>::max()) {
+            reading.snapshot.gold = static_cast<std::int32_t>(gold);
+            reading.goldKnown = true;
+        } else {
+            reading.snapshot.gold = 0;
+            reading.goldKnown = false;
+            reading.snapshot.truncated = true;
+        }
+        return reading;
     }
 
     nlohmann::json ActorInventory::toJson(const InventorySnapshot& argSnapshot) {

@@ -55,6 +55,8 @@ namespace chim {
         // Each is JSON true on its own; one does not turn the other on.
         // inspectSurroundings is server.capabilities.inspect_surroundings, JSON true on its own.
         // checkInventory is server.capabilities.check_inventory, JSON true on its own.
+        // checkInventoryDetail is server.capabilities.check_inventory_detail, JSON true on its own.
+        // It does not turn check_inventory on, and check_inventory does not turn it on.
         // endConversation is server.capabilities.end_conversation, JSON true on its own.
         // sheatheWeapon is server.capabilities.sheathe_weapon, JSON true on its own.
         // comeCloser is server.capabilities.come_closer, JSON true on its own.
@@ -76,6 +78,7 @@ namespace chim {
             bool        actionReceipts = false;
             bool        inspectSurroundings = false;
             bool        checkInventory = false;
+            bool        checkInventoryDetail = false;
             bool        endConversation = false;
             bool        sheatheWeapon = false;
             bool        comeCloser = false;
@@ -166,6 +169,12 @@ namespace chim {
         // server.capabilities.check_inventory as JSON true, else nothing. A direct line asks before
         // it sets check_inventory and again right before the request is written.
         std::optional<std::uint64_t> checkInventoryGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.check_inventory_detail as JSON true, else nothing. A check-inventory
+        // action result asks before it attaches dialogue.inventory_observation and again right
+        // before that request is written.
+        std::optional<std::uint64_t> checkInventoryDetailGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.end_conversation as JSON true, else nothing. A direct line asks before

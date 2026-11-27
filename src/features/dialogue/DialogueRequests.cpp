@@ -4,6 +4,8 @@
 
 #include "features/dialogue/DialogueRequests.h"
 
+#include "features/dialogue/InventoryDetail.h"
+
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -312,62 +314,10 @@ namespace chim {
             return argJson.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).size();
         }
 
-        // An item name as the server accepts it. Invalid UTF-8 bytes become U+FFFD, control characters
-        // (C0, DEL and C1) are removed, spaces around the name are trimmed, and the rest is cut to
-        // INVENTORY_NAME_BYTES without splitting a character. A name left empty becomes "Unnamed item".
+        // An item name as the server accepts it. Invalid UTF-8, control characters and the length cut
+        // are InventoryDetail::cleanName. A name left empty becomes "Unnamed item".
         std::string inventoryName(const std::string& argName) {
-            std::string clean;
-            clean.reserve(argName.size());
-            std::size_t index = 0;
-            while (index < argName.size()) {
-                const auto     lead = static_cast<unsigned char>(argName[index]);
-                std::size_t    length = 0;
-                std::uint32_t  codePoint = 0;
-                if (lead < 0x80) {
-                    length = 1;
-                    codePoint = lead;
-                } else if (lead >= 0xC2 && lead <= 0xDF) {
-                    length = 2;
-                    codePoint = lead & 0x1Fu;
-                } else if (lead >= 0xE0 && lead <= 0xEF) {
-                    length = 3;
-                    codePoint = lead & 0x0Fu;
-                } else if (lead >= 0xF0 && lead <= 0xF4) {
-                    length = 4;
-                    codePoint = lead & 0x07u;
-                }
-                bool valid = length > 0 && index + length <= argName.size();
-                for (std::size_t offset = 1; valid && offset < length; ++offset) {
-                    const auto next = static_cast<unsigned char>(argName[index + offset]);
-                    valid = (next & 0xC0u) == 0x80u;
-                    codePoint = (codePoint << 6) | (next & 0x3Fu);
-                }
-                // Overlong forms, UTF-16 surrogates and values past U+10FFFF are not valid UTF-8 either.
-                if (valid && ((length == 3 && codePoint < 0x800) || (length == 4 && (codePoint < 0x10000 || codePoint > 0x10FFFF)) ||
-                                 (codePoint >= 0xD800 && codePoint <= 0xDFFF))) {
-                    valid = false;
-                }
-                if (!valid) {
-                    clean += "\xEF\xBF\xBD";
-                    ++index;
-                    continue;
-                }
-                const bool control = codePoint < 0x20 || codePoint == 0x7F || (codePoint >= 0x80 && codePoint <= 0x9F);
-                if (!control) {
-                    clean.append(argName, index, length);
-                }
-                index += length;
-            }
-
-            // Trimmed before the cut so leading spaces cost nothing, and again after it in case the cut ends on one.
-            const auto trim = [](std::string argText) {
-                const auto first = argText.find_first_not_of(' ');
-                if (first == std::string::npos) {
-                    return std::string();
-                }
-                return argText.substr(first, argText.find_last_not_of(' ') - first + 1);
-            };
-            clean = trim(Text::limit(trim(std::move(clean)), DialogueRequests::INVENTORY_NAME_BYTES));
+            auto clean = InventoryDetail::cleanName(argName, DialogueRequests::INVENTORY_NAME_BYTES);
             return clean.empty() ? std::string("Unnamed item") : clean;
         }
     }
@@ -755,7 +705,8 @@ namespace chim {
     }
 
     bool DialogueRequests::sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
-        const LoadSession& argSession, std::string_view argActionChain, bool argReadInventory) {
+        const LoadSession& argSession, std::string_view argActionChain, bool argReadInventory,
+        std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration) {
         if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
             return false;
         }
@@ -763,11 +714,28 @@ namespace chim {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
-        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain, argReadInventory);
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain,
+            argReadInventory, std::move(argInventoryObservation), argInventoryDetailGeneration);
+    }
+
+    nlohmann::json DialogueRequests::checkInventoryDetail(const InventorySnapshot& argSnapshot, bool argGoldKnown) {
+        // The named-stack reader already ordered these. This only applies the wire limits.
+        std::vector<InventoryDetail::Stack> stacks;
+        stacks.reserve(argSnapshot.items.size());
+        for (const auto& item : argSnapshot.items) {
+            stacks.push_back(InventoryDetail::Stack{item.name, item.formId, item.count, item.equipped});
+        }
+        const auto gold = argGoldKnown && argSnapshot.gold >= 0 ? std::optional<std::int32_t>(argSnapshot.gold) : std::nullopt;
+        auto       observation = InventoryDetail::build(stacks, gold, argSnapshot.truncated);
+        const bool goldKnown = observation["gold"].is_number_integer();
+        spdlog::info("check_inventory_detail_built items={} truncated={} gold_known={} bytes={}", observation["items"].size(),
+            observation["truncated"].get<bool>(), goldKnown, compactSize(observation));
+        return observation;
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory) {
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
+        std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration) {
         const auto observationTicket = invalidateObservation();
         invalidateCompanionComment();
         // The request is queued after the npc.add for the listener, so the server knows them both.
@@ -836,6 +804,17 @@ namespace chim {
             body[BOOK_SUMMARY_FIELD] = {{"rid", argText}};
         } else if (scene) {
             body["dialogue"]["observation"] = argText;
+        }
+        // The structured inventory belongs only to the check that captured this generation. Any other
+        // observe request leaves the argument empty, so it cannot attach the field.
+        const bool detailCurrent = argInventoryObservation && argInventoryObservation->is_object() && argInventoryDetailGeneration &&
+            ServerHandshake::get().checkInventoryDetailGeneration() == argInventoryDetailGeneration;
+        std::optional<std::uint64_t> inventoryDetailGeneration;
+        if (detailCurrent) {
+            body["dialogue"]["inventory_observation"] = *argInventoryObservation;
+            inventoryDetailGeneration = argInventoryDetailGeneration;
+        } else if (argInventoryObservation) {
+            spdlog::info("inventory_observation_dropped reason=server_capability_changed");
         }
         if (argActionMessageId > 0) {
             body[DialogueActions::MESSAGE_FIELD] = argActionMessageId;
@@ -1258,14 +1237,14 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            toastGeneration || forgiveCrimeGeneration) {
+            toastGeneration || forgiveCrimeGeneration || inventoryDetailGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, toastGeneration,
-                               forgiveCrimeGeneration](nlohmann::json& argBody) {
+                               forgiveCrimeGeneration, inventoryDetailGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
@@ -1277,6 +1256,12 @@ namespace chim {
                 if (checkInventoryGeneration && ServerHandshake::get().checkInventoryGeneration() != checkInventoryGeneration) {
                     if (argBody.erase(DialogueActions::CHECK_INVENTORY_ACTION) > 0) {
                         spdlog::info("check_inventory_dropped reason=server_capability_changed");
+                    }
+                }
+                if (inventoryDetailGeneration && ServerHandshake::get().checkInventoryDetailGeneration() != inventoryDetailGeneration) {
+                    auto dialogue = argBody.find("dialogue");
+                    if (dialogue != argBody.end() && dialogue->is_object() && dialogue->erase("inventory_observation") > 0) {
+                        spdlog::info("inventory_observation_dropped reason=server_capability_changed");
                     }
                 }
                 if (endConversationGeneration && ServerHandshake::get().endConversationGeneration() != endConversationGeneration) {
