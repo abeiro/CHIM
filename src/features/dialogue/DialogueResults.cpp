@@ -2,6 +2,7 @@
 // (api/v1/dialogue/request.php), as summarised in the project notes on the dialogue flow.
 
 #include "features/dialogue/DialogueResults.h"
+#include "features/speech/ResolvedGesture.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -147,6 +148,72 @@ namespace chim {
             }
             const auto ordinal = rechat->find("ordinal");
             return ordinal != rechat->end() && ordinal->is_number_integer() && ordinal->get<std::int64_t>() > 0;
+        }
+
+        // Allows only the opening segment. The server can leave the total unknown while streaming.
+        bool firstGestureSegment(const nlohmann::json& argResult) {
+            const auto segment = argResult.find("segment");
+            if (segment == argResult.end()) {
+                return true;
+            }
+            if (!segment->is_object()) {
+                return false;
+            }
+            const auto index = segment->find("index");
+            const auto count = segment->find("count");
+            return index != segment->end() && count != segment->end() && index->is_number_integer() &&
+                index->get<std::int64_t>() == 0 &&
+                (count->is_null() || (count->is_number_integer() && count->get<std::int64_t>() > 0));
+        }
+
+        // Ordinary NPC speech only. Narration, the player, books, barks, comments, journals, multipart
+        // replies, Rechat, grouped playback and a line that carries an action are left without a gesture.
+        bool ordinaryNpcReply(const SpeechLine& argLine, const nlohmann::json& argResult) {
+            if (text(argResult, "kind") != "npc_reply" || argLine.originEpoch == 0 || argLine.narrator) {
+                return false;
+            }
+            if (argLine.speakerId == 0 || argLine.speakerId == SpeechLine::PLAYER_ID || argLine.speakerId == SpeechLine::NARRATOR_ID) {
+                return false;
+            }
+            if (argLine.readingPassage || argLine.journalCurrent || argLine.journalActorsCurrent || argLine.onPresentation) {
+                return false;
+            }
+            if (argLine.commentCurrent || argLine.commentActorsCurrent || argLine.commentStarted) {
+                return false;
+            }
+            if (argLine.rechatChild || argLine.checkRechatOutput || argLine.rechatActorsCurrent || argLine.onRechatStarted ||
+                argLine.rechatGrouped || argLine.rechatBetweenParts || argLine.groupTurnBound || argLine.groupActorId != 0) {
+                return false;
+            }
+            if (argResult.contains("rechat") || argResult.contains("presentation_parts") || argResult.contains("companion_order") ||
+                argResult.contains("trade_offer") || argResult.contains("action")) {
+                return false;
+            }
+            const auto journal = argResult.find("journal_grounded");
+            if (journal != argResult.end() && (!journal->is_boolean() || journal->get<bool>())) {
+                return false;
+            }
+            return firstGestureSegment(argResult);
+        }
+
+        // Copies a valid gesture onto the line. A missing field changes nothing. A bad field is logged
+        // and left off, and the line is still spoken.
+        void attachResolvedGesture(SpeechLine& argLine, const nlohmann::json& argResult) {
+            if (!ordinaryNpcReply(argLine, argResult)) {
+                return;
+            }
+            const auto found = argResult.find("resolved_gesture");
+            if (found == argResult.end()) {
+                return;
+            }
+            const auto decision = ResolvedGesture::accept(*found);
+            if (decision.state != ResolvedGesture::DecisionState::ACCEPTED || !decision.gesture.localFormId) {
+                spdlog::info("resolved_gesture_refused message_id={} reason={}", argLine.messageId, decision.reason ? decision.reason : "invalid");
+                return;
+            }
+            argLine.gesture = decision.gesture;
+            spdlog::info("resolved_gesture_accepted message_id={} cue={} variant={} plugin={} local_id={:08X}", argLine.messageId, argLine.gesture->cue,
+                argLine.gesture->variant, argLine.gesture->plugin, argLine.gesture->localFormId);
         }
 
         // True for the NPC reply segment a direct sale is allowed to ride on.
@@ -1969,6 +2036,7 @@ namespace chim {
                 });
             }
         }
+        attachResolvedGesture(*line, result);
         const auto tradeChainId = line->chainId;
         const auto tradeRequestId = line->requestId;
         const auto tradeSpeakerId = line->speakerId;

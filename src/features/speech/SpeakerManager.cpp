@@ -4,6 +4,7 @@
 #include "features/speech/SpeakerManager.h"
 
 #include "features/speech/FacialAnimation.h"
+#include "features/speech/NamedGesture.h"
 #include "features/speech/VanillaVoiceMute.h"
 
 #include "core/Config.h"
@@ -644,6 +645,11 @@ namespace chim {
             return;
         }
 
+        // The guard closes when this line ends, including if playback returns early. Capturing the
+        // speaker does not wait on the game thread.
+        NamedGesture::LineScope gestureScope(NamedGesture::openLine(argLine));
+        NamedGesture::captureSpeaker(gestureScope.get(), argLine.speakerId, argLine.originEpoch);
+
         const bool isHeadVoice = argLine.speakerId == SpeechLine::NARRATOR_ID || argLine.speakerId == SpeechLine::PLAYER_ID;
         const bool moveMouth = argLine.speakerId != SpeechLine::NARRATOR_ID;
         float      volume = audio.volume / 100.0f * argLine.volumeBoost;
@@ -728,6 +734,9 @@ namespace chim {
             (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         bool textFallback = !lineId;
         double playbackSeconds = textFallback ? estimateSeconds(argLine.text) : (fullPlayback ? duration : speakingSeconds);
+        // Set once the audio thread has started this line's voice. The check is inside the loop the
+        // speaker already runs, so it does not wait on the game thread and it does not run twice.
+        bool gestureQueued = false;
         while (!aborted && lineSeconds < playbackSeconds + TRAILING_SECONDS) {
             std::this_thread::sleep_for(tick);
             const auto now = std::chrono::steady_clock::now();
@@ -745,6 +754,11 @@ namespace chim {
                 (argLine.rechatChild && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent())) {
                 aborted = true;
                 break;
+            }
+            if (gestureScope.get() && !gestureQueued && lineId != 0 && player.playingId() == lineId) {
+                gestureQueued = true;
+                NamedGesture::dispatch(gestureScope.get(), *argLine.gesture, argLine.speakerId, argLine.listenerId, argLine.originEpoch,
+                    [argGeneration]() { return get().stopGeneration.load() == argGeneration; }, argLine.utteranceId);
             }
             // A root, including a grouped one, only asks for a fresh sample. A false answer does not cut it.
             // Actor departure and cancellation above still do.
@@ -833,6 +847,12 @@ namespace chim {
                 });
             }
         }
+
+        if (gestureScope.get() && !gestureQueued) {
+            spdlog::info("named_gesture_skipped stage=voice reason=voice_not_started utterance_id={}", argLine.utteranceId);
+        }
+        // Close the line before cleanup. If an idle attempt already holds the guard, finish that attempt first.
+        gestureScope.end();
 
         // Withdraw book audio before a game-thread cleanup can wait on a busy frame.
         if (fullPlayback && lineId && (player.appliedId() < lineId || player.playingId() == lineId)) {
