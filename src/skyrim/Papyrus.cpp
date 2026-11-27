@@ -12,6 +12,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/Toast.h"
+#include "features/interact/PluginActions.h"
 #include "features/speech/BFA_API.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -292,6 +293,8 @@ namespace chim {
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
+        // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
+        PluginActions::get().bind(argVm);
         spdlog::info("papyrus_functions_registered script={}", SCRIPT_NAME);
         return true;
     }

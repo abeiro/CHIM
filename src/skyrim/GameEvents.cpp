@@ -23,6 +23,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
+#include "features/interact/PluginActions.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcActivationChoice.h"
@@ -464,6 +465,10 @@ namespace chim {
                 SettingsView::init();
                 ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
+                    // Every epoch move reaches here, including revert and reactivate. Those two do not
+                    // pass the pre-load or new-game action cleanup. Drop the open plugin attempt on
+                    // this thread. The view cleanup stays deferred and is unchanged.
+                    PluginActions::get().onGameEnding();
                     // Revert-only transitions follow the same path; queued work keeps its original epoch.
                     const auto epoch = LoadEpoch::current();
                     ViewSupport::onGameThread([epoch]() {
@@ -496,17 +501,20 @@ namespace chim {
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
                     BglRoster::synchronize();
-                    // Last, so the policy GET never delays the manifest or the NPCs; until it answers
+                    // The policy read is queued after the manifest and the NPCs. Until it answers,
                     // every named pickup is reported as before.
                     if (session) {
                         ActionEvents::onLoadReady(*session);
                     }
+                    // Handlers that subscribed before this load was ready register again from this event.
+                    PluginActions::get().onLoadReady();
                 });
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
                 // Before anything else: readiness and the session end and a new local epoch starts, so
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
+                PluginActions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
                 CompanionOrders::get().onGameEnding();
@@ -533,6 +541,7 @@ namespace chim {
                 // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
+                PluginActions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
                 CompanionOrders::get().onGameEnding();
