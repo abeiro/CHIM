@@ -12,6 +12,59 @@ Every typed or spoken player line (`input_mode` `standard` or `voice`) carries
 rides on the reply's first line. A line that also carries `confirmed_trading` carries
 `confirmed_trading_two_step` beside it, so the sale may arrive on `dialogue.action` instead.
 
+A direct line also carries `"inspect_surroundings": 1` only when the current connection's health
+answer has `server.capabilities.inspect_surroundings` as the JSON boolean `true` and that answer is
+still the live generation. The flag is an integer `1`, not `true`. It is removed before the POST if
+the generation changed (`inspect_surroundings_dropped reason=server_capability_changed`). No other
+request carries it. See [Server version handshake](server-version-handshake.md).
+
+The same direct line carries `"check_inventory": 1` only when that health answer has
+`server.capabilities.check_inventory` as the JSON boolean `true` and that answer is still the live
+generation. The flag is an integer `1`. It is removed before the POST if the generation changed
+(`check_inventory_dropped reason=server_capability_changed`). No other request carries it. It is
+independent of `inspect_surroundings`.
+
+The same direct line carries `"end_conversation": 1` only when that health answer has
+`server.capabilities.end_conversation` as the JSON boolean `true` and that answer is still the live
+generation. The flag is an integer `1`. It is removed before the POST if the generation changed
+(`end_conversation_dropped reason=server_capability_changed`). No other request carries it. It is
+independent of the inspect flags.
+
+The same direct line carries `"sheathe_weapon": 1` only when that health answer has
+`server.capabilities.sheathe_weapon` as the JSON boolean `true`, that answer is still the live
+generation, and the listener is a drawn active follower who is awake, conscious, loaded and managed
+in this session. Rechat removes the flag. It is an integer `1`. It is removed before the POST if
+the generation changed (`sheathe_weapon_dropped reason=server_capability_changed`). No other request
+carries it. It is independent of the inspect flags and of `end_conversation`.
+
+The same direct line carries `"come_closer": 1` only when that health answer has
+`server.capabilities.come_closer` as the JSON boolean `true`, that answer is still the live
+generation, and the listener is a managed NPC who is awake, loaded and not in combat. Rechat removes
+the flag. It is an integer `1`. It is removed before the POST if the generation changed
+(`come_closer_dropped reason=server_capability_changed`). No other request carries it.
+The same direct line carries `"equip_gear": 1` only when that health answer has
+`server.capabilities.equip_gear` as the JSON boolean `true`, that answer is still the live
+generation, and the line already carries `listener_inventory`. The listener has to be the managed,
+loaded, living answering actor. It is an integer `1`. It is removed before the POST if the
+generation changed (`equip_gear_dropped reason=server_capability_changed`). No other request carries
+it. Rechat does not remove it. It is independent of the inspect flags, `end_conversation` and
+`sheathe_weapon`.
+
+The same direct line carries `"toast": 1` only when that health answer has `server.capabilities.toast`
+as the JSON boolean `true`, that answer is still the live generation, and the listener is a managed
+NPC who is loaded and not seated. Rechat removes the flag. It is an integer `1`. It is removed before
+the POST if the generation changed (`toast_dropped reason=server_capability_changed`). No other
+request carries it. Single-step and two-step resolution use this same flag. The plugin does not read
+a toast field off the spoken line.
+
+The same direct line carries `"forgive_crime": 1` only when that health answer has
+`server.capabilities.forgive_crime` as the JSON boolean `true`, that answer is still the live
+generation, and the line's own `guard_bounty` read has a faction id, an owning plugin, and a known
+total above zero. The flag is that integer `1`. It is removed before the POST if the generation
+changed (`forgive_crime_dropped reason=server_capability_changed`). Rechat does not carry it. No
+other request carries it. It is independent of the inspect flags, of `end_conversation`, and of
+`sheathe_weapon`. A zero or unknown bounty sends `guard_bounty` as before and does not send the flag.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -39,6 +92,14 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
   reply is still in the ordered fetch queue; a missed, cancelled or stale reply is rejected. See
   [Confirmed trading](confirmed-trading.md).
 - `inspect`: see below.
+- `inspect_surroundings`: see below. It does not read a target.
+- `check_inventory`: see below. It reads the answering NPC's own inventory and ignores any target.
+- `end_conversation`: see below. It names no target. The game applies it after the closing line.
+- `sheathe_weapon`: see below. It names no target and no closing line. The game sheathes the named actor.
+- `come_closer`: see below. It names no target. The NPC walks toward the player.
+- `equip_gear`: see below. It names one base from that line's `listener_inventory`. The game equips that stack.
+- `toast`: see below. It names no target. The NPC is asked to play the toast idle, then the release idle.
+- `forgive_crime`: see below. It names the captured crime faction. The game clears that faction's bounty.
 
 ## Inspect
 
@@ -56,8 +117,12 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 2. `InspectTarget` (Papyrus) looks at the target. Within 384 units (about 5 m) it does not walk;
    farther, it walks there with `KeepOffsetFromActor`, checking the distance every 0.5 s for at
    most 15 s (`PathToReference` could block forever on an NPC held by a follow package or a
-   conversation), and gives up when it is still beyond 512. Giving up, or finding the NPC dead or
-   in combat, calls `CHIM_Functions.notifyInspectFailed` with that call's token. By a dead target it plays `IdleSearchingChest` for
+   conversation), and gives up when it is still beyond 512. The offset is one engine slot per actor.
+   Inspect and Come Closer share it through `ActorApproach`: the helper calls `beginApproachIssue`
+   before `KeepOffsetFromActor` and `ReleaseOwnedApproach` before any clear. The clear runs only when
+   that call's token still owns the actor on the current load and chain. A token that lost the slot
+   does not clear. Giving up, or finding the NPC dead or in combat, calls
+   `CHIM_Functions.notifyInspectFailed` with that call's token. By a dead target it plays `IdleSearchingChest` for
    2.5 s; by a living one it waits 1 s. Every step is traced to Papyrus.0.log
    (`[CHIM] InspectTarget <id>: ...`), and the natives log `dialogue_action_observed` and
    `dialogue_action_follow_up` to chim.log.
@@ -70,20 +135,343 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
    The server checks that this ID names its own recent inspect action for the same NPC and session,
    and the NPC makes one short comment.
 
-The two natives are generic: another action that finishes in the game can call the same pair
+## Look around
+
+```json
+"result": {"kind": "npc_action", "action": "inspect_surroundings", "owner_rid": "0001A694",
+           "character_id": 42, "inspect_surroundings": true}
+```
+
+The result field `inspect_surroundings` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. Any other
+field on `result`, including a target, is ignored. The action is bound by the message's
+`origin_request_id`, `chain_id` and `session_id`, and by `result.owner_rid` and `result.character_id`.
+A top-level `action_receipt` of the integer `1` is optional and uses the existing receipt post.
+
+On the game thread `DialogueActions::startSurroundings()` checks the same NPC gate as inspect, without
+a target: this load, a managed agent with that character and session, 3D loaded, alive and not in
+combat. It then replaces any pending inspect for that NPC (`cancelled` / `replaced`). The scan does
+not wait, so there is no 90-second pending row for the look itself. A Papyrus helper already inside
+`Utility.Wait` is not stopped; its later native call finds no row.
+
+`NpcSurroundings::read()` walks the live high-actor list once from that NPC:
+
+- Include range is 5000 units, the donor `HERIKA_MAX_VISION_RANGE` passed for both arguments of
+  LookAround at CHIM `3764eea9`. Anyone at or past that distance is omitted, so the donor
+  `(far away)` label does not occur.
+- At most 256 handles are visited. A longer list sets the text to say the list is incomplete.
+- Same interior cell, or the same exterior worldspace. A detached cell makes the scan not ready.
+- The actor must be 3D loaded, have a current process and a display name. The looking NPC is skipped.
+- The player is added when that pass did not already visit them, under the same place and range rules.
+- Nearest first. One state label, in donor order: `(dead)`, `(hostile)`, `(busy)`, `(in combat)`,
+  `(restrained)`, `(unconscious)`, `(sleeping)`. `(creature)` is added when the actor has no
+  `ActorTypeNPC` keyword, the same test as a dialogue request's `is_creature`. Hostile means hostile
+  to the looking NPC.
+- No line-of-sight test and no cache. Nothing is registered per frame.
+
+The observation is at most 4000 bytes. It is posted with the existing `dialogue/observe` request:
+`input_mode` `action_result`, `dialogue.observation`, `action_message_id`, and that request's own
+`session_id`, the action's `chain_id` and `routing.listener_rid`. The receipt keeps the same chain and owner. `applied` / `observation_captured` means the scan text was stored. It does not mean the
+observe request was queued, accepted or spoken. A follow-up can still be dropped by the existing
+listener checks (`dialogue_action_follow_up sent=false`).
+
+`failed` / `scan_unavailable` means the NPC passed the actor gate but the cell or process list could
+not be read. `failed` / `helper_unavailable` means the game task interface was missing. A load or a
+dropped link discards an unsent receipt, as for inspect.
+
+The donor played `IdleLookFar` through `AIAgentAIMind.SendInternalEvent` after
+`isAvailableforAnimation` (not sneaking, furnished, mounted, running, command-busy, in combat or
+animation-busy) and only when global animations were on. This plugin has no such call, so it does
+not play the idle. `NotifyAnimationGraph` is not used in its place.
+
+Differences from the donor function, on purpose: distance is from the NPC, not the player; the list
+is nearest-first rather than shuffled; there is no trailing comma; the player can be included; place
+and 3D checks are stricter. The high-actor list is still who the game is processing near the player,
+so an actor the game is not processing is absent even when they stand near the NPC.
+
+Not verified in game. The target inspect path is unchanged.
+
+## Check own inventory
+
+```json
+"result": {"kind": "npc_action", "action": "check_inventory", "owner_rid": "0001A694",
+           "character_id": 42, "check_inventory": true}
+```
+
+The result field `check_inventory` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. Any target
+field is ignored. The action is bound by the message's `origin_request_id`, `chain_id` and
+`session_id`, and by `result.owner_rid` and `result.character_id`.
+
+This follows the donor command `CheckInventory` at CHIM `3764eea9` `Plugin/Commands.cpp` line 2718,
+which is also the server alias `ListInventory`. That handler reads `agentPtr->getActor()` and never
+uses the command parameter. The tool text describes an optional item name, but the native handler
+does not filter by it and lists every stack it walks. This plugin does the same: one read of the
+named NPC, not of another actor, a container, or a trade.
+
+On the game thread `DialogueActions::startCheckInventory()` uses the same NPC gate as look-around:
+this load, a managed agent with that character and session, 3D loaded, alive and not in combat.
+It replaces any pending inspect for that NPC (`cancelled` / `replaced`). The read does not wait, so
+there is no 90-second pending row. Nothing is registered per frame, and nothing is added, removed
+or equipped.
+
+`ActorInventory::read()` supplies the stacks. The observation is at most 4000 bytes. Equipped stacks
+are listed first, then by name and form. Each named stack keeps its count, and an equipped stack is
+marked `(equipped)`. Gold is included only when the reader finished the container. A cut list says
+the list is incomplete. Empty names are left out.
+
+The observation is posted with the existing `dialogue/observe` request: `input_mode` `action_result`,
+`dialogue.observation`, `action_message_id`, and that request's own `session_id`, the action's
+`chain_id` and `routing.listener_rid`. The receipt keeps the same chain and owner. `applied` /
+`observation_captured` means the inventory text was stored. It does not mean the observe request was
+queued, accepted or spoken.
+
+Differences from the donor function, on purpose: `ActorInventory` skips deleted forms, unresolved
+leveled lists and non-playable weapons, armor and ammo, and it reports gold apart from the stacks.
+Equipped state is `InventoryEntryData::IsWorn`, which is the worn extra, rather than a hand-written
+walk of every extra list. Names prefer the entry's display name. The NPC must be the registered
+managed agent and is refused when dead or in combat; the donor did not make those checks. The text
+is a bounded sentence rather than `count name(currently equipped),` with a trailing comma.
+
+Not verified in game. Inspect, look-around, orders and sales keep their previous handlers. A
+check for an NPC does replace that NPC's pending inspect, as a look-around already does.
+
+The two inspect natives are generic: another action that finishes in the game can call the same pair
 from its own Papyrus helper with its own observation, once `DialogueActions` records it.
 `notifyInspectFailed` is not generic. Only `InspectTarget` calls it, and only with the token
 chim.dll passed into that call (`actors_unavailable`, `out_of_reach` or `interrupted`). A call
 that does not match the pending inspect, or that arrives after an observation was stored, is ignored.
 
 Inspect does not release a Background Life drive and does not take the NPC's package. The helper
-walks with `KeepOffsetFromActor` while that drive package can still be running, then calls
-`EvaluatePackage`. The drive can pull the NPC back. That ends as `out_of_reach` when the helper's
-distance is still above 512. The receipt does not say the NPC arrived, and it does not say the
-drive was released. Companion orders still release the drive before they bind, as before.
+walks with `KeepOffsetFromActor` while that drive package can still be running. `EvaluatePackage`
+runs only after a clear this token still owns, so the current package runs again and is not removed.
+The drive can pull the NPC back. That ends as `out_of_reach` when the helper's distance is still
+above 512. The receipt does not say the NPC arrived, and it does not say the drive was released.
+If Come Closer already holds that actor's offset, the inspect that needs to walk is
+`refused` / `movement_held` and does not clear the other offset. Companion orders still release
+the drive before they bind, as before.
 
-Verified in game so far: the action reaches the DLL and Papyrus starts. The walk, the idle name
-and the follow-up still need an in-game check. Action receipts have not been tested in game.
+Target inspect, verified in game so far: the action reaches the DLL and Papyrus starts. The walk,
+the idle name and the follow-up still need an in-game check. Action receipts have not been tested
+in game. Look-around has not been run in game.
+
+## End conversation
+
+```json
+"result": {"kind": "npc_action", "action": "end_conversation", "owner_rid": "0001A694",
+           "character_id": 42, "end_conversation": true, "closing_message_id": 88}
+```
+
+The result field `end_conversation` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. The action
+is bound by the message's `origin_request_id`, `chain_id` and `session_id`, and by `result.owner_rid`,
+`result.character_id` and `result.closing_message_id`. `closing_message_id` is the reply message
+whose speech has to finish first. A missing or non-positive ID is invalid. A spoken closing
+line from a different actor is reported as `binding_mismatch`. A skipped or interrupted
+line reports `cancelled/unspoken`. A new turn or connection cancels a pending action as
+`cancelled/superseded`. A replay of the same action message is ignored. A different second
+action for that turn is refused as `binding_mismatch`.
+
+After the closing line completes, the named NPC stays out of listener selection for 60 seconds.
+The hold is keyed to the actor, character and load. It clears when the player loads a save.
+Companion orders and Background Life keep ownership of their own packages. The server offers
+this action in either resolution mode on an eligible direct line. Rechat is excluded.
+
+Not verified in game.
+
+## Sheathe weapon
+
+```json
+"result": {"kind": "npc_action", "action": "sheathe_weapon", "owner_rid": "0001A694",
+           "character_id": 42, "sheathe_weapon": true}
+```
+
+The result field `sheathe_weapon` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. There is
+no `closing_message_id`. A closing id on the result is ignored. The action is bound by the
+message's `origin_request_id`, `chain_id` and `session_id`, and by `result.owner_rid` and
+`result.character_id`, and those have to be the actor and chain captured when the direct line
+sent `sheathe_weapon: 1`. A replay of the same action message is ignored. A second action message
+for that captured line is `binding_mismatch`. A line or capability generation that has moved on is
+`cancelled/superseded`.
+
+The donor command is AIAgentScriptProxy command 75 at CHIM `3764eea`: `Actor.SheatheWeapon()`,
+which sheathes without unequipping. The plugin calls `DrawWeaponMagicHands(false)`, that same
+engine entry. The generic Papyrus utility `SheatheWeapon` unequips the right-hand weapon first;
+this action does not. Equipped stacks stay equipped. Companion orders and Background Life keep
+their packages. Nothing is evaluated, cleared or overridden.
+
+The flag is offered only for the current listener when, on the game thread, that actor is not the
+player, is enabled, 3D loaded, has a cell and an AI process, is the managed agent for this session
+and character, is an active follower (`CurrentFollowerFaction` or a player teammate), is alive
+(not unconscious, dead, restrained or bleeding out), is not sleeping or waking, and the weapon
+state is `kDrawn`. `kWantToSheathe` and `kSheathing` are not offered. The same checks run again
+immediately before the engine call, with the captured chain and the current
+`sheathe_weapon` capability generation.
+
+`applied` / `weapon_sheathed` is posted only when the existing SKSE action event `kEndSheathe`
+arrives for that exact actor within 4 seconds and the weapon state is then `kSheathed`. The wait
+uses the existing event, with expiry checked by later dialogue or actor events. There is no
+per-frame poll. An interrupted or unobserved change reports `unknown` when a receipt is
+negotiated and the load remains current. Without the event source, the plugin requests the
+sheath and reports `unknown/unobservable`. A discarded load does not send a late receipt.
+A player cancellation drops the pending offer before the engine call. The context event
+`npc.action` with `sheathe_weapon` remains separate from this action's correlated receipt.
+
+Not verified in game. Orders, sales, inspect, look-around, inventory and end conversation keep
+their previous handlers.
+
+## Come closer
+
+```json
+"result": {"kind": "npc_action", "action": "come_closer", "owner_rid": "0001A694",
+           "character_id": 42, "come_closer": true}
+```
+
+The result field `come_closer` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. There is
+no target and no `closing_message_id`. The player is the approach target. The action is bound by
+the message's `origin_request_id`, `chain_id` and `session_id`, and by `result.owner_rid` and
+`result.character_id`, and those have to be the actor and chain captured when the direct line
+sent `come_closer: 1`. A replay of the same action message is ignored. A second action message
+for that captured line is `binding_mismatch`. A line or capability generation that has moved on is
+`cancelled/superseded`.
+
+The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 uses the
+same bounded Papyrus `KeepOffsetFromActor` as Inspect. It starts beyond 384 units, waits at most
+15 seconds and stops waiting within 160 units. Companion orders and Background Life keep their
+packages. The owner token coordinates the two CHIM actions that share this offset.
+
+On the game thread the actor must still be the managed agent for this load, character and chain,
+3D loaded, alive, awake and not in combat. A gap above 384 takes the shared slot only when Inspect
+does not hold it (`refused` / `movement_held` otherwise). A gap of 384 or less does not issue
+movement. `applied` / `arrived` requires a measured distance within 512 units while the actor is
+eligible and in the same worldspace or interior cell. A new line, disconnect, combat, death or
+bleedout stops the walk. Its token can release only its own offset on the current load. Loading
+clears the ownership record.
+
+Not verified in game.
+
+## Equip gear
+
+```json
+"result": {"kind": "npc_action", "action": "equip_gear", "owner_rid": "0001A694",
+           "character_id": 42,
+           "equip_gear": {"base_rid": "0001397A", "base_plugin": "skyrim.esm"}}
+```
+
+`result.equip_gear` must be an object with exactly `base_rid` and `base_plugin`. `base_rid` is eight
+uppercase hex digits, the same text `listener_inventory` attached. `base_plugin` is that item's
+plugin name in canonical lowercase. Any other shape is `binding_mismatch` when the message asked for a receipt.
+The action is bound by the message's `origin_request_id`, `chain_id` and `session_id`, and by
+`result.owner_rid` and `result.character_id`, and those have to be the actor and chain captured when
+the direct line sent `equip_gear: 1`. The base has to be one identity that line's `listener_inventory`
+attached. A replay of the same action message is ignored. A second action for that captured line is
+`binding_mismatch`. A line or capability generation that has moved on is `cancelled/superseded`.
+
+The donor is HerikaServer `015c076e` `functions/functions.php` EquipGear, which sends
+`Actor.EquipItem(actor, item, true)`. The PHP builder's silent argument defaults to true, so the
+helper calls Papyrus `Actor.EquipItem(item, true, true)`: prevent removal, silent. The native SDK's
+`ActorEquipManager::EquipObject` has no prevent-removal parameter, so that engine call is
+not used. The plugin queues `CHIM_Helpers.EquipOwnedItem(npc, item, token)` once. `token` is a random
+id for that call. The helper calls `CHIM_Functions.beginEquipGear` and, only when that returns true,
+calls `npc.EquipItem(item, true, true)` as the next call, then `CHIM_Functions.noteEquipGear`.
+Nothing is added or removed, and no second call is made when the result is unknown.
+
+`beginEquipGear` runs on the game thread immediately before that `EquipItem`. It accepts the token
+once, and only when the actor is still that handle and character, on that chain, connection and load,
+and the live inventory still has one eligible unworn stack of that same item. More than one stack, or
+more than one extra list on that stack, is `ambiguous_stack`. A missing stack is `item_absent`. A
+quest item according to the live inventory entry is `quest_item`. A non-playable weapon, armor or ammo, or
+armor with no biped slot, is `item_unequippable`. Any other form, including potions, scrolls, books
+and ingredients, is `item_unverified` because EquipItem would use or change it in a way this action
+does not check. A stack that is already worn is `already_equipped`. Those results do not call EquipItem.
+
+`applied` / `gear_equipped` is posted only when `noteEquipGear` reads `InventoryEntryData::IsWorn`,
+either hand's equipped object, or the current ammo, or when an equip event after that return wakes
+the same read. An equip event before `EquipItem` returns does not apply. The wait is 4 seconds from
+the return, expired by the existing player update. If the stack is no longer the one requested, or
+the window ends without proof, the outcome is `unknown` and EquipItem is not called again. A load
+discards the receipt. A player cancel before the call does not equip.
+
+Not verified in game. Orders, sales, inspect, look-around, inventory, end conversation and sheathe
+keep their previous handlers. Acquisition and trading are not changed.
+
+## Toast
+
+```json
+"result": {"kind": "npc_action", "action": "toast", "owner_rid": "0001A694",
+           "character_id": 42, "toast": true}
+```
+
+The result field `toast` must be the JSON boolean `true`. An integer `1`, a string, `false` or a
+missing field is rejected in the log as `binding_mismatch`. The message must have a server request
+ID. Its chain, load, connection, owner and character must match the direct line that sent
+`toast: 1`. A replay of the same action message is ignored. A second action message for that
+captured line is `binding_mismatch`. A line or capability generation that has moved on is
+`superseded`.
+
+This is the same path for both resolution modes. The server publishes `dialogue.action`. The plugin
+does not take the action from the spoken line.
+
+The donor is HerikaServer `015c076e`. Its ScriptProxy program requests `PlayIdle` `0x0010528A`, then
+`PlayIdle` `0x00103656`. The second command is what keeps the actor from staying in the first pose.
+CHIM_4 asks `CHIM_Helpers.Toast` to make those two requests on the captured actor. The actor's
+native handle, the load and the chain are checked again before the first request and before the
+second. A seat, sleep, combat, death, bleedout, load, new line or a lost capability cancels the gap.
+An eligible actor may still get a cleanup request for `0x00103656` while the engine identifies the
+first idle on that exact actor. Cleanup is logged as cancellation.
+
+`PlayIdle`'s return value is logged as `accepted` with `completion=false`. `toast_requests_issued`
+means both requests were recorded. Neither line means the idle started on screen or finished.
+`toast_requested` means the helper was queued. This slice does not post an action receipt.
+
+The gap before the second request stays open while that actor's line is being prepared or spoken,
+including the download before sound starts. Two quiet reads after that line leaves are required so
+a short pause between sentences is not treated as the end. The wait is capped at 45 seconds, the
+same ceiling used for a text line. The cap only allows the second request.
+
+The flag is offered only for the current listener when, on the game thread, that actor is not the
+player, is enabled, 3D loaded, has a cell and an AI process, is the managed agent for this session
+and character, is alive, awake, outside combat and out of a seat. The corresponding transitions
+also refuse the offer. Eligibility is checked again before issuing or releasing the idle.
+
+Not verified in game.
+
+## Forgive crime
+
+```json
+"result": {"kind": "npc_action", "action": "forgive_crime", "owner_rid": "0001A694",
+           "character_id": 42, "forgive_crime": {"faction_rid": "00028170", "faction_plugin": "Skyrim.esm"}}
+```
+
+The result field `forgive_crime` must be a JSON object whose only fields are `faction_rid` and
+`faction_plugin`, both strings. A boolean, an integer `1`, a missing object, or any extra field is
+`binding_mismatch` when the message asked for a receipt. There is no model argument and no
+`closing_message_id`. The action is bound by the message's `origin_request_id`, `chain_id` and
+`session_id`, and by `result.owner_rid`, `result.character_id`, and the faction pair captured when
+the direct line sent `forgive_crime: 1`. That pair is the faction on the same line's `guard_bounty`
+read. A replay of the same action message is ignored. A second action message for that captured
+line is `binding_mismatch`. A line, a player cancel, or a capability generation that has moved on
+is `cancelled/superseded`.
+
+The donor command at CHIM `3764eea` sets the guard's crime faction violent and non-violent gold to
+0. It does not take the player's gold, remove stolen items, or send the player to jail. The plugin
+calls `TESFaction::SetCrimeGold(0)` and `TESFaction::SetCrimeGoldViolent(0)` on the game thread.
+Those are the synchronous faction setters. `PlayerPayCrimeGold`, `SendPlayerToJail`, and
+`ClearAllCrimeGold` are not called. No other faction is changed. Nothing is saved.
+
+Before the setters, the game thread reads the captured guard, player, faction, plugin, and total
+again. The guard must still be the managed actor for this load, the player handle must still be
+the captured player, and the live crime faction must still be the captured one with the same
+positive total. `applied` / `bounty_cleared` is posted only when a fresh read then shows violent
+gold 0, non-violent gold 0, and a total of 0 for that same faction. A load or a new game before
+that read drops the offer and discards a receipt that has not been posted. A bounty that is no
+longer the captured total is `refused` / `actor_not_eligible` and is not cleared. An uncertain
+read after the setters is `unknown` and is not tried again.
+
+Not verified in game. Orders, sales, inspect, look-around, inventory, end conversation, sheathe, come closer, equip gear and toast
+keep their previous handlers.
 
 ## Action receipts
 
@@ -106,18 +494,18 @@ The post is not retried. If the HTTP queue is full, or the answer is not a 2xx, 
 that and stops. `action_receipt_sent` means the post was queued. `action_receipt_answered` means
 the HTTP answer was 2xx. Neither line means the NPC arrived, started walking, or spoke.
 
-`outcome` is only `applied`, `refused`, `cancelled`, `expired` or `failed`. The plugin never
-posts `unknown`. A load, a new game, or a dropped server link throws away a report that has not
-yet been written and does not send it later. The server is left to settle that message as
-unknown. A report already written to the socket is not recalled. A report still waiting in the
-HTTP queue is withdrawn.
+`outcome` is one of `applied`, `refused`, `cancelled`, `expired`, `failed` or
+`unknown`. An unobserved sheathe or equip can report `unknown` while its load is current. A
+load, a new game or a dropped server link discards any report that has yet to be
+written. The server can still show a missing receipt as unknown.
 
 The message's `action` decides which result is reported. Inspect and a companion order in the
-same message both still run; only `action` is reported. A sale, `director_no_action`, or an
-action this plugin does not settle is not reported, even with the flag. The server settles those
-itself. Reply-line orders (the order on the spoken line, not on `dialogue.action`) are not
-reported. Those lines still queue an order only after the line is accepted for playback. A
-`dialogue.action` order is still queued when the message is taken, as it was before receipts.
+same message both still run; only `action` is reported. A sale, `director_no_action`, toast, or an
+action this plugin does not settle is not reported, even with the flag. Toast still requests its
+idles; it does not post a receipt in this slice. The server settles sales itself. Reply-line orders
+(the order on the spoken line, not on `dialogue.action`) are not reported. Those lines still queue
+an order only after the line is accepted for playback. A `dialogue.action` order is still queued
+when the message is taken, as it was before receipts.
 
 ### applied
 
@@ -125,22 +513,26 @@ Reported only for something the plugin actually observed:
 
 | Reason | What was observed | What it does not mean |
 | --- | --- | --- |
-| `observation_captured` | `sendActionObservation` read the target and stored the text | The NPC arrived, the walk finished, or the follow-up comment was sent or spoken. The comment is still the existing `dialogue/observe` request, and that request can still fail after this report. |
+| `observation_captured` | `sendActionObservation` read the target and stored the text, a look-around scan stored its text, or a check of the answering NPC's own inventory stored its text | The NPC arrived, the walk finished, the idle played, the inventory changed, or the follow-up comment was sent or spoken. The comment is still the existing `dialogue/observe` request, and that request can still fail after this report. |
 | `order_bound` | The order slot bound the NPC and set the mode (Follow, Wait, or Sit, including a Sit order that kept a seat, placed a ground seat, or fell back to Wait) | The actor's current package has switched, or the NPC has started walking or reached a seat. The same limit as `companion_order_applied` in the log. |
 | `already_following`, `already_sitting` | The slot was already in that mode, so nothing was changed | A new package was installed. |
 | `own_follower_package` | An active follower's own follow package was resumed, after any CHIM order on that NPC was released | CHIM installed a package, or the NPC is walking. |
 | `recruit_follower` | `SetFollower` returned success, and any CHIM order on that NPC was released | The NPC is walking. |
 | `released` | An explicit Release finished with `OrderQuest::release()` returning DONE, either on that update or when the cleanup it left pending later finished cleanly | The NPC's ordinary AI has resumed, or a later reset, combat, scene, or disconnect released it. Those later ends are not a second report. |
+| `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
+| `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that a package changed. A gap of 384 or less can arrive without issuing movement. |
+| `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
+| `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
 
 A release that is still pending is not `applied` yet. A Sit order's later seat retry or stand-up is not another report.
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, or a follow-up named another NPC), `binding_mismatch` (the order did not match the open offer, or an inspect message had no inspect object), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible`, `no_free_order_slot`, `in_other_order_slot`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, or the sheathe, come-closer, or forgive actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one), `no_free_order_slot`, `in_other_order_slot`. Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`.
 
 ### cancelled
 
-The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect for the same NPC took the pending one). A disconnect or a load uses the drop above instead of `cancelled`.
+The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, or a player cancel moved on before forgive or sheathe changed the game). A disconnect or a load uses the drop above instead of `cancelled`.
 
 ### expired
 
@@ -148,8 +540,10 @@ The action was dropped before it was applied. Codes: `cancelled`, `stale` (the c
 
 ### failed
 
-The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `apply_failed`, `recruit_failed`, `release_refused`.
+The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued, the equip helper could not be queued, the look-around or inventory task interface was missing, or the forgive clear could not be queued onto the game thread), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `scan_unavailable` (the look-around NPC was usable but the cell or process list was not), `apply_failed`, `recruit_failed`, `release_refused`.
 
-`out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed.
+After the forgive setters, `unknown` / `not_observed` means the faction was still readable and the fresh gold was not all zero. `unknown` / `unobservable` means that faction could not be read again. That attempt is not repeated.
+
+`out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed. `movement_held` means the other of Inspect and Come Closer already owns that actor's offset, so this action did not take it and did not clear it.
 
 See [Director Mode](director-mode.md) for direct companion instructions.

@@ -11,10 +11,12 @@
     var MAX_JSON_LENGTH = 16384;
     var MAX_ACTIONS = 16;
     var MAX_TARGET_LENGTH = 96;
-    var MAX_LABEL_LENGTH = 80;
+    // Native code sends an action's description as its row text, so a label may be as long as one.
+    var MAX_LABEL_LENGTH = 280;
     var MAX_DESCRIPTION_LENGTH = 280;
     var MAX_MESSAGE_LENGTH = 600;
-    // An Enter press that was already on its way when the chooser appeared must not pick an action.
+    // An Enter press that was already on its way, or is still held, when a state appears must not act on
+    // it: not pick an action from a fresh list, and not close an outcome before it can be read.
     var SELECT_ARM_DELAY_MS = 350;
 
     // States that may start a new request; the others only update the request already on screen.
@@ -40,7 +42,7 @@
     var chosenActionId = '';
     var chosenLabel = '';
     var choiceSent = false;
-    var openedAt = 0;
+    var armedAt = 0;
 
     // Keeps a native string only when it is present, short enough and not blank.
     function boundedText(value, maxLength) {
@@ -186,11 +188,15 @@
         var previousState = viewState;
         viewState = model.state;
         root.setAttribute('data-state', model.state);
-        root.setAttribute('aria-busy', model.state === 'opening' || model.state === 'awaiting' ? 'true' : 'false');
+        // data-busy only drives the pulse. aria-busy is not used: it can hold back the live status line.
+        root.setAttribute('data-busy', model.state === 'opening' || model.state === 'awaiting' ? 'true' : 'false');
+        if (previousState !== model.state) { armedAt = Date.now(); }
         targetText.textContent = model.targetLabel || '';
         targetText.hidden = !model.targetLabel;
         outcomeBox.hidden = true;
         outcomeBox.removeAttribute('data-outcome');
+        outcomeLabel.textContent = '';
+        outcomeMessage.textContent = '';
         actionList.hidden = true;
         cancelButton.textContent = 'Cancel';
         closeButton.setAttribute('aria-label', 'Cancel');
@@ -213,7 +219,7 @@
             shownActions = model.actions;
             renderActions(model.actions);
             if (model.actions.length === 0) {
-                statusText.textContent = model.message || 'Nothing to do with this target.';
+                statusText.textContent = model.message || 'No actions are available for this target.';
                 hintText.textContent = 'Enter or Esc close';
                 cancelButton.textContent = 'Close';
                 closeButton.setAttribute('aria-label', 'Close');
@@ -228,21 +234,28 @@
         }
 
         var label = actionLabel(model.selectedActionId || chosenActionId);
+        // The choice has been sent, so closing no longer stops it. The button and hint say Close, and the
+        // status line says the action carries on, so the player is never told they cancelled it.
         if (model.state === 'awaiting') {
-            statusText.textContent = model.message || (label ? label + '…' : 'Working…');
-            hintText.textContent = 'Esc cancel';
-            cancelButton.focus();
+            statusText.textContent = model.message
+                || (label ? label + '…' : 'Working…') + ' Closing this will not stop the action.';
+            hintText.textContent = 'Esc close';
+            cancelButton.textContent = 'Close';
+            closeButton.setAttribute('aria-label', 'Close');
+            if (previousState !== 'awaiting') { cancelButton.focus(); }
             return;
         }
         // Plugin-reported outcome: the label comes from a fixed table, the message only from native code.
+        // The status line is the live region, so it carries the outcome in words as well as the action.
         var outcome = model.result;
-        statusText.textContent = label;
+        var outcomeWord = outcome.status === 'unknown' ? 'Outcome unknown' : OUTCOME_LABELS[outcome.status];
         outcomeBox.hidden = false;
         outcomeBox.setAttribute('data-outcome', outcome.status);
-        outcomeLabel.textContent = outcome.status === 'unknown' ? 'Outcome unknown' : OUTCOME_LABELS[outcome.status];
+        outcomeLabel.textContent = outcomeWord;
         outcomeMessage.textContent = outcome.message
             || (outcome.status === 'unknown' ? 'The action reported a result CHIM does not recognise.' : '');
         outcomeMessage.hidden = !outcomeMessage.textContent;
+        statusText.textContent = (label ? label + ' — ' : '') + outcomeWord + '.';
         hintText.textContent = 'Enter or Esc close';
         cancelButton.textContent = 'Close';
         closeButton.setAttribute('aria-label', 'Close');
@@ -253,7 +266,7 @@
     // shows the waiting line at once and native code replaces it with its own awaiting or result state.
     function choose(index) {
         if (viewState !== 'choosing' || choiceSent || index < 0 || index >= actionIds.length) { return; }
-        if (Date.now() - openedAt < SELECT_ARM_DELAY_MS) { return; }
+        if (Date.now() - armedAt < SELECT_ARM_DELAY_MS) { return; }
         choiceSent = true;
         chosenActionId = actionIds[index];
         chosenLabel = shownActions[index].label;
@@ -283,10 +296,8 @@
             hide();
             return true;
         }
-        if (!sameRequest || (model.state === 'choosing' && viewState !== 'choosing')) {
-            openedAt = Date.now();
-        }
         if (!sameRequest) {
+            armedAt = Date.now();
             requestId = model.requestId;
             shownActions = [];
             chosenActionId = '';
@@ -320,9 +331,11 @@
         }
     });
 
-    // Escape always cancels. Arrows, Home and End move through the list; Tab cycles list, Cancel and Close
-    // without leaving the panel; Enter and Space press whatever has focus. While the panel is opening or
-    // waiting on an action, Enter does nothing, so a repeated select press cannot turn into a cancel.
+    // Escape always closes; before a choice is sent that is a true cancel. Arrows, Home and End move through
+    // the list; Tab cycles list, the footer button and Close without leaving the panel; Enter and Space press
+    // whatever has focus. While the panel is opening or waiting on an action Enter does nothing, and a key
+    // repeat or a press within the arm delay of a new state is ignored, so a held select cannot close the
+    // outcome it produced.
     document.addEventListener('keydown', function (event) {
         if (viewState === 'closed') { return; }
         var key = event.key;
@@ -336,6 +349,7 @@
         if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
             event.preventDefault();
             if (viewState === 'opening' || viewState === 'awaiting') { return; }
+            if (event.repeat || Date.now() - armedAt < SELECT_ARM_DELAY_MS) { return; }
             if (focusedIndex >= 0) { choose(focusedIndex); }
             else if (document.activeElement === cancelButton || document.activeElement === closeButton) { cancel(); }
             else if (viewState !== 'choosing') { cancel(); }

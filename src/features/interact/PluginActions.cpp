@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <system_error>
 #include <utility>
 
 namespace chim {
@@ -150,20 +151,26 @@ namespace chim {
     }
 
     PluginActions& PluginActions::get() {
-        // One registry for the process. SKSE does not unload the plugin.
+        // One registry for the process. At exit its destructor stops the deadline thread, wakes the
+        // wait and joins it before the mutex and condition variable are destroyed.
         static PluginActions actions;
         return actions;
     }
 
     void PluginActions::start() {
         // The plugin entry point is the game thread. Later player calls are checked against it.
-        // The timer is detached for the process lifetime; SKSE does not unload the plugin.
+        // The timer is joined from this object's destructor: stop wakes it, then join returns.
         if (timerStarted) {
+            return;
+        }
+        try {
+            timer = std::jthread([this](std::stop_token argStop) { runTimer(std::move(argStop)); });
+        } catch (const std::system_error& argError) {
+            spdlog::error("plugin_action_timer_failed code={}", argError.code().value());
             return;
         }
         gameThreadId = std::this_thread::get_id();
         timerStarted = true;
-        std::thread([this]() { runTimer(); }).detach();
         spdlog::info("plugin_action_timer_started");
     }
 
@@ -186,18 +193,24 @@ namespace chim {
         spdlog::info("plugin_actions_registered script={}", SCRIPT_NAME);
     }
 
-    void PluginActions::runTimer() {
-        // One wait per open attempt. Recording the timeout does not read the game: the ids were copied
-        // when the attempt started. The game thread is the only other user of this lock.
+    void PluginActions::runTimer(std::stop_token argStop) {
+        // One wait per open attempt. The 15 seconds are steady-clock time, including while the game
+        // is paused. Recording the timeout does not read the game: the ids were copied when the
+        // attempt started. Stop wakes the wait so join does not sit out that deadline.
         std::unique_lock lock(stateMutex);
-        while (true) {
-            timerCv.wait(lock, [&]() { return pending.has_value(); });
-            const auto requestId = pending->requestId;
-            const auto deadline = pending->deadline;
-            if (timerCv.wait_until(lock, deadline, [&]() { return !pending || pending->requestId != requestId || pending->claimed; })) {
+        while (!argStop.stop_requested()) {
+            if (!pending || pending->claimed) {
+                timerCv.wait(lock, argStop, [&]() { return argStop.stop_requested() || (pending && !pending->claimed); });
                 continue;
             }
-            if (!pending || pending->requestId != requestId || pending->claimed) {
+            const auto requestId = pending->requestId;
+            const auto deadline = pending->deadline;
+            if (timerCv.wait_until(lock, argStop, deadline, [&]() {
+                    return argStop.stop_requested() || !pending || pending->requestId != requestId || pending->claimed;
+                })) {
+                continue;
+            }
+            if (argStop.stop_requested() || !pending || pending->requestId != requestId || pending->claimed) {
                 continue;
             }
             pending->claimed = true;
@@ -290,7 +303,7 @@ namespace chim {
 
     void PluginActions::onGameEnding() {
         // The epoch has already moved. Drop the open attempt with no completion, so it cannot be replayed
-        // or reported after the load it belonged to.
+        // or reported after the load it belonged to. A repeat call finds the attempt already gone.
         std::lock_guard lock(stateMutex);
         if (pending) {
             spdlog::info("plugin_action_dropped request_id={} step={} action={} epoch={} reason=load", pending->requestId, pending->step, pending->descriptor.id,
@@ -432,6 +445,8 @@ namespace chim {
             next.descriptor = descriptor;
             next.target = targetHandle;
             next.targetFormId = argTarget->GetFormID();
+            // Steady-clock time, so a pause still spends the deadline. The player window
+            // must not leave the attempt behind a pausing menu after confirm.
             next.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(DEADLINE_SECONDS);
             pending = std::move(next);
             timerCv.notify_all();
@@ -473,6 +488,8 @@ namespace chim {
     }
 
     void PluginActions::setCompletionHandler(CompletionHandler argHandler) {
+        // The Interact chooser receives the one completion on the game thread. Replacing the
+        // observer does not close an attempt that was already sent.
         std::lock_guard lock(stateMutex);
         completionHandler = argHandler;
     }
@@ -565,6 +582,9 @@ namespace chim {
 
     bool PluginActions::unregisterAction(RE::TESForm* argHandler, const std::string& argActionId) {
         // Only the owning form can remove its id. Another form, or a bad id, leaves the registry as it was.
+        // This does not claim an attempt already dispatched to this form. That form may still
+        // CompleteAction. IsActionPending becomes false because the id is no longer registered.
+        // Another form may register the id afterwards, but it cannot complete the open attempt.
         const auto id = canonicalActionId(argActionId);
         if (!argHandler || id.empty()) {
             return false;
@@ -581,7 +601,9 @@ namespace chim {
     }
 
     bool PluginActions::actionPending(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep) {
-        // False once the attempt is claimed, late, owned by someone else, or aimed at a target that no longer qualifies.
+        // Live check for the player and the handler. False once the attempt is claimed, past its
+        // real-time deadline, owned by someone else, unregistered, or aimed at a target that no longer
+        // qualifies. CompleteAction does not repeat the target or registration test.
         if (!argHandler) {
             return false;
         }
@@ -600,8 +622,11 @@ namespace chim {
 
     bool PluginActions::completeAction(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep, const std::string& argStatus,
         const std::string& argDetail) {
-        // The call that claims the attempt returns true. A second call, or a call after the target or the
-        // registration has lapsed, returns false and does not replace the recorded result.
+        // The call that claims the captured attempt returns true. Checked here: request id, step,
+        // the owner form captured at dispatch, the ready load and the real-time deadline. A second
+        // call is a replay. Another form is refused. The handler may already have changed or removed
+        // the target, and the same form may have unregistered the action; neither of those is read
+        // again. A refused call does not replace a result already recorded.
         if (!argHandler) {
             return false;
         }
@@ -621,15 +646,11 @@ namespace chim {
         if (pending->descriptor.owner != argHandler->GetFormID() || !LoadEpoch::isReady(pending->epoch)) {
             return false;
         }
-        if (std::chrono::steady_clock::now() > pending->deadline || !ownsLocked(pending->descriptor.id, pending->descriptor.owner)) {
+        if (std::chrono::steady_clock::now() > pending->deadline) {
             return false;
         }
         // The claim and the record happen together, before this call returns, so the attempt cannot
-        // lapse between them. A target or registration that has already lapsed returns false; the
-        // deadline then records the single native unknown.
-        if (!targetEligible(pending->descriptor, resolveTarget(pending->target, pending->targetFormId))) {
-            return false;
-        }
+        // lapse between them.
         pending->claimed = true;
         recordLocked(*pending, rawStatus, outcome, storedDetail, source, valid);
         pending.reset();

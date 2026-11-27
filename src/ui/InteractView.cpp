@@ -43,7 +43,7 @@ namespace chim {
 
         // Used when the game has no positive activate distance. The distance is still measured from the player.
         constexpr float FALLBACK_ACTIVATE_REACH = 180.0f;
-        constexpr std::size_t MAX_LABEL_BYTES = 80;
+        // The descriptor has no separate label, so its description is the row's only text.
         constexpr std::size_t MAX_DESCRIPTION_BYTES = 280;
         constexpr std::size_t MAX_TARGET_BYTES = 96;
         constexpr std::size_t MAX_MESSAGE_BYTES = 600;
@@ -327,7 +327,8 @@ namespace chim {
         }
 
         // eligible decides the kind and the item rule. This slice then keeps only actions that accept
-        // the fixed value, and shows at most the page's own limit. The description is shown as text.
+        // the fixed value, and shows at most the page's own limit. The description is shown once, as
+        // the row's text, so a shortened copy of it is never repeated above the full one.
         const auto registered = PluginActions::get().eligible(reference, false);
         bool omittedForValue = false;
         std::vector<Offer> nextOffers;
@@ -336,17 +337,13 @@ namespace chim {
                 omittedForValue = omittedForValue || !acceptsFixedValue(descriptor);
                 continue;
             }
-            const auto description = pageText(descriptor.description, MAX_DESCRIPTION_BYTES);
-            const auto label = pageText(descriptor.description, MAX_LABEL_BYTES);
+            auto label = pageText(descriptor.description, MAX_DESCRIPTION_BYTES);
             if (label.empty()) {
                 continue;
             }
             Offer offer;
             offer.id = descriptor.id;
-            offer.label = label;
-            if (description != label) {
-                offer.description = description;
-            }
+            offer.label = std::move(label);
             nextOffers.push_back(std::move(offer));
             if (nextOffers.size() == PluginActions::MAX_LISTED) {
                 break;
@@ -402,7 +399,7 @@ namespace chim {
             model["targetLabel"] = targetLabel;
         }
         if (argFilteredEverything) {
-            model["message"] = "Nothing here accepts this choice.";
+            model["message"] = "This target has actions, but none can be used from Interact.";
         }
         return pushModel(model);
     }

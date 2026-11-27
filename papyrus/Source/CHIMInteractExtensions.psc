@@ -27,12 +27,17 @@ Bool Function UnregisterAction(Form handler, String actionId) Global Native
 ; item, or None. It does not identify an enchanted, tempered or otherwise unique instance. Never move
 ; or remove inventory through it. Dialogue actions do not send this event.
 ;
-; IsActionPending is true only while this handler's exact request step is waiting for its result: before
-; its 15-second deadline, while this handler still owns the registration and the target is still eligible.
+; IsActionPending is the live check. It is true only while this handler's exact request step is open:
+; before its 15-second real-time deadline, while this handler still owns the registration, the load is
+; still ready, and the target is still loaded and eligible. It becomes false if this handler changes
+; or removes the target, or unregisters the action. The 15 seconds keep running while the game is paused.
 ; CompleteAction reports "succeeded", "failed", "skipped" or "unknown" with up to 200 bytes of detail.
-; Exactly one call can return True for a step, even when several arrive together; IsActionPending is
-; False after it. It returns False for another handler, a stale step, a duplicate, an ineligible target,
-; an unregistered action, a cancellation, a load or a timeout. Results are labelled as plugin-reported.
-; CHIM records "unknown" if no result arrives within 15 seconds. A load drops the attempt without a report.
+; It uses the attempt captured at dispatch: request id, step, owner form, ready load and deadline.
+; It still returns True after that handler changes or removes the target. UnregisterAction by that same
+; form does not cancel an attempt already sent, and CompleteAction from that form still returns True.
+; Another form cannot complete it. Exactly one call returns True; a second call is a replay and returns
+; False. It also returns False for a stale id or step, a load that is no longer ready, or a passed
+; deadline. There is no cancel call. A load drops the attempt with no report. Results are labelled as
+; plugin-reported. CHIM records "unknown" if no result arrives within 15 seconds of real time.
 Bool Function IsActionPending(Form handler, String requestId, Int step) Global Native
 Bool Function CompleteAction(Form handler, String requestId, Int step, String status, String detail) Global Native

@@ -63,7 +63,8 @@ body {
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 14px 16px 12px;
+    /* Room below a wrapped target name for the divider centred on this edge. */
+    padding: 14px 16px 18px;
     border-bottom: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
     background: url('images/divider.png') no-repeat center bottom / 114px 22px;
 }
@@ -120,7 +121,7 @@ body {
 }
 
 /* A quiet pulse while native code is still gathering actions or carrying one out. */
-.interact-root[aria-busy="true"] .interact-status::before {
+.interact-root[data-busy="true"] .interact-status::before {
     content: '';
     display: inline-block;
     width: 8px;
@@ -246,7 +247,8 @@ body {
     flex: 1;
     min-width: 0;
     margin: 0;
-    color: var(--chim-text-dim, #75746f);
+    /* Lighter than the dim token so the 13px hint stays above 4.5:1 on the panel. */
+    color: var(--chim-text-muted, #a9a7a0);
     font-size: 13px;
 }
 
@@ -277,7 +279,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .interact-root[aria-busy="true"] .interact-status::before {
+    .interact-root[data-busy="true"] .interact-status::before {
         animation: none;
         opacity: 0.7;
     }

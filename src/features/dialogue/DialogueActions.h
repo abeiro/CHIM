@@ -6,9 +6,21 @@
 // walks the NPC to the target through Papyrus (CHIM_Helpers.InspectTarget), which then calls the two
 // CHIM_Functions natives below: sendActionObservation reads what the NPC sees, and
 // requestActionDialogue asks the server for the NPC's comment (dialogue/observe, input_mode
-// "action_result"). When the action message carries action_receipt 1, the outcome is reported once
-// (ActionReceipts). Inspect does not release a Background Life drive; the helper's walk can lose to
-// that package. See docs/design/dialogue-actions.md.
+// "action_result"). A look-around action (inspect_surroundings) uses that same comment request after
+// a fresh NPC-relative scan, with no target and no walk. A check of the answering NPC's own inventory
+// (check_inventory) uses that same comment request after one ActorInventory read of that NPC. It does
+// not read another actor and does not change the inventory. An end_conversation result is handed to
+// EndConversation, which waits for that chain's closing line. A sheathe_weapon result is handed to
+// SheatheWeapon, which asks that actor to sheathe without unequipping or taking a package, and only
+// after the captured chain is checked again. A come_closer result is handed to ComeCloser, which
+// walks that NPC toward the player on the shared approach slot (ActorApproach). A toast result is
+// handed to Toast, which requests the two donor idles on that actor. A forgive_crime result is
+// handed to ForgiveCrime, which clears the captured faction's violent and non-violent bounty after
+// the same line is checked again. When the action message carries
+// action_receipt 1, the outcome is reported once (ActionReceipts), except toast, which does not post
+// one. Inspect and Come Closer do not remove a Background Life or companion package. See
+// docs/design/dialogue-actions.md.
+// Equip Gear also reports only from a fresh equipped observation.
 
 #pragma once
 
@@ -31,6 +43,11 @@ namespace chim {
         // The dialogue.request flag and the queue payload type.
         static constexpr auto CAPABILITY = "dialogue_actions";
         static constexpr auto MESSAGE_TYPE = "dialogue.action";
+        // Health capability, direct-request flag and dialogue.action name. The result field is the
+        // JSON boolean true; the direct request sends the integer 1.
+        static constexpr auto SURROUNDINGS_ACTION = "inspect_surroundings";
+        // Same three roles as SURROUNDINGS_ACTION, for the answering NPC's own inventory.
+        static constexpr auto CHECK_INVENTORY_ACTION = "check_inventory";
         // The input_mode of the follow-up observation, and the field naming the action it answers.
         static constexpr auto RESULT_INPUT_MODE = "action_result";
         static constexpr auto MESSAGE_FIELD = "action_message_id";
@@ -60,6 +77,13 @@ namespace chim {
         // after the token, the NPC and the session match, and only when no observation was stored yet.
         bool notifyInspectFailed(RE::Actor* argNpc, const std::string& argActionId, const std::string& argHelperToken, const std::string& argReason);
 
+        // Game thread. Checks whether this exact Inspect helper still owns the pending action.
+        bool isInspectCurrent(RE::Actor* actor, const std::string& actionId, const std::string& token);
+
+        // Game thread: the actor died, entered bleedout or entered combat. Drops an inspect that has
+        // not stored an observation yet. The approach slot is released by the caller when we still own it.
+        void onActorLost(RE::FormID argActorId);
+
         // Any thread: a load or a new game drops every started action.
         void clear();
 
@@ -86,6 +110,17 @@ namespace chim {
         void startInspect(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
             std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId,
             std::optional<ActionReceipt> argReceipt);
+
+        // Game thread: rechecks the named NPC, replaces any pending inspect for them, scans once and
+        // posts the comment. argReceipt is set only when this message asked for an outcome report.
+        void startSurroundings(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+            std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);
+
+        // Game thread: rechecks the named NPC, replaces any pending inspect for them, reads that NPC's
+        // own inventory once and posts the comment. A target on the action is not read. argReceipt is
+        // set only when this message asked for an outcome report.
+        void startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+            std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);
 
         // Takes a report that has not been sent yet, so the caller can post it without holding the lock.
         // A second take returns nothing.

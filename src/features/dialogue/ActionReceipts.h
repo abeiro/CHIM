@@ -36,7 +36,7 @@ namespace chim {
         static constexpr auto CAPABILITY = "action_receipts";
         static constexpr auto PATH = "/api/v1/dialogue/action-receipt";
 
-        enum class Outcome : std::uint8_t { APPLIED, REFUSED, CANCELLED, EXPIRED, FAILED };
+        enum class Outcome : std::uint8_t { APPLIED, REFUSED, CANCELLED, EXPIRED, FAILED, UNKNOWN };
 
         static ActionReceipts& get();
 

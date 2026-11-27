@@ -59,7 +59,11 @@ refuses a call from any other thread. It then checks, in order:
 
 When those checks pass, the call keeps a copy of the declaration, sends `OnCHIMInteractAction` to
 that form only, and returns `STARTED` with a request id. The step is always 0. The handler has 15
-seconds. The deadline is one wait on a timer thread, not a per-frame poll.
+seconds of real time. The clock keeps running while the game is paused, and Papyrus does not run
+while a pausing menu is open. The player window must not stay open across a pause after
+confirm, or the attempt can time out before the handler event runs. The deadline is one wait on a
+timer thread, not a per-frame poll. Shutdown requests that thread to stop, wakes the wait and joins
+it; the join does not sit out an open deadline.
 
 `eligible(target, hasItem)` returns at most 16 matching declarations for the player window to show.
 Call it when the player picks a target, not every frame.
@@ -68,8 +72,23 @@ Call it when the player picks a target, not every frame.
 
 The handler reports `succeeded`, `failed`, `skipped` or `unknown`, with at most 200 bytes of detail,
 through `CompleteAction`. Any other word is stored as `unknown`. Exactly one call claims the
-attempt. `IsActionPending` is false after that claim, after the deadline, after a load, and when
-the handler or the target no longer qualifies.
+attempt. A second call is a replay and returns false.
+
+`IsActionPending` is the live check. It is false after the claim, after the real-time deadline,
+after a load, when this form no longer owns the registration, and when the target is no longer
+loaded and eligible. `beginPlayerAction` uses that same live target check before it dispatches.
+
+`CompleteAction` does not repeat those live checks. It accepts the form captured when the attempt
+was dispatched, and it checks only the captured request id, step, owner, ready load and deadline.
+It still returns true after that handler changes or removes the target. There is no cancel call.
+False means another form, a stale id or step, a replay, a load that is no longer ready, or a
+deadline that has already passed. A load drops the attempt with no report at all.
+
+`UnregisterAction` by the owning form removes the id from later lists and from new begins, and it
+makes `IsActionPending` false. It does not cancel an attempt already dispatched to that same form,
+and that form may still `CompleteAction`. Another form cannot complete it, even if it registers the
+same id afterwards. Unregister before the event is sent is different: the begin call closes the
+attempt itself and does not dispatch.
 
 The result is kept in memory for this load and written to `chim.log` as `plugin_action_completed`.
 `source=plugin_reported` means the handler said it. `source=native` means the registry closed the
@@ -82,8 +101,9 @@ attempt. A native result does not confirm a change in the game. The native texts
 | The handler did not report within 15 seconds | `unknown` | The plugin handler did not report within 15 seconds; it will not be repeated. |
 
 `playerCompletion()` returns that one result. The request id ties it to the `beginPlayerAction`
-call. A load or a new game drops an open attempt with `plugin_action_dropped` and stores nothing.
-The attempt is not sent later and not run again.
+call. Any SaveState epoch move drops an open attempt with `plugin_action_dropped` and stores
+nothing. That includes pre-load, new game, revert and a repeated activation of an epoch already
+used. The attempt is not sent later and not run again.
 
 This result is not an action receipt. The dialogue receipt post is unchanged.
 
@@ -94,10 +114,13 @@ Master Menu. The chooser holds that specific reference and shows eligible plugin
 accept zero as their value and do not require an inventory item.
 
 A selection rechecks the current load, game focus, reference, distance and registration before
-dispatch. Escape or the close button cancels a pending choice. If the action was already sent,
-closing the window leaves that attempt with its handler until it reports or the deadline ends.
-The matching completion reaches the current window once. An old load, page or request cannot
-open the result again.
+dispatch. Escape or the close button cancels a pending choice that has not been sent. If the
+action was already sent, closing the window leaves that attempt with its handler. The attempt
+stays open until the handler reports or 15 seconds of real time end, including while the game
+is paused and including when the target becomes unusable first. Do not leave the window paused
+after confirm. The registry has no cancel call. A load, the deadline, or the one accepted
+report is what closes the attempt. The matching completion reaches the current window once.
+An old load, page or request cannot open the result again.
 
 ## Narration
 

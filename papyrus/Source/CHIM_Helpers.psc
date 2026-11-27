@@ -58,36 +58,83 @@ function ClearLookAt(Actor npc) global
 	npc.ClearLookAt()
 endFunction
 
+bool function EquipOwnedItem(Actor npc, Form item, String token) global
+	; Equips item on npc only after chim.dll accepts this one-shot token.
+	; EquipItem is the next call: prevent removal true, silent true.
+	if (!CHIM_Functions.beginEquipGear(npc, item, token))
+		return false
+	endIf
+	npc.EquipItem(item, true, true)
+	CHIM_Functions.noteEquipGear(npc, item, token)
+	return true
+endFunction
+
+; Clears KeepOffsetFromActor only when chim.dll still assigns token to npc on this load and chain.
+; Does not remove a package. EvaluatePackage runs only after that clear, so the actor's current
+; package (companion or Background Life) is left in place and simply runs again.
+bool function ReleaseOwnedApproach(Actor npc, String token) global
+	if (!npc || !CHIM_Functions.beginApproachClear(npc, token))
+		return false
+	endIf
+	npc.ClearKeepOffsetFromActor()
+	npc.EvaluatePackage()
+	CHIM_Functions.finishApproachClear(npc, token)
+	return true
+endFunction
+
 function InspectTarget(Actor npc, Actor target, String actionId, String helperToken) global
 	; Called by chim.dll for a dialogue.action "inspect": npc walks to target, kneels by a dead one,
 	; looks, then reports what it saw so the server makes npc comment on it. helperToken is echoed
 	; only when this call stops before that look, so chim.dll can match the failure to this call.
+	; The walk uses the shared approach slot. Clear happens only inside ReleaseOwnedApproach.
 	if (!npc || !target || npc.IsDead() || npc.IsInCombat())
+		CHIM_Helpers.ReleaseOwnedApproach(npc, helperToken)
 		Debug.Trace("[CHIM] InspectTarget " + actionId + ": actor unavailable")
 		CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "actors_unavailable")
 		return
 	endIf
 	Debug.Trace("[CHIM] InspectTarget " + actionId + ": start, distance " + npc.GetDistance(target))
+	if (!CHIM_Functions.inspectApproachCurrent(npc, actionId, helperToken))
+		CHIM_Helpers.ReleaseOwnedApproach(npc, helperToken)
+		return
+	endIf
 
 	npc.SetLookAt(target)
-	; Close enough (about 5 m) to look without walking. Farther, KeepOffsetFromActor moves npc without
-	; blocking this script (PathToReference can wait forever on an NPC held by a follow package or a
-	; conversation), and the walk is bounded to 15 s.
+	; Close enough (about 5 m, 384 units) to look without walking. Farther, KeepOffsetFromActor moves
+	; npc without blocking this script, and the walk is bounded to 15 s. 160 stops the wait; 512 is
+	; still close enough to look. Those three numbers match ActorApproach.
 	if (npc.GetDistance(target) > 384.0)
+		if (!CHIM_Functions.beginApproachIssue(npc, target, helperToken, actionId))
+			Debug.Trace("[CHIM] InspectTarget " + actionId + ": approach not ours")
+			CHIM_Helpers.ReleaseOwnedApproach(npc, helperToken)
+			if (npc.IsDead() || npc.IsInCombat())
+				CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "interrupted")
+			else
+				CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "out_of_reach")
+			endIf
+			npc.ClearLookAt()
+			return
+		endIf
 		npc.KeepOffsetFromActor(target, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
+		CHIM_Functions.noteApproachIssued(npc, helperToken)
 		float waited = 0.0
-		while (waited < 15.0 && npc.GetDistance(target) > 160.0 && !npc.IsDead() && !npc.IsInCombat())
+		while (waited < 15.0 && npc.GetDistance(target) > 160.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, helperToken) && CHIM_Functions.inspectApproachCurrent(npc, actionId, helperToken))
 			Utility.Wait(0.5)
 			waited += 0.5
 		endWhile
-		npc.ClearKeepOffsetFromActor()
-		npc.EvaluatePackage()
-		if (npc.GetDistance(target) > 512.0)
-			Debug.Trace("[CHIM] InspectTarget " + actionId + ": could not reach the target, distance " + npc.GetDistance(target))
+	endIf
+	bool released = CHIM_Helpers.ReleaseOwnedApproach(npc, helperToken)
+	if (!CHIM_Functions.inspectApproachCurrent(npc, actionId, helperToken))
+		if (released)
 			npc.ClearLookAt()
-			CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "out_of_reach")
-			return
 		endIf
+		return
+	endIf
+	if (npc.GetDistance(target) > 512.0)
+		Debug.Trace("[CHIM] InspectTarget " + actionId + ": could not reach the target, distance " + npc.GetDistance(target))
+		npc.ClearLookAt()
+		CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "out_of_reach")
+		return
 	endIf
 	if (npc.IsDead() || npc.IsInCombat())
 		Debug.Trace("[CHIM] InspectTarget " + actionId + ": interrupted")
@@ -113,3 +160,193 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 		CHIM_Functions.requestActionDialogue(npc, actionId)
 	endIf
 endFunction
+
+function ComeCloser(Actor npc, Actor player, String token) global
+	; Walks npc toward the player with the same bounded KeepOffsetFromActor as InspectTarget.
+	; Does not take a package. chim.dll reports arrival only after it measures the distance itself.
+	if (!npc || !player || !token)
+		CHIM_Functions.notifyComeCloser(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] ComeCloser " + token + ": start, distance " + npc.GetDistance(player))
+	if (!CHIM_Functions.comeCloserCurrent(npc, token))
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
+		return
+	endIf
+	if (npc.IsDead() || npc.IsInCombat())
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
+		return
+	endIf
+	if (npc.GetDistance(player) <= 384.0)
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		CHIM_Functions.notifyComeCloser(npc, token, "arrived")
+		return
+	endIf
+	if (!CHIM_Functions.beginApproachIssue(npc, player, token, ""))
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		if (npc.IsDead() || npc.IsInCombat())
+			CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
+		else
+			CHIM_Functions.notifyComeCloser(npc, token, "movement_held")
+		endIf
+		return
+	endIf
+	npc.KeepOffsetFromActor(player, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
+	CHIM_Functions.noteApproachIssued(npc, token)
+	float waited = 0.0
+	while (waited < 15.0 && npc.GetDistance(player) > 160.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.comeCloserCurrent(npc, token))
+		Utility.Wait(0.5)
+		waited += 0.5
+	endWhile
+	if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
+		Debug.Trace("[CHIM] ComeCloser " + token + ": offset no longer ours")
+		return
+	endIf
+	if (npc.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
+		return
+	endIf
+	CHIM_Functions.notifyComeCloser(npc, token, "arrived")
+endFunction
+
+function Toast(Actor npc, String token) global
+	; Requests the donor ScriptProxy idles: 0x0010528A, then 0x00103656.
+	; The second request runs only while chim.dll still owns this token. PlayIdle's return is
+	; passed through as accepted or refused. It does not mean the idle finished.
+	; Speech still uses FakeDialogueWith with no body idle. This function owns these two requests.
+	if (!npc || !token)
+		CHIM_Functions.notifyToast(npc, token, "cancelled")
+		return
+	endIf
+	if (!CHIM_Functions.toastCurrent(npc, token))
+		CHIM_Functions.notifyToast(npc, token, "cancelled")
+		return
+	endIf
+	Idle startIdle = Game.GetForm(0x0010528A) as Idle
+	Idle releaseIdle = Game.GetForm(0x00103656) as Idle
+	if (!startIdle || !releaseIdle)
+		Debug.Trace("[CHIM] Toast " + token + ": idle missing")
+		CHIM_Functions.notifyToast(npc, token, "idle_missing")
+		return
+	endIf
+	bool started = npc.PlayIdle(startIdle)
+	if (!CHIM_Functions.noteToastIdle(npc, token, 0x0010528A, started))
+		CHIM_Functions.notifyToast(npc, token, "cancelled")
+		return
+	endIf
+	Debug.Trace("[CHIM] Toast " + token + ": start requested " + started)
+	float waited = 0.0
+	Utility.Wait(0.5)
+	waited += 0.5
+	while (waited < 45.0 && CHIM_Functions.toastCurrent(npc, token) && !CHIM_Functions.toastMayRelease(npc, token))
+		Utility.Wait(0.5)
+		waited += 0.5
+	endWhile
+	if (!CHIM_Functions.toastCurrent(npc, token))
+		if (CHIM_Functions.toastStopOwned(npc, token))
+			bool stopped = npc.PlayIdle(releaseIdle)
+			CHIM_Functions.noteToastIdle(npc, token, 0x00103656, stopped)
+			Debug.Trace("[CHIM] Toast " + token + ": release requested after cancel " + stopped)
+		endIf
+		CHIM_Functions.notifyToast(npc, token, "cancelled")
+		return
+	endIf
+	if (!CHIM_Functions.toastMayRelease(npc, token))
+		CHIM_Functions.notifyToast(npc, token, "cancelled")
+		return
+	endIf
+	bool released = npc.PlayIdle(releaseIdle)
+	if (CHIM_Functions.noteToastIdle(npc, token, 0x00103656, released))
+		Debug.Trace("[CHIM] Toast " + token + ": release requested " + released)
+		CHIM_Functions.notifyToast(npc, token, "dispatched")
+		return
+	endIf
+	CHIM_Functions.notifyToast(npc, token, "cancelled")
+endFunction
+
+; Capture the vanilla journal counters and return them with the request that owns the load.
+Function CaptureSkyrimStats(String requestId) Global
+	Int[] values = new Int[79]
+	values[0] = Game.QueryStat("Mauls")
+	values[1] = Game.QueryStat("Werewolf Transformations")
+	values[2] = Game.QueryStat("Days as a Werewolf")
+	values[3] = Game.QueryStat("Necks Bitten")
+	values[4] = Game.QueryStat("Days as a Vampire")
+	values[5] = Game.QueryStat("Locations Discovered")
+	values[6] = Game.QueryStat("Dungeons Cleared")
+	values[7] = Game.QueryStat("Days Passed")
+	values[8] = Game.QueryStat("Hours Slept")
+	values[9] = Game.QueryStat("Hours Waiting")
+	values[10] = Game.QueryStat("Standing Stones Found")
+	values[11] = Game.QueryStat("Gold Found")
+	values[12] = Game.QueryStat("Most Gold Carried")
+	values[13] = Game.QueryStat("Chests Looted")
+	values[14] = Game.QueryStat("Skill Increases")
+	values[15] = Game.QueryStat("Skill Books Read")
+	values[16] = Game.QueryStat("Food Eaten")
+	values[17] = Game.QueryStat("Training Sessions")
+	values[18] = Game.QueryStat("Books Read")
+	values[19] = Game.QueryStat("Horses Owned")
+	values[20] = Game.QueryStat("Houses Owned")
+	values[21] = Game.QueryStat("Stores Invested In")
+	values[22] = Game.QueryStat("Barters")
+	values[23] = Game.QueryStat("Persuasions")
+	values[24] = Game.QueryStat("Bribes")
+	values[25] = Game.QueryStat("Intimidations")
+	values[26] = Game.QueryStat("Diseases Contracted")
+	values[27] = Game.QueryStat("Dragonborn Quests Completed")
+	values[28] = Game.QueryStat("Dawnguard Quests Completed")
+	values[29] = Game.QueryStat("Quests Completed")
+	values[30] = Game.QueryStat("Misc Objectives Completed")
+	values[31] = Game.QueryStat("Main Quests Completed")
+	values[32] = Game.QueryStat("Side Quests Completed")
+	values[33] = Game.QueryStat("The Companions Quests Completed")
+	values[34] = Game.QueryStat("College of Winterhold Quests Completed")
+	values[35] = Game.QueryStat("Thieves' Guild Quests Completed")
+	values[36] = Game.QueryStat("The Dark Brotherhood Quests Completed")
+	values[37] = Game.QueryStat("Civil War Quests Completed")
+	values[38] = Game.QueryStat("Daedric Quests Completed")
+	values[39] = Game.QueryStat("Questlines Completed")
+	values[40] = Game.QueryStat("Spells Learned")
+	values[41] = Game.QueryStat("Favorite Spell")
+	values[42] = Game.QueryStat("Favorite School")
+	values[43] = Game.QueryStat("Dragon Souls Collected")
+	values[44] = Game.QueryStat("Words Of Power Learned")
+	values[45] = Game.QueryStat("Words Of Power Unlocked")
+	values[46] = Game.QueryStat("Shouts Learned")
+	values[47] = Game.QueryStat("Shouts Mastered")
+	values[48] = Game.QueryStat("Times Shouted")
+	values[49] = Game.QueryStat("Favorite Shout")
+	values[50] = Game.QueryStat("Soul Gems Used")
+	values[51] = Game.QueryStat("Souls Trapped")
+	values[52] = Game.QueryStat("Magic Items Made")
+	values[53] = Game.QueryStat("Weapons Improved")
+	values[54] = Game.QueryStat("Weapons Made")
+	values[55] = Game.QueryStat("Armor Improved")
+	values[56] = Game.QueryStat("Armor Made")
+	values[57] = Game.QueryStat("Potions Mixed")
+	values[58] = Game.QueryStat("Potions Used")
+	values[59] = Game.QueryStat("Poisons Mixed")
+	values[60] = Game.QueryStat("Poisons Used")
+	values[61] = Game.QueryStat("Ingredients Harvested")
+	values[62] = Game.QueryStat("Ingredients Eaten")
+	values[63] = Game.QueryStat("Nirnroots Found")
+	values[64] = Game.QueryStat("Wings Plucked")
+	values[65] = Game.QueryStat("Total Lifetime Bounty")
+	values[66] = Game.QueryStat("Largest Bounty")
+	values[67] = Game.QueryStat("Locks Picked")
+	values[68] = Game.QueryStat("Pockets Picked")
+	values[69] = Game.QueryStat("Items Pickpocketed")
+	values[70] = Game.QueryStat("Times Jailed")
+	values[71] = Game.QueryStat("Days Jailed")
+	values[72] = Game.QueryStat("Fines Paid")
+	values[73] = Game.QueryStat("Jail Escapes")
+	values[74] = Game.QueryStat("Items Stolen")
+	values[75] = Game.QueryStat("Assaults")
+	values[76] = Game.QueryStat("Murders")
+	values[77] = Game.QueryStat("Horses Stolen")
+	values[78] = Game.QueryStat("Trespasses")
+	CHIM_Functions.reportSkyrimStats(requestId, values)
+EndFunction

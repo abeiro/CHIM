@@ -13,7 +13,13 @@
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
 #include "features/dialogue/CombatBark.h"
+#include "features/dialogue/ComeCloser.h"
+#include "features/dialogue/Toast.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/EndConversation.h"
+#include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
@@ -34,7 +40,9 @@
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
 #include "features/voices/VoiceExport.h"
+#include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/Papyrus.h"
 #include "skyrim/MissingEvents.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
@@ -53,6 +61,19 @@ namespace chim {
     namespace {
         // The player's FormID, for the events that report only plain FormIDs.
         constexpr RE::FormID PLAYER_FORM_ID = 0x14;
+
+        // Game thread. Clears an offset this plugin still owns, then ends the inspect or come-closer
+        // walk for that actor. A slot owned by neither is left as it is.
+        void releaseOwnedApproach(RE::Actor* argActor) {
+            if (!argActor || !ActorCondition::onMainThread()) {
+                return;
+            }
+            if (const auto token = ActorApproach::currentIssuedToken(argActor->GetFormID())) {
+                Papyrus::releaseOwnedApproach(argActor, *token);
+            }
+            ComeCloser::get().onActorLost(argActor->GetFormID());
+            DialogueActions::get().onActorLost(argActor->GetFormID());
+        }
 
         using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
@@ -93,6 +114,8 @@ namespace chim {
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
+            // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
+            EquipGear::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
@@ -445,6 +468,10 @@ namespace chim {
                 SettingsView::init();
                 ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
+                    // Every epoch move reaches here, including revert and reactivate. Those two do not
+                    // pass the pre-load or new-game action cleanup. Drop the open plugin attempt on
+                    // this thread. The view cleanup stays deferred and is unchanged.
+                    PluginActions::get().onGameEnding();
                     // Revert-only transitions follow the same path; queued work keeps its original epoch.
                     const auto epoch = LoadEpoch::current();
                     ViewSupport::onGameThread([epoch]() {
@@ -497,6 +524,12 @@ namespace chim {
                 CompanionOrders::get().onGameEnding();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
+                EndConversation::get().clear();
+                SheatheWeapon::get().clear();
+                ComeCloser::get().clear();
+                EquipGear::get().clear();
+                Toast::get().clear();
+                ForgiveCrime::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -518,6 +551,12 @@ namespace chim {
                 CompanionOrders::get().onGameEnding();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
+                EndConversation::get().clear();
+                SheatheWeapon::get().clear();
+                ComeCloser::get().clear();
+                EquipGear::get().clear();
+                Toast::get().clear();
+                ForgiveCrime::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();
@@ -727,18 +766,36 @@ namespace chim {
         listen<RE::TESDeathEvent>([](const RE::TESDeathEvent& argEvent) {
             // dead is false at the moment of death and true when the body is processed later.
             if (!argEvent.dead && argEvent.actorDying) {
-                ActionEvents::onDeath(argEvent.actorDying->As<RE::Actor>(), argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+                auto* dying = argEvent.actorDying->As<RE::Actor>();
+                ActionEvents::onDeath(dying, argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+                if (dying) {
+                    SheatheWeapon::get().onActorLost(dying->GetFormID());
+                    Toast::get().onActorLost(dying->GetFormID());
+                    releaseOwnedApproach(dying);
+                    EquipGear::get().onActorLost(dying->GetFormID());
+                }
             }
         });
         listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
             const auto state = argEvent.newState.get();
             if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
-                ActionEvents::onCombat(argEvent.actor->As<RE::Actor>(), argEvent.targetActor ? argEvent.targetActor->As<RE::Actor>() : nullptr,
+                auto* actor = argEvent.actor->As<RE::Actor>();
+                ActionEvents::onCombat(actor, argEvent.targetActor ? argEvent.targetActor->As<RE::Actor>() : nullptr,
                     state == RE::ACTOR_COMBAT_STATE::kCombat);
+                if (actor && state == RE::ACTOR_COMBAT_STATE::kCombat) {
+                    releaseOwnedApproach(actor);
+                }
             }
         });
         listen<RE::TESEnterBleedoutEvent>([](const RE::TESEnterBleedoutEvent& argEvent) {
-            ActionEvents::onBleedout(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr);
+            auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
+            ActionEvents::onBleedout(actor);
+            if (actor) {
+                SheatheWeapon::get().onActorLost(actor->GetFormID());
+                Toast::get().onActorLost(actor->GetFormID());
+                releaseOwnedApproach(actor);
+                EquipGear::get().onActorLost(actor->GetFormID());
+            }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
             ActionEvents::onSleep(true, false);
@@ -801,6 +858,7 @@ namespace chim {
                         ActionEvents::onShout(actor.get(), form);
                     } else if (actor) {
                         ActionEvents::onWeapon(actor.get(), form, drawn);
+                        SheatheWeapon::get().onWeaponEvent(actor.get(), drawn);
                     }
                 });
             }));
@@ -841,7 +899,25 @@ namespace chim {
             });
         });
         // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
-        listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) { ItemEvents::get().onEquip(argEvent); });
+        listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) {
+            ItemEvents::get().onEquip(argEvent);
+            // Equip gear only settles its own watched base, and only on the main thread.
+            auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
+            if (!argEvent.equipped || !actor || argEvent.baseObject == 0) {
+                return;
+            }
+            // Actor::GetHandle is the handle the offer stored. The refr handle is a different type.
+            const auto actorId = actor->GetFormID();
+            const auto handle = actor->GetHandle().native_handle();
+            const auto baseId = argEvent.baseObject;
+            if (ActorCondition::onMainThread()) {
+                EquipGear::get().onEquipEvent(actorId, handle, baseId);
+                return;
+            }
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
+            }
+        });
 
         spdlog::info("script_events_registered count=20");
 

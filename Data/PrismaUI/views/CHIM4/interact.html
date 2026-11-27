@@ -12,7 +12,7 @@
 </head>
 <body>
     <div id="chim-interact" class="interact-root" role="dialog" aria-modal="true"
-         aria-labelledby="interact-title" aria-describedby="interact-status" data-state="closed" hidden>
+         aria-labelledby="interact-title" aria-describedby="interact-status interact-outcome-message" data-state="closed" hidden>
         <div class="interact-backdrop"></div>
         <div class="interact-panel">
             <div class="interact-header">
@@ -23,7 +23,7 @@
                 <button id="interact-close" class="interact-close" type="button" title="Close (Esc)"
                         aria-label="Close">&times;</button>
             </div>
-            <p id="interact-status" class="interact-status" role="status" aria-live="polite"></p>
+            <p id="interact-status" class="interact-status" role="status" aria-live="polite" aria-atomic="true"></p>
             <ul id="interact-actions" class="interact-actions" role="listbox" aria-labelledby="interact-title" hidden></ul>
             <div id="interact-outcome" class="interact-outcome" hidden>
                 <p id="interact-outcome-label" class="interact-outcome-label"></p>
