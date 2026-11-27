@@ -4,6 +4,8 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "core/Uuid.h"
+#include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -13,6 +15,7 @@
 #include "ui/ChatView.h"
 
 #include <string_view>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -79,9 +82,19 @@ namespace chim {
         }
         spdlog::info("dialogue_action_received message_id={} action={} chain_id={}", argMessageId, action, chainId);
 
+        // A receipt follows the action the message names. An order and an inspect in one message still
+        // both run; only the named action is reported.
+        const auto receipt = ActionReceipts::prepare(argMessageId, argPayload, *session);
+        const bool reportOrder = receipt && action != "inspect";
         if (result.contains(CompanionOrders::RESULT_FIELD)) {
-            if (auto order = CompanionOrders::get().takeActionOrder(result, chainId, requestId, sessionId)) {
-                CompanionOrders::get().queue(std::move(*order));
+            auto taken = CompanionOrders::get().takeActionOrder(result, chainId, requestId, sessionId);
+            if (taken.command) {
+                if (reportOrder) {
+                    taken.command->receipt = receipt;
+                }
+                CompanionOrders::get().queue(std::move(*taken.command));
+            } else if (reportOrder && taken.refusal) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, taken.refusal);
             }
         }
         if (action == "offer_sale" && result.contains(ConfirmedTrading::RESULT_FIELD)) {
@@ -93,19 +106,42 @@ namespace chim {
         if (action == "inspect" && inspect != result.end() && inspect->is_object()) {
             const auto* tasks = SKSE::GetTaskInterface();
             if (!tasks) {
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
+                }
                 return;
             }
+            const auto inspectReceipt = receipt;
             tasks->AddTask([this, argMessageId, session = *session, owner = text(result, "owner_rid"), characterId = integer(result, "character_id"),
-                               targetRid = text(*inspect, "target_rid"), targetName = text(*inspect, "target_name"), chainId]() {
-                startInspect(argMessageId, session, owner, characterId, targetRid, targetName, chainId);
+                               targetRid = text(*inspect, "target_rid"), targetName = text(*inspect, "target_name"), chainId, inspectReceipt]() {
+                startInspect(argMessageId, session, owner, characterId, targetRid, targetName, chainId, inspectReceipt);
             });
+        } else if (action == "inspect" && receipt) {
+            ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
         }
     }
 
+    std::optional<ActionReceipt> DialogueActions::takeReceipt(Pending& argPending) {
+        // One report per inspect. The caller posts after it releases the lock.
+        if (argPending.receiptSettled || !argPending.receipt) {
+            return std::nullopt;
+        }
+        argPending.receiptSettled = true;
+        auto receipt = std::move(*argPending.receipt);
+        argPending.receipt.reset();
+        return receipt;
+    }
+
     void DialogueActions::startInspect(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
-        std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId) {
+        std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId,
+        std::optional<ActionReceipt> argReceipt) {
         // Game thread. The NPC must still be the managed agent the server named, and both actors loaded.
+        // A Background Life drive is left in place: this walk does not take the NPC's package, so the drive
+        // can pull the NPC back. The helper reports that as out_of_reach; nothing here claims the NPC arrived.
         if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
             return;
         }
         const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
@@ -116,18 +152,51 @@ namespace chim {
         if (!npc || !target || npc == target || !npc->Is3DLoaded() || !target->Is3DLoaded() || npc->IsDead() || npc->IsInCombat() ||
             !agent || agent->state != Agent::State::MANAGED || agent->characterId != argCharacterId || agent->sessionId != argSession.sessionId) {
             spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=actors_unavailable", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
             return;
         }
         const auto actionId = std::to_string(argMessageId);
+        const auto helperToken = Uuid::random();
+        std::vector<ActionReceipt> replaced;
         {
             std::lock_guard lock(mutex);
             // One inspection per NPC: a newer one replaces any still running.
-            std::erase_if(pending, [npcFormId = *npcId](const auto& argEntry) { return argEntry.second.npcId == npcFormId; });
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.npcId != *npcId) {
+                    ++entry;
+                    continue;
+                }
+                if (auto receipt = takeReceipt(entry->second)) {
+                    replaced.push_back(std::move(*receipt));
+                }
+                entry = pending.erase(entry);
+            }
             pending[actionId] = Pending{argMessageId, argSession, *npcId, *targetId,
-                argTargetName.empty() ? Text::from(target->GetDisplayFullName()) : argTargetName, argChainId, {}, Clock::now() + ACTION_LIFETIME};
+                argTargetName.empty() ? Text::from(target->GetDisplayFullName()) : argTargetName, argChainId, helperToken, {},
+                std::move(argReceipt), false, Clock::now() + ACTION_LIFETIME};
+        }
+        for (const auto& receipt : replaced) {
+            ActionReceipts::get().report(receipt, ActionReceipts::Outcome::CANCELLED, "replaced");
         }
         spdlog::info("dialogue_action_started message_id={} action=inspect npc={:08X} target={:08X}", argMessageId, *npcId, *targetId);
-        Papyrus::inspectTarget(npc, target, actionId);
+        if (Papyrus::inspectTarget(npc, target, actionId, helperToken)) {
+            return;
+        }
+        // The helper never started, so the pending row would never hear from it.
+        std::optional<ActionReceipt> failed;
+        {
+            std::lock_guard lock(mutex);
+            const auto found = pending.find(actionId);
+            if (found != pending.end() && found->second.helperToken == helperToken) {
+                failed = takeReceipt(found->second);
+                pending.erase(found);
+            }
+        }
+        if (failed) {
+            ActionReceipts::get().report(*failed, ActionReceipts::Outcome::FAILED, "helper_unavailable");
+        }
     }
 
     bool DialogueActions::sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId) {
@@ -135,17 +204,37 @@ namespace chim {
         if (!argNpc || !argTarget) {
             return false;
         }
-        std::lock_guard lock(mutex);
-        const auto found = pending.find(argActionId);
-        if (found == pending.end() || found->second.npcId != argNpc->GetFormID() || found->second.targetId != argTarget->GetFormID() ||
-            !LoadEpoch::matches(found->second.session) || Clock::now() >= found->second.expires) {
-            spdlog::info("dialogue_action_observation_refused action_id={}", argActionId);
-            return false;
+        std::optional<ActionReceipt> receipt;
+        ActionReceipts::Outcome outcome = ActionReceipts::Outcome::APPLIED;
+        const char* reason = "observation_captured";
+        {
+            std::lock_guard lock(mutex);
+            const auto found = pending.find(argActionId);
+            const bool sameActors = found != pending.end() && found->second.npcId == argNpc->GetFormID() && found->second.targetId == argTarget->GetFormID();
+            const bool current = sameActors && LoadEpoch::matches(found->second.session);
+            const bool expired = current && Clock::now() >= found->second.expires;
+            if (!current || expired) {
+                spdlog::info("dialogue_action_observation_refused action_id={}", argActionId);
+                // A call for other actors is ignored. The matching inspect, once its time is up, is expired.
+                if (expired) {
+                    receipt = takeReceipt(found->second);
+                    outcome = ActionReceipts::Outcome::EXPIRED;
+                    reason = "lifetime";
+                }
+                if (!receipt) {
+                    return false;
+                }
+            } else {
+                found->second.observation = describe(argTarget, found->second.targetName);
+                spdlog::info("dialogue_action_observed action_id={} target={:08X} dead={} bytes={}", argActionId, argTarget->GetFormID(),
+                    argTarget->IsDead(), found->second.observation.size());
+                receipt = takeReceipt(found->second);
+            }
         }
-        found->second.observation = describe(argTarget, found->second.targetName);
-        spdlog::info("dialogue_action_observed action_id={} target={:08X} dead={} bytes={}", argActionId, argTarget->GetFormID(), argTarget->IsDead(),
-            found->second.observation.size());
-        return true;
+        if (receipt) {
+            ActionReceipts::get().report(*receipt, outcome, reason);
+        }
+        return outcome == ActionReceipts::Outcome::APPLIED;
     }
 
     bool DialogueActions::requestDialogue(RE::Actor* argNpc, const std::string& argActionId) {
@@ -167,6 +256,19 @@ namespace chim {
         if (action.npcId != argNpc->GetFormID() || action.observation.empty() || !LoadEpoch::matches(action.session) ||
             Clock::now() >= action.expires) {
             spdlog::info("dialogue_action_follow_up_dropped action_id={}", argActionId);
+            // The observation report, when there was one, was already taken. This only covers a helper
+            // that ended the row without one.
+            if (!action.receiptSettled && action.receipt) {
+                if (!LoadEpoch::matches(action.session)) {
+                    ActionReceipts::get().discard(*action.receipt);
+                } else if (Clock::now() >= action.expires) {
+                    ActionReceipts::get().report(*action.receipt, ActionReceipts::Outcome::EXPIRED, "lifetime");
+                } else if (action.npcId != argNpc->GetFormID()) {
+                    ActionReceipts::get().report(*action.receipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+                } else {
+                    ActionReceipts::get().report(*action.receipt, ActionReceipts::Outcome::FAILED, "not_observed");
+                }
+            }
             return false;
         }
         const bool sent = DialogueRequests::sendActionResult(argNpc, action.observation, action.messageId, action.session);
@@ -174,9 +276,69 @@ namespace chim {
         return sent;
     }
 
+    bool DialogueActions::notifyInspectFailed(RE::Actor* argNpc, const std::string& argActionId, const std::string& argHelperToken,
+        const std::string& argReason) {
+        // Game thread. The helper stopped before sendActionObservation. The row stays until the token,
+        // the NPC and the session all match, and only when nothing was observed yet.
+        const bool known = argReason == "actors_unavailable" || argReason == "out_of_reach" || argReason == "interrupted";
+        if (!known || argHelperToken.empty()) {
+            spdlog::info("dialogue_action_failure_ignored action_id={} reason=unrecognized", argActionId);
+            return false;
+        }
+        std::optional<ActionReceipt> receipt;
+        ActionReceipts::Outcome outcome = ActionReceipts::Outcome::FAILED;
+        const char* reason = argReason.c_str();
+        bool discard = false;
+        {
+            std::lock_guard lock(mutex);
+            const auto found = pending.find(argActionId);
+            if (found == pending.end() || found->second.helperToken != argHelperToken || !argNpc || found->second.npcId != argNpc->GetFormID() ||
+                !found->second.observation.empty() || found->second.receiptSettled) {
+                spdlog::info("dialogue_action_failure_ignored action_id={}", argActionId);
+                return false;
+            }
+            if (!LoadEpoch::matches(found->second.session)) {
+                receipt = takeReceipt(found->second);
+                pending.erase(found);
+                discard = true;
+            } else if (Clock::now() >= found->second.expires) {
+                receipt = takeReceipt(found->second);
+                pending.erase(found);
+                outcome = ActionReceipts::Outcome::EXPIRED;
+                reason = "lifetime";
+            } else {
+                receipt = takeReceipt(found->second);
+                pending.erase(found);
+            }
+        }
+        spdlog::info("dialogue_action_failed action_id={} reason={}", argActionId, discard ? "load_or_disconnect" : reason);
+        if (!receipt) {
+            return !discard;
+        }
+        if (discard) {
+            ActionReceipts::get().discard(*receipt);
+            return false;
+        }
+        ActionReceipts::get().report(*receipt, outcome, reason);
+        return true;
+    }
+
     void DialogueActions::clear() {
-        std::lock_guard lock(mutex);
-        pending.clear();
+        // A load drops every inspect locally. Reports already copied out still fail their send check.
+        ActionReceipts::get().invalidate();
+        std::vector<ActionReceipt> dropped;
+        {
+            std::lock_guard lock(mutex);
+            for (auto& entry : pending) {
+                if (auto receipt = takeReceipt(entry.second)) {
+                    dropped.push_back(std::move(*receipt));
+                }
+            }
+            pending.clear();
+        }
+        for (const auto& receipt : dropped) {
+            ActionReceipts::get().discard(receipt);
+        }
     }
 
     std::string DialogueActions::describe(RE::Actor* argTarget, const std::string& argTargetName) {

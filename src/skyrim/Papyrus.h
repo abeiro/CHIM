@@ -37,9 +37,11 @@ namespace chim {
         // FakeDialogueWith set, for example on a listener once its vanilla voice comes back.
         static void clearLookAt(RE::Actor* argNpc);
 
-        // Game thread only. Queues CHIM_Helpers.InspectTarget(npc, target, actionId): the NPC walks to the
-        // target, kneels by a dead one, and calls sendActionObservation and requestActionDialogue.
-        static void inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId);
+        // Game thread only. Queues CHIM_Helpers.InspectTarget(npc, target, actionId, helperToken): the NPC
+        // walks to the target, kneels by a dead one, and calls sendActionObservation and requestActionDialogue.
+        // argHelperToken is the token for this call; the helper echoes it if it stops before looking.
+        // Returns false when the call could not be queued.
+        static bool inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId, const std::string& argHelperToken);
 
     private:
         // SKSE callback: binds every native function to SCRIPT_NAME. Runs once on the main thread
@@ -58,6 +60,12 @@ namespace chim {
         // CHIM_Functions.requestActionDialogue(npc, actionId): asks the server for npc's comment on what it
         // saw (DialogueActions::requestDialogue) and ends the action. False when nothing was sent.
         static bool requestActionDialogue(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId);
+
+        // CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, reason): the inspect helper stopped
+        // before it looked. The reason is one of actors_unavailable, out_of_reach or interrupted. The pending
+        // inspect is removed only when helperToken is the one chim.dll passed for this call.
+        static bool notifyInspectFailed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId, std::string argHelperToken,
+            std::string argReason);
 
         // CHIM_Functions.getConfigNumber(setting): the value chim.dll uses for one allowlisted numeric
         // chim.ini setting, named "Section.Key" (for example "Chat.ToggleKey"). Logs and returns

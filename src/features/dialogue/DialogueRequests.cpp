@@ -12,6 +12,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
+#include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
@@ -955,8 +956,12 @@ namespace chim {
             }
         }
         // The plugin reads dialogue.action messages, so the server may resolve this line's action in two steps.
+        const auto actionReceiptsGeneration = directPlayerLine ? ServerHandshake::get().actionReceiptsGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
+        }
+        if (actionReceiptsGeneration) {
+            body[ActionReceipts::CAPABILITY] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
@@ -1153,11 +1158,15 @@ namespace chim {
         const bool sendsPower = body.contains("actor_power_observation");
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
-        if (sendsPower || sendsEquipment || sendsNarration) {
+        if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
-                               narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt](nlohmann::json& argBody) {
+                               narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
+                               actionReceiptsGeneration](nlohmann::json& argBody) {
+                if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
+                    argBody.erase(ActionReceipts::CAPABILITY);
+                }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
                     argBody.erase("actor_power_observation");
                     spdlog::info("actor_power_observation_dropped reason=server_capability_changed");

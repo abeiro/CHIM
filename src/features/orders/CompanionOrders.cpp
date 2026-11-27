@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "features/bgl/BglDrive.h"
+#include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
@@ -13,6 +14,7 @@
 #include "skyrim/SeatFinder.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace chim {
     namespace {
@@ -78,6 +80,23 @@ namespace chim {
             }
             return actor;
         }
+
+        // A cancellation word that is safe to send as a reason code. Anything else is "cancelled".
+        const char* cancelReason(const char* argReason) {
+            if (!argReason) {
+                return "cancelled";
+            }
+            if (std::strcmp(argReason, "player_cancel") == 0 || std::strcmp(argReason, "push_to_talk") == 0 ||
+                std::strcmp(argReason, "player_reset") == 0 || std::strcmp(argReason, "new_line") == 0) {
+                return argReason;
+            }
+            return "cancelled";
+        }
+
+        // True for a drop that must not be posted. The server settles those on its own.
+        bool silentDrop(const char* argReason) {
+            return argReason && (std::strcmp(argReason, "disconnect") == 0 || std::strcmp(argReason, "game_ending") == 0);
+        }
     }
 
     CompanionOrders& CompanionOrders::get() {
@@ -134,13 +153,20 @@ namespace chim {
     bool CompanionOrders::offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId) {
         // Every new line closes the earlier offer and drops an order not yet applied. The ticket must
         // still be current when the offer is published, so a cancellation in between wins.
+        std::optional<ActionReceipt> droppedReceipt;
         std::uint64_t ticket = 0;
         {
             std::lock_guard lock(mutex);
+            if (queued && queued->receipt) {
+                droppedReceipt = std::move(*queued->receipt);
+            }
             openOffer.reset();
             queued.reset();
             commandQueued = false;
             ticket = ++fence;
+        }
+        if (droppedReceipt) {
+            ActionReceipts::get().report(*droppedReceipt, ActionReceipts::Outcome::CANCELLED, "new_line");
         }
         // Each refusal is logged with its reason, so a line without orders can be explained.
         const auto refuse = [&argListener](const char* argReason) {
@@ -233,29 +259,34 @@ namespace chim {
         return CompanionOrderCommand{*verb, offered.session, offered.actor, offered.formId, offered.chainId, argLine.requestId, fence.load()};
     }
 
-    std::optional<CompanionOrderCommand> CompanionOrders::takeActionOrder(const nlohmann::json& argResult, const std::string& argChainId,
+    ActionOrderResult CompanionOrders::takeActionOrder(const nlohmann::json& argResult, const std::string& argChainId,
         const std::string& argRequestId, const std::string& argSessionId) {
         // The same binding as takeReplyOrder(), with the message's owner_rid and character_id in place of
         // the reply line's speaker; there are no segments, the message carries one action.
+        ActionOrderResult taken;
         const auto order = argResult.find(RESULT_FIELD);
         if (order == argResult.end()) {
-            return std::nullopt;
+            return taken;
         }
         std::lock_guard lock(mutex);
         if (!openOffer || !order->is_object() || argChainId != openOffer->chainId || !hasText(*order, "chain_id", openOffer->chainId)) {
             spdlog::info("companion_order_rejected reason=no_matching_offer chain_id={}", argChainId);
-            return std::nullopt;
+            taken.refusal = "no_matching_offer";
+            return taken;
         }
         const auto offered = std::move(*openOffer);
         openOffer.reset();
         const auto verb = verbOf(*order, sitAvailable.load());
+        const bool sitUnsupported = !verb && hasText(*order, "verb", "sit") && !sitAvailable.load();
         if (!verb || !hasText(*order, "owner_rid", offered.rid) || !hasText(argResult, "owner_rid", offered.rid) ||
             !hasInteger(*order, "character_id", offered.characterId) || !hasInteger(argResult, "character_id", offered.characterId) ||
             argSessionId != offered.session.sessionId || !LoadEpoch::matches(offered.session) || Clock::now() >= offered.expires) {
             spdlog::info("companion_order_rejected reason=binding_mismatch chain_id={}", argChainId);
-            return std::nullopt;
+            taken.refusal = sitUnsupported ? "sit_unsupported" : "binding_mismatch";
+            return taken;
         }
-        return CompanionOrderCommand{*verb, offered.session, offered.actor, offered.formId, offered.chainId, argRequestId, fence.load()};
+        taken.command = CompanionOrderCommand{*verb, offered.session, offered.actor, offered.formId, offered.chainId, argRequestId, fence.load()};
+        return taken;
     }
 
     void CompanionOrders::queue(CompanionOrderCommand argCommand) {
@@ -263,6 +294,7 @@ namespace chim {
         std::lock_guard lock(mutex);
         if (argCommand.fence != fence.load()) {
             spdlog::info("companion_order_rejected reason=cancelled chain_id={}", argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, "cancelled");
             return;
         }
         spdlog::info("companion_order_taken verb={} chain_id={} request_id={}", nameOf(argCommand.verb), argCommand.chainId, argCommand.requestId);
@@ -272,18 +304,39 @@ namespace chim {
 
     void CompanionOrders::cancelPending(const char* argReason) {
         // Raising the fence also refuses an order taken earlier but not yet queued or applied.
-        std::lock_guard lock(mutex);
-        if (openOffer || queued) {
-            spdlog::info("companion_order_cancelled reason={}", argReason);
+        // A disconnect or a load invalidates reports first, so the dropped order is not posted.
+        const bool silence = silentDrop(argReason);
+        if (silence) {
+            ActionReceipts::get().invalidate();
         }
-        openOffer.reset();
-        queued.reset();
-        commandQueued = false;
-        ++fence;
+        std::optional<ActionReceipt> droppedReceipt;
+        {
+            std::lock_guard lock(mutex);
+            if (openOffer || queued) {
+                spdlog::info("companion_order_cancelled reason={}", argReason);
+            }
+            if (queued && queued->receipt) {
+                droppedReceipt = std::move(*queued->receipt);
+            }
+            openOffer.reset();
+            queued.reset();
+            commandQueued = false;
+            ++fence;
+        }
+        if (!droppedReceipt) {
+            return;
+        }
+        if (silence) {
+            ActionReceipts::get().discard(*droppedReceipt);
+            return;
+        }
+        ActionReceipts::get().report(*droppedReceipt, ActionReceipts::Outcome::CANCELLED, cancelReason(argReason));
     }
 
     void CompanionOrders::onDisconnected() {
         // The player can no longer end the orders by voice, so every order applied until now ends.
+        // Reports not yet sent are dropped with it, including an inspect that was still walking.
+        ActionReceipts::get().invalidate();
         cancelPending("disconnect");
         disconnectRelease = appliedGeneration.load();
     }
@@ -320,7 +373,11 @@ namespace chim {
                 slot.quest.disableMode();
                 slot.quest.onWorldReplaced();
                 slot.active.reset();
-                slot.transition.reset();
+                dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "cancelled", false);
+                if (slot.releaseReceipt) {
+                    ActionReceipts::get().discard(*slot.releaseReceipt);
+                    slot.releaseReceipt.reset();
+                }
                 slot.blocked = false;
                 slot.cleanup = slot.quest.isQualified();
             }
@@ -329,7 +386,11 @@ namespace chim {
             // A failed load kept this world: its orders end and the ledgers are cleaned up as usual. A
             // release that already failed is not tried again.
             for (auto& slot : slots) {
-                slot.transition.reset();
+                dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "cancelled", false);
+                if (slot.releaseReceipt) {
+                    ActionReceipts::get().discard(*slot.releaseReceipt);
+                    slot.releaseReceipt.reset();
+                }
                 if (!slot.quest.isQualified()) {
                     continue;
                 }
@@ -408,7 +469,7 @@ namespace chim {
                 continue;
             }
             ++touched;
-            slot.transition.reset();
+            dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "player_reset", true);
             slot.sitResumesFollow = false;
             if (slot.blocked) {
                 // State CHIM did not write: only the mode goes off, as for any blocked slot.
@@ -466,30 +527,49 @@ namespace chim {
         }
         if (refusal) {
             spdlog::info("companion_order_refused verb={} reason={} chain_id={}", verb, refusal, argCommand.chainId);
+            if (std::strcmp(refusal, "stale") == 0 && !LoadEpoch::matches(argCommand.session)) {
+                if (argCommand.receipt) {
+                    ActionReceipts::get().discard(*argCommand.receipt);
+                }
+            } else if (std::strcmp(refusal, "stale") == 0) {
+                finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, "stale");
+            } else {
+                finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, refusal);
+            }
             return;
         }
 
         if (argCommand.verb == CompanionOrderCommand::Verb::RELEASE) {
             if (!slot || !slot->active) {
                 spdlog::info("companion_order_unchanged verb=release reason=no_order chain_id={}", argCommand.chainId);
+                finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, "no_order");
                 return;
             }
             endOrder(*slot, "player_release");
+            if (slot->blocked) {
+                finishReceipt(argCommand, ActionReceipts::Outcome::FAILED, "release_refused");
+            } else if (slot->cleanup) {
+                slot->releaseReceipt = argCommand.receipt;
+            } else {
+                finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "released");
+            }
             return;
         }
         if (route != FollowRoute::CHIM) {
-            followAsFollower(slot, *actor, route, argCommand.chainId);
+            followAsFollower(slot, *actor, route, argCommand);
             return;
         }
         auto& target = *slot;
         if (target.active && target.active->mode == OrderQuest::Mode::FOLLOW && argCommand.verb == CompanionOrderCommand::Verb::FOLLOW) {
             spdlog::info("companion_order_unchanged verb=follow reason=already_following chain_id={}", argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_following");
             return;
         }
         // A Sit order that fell back to Wait is not sitting: asking again searches for a seat once more.
         if (target.active && target.active->seat && target.active->mode == OrderQuest::Mode::SIT &&
             argCommand.verb == CompanionOrderCommand::Verb::SIT) {
             spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_sitting");
             return;
         }
         // Sitting down interrupts a Follow order; it resumes when the NPC stands up again.
@@ -513,6 +593,7 @@ namespace chim {
         target.blocked = outcome == OrderQuest::Release::FAILED;
         if (target.blocked) {
             spdlog::warn("companion_order_failed verb={} reason=release_refused slot={} chain_id={}", verb, target.quest.slot(), argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::FAILED, "release_refused");
             return;
         }
         target.transition = Transition{argCommand, generation, Clock::now() + TRANSITION_LIMIT};
@@ -533,11 +614,12 @@ namespace chim {
         }
     }
 
-    void CompanionOrders::followAsFollower(Slot* argSlot, RE::Actor& argActor, FollowRoute argRoute, const std::string& argChainId) {
+    void CompanionOrders::followAsFollower(Slot* argSlot, RE::Actor& argActor, FollowRoute argRoute, const CompanionOrderCommand& argCommand) {
         // CHIM's own order on this NPC (Wait, Sit or an earlier Follow) is released first, so the
         // follower system's package is the only one left to run.
         if (argRoute == FollowRoute::RECRUIT && !PlayerFollowers::recruit(argActor)) {
-            spdlog::warn("companion_order_failed verb=follow reason=recruit_failed actor={:08X} chain_id={}", argActor.GetFormID(), argChainId);
+            spdlog::warn("companion_order_failed verb=follow reason=recruit_failed actor={:08X} chain_id={}", argActor.GetFormID(), argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::FAILED, "recruit_failed");
             return;
         }
         if (argSlot && argSlot->active) {
@@ -546,8 +628,9 @@ namespace chim {
         if (argRoute == FollowRoute::OWN_PACKAGE) {
             PlayerFollowers::resumeFollowing(argActor);
         }
-        spdlog::info("companion_order_applied verb=follow actor={:08X} route={} chain_id={}", argActor.GetFormID(),
-            argRoute == FollowRoute::RECRUIT ? "recruit_follower" : "own_follower_package", argChainId);
+        const char* route = argRoute == FollowRoute::RECRUIT ? "recruit_follower" : "own_follower_package";
+        spdlog::info("companion_order_applied verb=follow actor={:08X} route={} chain_id={}", argActor.GetFormID(), route, argCommand.chainId);
+        finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, route);
     }
 
     void CompanionOrders::start(Slot& argSlot, const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration) {
@@ -560,6 +643,11 @@ namespace chim {
         if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session) || argGeneration != lastGeneration ||
             resolve(argCommand.actor, argCommand.formId) != &argActor) {
             spdlog::info("companion_order_refused verb={} reason=cancelled chain_id={}", verb, argCommand.chainId);
+            if (LoadEpoch::matches(argCommand.session)) {
+                finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, "cancelled");
+            } else if (argCommand.receipt) {
+                ActionReceipts::get().discard(*argCommand.receipt);
+            }
             return;
         }
         // From here the aliases change; any failure turns the mode off and leaves the ledger to the cleanup.
@@ -581,9 +669,11 @@ namespace chim {
         if (!applied) {
             spdlog::warn("companion_order_failed verb={} slot={} chain_id={}", verb, argSlot.quest.slot(), argCommand.chainId);
             quarantine(argSlot, "apply_failed");
+            finishReceipt(argCommand, ActionReceipts::Outcome::FAILED, "apply_failed");
             return;
         }
         argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
+        finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "order_bound");
         const auto* package = argActor.GetCurrentPackage();
         spdlog::info("companion_order_applied verb={} slot={} actor={:08X} generation={} chain_id={} selected_package={:08X}", verb, argSlot.quest.slot(),
             argCommand.formId, argGeneration, argCommand.chainId, package ? package->GetFormID() : 0);
@@ -620,13 +710,14 @@ namespace chim {
                 if (argSlot.transition && Clock::now() >= argSlot.transition->deadline) {
                     spdlog::info("companion_order_refused verb={} reason=transition_timeout chain_id={}", nameOf(argSlot.transition->command.verb),
                         argSlot.transition->command.chainId);
-                    argSlot.transition.reset();
+                    dropTransition(argSlot, ActionReceipts::Outcome::EXPIRED, "transition_timeout", true);
                 }
                 return;
             }
             argSlot.cleanup = false;
             argSlot.blocked = outcome == OrderQuest::Release::FAILED;
             spdlog::info("companion_orders_cleanup slot={} outcome={}", quest.slot(), argSlot.blocked ? "failed" : "done");
+            finishReleaseReceipt(argSlot);
             if (!argSlot.transition) {
                 return;
             }
@@ -640,6 +731,19 @@ namespace chim {
                 argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE || heldElsewhere(*actor, &argSlot) ||
                 !quest.isEligible(*actor, false)) {
                 spdlog::info("companion_order_refused verb={} reason=transition_ended chain_id={}", nameOf(staged.command.verb), staged.command.chainId);
+                if (!LoadEpoch::matches(staged.command.session) || disconnected) {
+                    if (staged.command.receipt) {
+                        ActionReceipts::get().discard(*staged.command.receipt);
+                    }
+                } else if (argSlot.blocked) {
+                    finishReceipt(staged.command, ActionReceipts::Outcome::FAILED, "release_refused");
+                } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+                    finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "actor_unavailable");
+                } else if (heldElsewhere(*actor, &argSlot)) {
+                    finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "in_other_order_slot");
+                } else {
+                    finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "actor_not_eligible");
+                }
                 return;
             }
             start(argSlot, staged.command, *actor, staged.generation);
@@ -774,5 +878,44 @@ namespace chim {
             return;
         }
         argSlot.active->mode = seatOrder.kind() == SeatOrder::Kind::WAIT ? OrderQuest::Mode::WAIT : OrderQuest::Mode::SIT;
+    }
+
+    void CompanionOrders::finishReceipt(const CompanionOrderCommand& argCommand, ActionReceipts::Outcome argOutcome, const char* argReason) {
+        // Reply-line orders carry no receipt. A stale report is dropped inside ActionReceipts.
+        if (!argCommand.receipt) {
+            return;
+        }
+        ActionReceipts::get().report(*argCommand.receipt, argOutcome, argReason);
+    }
+
+    void CompanionOrders::dropTransition(Slot& argSlot, ActionReceipts::Outcome argOutcome, const char* argReason, bool argPost) {
+        // The new order will not be bound. The old order's cleanup is separate and keeps running.
+        if (!argSlot.transition) {
+            return;
+        }
+        const auto command = std::move(argSlot.transition->command);
+        argSlot.transition.reset();
+        if (!command.receipt) {
+            return;
+        }
+        if (!argPost) {
+            ActionReceipts::get().discard(*command.receipt);
+            return;
+        }
+        finishReceipt(command, argOutcome, argReason);
+    }
+
+    void CompanionOrders::finishReleaseReceipt(Slot& argSlot) {
+        // The explicit release asked for this cleanup. Applied only when that cleanup finished cleanly.
+        if (!argSlot.releaseReceipt) {
+            return;
+        }
+        const auto receipt = std::move(*argSlot.releaseReceipt);
+        argSlot.releaseReceipt.reset();
+        if (argSlot.blocked) {
+            ActionReceipts::get().report(receipt, ActionReceipts::Outcome::FAILED, "release_refused");
+            return;
+        }
+        ActionReceipts::get().report(receipt, ActionReceipts::Outcome::APPLIED, "released");
     }
 }
