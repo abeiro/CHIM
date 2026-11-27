@@ -579,25 +579,34 @@ namespace chim {
 
     void InteractView::close() {
         // The caller's request. An attempt already handed to the registry keeps running. A call from
-        // another thread waits for the game thread, which is the only place the view is changed.
+        // another thread is queued as an SKSE task, and the task does the work without checking the
+        // thread again: SKSE can run tasks on a thread other than Main::threadID, and a task that
+        // queued itself again would keep the task queue from ever emptying (the game froze on load).
+        const auto work = []() {
+            if (phase != Phase::Closed) {
+                retire("closed");
+            }
+        };
         if (!ActorCondition::onMainThread()) {
-            ViewSupport::onGameThread([]() { close(); });
+            ViewSupport::onGameThread(work);
             return;
         }
-        if (phase != Phase::Closed) {
-            retire("closed");
-        }
+        work();
     }
 
     void InteractView::onGameEnding() {
-        // The old request id is dropped here. Nothing is started again for it.
+        // The old request id is dropped here. Nothing is started again for it. As in close(), the
+        // queued task does the work directly and never queues itself again.
+        const auto work = []() {
+            if (phase != Phase::Closed || !attemptId.empty()) {
+                retire("game_ending");
+            }
+        };
         if (!ActorCondition::onMainThread()) {
-            ViewSupport::onGameThread([]() { onGameEnding(); });
+            ViewSupport::onGameThread(work);
             return;
         }
-        if (phase != Phase::Closed || !attemptId.empty()) {
-            retire("game_ending");
-        }
+        work();
     }
 
     void InteractView::onGameMenuChanged(std::string_view argMenuName, bool argOpening) {
