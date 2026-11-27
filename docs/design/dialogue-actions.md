@@ -103,6 +103,16 @@ total above zero, and the player's Gold001 count is at least that total. The fla
 (`pay_bounty_dropped reason=server_capability_changed`). Rechat does not carry it. Director does
 not carry it. No other request carries it. It is independent of `forgive_crime` and `add_bounty`.
 
+The same direct line carries `"arrest_player": 1` only when that health answer has
+`server.capabilities.arrest_player` as the JSON boolean `true`, that answer is still the live
+generation, and the line's own `guard_bounty` read has a faction id, an owning plugin, and a known
+total of zero or more. The flag is that integer `1`. It is removed before the POST if the generation
+changed (`arrest_player_dropped reason=server_capability_changed`). Rechat does not carry it.
+Director does not carry it. No other request carries it. It is independent of `forgive_crime`,
+`add_bounty` and `pay_bounty`. A known zero sends the flag. An unknown bounty does not. Single-step
+and two-step resolution use this same flag. The plugin does not read an arrest field off the spoken
+line, and the model does not choose a faction, an amount, or submit versus resist.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -143,6 +153,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `forgive_crime`: see below. It names the captured crime faction. The game clears that faction's bounty.
 - `add_bounty`: see below. It names the captured crime faction and one crime. The game adds that crime's gold.
 - `pay_bounty`: see below. It names the captured crime faction, the captured amount, and the last NPC reply. The game pays that bounty.
+- `arrest_player`: see below. It names the captured crime faction and the last NPC reply. The player then submits or resists.
 
 ## Inspect
 
@@ -724,6 +735,49 @@ not retried or compensated.
 
 Not verified in game.
 
+## Arrest player
+
+```json
+"result": {"kind": "npc_action", "action": "arrest_player", "owner_rid": "0001A694",
+           "character_id": 42, "closing_message_id": 88,
+           "arrest_player": {"faction_rid": "00028170", "faction_plugin": "Skyrim.esm"}}
+```
+
+The result field `arrest_player` must be a JSON object whose only fields are `faction_rid` and
+`faction_plugin`. Both are strings. There is no amount and no submit or resist field.
+`closing_message_id` is a JSON integer beside that object, not inside it. It must be the last NPC
+reply this plugin accepted for playback on that same guard, chain, actor, character and load. No
+bound reply, a different reply, or a reply that was not queued is `binding_mismatch`. Rechat and
+Director do not carry the flag. Single-step and two-step resolution use the same `dialogue.action`.
+
+The offer records `SpeakerManager::currentStopGeneration()` on the game thread. The wait is the pay
+bounty wait: a delivered line opens the dialog when playback ends, a skipped or failed line whose
+stop generation is unchanged waits 12 seconds, and a changed stop generation is `cancelled`. Player
+cancel and push-to-talk drop the offer before they stop speech. A load calls `clear()` before
+`stopAll()`.
+
+After that wait the game thread checks the managed guard, the load, the connection and the exact
+faction again, including a known zero total. It then calls
+`ConfirmationView::openArrest(token, epoch, message, ArrestAnswerHandler)`. The view is authored
+separately. A false return is `failed` / `helper_unavailable` and does not jail or start combat.
+Dismiss, a dialog the view no longer owns, a cancellation, or a stale callback does neither.
+`ArrestAnswer` is `SUBMIT`, `RESIST` or `DISMISS`.
+
+Submit calls `TESFaction::SendPlayerToJail(true, true)` once. That native call is
+`PlayerCharacter::GoToPrison`. The Papyrus `SendPlayerToJail` delay functor is not used. `applied` /
+`jailed` requires the player to move into the captured faction's jail-marker cell. A queued request alone cannot prove entry. A readable result without that transition is
+`unknown` / `not_observed`. An unreadable cell or faction is `unknown` / `unobservable`. The attempt
+is not repeated and is not compensated. Removing inventory is requested by the call and is not read
+back, so a receipt never proves confiscation.
+
+Resist queues `CHIM_Helpers.ResistOwnedArrest`. That helper calls `beginResistArrest` and, only when
+the one-shot token still matches the guard, load, connection and faction, calls
+`SetPlayerEnemy(true)` and `Actor.StartCombat`. `applied` / `resisted` requires `IsPlayerEnemy()`
+and that guard's `currentCombatTarget` to be the player, and at least one of those to be new.
+A dispatch that does not show both is `unknown` / `not_observed`. It is not repeated.
+
+Not verified in game.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -776,6 +830,8 @@ Reported only for something the plugin actually observed:
 | `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
 | `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, or a mismatched pool was corrected. |
 | `bounty_paid` | After `PlayerPayCrimeGold(true, false)`, both pools and the total read 0 and the player's Gold001 count fell by the quoted amount | Stolen items were removed, the player was arrested, or a mismatched gold change was corrected. |
+| `jailed` | After `SendPlayerToJail(true, true)`, the player moved into the cell of the captured faction's exact jail marker | Inventory was confiscated, the bounty was cleared, or a queued jail flag by itself. |
+| `resisted` | After `SetPlayerEnemy(true)` and `StartCombat`, the faction's player-enemy flag is set and that guard's combat target is the player, and at least one of those was new | A Papyrus dispatch, hostility without that combat pair, or combat that was already running. |
 | `menu_opened` | After the one-shot claim, the requested `GiftMenu`, `BarterMenu` or NPC-mode `ContainerMenu` was open on the game thread for the captured handle and FormID | The player moved an item, a later close, or a menu that was already open before the claim. |
 | `menu_opened` | After the training claim, `Training Menu` was open on the game thread and `GetRuntimeData().trainer` resolved to the captured FormID and handle | A skill change, a fee, or a menu that was already open before the claim. |
 
@@ -802,6 +858,8 @@ After the forgive setters, `unknown` / `not_observed` means the faction was stil
 After `ModCrimeGold`, `unknown` / `not_observed` means the faction was still readable and the violent and non-violent deltas were not the requested amount and zero. `unknown` / `unobservable` means that faction could not be read again. That attempt is not repeated and no compensating write is made.
 
 After `PlayerPayCrimeGold`, `unknown` / `not_observed` means the faction or the player's gold was still readable and the pools were not both zero or the gold delta was not the quoted amount. `unknown` / `unobservable` means that faction or gold count could not be read again. That attempt is not repeated and no compensating payment is made.
+
+After `SendPlayerToJail`, `unknown` / `jail_queued` means `goToJailQueued` was set and jail entry was not witnessed. `unknown` / `not_observed` means the faction was still readable and the player was not newly in that jail cell. `unknown` / `unobservable` means the jail cell or faction could not be read again. After resist, `unknown` / `not_observed` means hostility and combat with that guard were not both witnessed as a new result. Neither attempt is repeated, and inventory removal is not reported.
 
 `out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed. `movement_held` means the other of Inspect and Come Closer already owns that actor's offset, so this action did not take it and did not clear it.
 

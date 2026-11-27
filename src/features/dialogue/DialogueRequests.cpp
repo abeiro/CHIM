@@ -23,6 +23,7 @@
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/AddBounty.h"
 #include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
@@ -993,6 +994,10 @@ namespace chim {
         // generation is required again immediately before the POST is written.
         const auto addBountyGeneration = directPlayerLine ? ServerHandshake::get().addBountyGeneration() : std::nullopt;
         const auto payBountyGeneration = directPlayerLine ? ServerHandshake::get().payBountyGeneration() : std::nullopt;
+        // Arrest is offered only while this connection's health answer still has the capability.
+        // The integer flag is added from the guard bounty read below, including a known zero. The same
+        // generation is required again immediately before the POST is written.
+        const auto arrestPlayerGeneration = directPlayerLine ? ServerHandshake::get().arrestPlayerGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
         }
@@ -1211,12 +1216,18 @@ namespace chim {
                         player->GetHandle().native_handle())) {
                     body[PayBounty::CAPABILITY] = 1;
                 }
+                if (observedTotal && factionId != 0 && arrestPlayerGeneration && !body.contains("rechat_mode") &&
+                    ArrestPlayer::get().offer(*argListener, argSession, chainId, *arrestPlayerGeneration, factionId, factionPlugin, *observedTotal,
+                        player->GetHandle().native_handle())) {
+                    body[ArrestPlayer::CAPABILITY] = 1;
+                }
             }
         }
         if (directPlayerLine) {
             ForgiveCrime::get().noteDirectLine(chainId, body.contains(ForgiveCrime::CAPABILITY) ? forgiveCrimeGeneration : std::nullopt);
             AddBounty::get().noteDirectLine(chainId, body.contains(AddBounty::CAPABILITY) ? addBountyGeneration : std::nullopt);
             PayBounty::get().noteDirectLine(chainId, body.contains(PayBounty::CAPABILITY) ? payBountyGeneration : std::nullopt);
+            ArrestPlayer::get().noteDirectLine(chainId, body.contains(ArrestPlayer::CAPABILITY) ? arrestPlayerGeneration : std::nullopt);
         }
 
         // The state the listener answers in, read once for this line; older servers ignore the key.
@@ -1284,7 +1295,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || inventoryDetailGeneration || openInventoryGeneration ||
+            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
@@ -1292,7 +1303,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, toastGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
@@ -1368,6 +1379,11 @@ namespace chim {
                         spdlog::info("pay_bounty_dropped reason=server_capability_changed");
                     }
                 }
+                if (arrestPlayerGeneration && ServerHandshake::get().arrestPlayerGeneration() != arrestPlayerGeneration) {
+                    if (argBody.erase(ArrestPlayer::CAPABILITY) > 0) {
+                        spdlog::info("arrest_player_dropped reason=server_capability_changed");
+                    }
+                }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
                     argBody.erase("actor_power_observation");
                     spdlog::info("actor_power_observation_dropped reason=server_capability_changed");
@@ -1418,6 +1434,7 @@ namespace chim {
                 ForgiveCrime::get().withdrawOffer(chainId);
                 AddBounty::get().withdrawOffer(chainId);
                 PayBounty::get().withdrawOffer(chainId);
+                ArrestPlayer::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -1450,6 +1467,7 @@ namespace chim {
             ForgiveCrime::get().withdrawOffer(chainId);
             AddBounty::get().withdrawOffer(chainId);
             PayBounty::get().withdrawOffer(chainId);
+            ArrestPlayer::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -1772,6 +1790,7 @@ namespace chim {
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
+        ArrestPlayer::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
@@ -1800,6 +1819,7 @@ namespace chim {
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
+        ArrestPlayer::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();

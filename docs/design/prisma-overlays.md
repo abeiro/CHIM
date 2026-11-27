@@ -17,7 +17,7 @@ confirmation dialog. Native focus and gameplay remain to be verified on the rig.
 | --- | --- | --- | --- |
 | `overlay` (CHIM Status card) | Implemented, passive | Crosshair actor and its registration, server link, voice playing | Mode, active model, Compact Chat, profile slots, nearby agents: no source in CHIM 4 (see below). Close button: a passive view cannot be clicked. |
 | `status_hud` (mini HUD) | Implemented, passive | The same three facts, as icon tiles, badges and the target row | Thinking icon, mode badge, model badge, focus badge: no source in CHIM 4. |
-| `confirmation` | Implemented for one caller | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`) | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. |
+| `confirmation` | Implemented: purchase (one caller) and arrest (UI only) | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`); Submit/Resist/Cancel through `openArrest()` | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. The arrest question has no caller yet; it decides nothing about crime or jail. |
 | `item_interaction` | **Not implemented** | Nothing | Needs a trigger, a selection snapshot, a server route and an executor that do not exist (see below). |
 
 ## Status displays
@@ -111,6 +111,10 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
 ### One answer
 
 - Each opening has a number; the page echoes it with `{"opening", "answer": "buy" | "cancel"}`.
+- The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "arrest",
+  "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  without a known kind. Page version `2` (`window.chim4ConfirmationVersion`,
+  `ConfirmationView::PAGE_VERSION`); a page of version 1 is refused and both kinds fall back.
 - The page retires the opening before it sends, and native code retires it before it reports,
   so a double click or a late answer finds no dialog. An answer of an earlier page load, an
   earlier opening or an unknown value is logged and ignored.
@@ -158,6 +162,43 @@ counts, not what is on screen later:
 
 The earlier guard that treated a player update gap of more than one second as an interruption
 is removed; a frame hitch no longer withdraws a purchase.
+
+## Arrest question
+
+The same view, the same single opening, focus, page check, menu count and closings as the
+purchase dialog. Only the buttons, the title and the answer differ. It is UI only: it reads and
+changes no crime gold, faction, jail, payment or server state; the caller decides what an answer
+does.
+
+```cpp
+enum class ConfirmationView::ArrestAnswer { SUBMIT, RESIST, DISMISS };
+using ArrestAnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, ArrestAnswer argAnswer);
+static bool ConfirmationView::openArrest(std::uint64_t argToken, std::uint64_t argEpoch,
+                                         const std::string& argMessage, ArrestAnswerHandler argOnAnswer);
+```
+
+- **Refusal.** `openArrest()` returns false, showing nothing, in every case `open()` does (no
+  PrismaUI or page, page not checked or of another version, gamepad enabled, paused, blocking
+  menu or any focused view, a dialog already open, null handler, empty or over-long message,
+  wrong epoch, focus refused). The caller then reports the helper as unavailable; there is no
+  message-box fallback for an arrest.
+- **While open.** The caller polls `isAnswerable(token)` and withdraws with `close(token)`, as
+  trading does. Tokens of both callers share one space, so a caller must not pass a token
+  another caller may use at the same time.
+- **Page.** Title "Arrest", the caller's text as plain text, then Cancel, Submit and Resist.
+  Submit has the accented look of Buy; Resist has the theme's danger tint
+  (`--chim-danger-*`). The close control is labelled "Cancel".
+- **Keys.** Cancel has the focus at opening, so Enter or Space with no move answers Dismiss.
+  Escape, Cancel and the close control send `dismiss`. Tab, Shift+Tab and the arrows cycle
+  Cancel, Submit, Resist and the close control; Buy is hidden and unreachable. Submit and
+  Resist are ignored for the first 400 ms, like Buy.
+- **Answers.** The page sends `"submit" | "resist" | "dismiss"`. Native code accepts only those
+  three for an arrest opening (a `buy` or `cancel` for it, like any unknown or malformed answer,
+  is logged and ignored and the dialog stays open). Submit or Resist counts only when clicked in
+  the dialog's own game while it still owns the screen; otherwise it is reported as
+  `DISMISS`. Every closing without an answer (withdrawn, interrupted, page reload, load) reports
+  nothing, as for a purchase. The handler is called once, on the game thread, after the view
+  gave its focus back.
 
 ## Item interaction: not available
 
@@ -263,6 +304,16 @@ the game.
   clearing empties and hides it.
 
 The pages add and use no server HTTP endpoint, so there was none to test.
+
+Arrest question (2026-11-27): the DLL target `chim` built in an isolated x64 Release build
+outside the worktree, and a headless Chrome run (Playwright) of `confirmation.html` with a stub
+answer function passed 22 checks: page version 2; both kinds keep Cancel focused at opening;
+Enter, Space, Escape, Cancel and the close control answer `cancel` or `dismiss`; the Tab and
+arrow cycles of both kinds; Buy, Submit and Resist ignored inside 400 ms and sent once when
+focused afterwards; no second answer after the first; stale closings and openings ignored;
+missing or unknown kind, bad JSON, empty or long message and bad opening show nothing; at
+1280x720, 360x640 and 320x480 the arrest controls stay inside the view, at least 32 px, without
+overlap. The native answer mapping was reviewed, not run. Not run in PrismaUI or the game.
 
 Not done, and not claimed:
 

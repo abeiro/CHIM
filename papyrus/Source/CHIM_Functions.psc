@@ -32,6 +32,12 @@ bool function beginOpenInventory(Actor npc, int kind, String token) Global Nativ
 ; ShowTrainingMenu calls this immediately before Game.ShowTrainingMenu. True only once, for the
 ; token and npc chim.dll passed. A false result must not open the training menu.
 bool function beginTraining(Actor npc, String token) Global Native
+; ResistOwnedArrest calls this immediately before SetPlayerEnemy and StartCombat. True only once,
+; for the token, guard, player and faction chim.dll passed. A false result must not resist.
+bool function beginResistArrest(Actor guard, Actor player, Faction crimeFaction, String token) Global Native
+; ResistOwnedArrest calls this immediately after StartCombat returns. This is the hostility and
+; combat read that can report that call.
+Function noteResistArrest(Actor guard, Actor player, Faction crimeFaction, String token) Global Native
 
 ; Shared KeepOffset slot. True only when token may call KeepOffsetFromActor on actor toward target.
 bool function beginApproachIssue(Actor actor, Actor target, String token, String actionId) Global Native

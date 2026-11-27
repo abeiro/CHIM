@@ -1,7 +1,8 @@
-// The Buy/Cancel dialog of a confirmed purchase, a PrismaUI web view styled like the original CHIM
-// confirmation (Data/PrismaUI/views/CHIM4/confirmation.html). It only asks: it reads no inventory and
-// moves nothing. ConfirmedTrading is its one caller, decides what the answer means and keeps the
-// game's own message box for every case this view refuses. See docs/design/prisma-overlays.md.
+// The one CHIM confirmation dialog, a PrismaUI web view styled like the original CHIM confirmation
+// (Data/PrismaUI/views/CHIM4/confirmation.html). It asks either Buy/Cancel for a confirmed purchase
+// or Submit/Resist/Cancel for an arrest. It only asks: it reads no inventory, crime or jail state and
+// changes nothing. Each caller decides what the answer means and keeps its own fallback for every case
+// this view refuses. See docs/design/prisma-overlays.md.
 
 #pragma once
 
@@ -22,7 +23,7 @@ namespace chim {
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
         // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
-        static constexpr auto PAGE_VERSION = "1";
+        static constexpr auto PAGE_VERSION = "2";
         // Longest answer the page may send and longest question shown, in bytes.
         static constexpr std::size_t MAX_ANSWER_LENGTH = 128;
         static constexpr std::size_t MAX_MESSAGE_BYTES = 1024;
@@ -30,6 +31,15 @@ namespace chim {
         // Receives the one answer of an opening, after the dialog gave its focus back. Called on the
         // game thread with the token and load epoch given to open(); argAccepted is true only for Buy.
         using AnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted);
+
+        // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
+        // Submit or Resist that no longer counts) answers nothing and must change nothing.
+        enum class Kind { PURCHASE, ARREST };
+
+        enum class ArrestAnswer { SUBMIT, RESIST, DISMISS };
+        // Receives the one answer of an arrest opening, after the dialog gave its focus back. Called on
+        // the game thread with the token and load epoch given to openArrest().
+        using ArrestAnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, ArrestAnswer argAnswer);
 
         // Creates the hidden view. Called once at kDataLoaded.
         static void init();
@@ -41,14 +51,21 @@ namespace chim {
         // uses the game's message box, so the two are never shown together.
         static bool open(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
-        // Called after each player update while the purchase of argToken waits. False when its dialog
+        // Shows argMessage with Submit, Resist and Cancel, refusing in exactly the cases open() does;
+        // false then means the caller reports that the dialog is unavailable. Cancel has the focus, so
+        // Enter answers Submit or Resist only after the player moved to it. isAnswerable(), close(),
+        // and every closing below apply to this opening as to a purchase. The token shares one space
+        // with the purchase tokens: a caller's token must not be one another caller may also pass.
+        static bool openArrest(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, ArrestAnswerHandler argOnAnswer);
+
+        // Called after each player update while the question of argToken waits. False when its dialog
         // is gone or was interrupted by a game menu (also one already closed again), a pause, a lost
         // focus, a reloaded page or a load;
         // the caller must then withdraw the purchase. Never true again for that opening.
-        static bool isAnswerable(std::uint64_t argToken);
+        static bool isAnswerable(std::uint64_t argToken, Kind argKind = Kind::PURCHASE);
 
-        // The purchase of argToken was withdrawn or expired: closes its dialog without an answer.
-        static void close(std::uint64_t argToken);
+        // The question of argToken was withdrawn or expired: closes its dialog without an answer.
+        static void close(std::uint64_t argToken, Kind argKind = Kind::PURCHASE);
 
         // A load or revert closes the dialog; an accept still on its way is discarded.
         static void onGameEnding();
@@ -64,10 +81,18 @@ namespace chim {
         static bool isVisible() { return isOpen; }
 
     private:
+        // Which buttons the open dialog shows and which handler gets its answer.
+
+
+        // Checks that the dialog can own the screen, then shows argMessage as a question of argKind
+        // and takes the focus. The caller stores its handler only after this returned true.
+        static bool show(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, bool argHasHandler);
+
         // The page was loaded or reloaded: closes an open dialog and checks the new page's version.
         static void onDomReady(std::uint64_t argGeneration);
 
-        // An answer from the page: {"opening", "answer": "buy" | "cancel"}. argOriginEpoch is
+        // An answer from the page: {"opening", "answer"}, where the answer is "buy" | "cancel" for a
+        // purchase and "submit" | "resist" | "dismiss" for an arrest. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it.
         static void onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
@@ -90,10 +115,13 @@ namespace chim {
         // Changes on each opening and closing; the page echoes it, so a late or repeated click of an
         // earlier opening answers nothing.
         static inline std::uint64_t openingSequence = 0;
-        // The purchase the open dialog asks about, the game it belongs to and who gets the answer.
+        // The question the open dialog asks, the game it belongs to and who gets the answer; only the
+        // handler of openKind is set.
+        static inline Kind          openKind = Kind::PURCHASE;
         static inline std::uint64_t token = 0;
         static inline std::uint64_t openEpoch = 0;
         static inline AnswerHandler onAnswered = nullptr;
+        static inline ArrestAnswerHandler onArrestAnswered = nullptr;
         // menuInterruptions when the dialog opened, game thread only. A higher count now means a game
         // menu opened over this dialog.
         static inline std::uint64_t openInterruptions = 0;

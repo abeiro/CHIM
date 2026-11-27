@@ -12,6 +12,7 @@
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
@@ -288,6 +289,8 @@ namespace chim {
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
         argVm->RegisterFunction("beginTraining", SCRIPT_NAME, beginTraining, false);
+        argVm->RegisterFunction("beginResistArrest", SCRIPT_NAME, beginResistArrest, false);
+        argVm->RegisterFunction("noteResistArrest", SCRIPT_NAME, noteResistArrest, false);
         argVm->RegisterFunction("noteEquipGear", SCRIPT_NAME, noteEquipGear, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
         // state, so they run without waiting for the main thread and a page opens without delay.
@@ -450,6 +453,33 @@ namespace chim {
     bool Papyrus::beginTraining(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken) {
         // Registered on the game thread so the claim is the last check before Game.ShowTrainingMenu.
         return Training::get().begin(argNpc, argToken);
+    }
+
+    bool Papyrus::resistOwnedArrest(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken) {
+        // The helper accepts the token and only then calls SetPlayerEnemy and StartCombat.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argGuard || !argPlayer || !argFaction || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argGuard), std::move(argPlayer), std::move(argFaction), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ResistOwnedArrest", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=ResistOwnedArrest", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::beginResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
+        std::string argToken) {
+        // Registered on the game thread so the claim is the last check before SetPlayerEnemy.
+        return ArrestPlayer::get().beginResist(argGuard, argPlayer, argFaction, argToken);
+    }
+
+    void Papyrus::noteResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
+        std::string argToken) {
+        // The helper calls this immediately after StartCombat returns.
+        ArrestPlayer::get().noteResist(argGuard, argPlayer, argFaction, argToken);
     }
 
     void Papyrus::noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {

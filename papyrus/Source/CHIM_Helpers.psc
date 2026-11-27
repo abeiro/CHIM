@@ -368,6 +368,18 @@ bool function OpenInventoryMenu(Actor npc, int kind, String token) global
 	return true
 endFunction
 
+bool function ResistOwnedArrest(Actor guard, Actor player, Faction crimeFaction, String token) global
+	; Marks the player an enemy and starts combat only after chim.dll accepts this one-shot token.
+	; SetPlayerEnemy(true) and StartCombat are the next calls. A false claim does neither.
+	if (!CHIM_Functions.beginResistArrest(guard, player, crimeFaction, token))
+		return false
+	endIf
+	crimeFaction.SetPlayerEnemy(true)
+	guard.StartCombat(player)
+	CHIM_Functions.noteResistArrest(guard, player, crimeFaction, token)
+	return true
+endFunction
+
 bool function ShowTrainingMenu(Actor npc, String token) global
 	; Opens the stock training menu only after chim.dll accepts this one-shot token.
 	; Inventory and gift keep OpenInventoryMenu. This call does not take their kind.

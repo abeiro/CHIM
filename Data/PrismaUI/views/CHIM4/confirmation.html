@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- Buy/Cancel dialog of a confirmed purchase. Native code supplies the question and owns open and close. -->
+<!-- The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase or Submit/Resist/Cancel for an arrest.
+     Native code supplies the question and its kind and owns open and close. -->
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -23,6 +24,10 @@
             <div class="confirmation-actions">
                 <button id="confirmation-cancel" class="confirmation-button confirmation-button-cancel" type="button">Cancel</button>
                 <button id="confirmation-accept" class="confirmation-button confirmation-button-accept" type="button">Buy</button>
+                <button id="confirmation-submit" class="confirmation-button confirmation-button-accept" type="button"
+                        aria-label="Submit to arrest" hidden>Submit</button>
+                <button id="confirmation-resist" class="confirmation-button confirmation-button-resist" type="button"
+                        aria-label="Resist arrest" hidden>Resist</button>
             </div>
         </div>
     </div>
