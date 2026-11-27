@@ -6,6 +6,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/dialogue/ActionReceipts.h"
+#include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -13,6 +14,8 @@
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/ActorApproach.h"
+#include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/NpcSurroundings.h"
 #include "skyrim/Papyrus.h"
@@ -20,6 +23,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace chim {
@@ -214,6 +218,17 @@ namespace chim {
             }
             return;
         }
+        if (action == ComeCloser::ACTION) {
+            const auto flag = result.find(ComeCloser::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The player is the target. The actor and the chain are checked again on the game thread.
+                ComeCloser::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
         const bool reportOrder = receipt && action != "inspect" && action != SURROUNDINGS_ACTION && action != CHECK_INVENTORY_ACTION;
         if (result.contains(CompanionOrders::RESULT_FIELD)) {
             auto taken = CompanionOrders::get().takeActionOrder(result, chainId, requestId, sessionId);
@@ -324,6 +339,18 @@ namespace chim {
         }
         const auto actionId = std::to_string(argMessageId);
         const auto helperToken = Uuid::random();
+        // Reserve even for a near target. The Papyrus helper may see a larger gap when it starts.
+        // A near inspection can look without touching an offset held by Come Closer.
+        const bool willWalk = ActorApproach::distance(npc, target) > ActorApproach::NEAR_DISTANCE;
+        const auto claimed = ActorApproach::grant(ActorApproach::Request{helperToken, ActorApproach::Purpose::Inspect, argSession,
+            argChainId, *npcId, *targetId, npc->GetHandle().native_handle(), target->GetHandle().native_handle()});
+        if (willWalk && claimed == ActorApproach::Grant::Rejected) {
+            spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=movement_held", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "movement_held");
+            }
+            return;
+        }
         std::vector<ActionReceipt> replaced;
         {
             std::lock_guard lock(mutex);
@@ -348,6 +375,12 @@ namespace chim {
         spdlog::info("dialogue_action_started message_id={} action=inspect npc={:08X} target={:08X}", argMessageId, *npcId, *targetId);
         if (Papyrus::inspectTarget(npc, target, actionId, helperToken)) {
             return;
+        }
+        if (claimed != ActorApproach::Grant::Rejected) {
+            // The helper never ran. Clear only an offset this token still owns.
+            if (const auto release = ActorApproach::releaseOrDrop(helperToken)) {
+                Papyrus::releaseOwnedApproach(npc, *release);
+            }
         }
         // The helper never started, so the pending row would never hear from it.
         std::optional<ActionReceipt> failed;
@@ -562,6 +595,18 @@ namespace chim {
         return sent;
     }
 
+    bool DialogueActions::isInspectCurrent(RE::Actor* actor, const std::string& actionId, const std::string& token) {
+        // A replacement observation or a load ends the old helper's movement.
+        if (!ActorCondition::onMainThread() || !actor) {
+            return false;
+        }
+        std::lock_guard lock(mutex);
+        const auto found = pending.find(actionId);
+        return found != pending.end() && found->second.helperToken == token &&
+            found->second.npcId == actor->GetFormID() && LoadEpoch::matches(found->second.session) &&
+            Clock::now() < found->second.expires;
+    }
+
     bool DialogueActions::notifyInspectFailed(RE::Actor* argNpc, const std::string& argActionId, const std::string& argHelperToken,
         const std::string& argReason) {
         // Game thread. The helper stopped before sendActionObservation. The row stays until the token,
@@ -575,14 +620,17 @@ namespace chim {
         ActionReceipts::Outcome outcome = ActionReceipts::Outcome::FAILED;
         const char* reason = argReason.c_str();
         bool discard = false;
+        RE::FormID npcId = 0;
         {
             std::lock_guard lock(mutex);
             const auto found = pending.find(argActionId);
-            if (found == pending.end() || found->second.helperToken != argHelperToken || !argNpc || found->second.npcId != argNpc->GetFormID() ||
+            if (found == pending.end() || found->second.helperToken != argHelperToken ||
+                (argNpc ? found->second.npcId != argNpc->GetFormID() : argReason != "actors_unavailable") ||
                 !found->second.observation.empty() || found->second.receiptSettled) {
                 spdlog::info("dialogue_action_failure_ignored action_id={}", argActionId);
                 return false;
             }
+            npcId = found->second.npcId;
             if (!LoadEpoch::matches(found->second.session)) {
                 receipt = takeReceipt(found->second);
                 pending.erase(found);
@@ -597,6 +645,12 @@ namespace chim {
                 pending.erase(found);
             }
         }
+        // A missing script actor can still release a reservation through the exact helper token.
+        if (const auto release = ActorApproach::releaseOrDrop(argHelperToken)) {
+            if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(npcId)) {
+                Papyrus::releaseOwnedApproach(actor, *release);
+            }
+        }
         spdlog::info("dialogue_action_failed action_id={} reason={}", argActionId, discard ? "load_or_disconnect" : reason);
         if (!receipt) {
             return !discard;
@@ -609,9 +663,40 @@ namespace chim {
         return true;
     }
 
+    void DialogueActions::onActorLost(RE::FormID argActorId) {
+        // Game thread. An inspect that has not looked yet cannot finish after combat or death.
+        // One that already stored its observation is left for the helper's follow-up.
+        if (!ActorCondition::onMainThread() || argActorId == 0) {
+            return;
+        }
+        std::vector<std::pair<ActionReceipt, bool>> dropped;
+        {
+            std::lock_guard lock(mutex);
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.npcId != argActorId || !entry->second.observation.empty()) {
+                    ++entry;
+                    continue;
+                }
+                const bool current = LoadEpoch::matches(entry->second.session);
+                if (auto receipt = takeReceipt(entry->second)) {
+                    dropped.emplace_back(std::move(*receipt), current);
+                }
+                entry = pending.erase(entry);
+            }
+        }
+        for (auto& droppedReceipt : dropped) {
+            if (!droppedReceipt.second) {
+                ActionReceipts::get().discard(droppedReceipt.first);
+            } else {
+                ActionReceipts::get().report(droppedReceipt.first, ActionReceipts::Outcome::FAILED, "interrupted");
+            }
+        }
+    }
+
     void DialogueActions::clear() {
-        // A load drops every inspect locally. Reports already copied out still fail their send check.
+        // A load drops every inspect locally and forgets approach slots without clearing the new game.
         ActionReceipts::get().invalidate();
+        ActorApproach::dropAll();
         std::vector<ActionReceipt> dropped;
         {
             std::lock_guard lock(mutex);

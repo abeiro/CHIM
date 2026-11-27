@@ -26,6 +26,21 @@ bool function beginEquipGear(Actor npc, Form item, String token) Global Native
 ; report that call. An equip event before this return is not that result.
 function noteEquipGear(Actor npc, Form item, String token) Global Native
 
+; Shared KeepOffset slot. True only when token may call KeepOffsetFromActor on actor toward target.
+bool function beginApproachIssue(Actor actor, Actor target, String token, String actionId) Global Native
+; Call immediately after KeepOffsetFromActor so a later clear can prove this token issued it.
+bool function noteApproachIssued(Actor actor, String token) Global Native
+; True while token still holds actor on the current load and chain.
+bool function approachOwned(Actor actor, String token) Global Native
+; True once when token may ClearKeepOffsetFromActor. A false result must not clear.
+bool function beginApproachClear(Actor actor, String token) Global Native
+; Call immediately after that clear.
+function finishApproachClear(Actor actor, String token) Global Native
+; ComeCloser finished. chim.dll measures the distance before it will report arrival.
+function notifyComeCloser(Actor npc, String token, String reason) Global Native
+bool function comeCloserCurrent(Actor npc, String token) Global Native
+bool function inspectApproachCurrent(Actor npc, String actionId, String token) Global Native
+
 ; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM
 ; MCM. setting is "Section.Key" as in chim.ini, for example "Chat.ToggleKey". Only an allowlisted set
 ; of settings is readable (see Papyrus.cpp); any other name is logged and gives -1.0, false or "".

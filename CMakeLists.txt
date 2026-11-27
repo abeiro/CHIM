@@ -116,6 +116,7 @@ add_commonlibsse_plugin(
 		src/skyrim/WorldObservation.cpp src/skyrim/WorldObservation.h
 		src/skyrim/ActorPosition.cpp src/skyrim/ActorPosition.h
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
+		src/skyrim/ActorApproach.cpp src/skyrim/ActorApproach.h
 		src/skyrim/QuestAliasHelpers.cpp src/skyrim/QuestAliasHelpers.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
@@ -157,6 +158,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
 		src/features/dialogue/SheatheWeapon.cpp src/features/dialogue/SheatheWeapon.h
+		src/features/dialogue/ComeCloser.cpp src/features/dialogue/ComeCloser.h
 		src/features/dialogue/EquipGear.cpp src/features/dialogue/EquipGear.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h

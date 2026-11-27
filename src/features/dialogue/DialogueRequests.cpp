@@ -14,6 +14,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ActionReceipts.h"
+#include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -977,6 +978,10 @@ namespace chim {
         // and only for a drawn active follower who is awake and conscious. The same generation is
         // required again immediately before the POST is written.
         const auto sheatheWeaponGeneration = directPlayerLine ? ServerHandshake::get().sheatheWeaponGeneration() : std::nullopt;
+        // Come closer is offered only while this connection's health answer still has the capability,
+        // and only for a loaded, awake, managed listener who is not in combat. The same generation is
+        // required again immediately before the POST is written.
+        const auto comeCloserGeneration = directPlayerLine ? ServerHandshake::get().comeCloserGeneration() : std::nullopt;
         // Equipping is offered only while this connection's health answer still has the capability,
         // and only on a direct line that already carries the listener inventory. The same generation
         // is required again immediately before the POST is written.
@@ -998,6 +1003,9 @@ namespace chim {
         }
         if (sheatheWeaponGeneration && SheatheWeapon::get().offer(*argListener, argSession, chainId, *sheatheWeaponGeneration)) {
             body[SheatheWeapon::CAPABILITY] = 1;
+        }
+        if (comeCloserGeneration && ComeCloser::get().offer(*argListener, argSession, chainId, *comeCloserGeneration)) {
+            body[ComeCloser::CAPABILITY] = 1;
         }
         // A direct typed or spoken line is the only request that may receive one named gesture.
         // The flag is the JSON boolean true. Book, scene and action requests do not send it.
@@ -1030,10 +1038,12 @@ namespace chim {
         if (body.contains("rechat_mode")) {
             body.erase(EndConversation::CAPABILITY);
             body.erase(SheatheWeapon::CAPABILITY);
+            body.erase(ComeCloser::CAPABILITY);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
             SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
+            ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
         }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
@@ -1214,13 +1224,13 @@ namespace chim {
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
-            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || equipGearGeneration) {
+            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, equipGearGeneration](nlohmann::json& argBody) {
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
@@ -1247,6 +1257,11 @@ namespace chim {
                 if (equipGearGeneration && ServerHandshake::get().equipGearGeneration() != equipGearGeneration) {
                     if (argBody.erase(EquipGear::CAPABILITY) > 0) {
                         spdlog::info("equip_gear_dropped reason=server_capability_changed");
+                    }
+                }
+                if (comeCloserGeneration && ServerHandshake::get().comeCloserGeneration() != comeCloserGeneration) {
+                    if (argBody.erase(ComeCloser::CAPABILITY) > 0) {
+                        spdlog::info("come_closer_dropped reason=server_capability_changed");
                     }
                 }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
@@ -1291,6 +1306,7 @@ namespace chim {
                 CompanionOrders::get().withdrawOffer(chainId);
                 ConfirmedTrading::get().withdrawOffer(chainId);
                 SheatheWeapon::get().withdrawOffer(chainId);
+                ComeCloser::get().withdrawOffer(chainId);
                 EquipGear::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
@@ -1316,6 +1332,7 @@ namespace chim {
             CompanionOrders::get().withdrawOffer(chainId);
             ConfirmedTrading::get().withdrawOffer(chainId);
             SheatheWeapon::get().withdrawOffer(chainId);
+            ComeCloser::get().withdrawOffer(chainId);
             EquipGear::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
@@ -1631,6 +1648,7 @@ namespace chim {
     void DialogueRequests::cancelReplies() {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        ComeCloser::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
@@ -1652,6 +1670,7 @@ namespace chim {
     void DialogueRequests::cancelRepliesForMicrophone() {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        ComeCloser::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");

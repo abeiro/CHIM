@@ -45,6 +45,15 @@ namespace chim {
         // Returns false when the call could not be queued.
         static bool inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId, const std::string& argHelperToken);
 
+        // Game thread only. Queues CHIM_Helpers.ComeCloser(npc, player, token). The helper walks npc toward
+        // the player when they are far, and reports the measured result. Returns false when it could not
+        // be queued.
+        static bool comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
+        // only when argToken still owns it.
+        static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.EquipOwnedItem(npc, item, token). The helper calls
         // beginEquipGear and, only when that returns true, Actor.EquipItem(item, true, true) next.
         // Returns false when the helper could not be queued.
@@ -79,6 +88,30 @@ namespace chim {
         // inspect is removed only when helperToken is the one chim.dll passed for this call.
         static bool notifyInspectFailed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId, std::string argHelperToken,
             std::string argReason);
+
+        // CHIM_Functions.beginApproachIssue: last check before the helper calls KeepOffsetFromActor.
+        static bool beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId);
+
+        // CHIM_Functions.noteApproachIssued: the helper has just called KeepOffsetFromActor for argToken.
+        static bool noteApproachIssued(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken);
+
+        // CHIM_Functions.approachOwned: true while argToken still holds argActor on this load and chain.
+        static bool approachOwned(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken);
+
+        // CHIM_Functions.beginApproachClear: true once when the helper may ClearKeepOffsetFromActor.
+        static bool beginApproachClear(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken);
+
+        // CHIM_Functions.finishApproachClear: drops the slot after that clear.
+        static void finishApproachClear(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken);
+
+        // CHIM_Functions.notifyComeCloser: the come-closer helper finished. Arrival is measured in C++.
+        static void notifyComeCloser(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // Lets a suspended Come Closer helper stop when the line or connection changed.
+        static bool comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // Checks the pending Inspect action before the helper resumes its walk.
+        static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);
 
         // CHIM_Functions.beginEquipGear: last check before the helper calls EquipItem. True once per token.
         static bool beginEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);

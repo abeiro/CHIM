@@ -8,11 +8,13 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/speech/BFA_API.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
+#include "skyrim/ActorApproach.h"
 
 #ifndef NOMINMAX
 #    define NOMINMAX
@@ -235,6 +237,7 @@ namespace {
         spdlog::warn("papyrus_config_read_refused kind={} setting={}", argKind, argName);
         return argFallback;
     }
+
 }
 
 namespace chim {
@@ -265,6 +268,14 @@ namespace chim {
         argVm->RegisterFunction("sendActionObservation", SCRIPT_NAME, sendActionObservation, false);
         argVm->RegisterFunction("requestActionDialogue", SCRIPT_NAME, requestActionDialogue, false);
         argVm->RegisterFunction("notifyInspectFailed", SCRIPT_NAME, notifyInspectFailed, false);
+        argVm->RegisterFunction("beginApproachIssue", SCRIPT_NAME, beginApproachIssue, false);
+        argVm->RegisterFunction("noteApproachIssued", SCRIPT_NAME, noteApproachIssued, false);
+        argVm->RegisterFunction("approachOwned", SCRIPT_NAME, approachOwned, false);
+        argVm->RegisterFunction("beginApproachClear", SCRIPT_NAME, beginApproachClear, false);
+        argVm->RegisterFunction("finishApproachClear", SCRIPT_NAME, finishApproachClear, false);
+        argVm->RegisterFunction("notifyComeCloser", SCRIPT_NAME, notifyComeCloser, false);
+        argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
+        argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("noteEquipGear", SCRIPT_NAME, noteEquipGear, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
@@ -352,6 +363,21 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken) {
+        // The helper measures or walks, then calls notifyComeCloser. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argPlayer || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ComeCloser", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=ComeCloser", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
     bool Papyrus::beginEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {
         // Registered on the game thread so the live stack is the one EquipItem is about to use.
         return EquipGear::get().begin(argNpc, argItem, argToken);
@@ -360,6 +386,19 @@ namespace chim {
     void Papyrus::noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {
         // The helper calls this immediately after EquipItem returns, before any later event can be credited.
         EquipGear::get().note(argNpc, argItem, argToken);
+    }
+
+    void Papyrus::releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken) {
+        // The helper clears only when beginApproachClear still accepts this token.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || argToken.empty()) {
+            return;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ReleaseOwnedApproach", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=ReleaseOwnedApproach", HELPERS_SCRIPT);
+        }
     }
 
     void Papyrus::captureSkyrimStats() {
@@ -438,6 +477,48 @@ namespace chim {
         std::string argReason) {
         // Forwards the helper's failure. DialogueActions checks the token before it removes the pending inspect.
         return DialogueActions::get().notifyInspectFailed(argNpc, argActionId, argHelperToken, argReason);
+    }
+
+    bool Papyrus::beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId) {
+        // Check the feature's request and the shared slot immediately before the engine call.
+        const bool current = actionId.empty() ? ComeCloser::get().isCurrent(actor, token) :
+            DialogueActions::get().isInspectCurrent(actor, actionId, token);
+        return current && ActorApproach::beginIssue(actor, target, token);
+    }
+
+    bool Papyrus::noteApproachIssued(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken) {
+        // Marks the offset this token just issued so a later clear can prove it is ours.
+        return ActorApproach::noteIssued(argActor, argToken);
+    }
+
+    bool Papyrus::approachOwned(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken) {
+        // The bounded wait stops when this token no longer owns the actor.
+        return ActorApproach::owns(argActor, argToken);
+    }
+
+    bool Papyrus::beginApproachClear(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken) {
+        // True only for the token that still owns an offset on the current load and chain.
+        return ActorApproach::beginClear(argActor, argToken);
+    }
+
+    void Papyrus::finishApproachClear(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken) {
+        // The script calls this immediately after ClearKeepOffsetFromActor and EvaluatePackage.
+        ActorApproach::finishClear(argActor, argToken);
+    }
+
+    void Papyrus::notifyComeCloser(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // Arrival is decided from the distance read in ComeCloser, not from this string alone.
+        ComeCloser::get().onResult(argNpc, argToken, argReason);
+    }
+
+    bool Papyrus::comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // Rechecks the bound walk without changing the movement slot.
+        return ComeCloser::get().isCurrent(actor, token);
+    }
+
+    bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {
+        // A superseded helper may still release its own offset but cannot keep walking.
+        return DialogueActions::get().isInspectCurrent(actor, actionId, token);
     }
 
     // The version the current connection's server reported in its health answer; "unknown" while

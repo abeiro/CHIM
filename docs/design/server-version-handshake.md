@@ -172,6 +172,13 @@ API worker before the POST; a different answer removes only that flag. Rechat re
 The sheathe arrives later as `dialogue.action` and is described in
 [Dialogue actions](dialogue-actions.md#sheathe-weapon).
 
+`come_closer` allows that same direct line to send `"come_closer": 1` when the listener is a
+managed NPC who is awake, loaded and not in combat. It is read by the same rule, on its own.
+`ServerHandshake::comeCloserGeneration()` returns the connection number under the same conditions.
+`DialogueRequests` asks before it sets the flag and again on the API worker before the POST; a
+different answer removes only that flag. Rechat removes it as well. The approach arrives later as
+`dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#come-closer).
+
 `equip_gear` allows that same direct line to send `"equip_gear": 1` when the line also carries
 `listener_inventory` and the listener is the managed, loaded, living answering actor. It is read by
 the same rule, on its own. `ServerHandshake::equipGearGeneration()` returns the connection number
@@ -182,6 +189,7 @@ worker before the POST; a different answer removes only that flag. The equip arr
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false` and
+`come_closer=true|false`,
 `equip_gear=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.

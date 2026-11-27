@@ -12,11 +12,11 @@
 // not read another actor and does not change the inventory. An end_conversation result is handed to
 // EndConversation, which waits for that chain's closing line. A sheathe_weapon result is handed to
 // SheatheWeapon, which asks that actor to sheathe without unequipping or taking a package, and only
-// after the captured chain is checked again. An equip_gear result is handed to EquipGear, which
-// calls Papyrus Actor.EquipItem once for one base from that line's listener_inventory and reports
-// applied only after the stack is worn or equipped. When the action message carries
-// action_receipt 1, the outcome is reported once (ActionReceipts). Inspect does not release a
-// Background Life drive; the helper's walk can lose to that package. See docs/design/dialogue-actions.md.
+// after the captured chain is checked again. A come_closer result is handed to ComeCloser, which
+// walks that NPC toward the player on the shared approach slot (ActorApproach). When the action
+// message carries action_receipt 1, the outcome is reported once (ActionReceipts). Inspect and Come
+// Closer do not remove a Background Life or companion package. See docs/design/dialogue-actions.md.
+// EquipGear checks the held base and only reports applied after an equipped observation.
 
 #pragma once
 
@@ -72,6 +72,13 @@ namespace chim {
         // argHelperToken must be the token passed into that helper call. The pending inspect is removed only
         // after the token, the NPC and the session match, and only when no observation was stored yet.
         bool notifyInspectFailed(RE::Actor* argNpc, const std::string& argActionId, const std::string& argHelperToken, const std::string& argReason);
+
+        // Game thread. Checks whether this exact Inspect helper still owns the pending action.
+        bool isInspectCurrent(RE::Actor* actor, const std::string& actionId, const std::string& token);
+
+        // Game thread: the actor died, entered bleedout or entered combat. Drops an inspect that has
+        // not stored an observation yet. The approach slot is released by the caller when we still own it.
+        void onActorLost(RE::FormID argActorId);
 
         // Any thread: a load or a new game drops every started action.
         void clear();
