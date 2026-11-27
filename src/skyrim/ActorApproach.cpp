@@ -1,6 +1,7 @@
 // Actor-scoped KeepOffset ownership. See ActorApproach.h. Papyrus is the only caller of
 // KeepOffsetFromActor and ClearKeepOffsetFromActor for these two actions. Every release checks the
-// token, the actor, the current load and the chain stored when the slot was taken.
+// token, the actor, the current load and the chain stored when the slot was taken. Give Gold uses
+// the same slot and does not replace an offset Inspect or Come Closer still owns.
 
 #include "skyrim/ActorApproach.h"
 

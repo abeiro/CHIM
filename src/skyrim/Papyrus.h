@@ -50,6 +50,11 @@ namespace chim {
         // be queued.
         static bool comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.GiveGoldApproach(npc, recipient, token). The helper walks
+        // npc toward the recipient when they are farther than 512, and reports the measured result.
+        // Returns false when it could not be queued. Queuing the helper does not move gold.
+        static bool giveGoldApproach(RE::Actor* argNpc, RE::Actor* argRecipient, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.Toast(npc, token). The helper requests the start idle and,
         // when the toast is still current, the release idle. Returns false when it could not be queued.
         // Queuing the helper does not mean either idle finished.
@@ -129,6 +134,12 @@ namespace chim {
 
         // Lets a suspended Come Closer helper stop when the line or connection changed.
         static bool comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // CHIM_Functions.notifyGiveGold: the give-gold helper finished. Arrival is measured in C++.
+        static void notifyGiveGold(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // Lets a suspended give-gold helper stop when the line or connection changed.
+        static bool giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
 
         // CHIM_Functions.toastCurrent: the helper may keep waiting for this token.
         static bool toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);

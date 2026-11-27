@@ -18,6 +18,7 @@
 #include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
+#include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -319,6 +320,16 @@ namespace chim {
             if (!result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The faction, both crime-gold pools and the player's gold are checked again on the game thread.
                 PayBounty::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == GiveGoldTo::ACTION) {
+            const auto gift = result.find(GiveGoldTo::RESULT_FIELD);
+            if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The captured recipient and the captured amount are checked again on the game thread.
+                GiveGoldTo::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

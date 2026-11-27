@@ -140,6 +140,8 @@ namespace chim {
             result.addBounty = bounty != capabilities->end() && bounty->is_boolean() && bounty->get<bool>();
             const auto pay = capabilities->find("pay_bounty");
             result.payBounty = pay != capabilities->end() && pay->is_boolean() && pay->get<bool>();
+            const auto giveGold = capabilities->find("give_gold_to");
+            result.giveGoldTo = giveGold != capabilities->end() && giveGold->is_boolean() && giveGold->get<bool>();
             const auto arrest = capabilities->find("arrest_player");
             result.arrestPlayer = arrest != capabilities->end() && arrest->is_boolean() && arrest->get<bool>();
             const auto training = capabilities->find("training");
@@ -461,6 +463,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::giveGoldToGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for give_gold_to alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.giveGoldTo) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::arrestPlayerGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for arrest_player alone.
         std::lock_guard lock(stateMutex);
@@ -521,6 +532,7 @@ namespace chim {
             && logged.forgiveCrime == argResult.forgiveCrime
             && logged.addBounty == argResult.addBounty
             && logged.payBounty == argResult.payBounty
+            && logged.giveGoldTo == argResult.giveGoldTo
             && logged.arrestPlayer == argResult.arrestPlayer
             && logged.training == argResult.training) {
             return;
@@ -532,13 +544,13 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} arrest_player={} open_inventory={} accept_gift={} training={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} arrest_player={} open_inventory={} accept_gift={} training={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
                     argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
-                    argResult.payBounty, argResult.arrestPlayer, argResult.openInventory, argResult.acceptGift, argResult.training);
+                    argResult.payBounty, argResult.giveGoldTo, argResult.arrestPlayer, argResult.openInventory, argResult.acceptGift, argResult.training);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "
