@@ -33,8 +33,6 @@ namespace chim {
         static constexpr auto RETRY_INITIAL = std::chrono::seconds(1);
         static constexpr auto RETRY_MAX = std::chrono::seconds(30);
         static constexpr int MAX_MISSED_PONGS = 2;
-        // Longest frame text copied into the log; the rest is cut.
-        static constexpr std::size_t MAX_LOGGED_FRAME = 1024;
         // Messages waiting to be written; further sends are refused instead of growing memory.
         static constexpr std::size_t MAX_QUEUED_SENDS = 64;
         // Frames whose type starts with this carry pairing proofs and narrator settings. Only their type

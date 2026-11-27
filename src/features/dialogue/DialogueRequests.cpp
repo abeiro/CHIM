@@ -7,6 +7,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
@@ -1164,7 +1165,7 @@ namespace chim {
         // The server cancels older undelivered player replies before it answers 202, so acceptance also
         // confirms any push-to-talk cancel queued before this request.
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
-        const auto onAnswer = [listenerName, repliesTicket, session = argSession](const ApiResponse& argResponse) {
+        const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId](const ApiResponse& argResponse) {
             // 202 means accepted; the reply comes later over the WebSocket. Only a 202 of the session
             // still being played releases the older-replies ticket; a superseded answer has no effect,
             // and a refusal never resends the line.
@@ -1173,11 +1174,13 @@ namespace chim {
             }
             if (argResponse.status == 202) {
                 if (!LoadEpoch::matches(session)) {
-                    spdlog::info("dialogue_request_accepted_superseded listener={} epoch={}", listenerName, session.localEpoch);
+                    spdlog::info("dialogue_request_accepted_superseded listener={} epoch={} chain_id={} session_id={} {}", listenerName, session.localEpoch,
+                        Log::shown(chainId), Log::shown(session.sessionId), Log::correlation(argResponse.body).format());
                     return;
                 }
                 DialogueResults::releaseOlderReplies(repliesTicket);
-                spdlog::info("dialogue_request_accepted listener={}", listenerName);
+                spdlog::info("dialogue_request_accepted listener={} chain_id={} session_id={} {}", listenerName, Log::shown(chainId),
+                    Log::shown(session.sessionId), Log::correlation(argResponse.body).format());
                 return;
             }
             onRefused(argResponse, listenerName, session);
@@ -1282,8 +1285,9 @@ namespace chim {
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (*queued) {
-            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} group={}", argListener->GetFormID(),
-                chainId, conversationId, argSession.sessionId, groupRids.size());
+            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} message_id={} group={}",
+                argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
+                argActionMessageId > 0 ? std::to_string(argActionMessageId) : std::string("-"), groupRids.size());
             if (!scene) {
                 ChatView::addLine(playerName, argText, "player");
             }
@@ -1580,9 +1584,9 @@ namespace chim {
         // origin_required comes from a server older than this client (it wants the old load identity),
         // so the player is told to update both together. Nothing is resent.
         const auto& body = argResponse.body;
-        const auto  error = body.is_object() && body.contains("error") ? body["error"].dump() : argResponse.error;
         const bool  serverTooOld = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "origin_required";
-        spdlog::warn("dialogue_request_failed status={} error={} epoch={} session_id={}", argResponse.status, error, argSession.localEpoch, argSession.sessionId);
+        spdlog::warn("dialogue_request_failed status={} server_too_old={} epoch={} session_id={} {}", argResponse.status, serverTooOld, argSession.localEpoch,
+            Log::shown(argSession.sessionId), Log::correlation(body).format());
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("dialogue_refusal_undelivered epoch={} error=no_task_interface", argSession.localEpoch);
@@ -1651,18 +1655,19 @@ namespace chim {
         SpeakerManager::get().setReadingChain({});
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
             {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
-        const auto onAnswer = [argReason, argTicket](const ApiResponse& argResponse) {
+        const auto sessionId = session->sessionId;
+        const auto onAnswer = [argReason, argTicket, sessionId](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {
                 DialogueResults::releaseOlderReplies(argTicket);
-                spdlog::info("dialogue_cancelled reason={} answer={}", argReason, argResponse.body.dump());
+                spdlog::info("dialogue_cancelled reason={} session_id={} {}", argReason, Log::shown(sessionId), Log::answer(argResponse.body));
             } else {
-                spdlog::warn("dialogue_cancel_failed reason={} status={} error={} answer={}", argReason, argResponse.status, argResponse.error,
-                    argResponse.body.dump());
+                spdlog::warn("dialogue_cancel_failed reason={} status={} error_code={} session_id={} {}", argReason, argResponse.status,
+                    Log::shown(argResponse.error), Log::shown(sessionId), Log::answer(argResponse.body));
             }
         };
         const bool queued = ApiClient::get().post(CANCEL_PATH, std::move(body), onAnswer, argOriginEpoch);
         if (!queued) {
-            spdlog::warn("dialogue_cancel_failed reason={} status=0 error=not_queued", argReason);
+            spdlog::warn("dialogue_cancel_failed reason={} status=0 error=not_queued session_id={}", argReason, Log::shown(sessionId));
         }
     }
 
