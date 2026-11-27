@@ -37,6 +37,24 @@ namespace chim {
         }
     }
 
+    bool SeatOrder::canStart(RE::Actor& argNpc) {
+        const auto* state = argNpc.AsActorState();
+        if (!state || state->IsUnconscious() || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive) {
+            return false;
+        }
+        const auto posture = state->GetSitSleepState();
+        switch (posture) {
+            case RE::SIT_SLEEP_STATE::kWantToSleep:
+            case RE::SIT_SLEEP_STATE::kWaitingForSleepAnim:
+            case RE::SIT_SLEEP_STATE::kIsSleeping:
+            case RE::SIT_SLEEP_STATE::kWantToWake:
+                return false;
+            default:
+                break;
+        }
+        return posture == RE::SIT_SLEEP_STATE::kIsSitting || !argNpc.GetOccupiedFurniture().get();
+    }
+
     void SeatOrder::begin(bool argResumeFollow) {
         // The order's own time starts now and covers every seat and fallback it goes through.
         resumeFollow = argResumeFollow;
@@ -136,6 +154,16 @@ namespace chim {
             return Step::RETRY;
         }
         return Step::KEEP;
+    }
+
+    bool SeatOrder::currentlySeated(RE::Actor& argNpc) const {
+        const auto* state = argNpc.AsActorState();
+        if (current == Kind::WAIT || !state || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kIsSitting) {
+            return false;
+        }
+        const auto reference = point.get();
+        return reference && reference->GetFormID() == pointId &&
+            !reference->IsDisabled() && !reference->IsDeleted() && SeatFinder::isSeatedOn(argNpc, *reference);
     }
 
     void SeatOrder::markFailed(const char* argReason) {
