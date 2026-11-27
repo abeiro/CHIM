@@ -10,6 +10,7 @@
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
+#include "skyrim/Papyrus.h"
 
 #include <array>
 #include <cmath>
@@ -129,6 +130,11 @@ namespace chim {
         if (readyHandler) {
             readyHandler();
         }
+        // Skyrim can still hold the previous game's counters during new-game setup.
+        // Capture a new playthrough on its first save instead.
+        if (!argNewGame) {
+            Papyrus::captureSkyrimStats();
+        }
     }
 
     bool SaveState::isTimelineReady() {
@@ -180,6 +186,13 @@ namespace chim {
         }
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         post(CREATED_PATH, "save.created", gamets, session ? session->sessionId : std::string(), 0);
+        if (auto* tasks = SKSE::GetTaskInterface(); session && tasks) {
+            tasks->AddTask([epoch = session->localEpoch]() {
+                if (LoadEpoch::isReady(epoch)) {
+                    Papyrus::captureSkyrimStats();
+                }
+            });
+        }
     }
 
     void SaveState::onLoad(SKSE::SerializationInterface* argInterface) {

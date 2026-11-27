@@ -4,9 +4,13 @@
 
 #include "core/BuildInfo.h"
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
+#include "core/Text.h"
+#include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/speech/BFA_API.h"
+#include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 
 #ifndef NOMINMAX
@@ -15,11 +19,150 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
+#include <mutex>
 #include <cctype>
 #include <format>
 #include <string_view>
 
 namespace {
+    // The registered-query order matches CHIM_Helpers.CaptureSkyrimStats.
+    constexpr std::array<const char*, 79> SKYRIM_STAT_LABELS = {
+        "Mauls",
+        "Werewolf Transformations",
+        "Days As Werewolf",
+        "Necks Bitten",
+        "Days As Vampire",
+        "Locations Discovered",
+        "Dungeons Cleared",
+        "Days Passed",
+        "Hours Slept",
+        "Hours Waited",
+        "Standing Stones Found",
+        "Gold Found",
+        "Most Gold Carried",
+        "Chests Looted",
+        "Skill Increases",
+        "Skill Books Read",
+        "Food Eaten",
+        "Training Sessions",
+        "Books Read",
+        "Horses Owned",
+        "Houses Owned",
+        "Stores Invested In",
+        "Barters",
+        "Persuasions",
+        "Bribes",
+        "Intimidations",
+        "Diseases Contracted",
+        "Dragonborn Quests Completed DB",
+        "Dawnguard Quests Completed DG",
+        "Quests Completed",
+        "Misc Objectives Completed",
+        "Main Quests Completed",
+        "Side Quests Completed",
+        "The Companions Quests Completed",
+        "College of Winterhold Quests Completed",
+        "Thieves' Guild Quests Completed",
+        "The Dark Brotherhood Quests Completed",
+        "Civil War Quests Completed",
+        "Daedric Quests Completed",
+        "Questlines Completed",
+        "Spells Learned",
+        "Favorite Spell",
+        "Favorite School",
+        "Dragon Souls Collected",
+        "Words of Power Learned",
+        "Words of Power Unlocked",
+        "Shouts Learned",
+        "Shouts Mastered",
+        "Times Shouted",
+        "Favorite Shout",
+        "Soul Gems Used",
+        "Souls Trapped",
+        "Magic Items Made",
+        "Weapons Improved",
+        "Weapons Made",
+        "Armor Improved",
+        "Armor Made",
+        "Potions Mixed",
+        "Potions Used",
+        "Poisons Mixed",
+        "Poisons Used",
+        "Ingredients Harvested",
+        "Ingredients Eaten",
+        "Nirnroots Found",
+        "Wings Plucked",
+        "Total Lifetime Bounty",
+        "Largest Bounty",
+        "Locks Picked",
+        "Pockets Picked",
+        "Items Pickpocketed",
+        "Times Jailed",
+        "Days Jailed",
+        "Fines Paid",
+        "Jail Escapes",
+        "Items Stolen",
+        "Assaults",
+        "Murders",
+        "Horses Stolen",
+        "Trespasses",
+    };
+    constexpr std::array<const char*, 11> UNSOURCED_SKYRIM_STATS = {
+        "Bard's College Quests Completed",
+        "Blades Quests Completed",
+        "Forsworn Quests Completed",
+        "Imperial Legion Quests Completed",
+        "Stormcloaks Quests Completed",
+        "Thieves' Guild Special Jobs Completed",
+        "Dark Brotherhood Contracts Completed",
+        "Dawnguard Side Quests Completed",
+        "Dragonborn Side Quests Completed",
+        "Main Questline Quests Completed",
+        "Side Questlines Completed",
+    };
+    std::mutex statsMutex;
+    std::uint64_t statsEpoch = 0;
+    std::string statsRequestId;
+
+    // Resolves the engine's favorite reference to a bounded display name for the journal snapshot.
+    nlohmann::json favoriteStat(std::string_view argLabel, std::int32_t argValue) {
+        if (argLabel == "Favorite School") {
+            switch (static_cast<RE::ActorValue>(argValue)) {
+                case RE::ActorValue::kAlteration: return "Alteration";
+                case RE::ActorValue::kConjuration: return "Conjuration";
+                case RE::ActorValue::kDestruction: return "Destruction";
+                case RE::ActorValue::kIllusion: return "Illusion";
+                case RE::ActorValue::kRestoration: return "Restoration";
+                default: return nullptr;
+            }
+        }
+        if (argValue == 0) {
+            return nullptr;
+        }
+        const auto id = static_cast<RE::FormID>(argValue);
+        const char* name = nullptr;
+        if (argLabel == "Favorite Spell") {
+            const auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(id);
+            name = spell ? spell->GetFullName() : nullptr;
+        } else {
+            const auto* shout = RE::TESForm::LookupByID<RE::TESShout>(id);
+            name = shout ? shout->GetFullName() : nullptr;
+        }
+        const auto bounded = chim::Text::limit(chim::Text::from(name), 160);
+        if (bounded.empty()) {
+            return nullptr;
+        }
+        wchar_t wide[160]{};
+        const auto length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bounded.data(),
+            static_cast<int>(bounded.size()), wide, static_cast<int>(std::size(wide)));
+        if (length == 0 || std::all_of(wide, wide + length, [](auto value) { return value == L' '; })
+            || std::any_of(wide, wide + length, [](auto value) { return value < 32 || (value >= 127 && value <= 159); })) {
+            return nullptr;
+        }
+        return bounded;
+    }
+
     // One chim.ini setting the MCM may read: its "Section.Key" name and how to read it from Config.
     // The tables below are the whole allowlist; nothing else in Config is reachable from Papyrus.
     template <class T>
@@ -116,6 +259,7 @@ namespace chim {
             spdlog::error("papyrus_functions_not_registered reason=no_virtual_machine");
             return false;
         }
+        argVm->RegisterFunction("reportSkyrimStats", SCRIPT_NAME, reportSkyrimStats, false);
         argVm->RegisterFunction("getChimServerVersion", SCRIPT_NAME, getChimServerVersion, false);
         argVm->RegisterFunction("sendActionObservation", SCRIPT_NAME, sendActionObservation, false);
         argVm->RegisterFunction("requestActionDialogue", SCRIPT_NAME, requestActionDialogue, false);
@@ -188,6 +332,70 @@ namespace chim {
             return false;
         }
         return true;
+    }
+
+
+    void Papyrus::captureSkyrimStats() {
+        const auto epoch = LoadEpoch::ready();
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !LoadEpoch::sessionOf(epoch)) {
+            return;
+        }
+        auto requestId = Uuid::random();
+        {
+            std::lock_guard lock(statsMutex);
+            statsEpoch = epoch;
+            statsRequestId = requestId;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(RE::BSFixedString(requestId));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "CaptureSkyrimStats", args, noResult)) {
+            std::lock_guard lock(statsMutex);
+            if (statsRequestId == requestId) {
+                statsRequestId.clear();
+            }
+            spdlog::warn("skyrim_stats_capture_not_queued");
+        }
+    }
+
+    void Papyrus::reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues) {
+        if (argValues.size() != SKYRIM_STAT_LABELS.size()) {
+            return;
+        }
+        std::lock_guard lock(statsMutex);
+        if (statsRequestId.empty() || argRequestId != statsRequestId) {
+            return;
+        }
+        const auto session = LoadEpoch::sessionOf(statsEpoch);
+        statsRequestId.clear();
+        if (!session) {
+            return;
+        }
+        nlohmann::json counters = nlohmann::json::object();
+        for (std::size_t index = 0; index < argValues.size(); ++index) {
+            const std::string_view label = SKYRIM_STAT_LABELS[index];
+            if (label.starts_with("Favorite ")) {
+                counters[label] = favoriteStat(label, argValues[index]);
+            } else {
+                if (argValues[index] < 0) {
+                    return;
+                }
+                counters[label] = argValues[index];
+            }
+        }
+        for (const auto* label : UNSOURCED_SKYRIM_STATS) {
+            counters[label] = nullptr;
+        }
+        nlohmann::json body = {{"type", "skyrim.stats"}, {"playthrough_id", session->playthroughId},
+            {"session_id", session->sessionId}, {"counters", std::move(counters)}};
+        const bool queued = ApiClient::get().post("/api/v1/skyrim/stats", std::move(body), [](const ApiResponse& argResponse) {
+            if (!argResponse.withdrawn && argResponse.status != 200 && argResponse.status != 404) {
+                spdlog::warn("skyrim_stats_report_failed status={}", argResponse.status);
+            }
+        }, statsEpoch);
+        if (!queued) {
+            spdlog::warn("skyrim_stats_report_not_queued");
+        }
     }
 
     // Registered with the game-thread flag, so the target is read where the NPC stands now.

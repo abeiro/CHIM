@@ -4,7 +4,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Registers the CHIM_Functions native functions with the Papyrus virtual machine and holds
@@ -43,7 +45,13 @@ namespace chim {
         // Returns false when the call could not be queued.
         static bool inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId, const std::string& argHelperToken);
 
+        // Game thread only. Queues a bounded journal sample for the ready load.
+        static void captureSkyrimStats();
+
     private:
+        // Accepts one callback from the most recent capture, only while its load is ready.
+        static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);
+
         // SKSE callback: binds every native function to SCRIPT_NAME. Runs once on the main thread
         // while the game starts. Returns false when the virtual machine is missing.
         static bool registerFunctions(RE::BSScript::IVirtualMachine* argVm);
