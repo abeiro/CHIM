@@ -170,6 +170,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/CrimeGoldBinding.cpp src/features/dialogue/CrimeGoldBinding.h
 		src/features/dialogue/AddBounty.cpp src/features/dialogue/AddBounty.h
 		src/features/dialogue/PayBounty.cpp src/features/dialogue/PayBounty.h
+		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/interact/PluginActions.cpp src/features/interact/PluginActions.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h

@@ -67,6 +67,7 @@ namespace chim {
         // forgiveCrime is server.capabilities.forgive_crime, JSON true on its own.
         // addBounty is server.capabilities.add_bounty, JSON true on its own.
         // payBounty is server.capabilities.pay_bounty, JSON true on its own.
+        // arrestPlayer is server.capabilities.arrest_player, JSON true on its own.
         // training is server.capabilities.training, JSON true on its own.
         struct Result {
             State       state = State::Offline;
@@ -94,6 +95,7 @@ namespace chim {
             bool        forgiveCrime = false;
             bool        addBounty = false;
             bool        payBounty = false;
+            bool        arrestPlayer = false;
             bool        training = false;
         };
 
@@ -233,6 +235,11 @@ namespace chim {
         // server.capabilities.pay_bounty as JSON true, else nothing. A direct line asks before
         // it sets pay_bounty and again right before the request is written.
         std::optional<std::uint64_t> payBountyGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.arrest_player as JSON true, else nothing. A direct line asks before
+        // it sets arrest_player and again right before the request is written.
+        std::optional<std::uint64_t> arrestPlayerGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.training as JSON true, else nothing. A direct line asks before

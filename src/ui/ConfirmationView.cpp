@@ -1,4 +1,4 @@
-// Purchase confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
+// Purchase and arrest confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
 // SDK header needs <Windows.h> with the Unicode API, so it is only included here.
 
 #include "ui/ConfirmationView.h"
@@ -41,6 +41,15 @@ namespace chim {
             RE::JournalMenu::MENU_NAME, RE::MapMenu::MENU_NAME, RE::TweenMenu::MENU_NAME, RE::StatsMenu::MENU_NAME,
             RE::LevelUpMenu::MENU_NAME, RE::SleepWaitMenu::MENU_NAME, RE::LockpickingMenu::MENU_NAME, RE::BookMenu::MENU_NAME,
             RE::TrainingMenu::MENU_NAME, RE::TutorialMenu::MENU_NAME, RE::RaceSexMenu::MENU_NAME, RE::CreditsMenu::MENU_NAME};
+
+        // Log text of an arrest answer.
+        const char* arrestAnswerName(ConfirmationView::ArrestAnswer argAnswer) {
+            switch (argAnswer) {
+                case ConfirmationView::ArrestAnswer::SUBMIT: return "submit";
+                case ConfirmationView::ArrestAnswer::RESIST: return "resist";
+                default: return "dismiss";
+            }
+        }
     }
 
     void ConfirmationView::init() {
@@ -123,19 +132,39 @@ namespace chim {
     }
 
     bool ConfirmationView::open(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
-        // Every refusal happens before anything is shown, so the caller's message box is the only
-        // question on screen. The page has no gamepad handling, so an enabled gamepad keeps the box.
+        // The handler is stored only once the dialog is shown and focused, so a refusal leaves no trace.
+        if (!show(Kind::PURCHASE, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+            return false;
+        }
+        onAnswered = argOnAnswer;
+        return true;
+    }
+
+    bool ConfirmationView::openArrest(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, ArrestAnswerHandler argOnAnswer) {
+        // The same checks, focus and lifecycle as a purchase; only the buttons and the handler differ.
+        if (!show(Kind::ARREST, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+            return false;
+        }
+        onArrestAnswered = argOnAnswer;
+        return true;
+    }
+
+    bool ConfirmationView::show(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, bool argHasHandler) {
+        // Every refusal happens before anything is shown, so the caller's own fallback (the message
+        // box of a purchase, an unavailable notice of an arrest) is the only question on screen. The
+        // page has no gamepad handling, so an enabled gamepad always refuses.
         // The menu count is read before the screen is checked: a menu that opens during the checks is
         // then either seen by them or counted as an interruption of this opening.
         const auto interruptionsBefore = menuInterruptions.load();
         auto* ui = RE::UI::GetSingleton();
         auto* input = RE::BSInputDeviceManager::GetSingleton();
         const char* refusal = nullptr;
+        const char* kindName = argKind == Kind::ARREST ? "arrest" : "purchase";
         if (!prisma || !view) {
             refusal = "no_view";
         } else if (!pageCompatible || domGeneration != latestDomGeneration.load()) {
             refusal = "page_not_ready";
-        } else if (isOpen || !argOnAnswer || argMessage.empty() || argMessage.size() > MAX_MESSAGE_BYTES) {
+        } else if (isOpen || !argHasHandler || argMessage.empty() || argMessage.size() > MAX_MESSAGE_BYTES) {
             refusal = "busy_or_invalid";
         } else if (argEpoch == 0 || argEpoch != LoadEpoch::current() || !LoadEpoch::isReady(argEpoch)) {
             refusal = "other_game";
@@ -145,28 +174,29 @@ namespace chim {
             refusal = "screen_in_use";
         }
         if (refusal) {
-            spdlog::info("confirmation_not_opened token={} reason={}", argToken, refusal);
+            spdlog::info("confirmation_not_opened token={} kind={} reason={}", argToken, kindName, refusal);
             return false;
         }
         // A name the game holds in another encoding is shown with replacement characters. The page
-        // gets the question before it is shown, and shows it as text, never as markup.
+        // gets the question and its kind before it is shown, and shows it as text, never as markup.
         ++openingSequence;
-        const auto state = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"status", "open"}, {"message", argMessage}}
-            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        const auto state =
+            nlohmann::json{{"opening", std::to_string(openingSequence)}, {"status", "open"}, {"kind", kindName}, {"message", argMessage}}
+                .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
         api(prisma)->Show(view);
-        // Not paused: the purchase is carried out by the player update, which must keep running.
+        // Not paused: the caller's answer is carried out by the player update, which must keep running.
         if (!api(prisma)->Focus(view, false, false)) {
             retire();
-            spdlog::warn("confirmation_not_opened token={} reason=focus_refused", argToken);
+            spdlog::warn("confirmation_not_opened token={} kind={} reason=focus_refused", argToken, kindName);
             return false;
         }
         isOpen = true;
+        openKind = argKind;
         token = argToken;
         openEpoch = argEpoch;
-        onAnswered = argOnAnswer;
         openInterruptions = interruptionsBefore;
-        spdlog::info("confirmation_opened token={} opening={}", token, openingSequence);
+        spdlog::info("confirmation_opened token={} kind={} opening={}", token, kindName, openingSequence);
         return true;
     }
 
@@ -180,10 +210,10 @@ namespace chim {
             openEpoch == LoadEpoch::current() && LoadEpoch::isReady(openEpoch);
     }
 
-    bool ConfirmationView::isAnswerable(std::uint64_t argToken) {
-        // A dialog that was interrupted is closed here and never offered again, so its purchase
+    bool ConfirmationView::isAnswerable(std::uint64_t argToken, Kind argKind) {
+        // A dialog that was interrupted is closed here and never offered again, so its answer
         // cannot be applied after the menu that covered it has gone.
-        if (!isOpen || token != argToken) {
+        if (!isOpen || token != argToken || openKind != argKind) {
             return false;
         }
         if (!ownsScreen()) {
@@ -194,16 +224,16 @@ namespace chim {
         return true;
     }
 
-    void ConfirmationView::close(std::uint64_t argToken) {
-        // Only the dialog of that purchase; no answer is reported, because the caller already decided.
-        if (isOpen && token == argToken) {
+    void ConfirmationView::close(std::uint64_t argToken, Kind argKind) {
+        // Only the dialog of that question; no answer is reported, because the caller already decided.
+        if (isOpen && token == argToken && openKind == argKind) {
             spdlog::info("confirmation_closed token={} reason=withdrawn", token);
             retire();
         }
     }
 
     void ConfirmationView::onGameEnding() {
-        // The caller withdraws the purchase through its own load handling; nothing is answered here.
+        // The caller withdraws its question through its own load handling; nothing is answered here.
         if (isOpen) {
             spdlog::info("confirmation_closed token={} reason=game_ending", token);
             retire();
@@ -241,9 +271,11 @@ namespace chim {
         }
         ++openingSequence;
         isOpen = false;
+        openKind = Kind::PURCHASE;
         token = 0;
         openEpoch = 0;
         onAnswered = nullptr;
+        onArrestAnswered = nullptr;
     }
 
     void ConfirmationView::onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration) {
@@ -268,19 +300,38 @@ namespace chim {
             spdlog::info("confirmation_answer_ignored reason=earlier_opening");
             return;
         }
+        // Only the answers of the open kind are known; any other one leaves the dialog open.
         const auto choice = readText("answer");
-        if (choice != "buy" && choice != "cancel") {
+        const bool known = openKind == Kind::ARREST ? (choice == "submit" || choice == "resist" || choice == "dismiss")
+                                                    : (choice == "buy" || choice == "cancel");
+        if (!known) {
             spdlog::warn("confirmation_answer_ignored reason=unknown_answer");
             return;
         }
-        // Buy counts only from a dialog that was clicked in its own game and still owns the screen
-        // now, with no game menu opened over it since open(); anything else is a Cancel.
-        const bool accepted = choice == "buy" && argOriginEpoch == openEpoch && ownsScreen();
+        // Buy, Submit and Resist count only from a dialog that was clicked in its own game and still
+        // owns the screen now, with no game menu opened over it since open(); anything else is a
+        // Cancel or a Dismiss. The screen is checked before retire() gives the focus back.
+        const bool effective = choice != "cancel" && choice != "dismiss" && argOriginEpoch == openEpoch && ownsScreen();
+        const auto answeredKind = openKind;
         const auto answeredToken = token;
         const auto answeredEpoch = openEpoch;
-        const auto handler = onAnswered;
-        spdlog::info("confirmation_answered token={} answer={} accepted={}", answeredToken, choice, accepted);
+        const auto purchaseHandler = onAnswered;
+        const auto arrestHandler = onArrestAnswered;
+        if (answeredKind == Kind::PURCHASE) {
+            const bool accepted = effective && choice == "buy";
+            spdlog::info("confirmation_answered token={} kind=purchase answer={} accepted={}", answeredToken, choice, accepted);
+            retire();
+            purchaseHandler(answeredToken, answeredEpoch, accepted);
+            return;
+        }
+        auto result = ArrestAnswer::DISMISS;
+        if (effective && choice == "submit") {
+            result = ArrestAnswer::SUBMIT;
+        } else if (effective && choice == "resist") {
+            result = ArrestAnswer::RESIST;
+        }
+        spdlog::info("confirmation_answered token={} kind=arrest answer={} result={}", answeredToken, choice, arrestAnswerName(result));
         retire();
-        handler(answeredToken, answeredEpoch, accepted);
+        arrestHandler(answeredToken, answeredEpoch, result);
     }
 }

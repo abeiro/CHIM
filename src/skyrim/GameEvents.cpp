@@ -22,6 +22,7 @@
 #include "features/dialogue/Training.h"
 #include "features/dialogue/AddBounty.h"
 #include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
@@ -120,6 +121,8 @@ namespace chim {
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
+            // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
+            ArrestPlayer::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
             OpenInventory::get().onPlayerUpdate();
             // A training menu waiting for its open expires here even when no later menu event arrives.
@@ -540,6 +543,7 @@ namespace chim {
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();
+                ArrestPlayer::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 AgentRegistry::get().clear();
@@ -571,6 +575,7 @@ namespace chim {
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();
+                ArrestPlayer::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);

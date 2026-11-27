@@ -74,6 +74,11 @@ namespace chim {
         // Returns false when the helper could not be queued.
         static bool showTrainingMenu(RE::Actor* argNpc, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.ResistOwnedArrest(guard, player, faction, token).
+        // The helper calls beginResistArrest and, only when that returns true, SetPlayerEnemy(true)
+        // and StartCombat as the next calls. Returns false when the helper could not be queued.
+        static bool resistOwnedArrest(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken);
+
         // Game thread only. Queues a bounded journal sample for the ready load.
         static void captureSkyrimStats();
 
@@ -153,6 +158,16 @@ namespace chim {
         // CHIM_Functions.beginTraining: last check before the helper calls Game.ShowTrainingMenu.
         // True once per token. A false result must not open the training menu.
         static bool beginTraining(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken);
+
+        // CHIM_Functions.beginResistArrest: last check before SetPlayerEnemy and StartCombat.
+        // True once per token. A false result must not change hostility or start combat.
+        static bool beginResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
+            std::string argToken);
+
+        // CHIM_Functions.noteResistArrest: SetPlayerEnemy and StartCombat have returned.
+        // Reads faction hostility and whether this guard is fighting the player.
+        static void noteResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
+            std::string argToken);
 
         // CHIM_Functions.noteEquipGear: EquipItem has returned. The worn read that can report this call.
         static void noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
