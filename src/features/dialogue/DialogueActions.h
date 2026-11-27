@@ -6,9 +6,10 @@
 // walks the NPC to the target through Papyrus (CHIM_Helpers.InspectTarget), which then calls the two
 // CHIM_Functions natives below: sendActionObservation reads what the NPC sees, and
 // requestActionDialogue asks the server for the NPC's comment (dialogue/observe, input_mode
-// "action_result"). When the action message carries action_receipt 1, the outcome is reported once
-// (ActionReceipts). Inspect does not release a Background Life drive; the helper's walk can lose to
-// that package. See docs/design/dialogue-actions.md.
+// "action_result"). A look-around action (inspect_surroundings) uses that same comment request after
+// a fresh NPC-relative scan, with no target and no walk. When the action message carries
+// action_receipt 1, the outcome is reported once (ActionReceipts). Inspect does not release a
+// Background Life drive; the helper's walk can lose to that package. See docs/design/dialogue-actions.md.
 
 #pragma once
 
@@ -31,6 +32,9 @@ namespace chim {
         // The dialogue.request flag and the queue payload type.
         static constexpr auto CAPABILITY = "dialogue_actions";
         static constexpr auto MESSAGE_TYPE = "dialogue.action";
+        // Health capability, direct-request flag and dialogue.action name. The result field is the
+        // JSON boolean true; the direct request sends the integer 1.
+        static constexpr auto SURROUNDINGS_ACTION = "inspect_surroundings";
         // The input_mode of the follow-up observation, and the field naming the action it answers.
         static constexpr auto RESULT_INPUT_MODE = "action_result";
         static constexpr auto MESSAGE_FIELD = "action_message_id";
@@ -86,6 +90,11 @@ namespace chim {
         void startInspect(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
             std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId,
             std::optional<ActionReceipt> argReceipt);
+
+        // Game thread: rechecks the named NPC, replaces any pending inspect for them, scans once and
+        // posts the comment. argReceipt is set only when this message asked for an outcome report.
+        void startSurroundings(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+            std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);
 
         // Takes a report that has not been sent yet, so the caller can post it without holding the lock.
         // A second take returns nothing.

@@ -11,6 +11,7 @@
 #include "features/trading/ConfirmedTrading.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorInventory.h"
+#include "skyrim/NpcSurroundings.h"
 #include "skyrim/Papyrus.h"
 #include "ui/ChatView.h"
 
@@ -44,6 +45,51 @@ namespace chim {
             }
             argText.append(argPart);
             return true;
+        }
+
+        // The look text for argScan, nearest first, within the observation byte cap. One state cue
+        // per actor, in the donor order. A cut list says so instead of reading as complete.
+        std::string describeSurroundings(const SurroundingsScan& argScan) {
+            std::string observation = "You look around from where you stand. Nearby: ";
+            if (argScan.actors.empty()) {
+                observation += argScan.truncated ? "too many to list." : "nobody.";
+                return observation;
+            }
+            bool any = false;
+            bool complete = !argScan.truncated;
+            for (const auto& actor : argScan.actors) {
+                std::string entry = actor.name;
+                if (actor.creature) {
+                    entry += " (creature)";
+                }
+                if (actor.dead) {
+                    entry += " (dead)";
+                } else if (actor.hostile) {
+                    entry += " (hostile)";
+                } else if (actor.busy) {
+                    entry += " (busy)";
+                } else if (actor.inCombat) {
+                    entry += " (in combat)";
+                } else if (actor.restrained) {
+                    entry += " (restrained)";
+                } else if (actor.unconscious) {
+                    entry += " (unconscious)";
+                } else if (actor.sleeping) {
+                    entry += " (sleeping)";
+                }
+                const std::string piece = (any ? ", " : "") + entry;
+                if (!appendBounded(observation, piece, DialogueActions::OBSERVATION_BYTES - 64)) {
+                    complete = false;
+                    break;
+                }
+                any = true;
+            }
+            if (!any) {
+                observation += complete ? "nobody." : "too many to list.";
+                return observation;
+            }
+            observation += complete ? "." : ", and more nearby than this list holds.";
+            return observation;
         }
     }
 
@@ -85,7 +131,7 @@ namespace chim {
         // A receipt follows the action the message names. An order and an inspect in one message still
         // both run; only the named action is reported.
         const auto receipt = ActionReceipts::prepare(argMessageId, argPayload, *session);
-        const bool reportOrder = receipt && action != "inspect";
+        const bool reportOrder = receipt && action != "inspect" && action != SURROUNDINGS_ACTION;
         if (result.contains(CompanionOrders::RESULT_FIELD)) {
             auto taken = CompanionOrders::get().takeActionOrder(result, chainId, requestId, sessionId);
             if (taken.command) {
@@ -117,6 +163,24 @@ namespace chim {
                 startInspect(argMessageId, session, owner, characterId, targetRid, targetName, chainId, inspectReceipt);
             });
         } else if (action == "inspect" && receipt) {
+            ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+        }
+        const auto surroundingsFlag = result.find(SURROUNDINGS_ACTION);
+        const bool surroundings = surroundingsFlag != result.end() && surroundingsFlag->is_boolean() && surroundingsFlag->get<bool>();
+        if (action == SURROUNDINGS_ACTION && surroundings) {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
+                }
+                return;
+            }
+            const auto surroundingsReceipt = receipt;
+            tasks->AddTask([this, argMessageId, session = *session, owner = text(result, "owner_rid"),
+                               characterId = integer(result, "character_id"), chainId, surroundingsReceipt]() {
+                startSurroundings(argMessageId, session, owner, characterId, chainId, surroundingsReceipt);
+            });
+        } else if (action == SURROUNDINGS_ACTION && receipt) {
             ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
         }
     }
@@ -197,6 +261,69 @@ namespace chim {
         if (failed) {
             ActionReceipts::get().report(*failed, ActionReceipts::Outcome::FAILED, "helper_unavailable");
         }
+    }
+
+    void DialogueActions::startSurroundings(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+        std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt) {
+        // Game thread. The NPC must still be the managed agent the server named. There is no target.
+        // A pending inspect for this NPC is replaced here; a helper already waiting in Papyrus is not
+        // stopped, and its later native call finds no row.
+        if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return;
+        }
+        const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
+        auto* npc = npcId ? RE::TESForm::LookupByID<RE::Actor>(*npcId) : nullptr;
+        const auto agent = AgentRegistry::get().find(argOwnerRid);
+        if (!npc || !npc->Is3DLoaded() || npc->IsDead() || npc->IsInCombat() || !agent || agent->state != Agent::State::MANAGED ||
+            agent->characterId != argCharacterId || agent->sessionId != argSession.sessionId) {
+            spdlog::info("dialogue_action_rejected message_id={} action=inspect_surroundings reason=actors_unavailable", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return;
+        }
+        std::vector<ActionReceipt> replaced;
+        {
+            std::lock_guard lock(mutex);
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.npcId != *npcId) {
+                    ++entry;
+                    continue;
+                }
+                if (auto taken = takeReceipt(entry->second)) {
+                    replaced.push_back(std::move(*taken));
+                }
+                entry = pending.erase(entry);
+            }
+        }
+        for (const auto& replacedReceipt : replaced) {
+            ActionReceipts::get().report(replacedReceipt, ActionReceipts::Outcome::CANCELLED, "replaced");
+        }
+        const auto scan = NpcSurroundings::read(npc);
+        if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return;
+        }
+        if (!scan.ready) {
+            spdlog::info("dialogue_action_rejected message_id={} action=inspect_surroundings reason=scan_unavailable", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::FAILED, "scan_unavailable");
+            }
+            return;
+        }
+        const auto observation = describeSurroundings(scan);
+        spdlog::info("dialogue_action_observed message_id={} action=inspect_surroundings npc={:08X} actors={} truncated={} bytes={}",
+            argMessageId, *npcId, scan.actors.size(), scan.truncated, observation.size());
+        if (argReceipt) {
+            ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::APPLIED, "observation_captured");
+        }
+        const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId);
+        spdlog::info("dialogue_action_follow_up message_id={} action=inspect_surroundings sent={}", argMessageId, sent);
     }
 
     bool DialogueActions::sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId) {

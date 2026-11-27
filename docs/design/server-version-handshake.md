@@ -145,8 +145,15 @@ read with `NearbyEquippedItems` as `{name, base_rid, base_plugin}` with the line
   the line's routing or stamps changed (`dialogue_target_equipment_dropped reason=...`); the line is
   still sent. No item is logged.
 
-The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`
-and `dialogue_target_equipment=true|false`,
+`inspect_surroundings` allows a direct typed or spoken line to send `"inspect_surroundings": 1`.
+It is read by the same rule (`compatible`, `capabilities` an object, the key exactly JSON `true`).
+`ServerHandshake::inspectSurroundingsGeneration()` returns the connection number under the same
+conditions. `DialogueRequests` asks before it sets the flag and again on the API worker before the
+POST; a different answer removes only that flag. The look itself arrives later as `dialogue.action`
+and is described in [Dialogue actions](dialogue-actions.md#look-around).
+
+The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
+`dialogue_target_equipment=true|false` and `inspect_surroundings=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

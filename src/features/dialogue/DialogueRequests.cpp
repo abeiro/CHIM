@@ -747,7 +747,7 @@ namespace chim {
     }
 
     bool DialogueRequests::sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
-        const LoadSession& argSession) {
+        const LoadSession& argSession, std::string_view argActionChain) {
         if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
             return false;
         }
@@ -755,11 +755,11 @@ namespace chim {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
-        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId);
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain);
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId) {
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain) {
         const auto observationTicket = invalidateObservation();
         invalidateCompanionComment();
         // The request is queued after the npc.add for the listener, so the server knows them both.
@@ -771,8 +771,8 @@ namespace chim {
         const auto listenerRef = argListener->GetFormID();
         NpcRegistration::registerActor(argListener);
         // Every player line starts a new chain: the NPC replies, and later rechat lines between NPCs
-        // (player -> NPC1 -> NPC2 -> NPC1...), share it.
-        const auto chainId = Uuid::random();
+        // (player -> NPC1 -> NPC2 -> NPC1...), share it. A bound surroundings result answers that chain.
+        const auto chainId = argActionChain.empty() ? Uuid::random() : std::string(argActionChain);
         // Read once, so the condition snapshot carries exactly the request's game times.
         const auto gamets = SaveState::currentGamets();
         const auto gametm = ContextEvents::currentGametm();
@@ -957,11 +957,17 @@ namespace chim {
         }
         // The plugin reads dialogue.action messages, so the server may resolve this line's action in two steps.
         const auto actionReceiptsGeneration = directPlayerLine ? ServerHandshake::get().actionReceiptsGeneration() : std::nullopt;
+        // Look-around is offered only while this connection's health answer still has the capability.
+        // The same generation is required again immediately before the POST is written.
+        const auto inspectSurroundingsGeneration = directPlayerLine ? ServerHandshake::get().inspectSurroundingsGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
         }
         if (actionReceiptsGeneration) {
             body[ActionReceipts::CAPABILITY] = 1;
+        }
+        if (inspectSurroundingsGeneration) {
+            body[DialogueActions::SURROUNDINGS_ACTION] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
@@ -1158,14 +1164,19 @@ namespace chim {
         const bool sendsPower = body.contains("actor_power_observation");
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
-        if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration) {
+        if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
-                               actionReceiptsGeneration](nlohmann::json& argBody) {
+                               actionReceiptsGeneration, inspectSurroundingsGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
+                }
+                if (inspectSurroundingsGeneration && ServerHandshake::get().inspectSurroundingsGeneration() != inspectSurroundingsGeneration) {
+                    if (argBody.erase(DialogueActions::SURROUNDINGS_ACTION) > 0) {
+                        spdlog::info("inspect_surroundings_dropped reason=server_capability_changed");
+                    }
                 }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
                     argBody.erase("actor_power_observation");

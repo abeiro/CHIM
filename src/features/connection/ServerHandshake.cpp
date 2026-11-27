@@ -111,6 +111,8 @@ namespace chim {
             result.inlineNarrationPartReceipts = receipts != capabilities->end() && receipts->is_boolean() && receipts->get<bool>();
             const auto actionReceipts = capabilities->find("action_receipts");
             result.actionReceipts = actionReceipts != capabilities->end() && actionReceipts->is_boolean() && actionReceipts->get<bool>();
+            const auto surroundings = capabilities->find("inspect_surroundings");
+            result.inspectSurroundings = surroundings != capabilities->end() && surroundings->is_boolean() && surroundings->get<bool>();
         }
         return result;
     }
@@ -302,6 +304,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::inspectSurroundingsGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for inspect_surroundings alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.inspectSurroundings) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -329,7 +340,8 @@ namespace chim {
             && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
             && logged.inlineNarrationParts == argResult.inlineNarrationParts
-            && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts) {
+            && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts
+            && logged.inspectSurroundings == argResult.inspectSurroundings) {
             return;
         }
         anythingLogged = true;
@@ -338,10 +350,10 @@ namespace chim {
             case State::Compatible:
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
-                             "inline_narration_part_receipts={}",
+                             "inline_narration_part_receipts={} inspect_surroundings={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
-                    argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts);
+                    argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

@@ -76,6 +76,7 @@ namespace chim {
                 "recruit_failed",
                 "release_refused",
                 "not_observed",
+                "scan_unavailable",
                 "observation_captured",
                 "order_bound",
                 "released",
