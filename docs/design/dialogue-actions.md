@@ -38,6 +38,18 @@ in this session. Rechat removes the flag. It is an integer `1`. It is removed be
 the generation changed (`sheathe_weapon_dropped reason=server_capability_changed`). No other request
 carries it. It is independent of the inspect flags and of `end_conversation`.
 
+The same direct line carries `"open_inventory": 1` only when that health answer has
+`server.capabilities.open_inventory` as the JSON boolean `true`, that answer is still the live
+generation, and the listener is the managed, loaded, living actor within 1000 units. Rechat removes
+the flag. It is an integer `1`. It is removed before the POST if the generation changed
+(`open_inventory_dropped reason=server_capability_changed`). No other request carries it.
+
+The same direct line carries `"accept_gift": 1` only when that health answer has
+`server.capabilities.accept_gift` as the JSON boolean `true`, on the same listener and with the
+same lifetime as `open_inventory`. The two health booleans are independent. Rechat removes the
+flag. It is an integer `1`. It is removed before the POST if the generation changed
+(`accept_gift_dropped reason=server_capability_changed`).
+
 The same direct line carries `"come_closer": 1` only when that health answer has
 `server.capabilities.come_closer` as the JSON boolean `true`, that answer is still the live
 generation, and the listener is a managed NPC who is awake, loaded and not in combat. Rechat removes
@@ -97,6 +109,8 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `check_inventory`: see below. It reads the answering NPC's own inventory and ignores any target.
 - `end_conversation`: see below. It names no target. The game applies it after the closing line.
 - `sheathe_weapon`: see below. It names no target and no closing line. The game sheathes the named actor.
+- `open_inventory`: see below. It names no target. The game opens the donor inventory or barter menu.
+- `accept_gift`: see below. It names no target. The game opens the donor gift menu.
 - `come_closer`: see below. It names no target. The NPC walks toward the player.
 - `equip_gear`: see below. It names one base from that line's `listener_inventory`. The game equips that stack.
 - `toast`: see below. It names no target. The NPC is asked to play the toast idle, then the release idle.
@@ -347,6 +361,60 @@ A player cancellation drops the pending offer before the engine call. The contex
 Not verified in game. Orders, sales, inspect, look-around, inventory and end conversation keep
 their previous handlers.
 
+## Open inventory and accept gift
+
+```json
+"result": {"kind": "npc_action", "action": "open_inventory", "owner_rid": "0001A694",
+           "character_id": 42, "open_inventory": true}
+```
+
+`accept_gift` uses the same shape with `"action": "accept_gift"` and `"accept_gift": true`.
+Each result field must be the JSON boolean `true`. An integer `1`, a string, `false` or a missing
+field is `binding_mismatch` when the message asked for a receipt. There is no closing line.
+
+The action is bound by `origin_request_id`, `chain_id`, `session_id`, `result.owner_rid` and
+`result.character_id`, and those have to be the actor and chain captured when that direct line
+sent the matching integer flag. A replay of the same action message is ignored. A second message
+for that captured flag is `binding_mismatch`. A line or capability generation that has moved on is
+`cancelled/superseded`.
+
+The donor entry is `OpenInventory` / `OpenInventory2` at CHIM `161c267`: straight distance, then one
+real-time stamp per actor, `CHIM_LastInventoryMenuOpenRealTime`, shared by both commands. This
+plugin keeps that stamp in memory for the load (`steady_clock`, 2.5 seconds). Greater than 1000
+units is `refused/out_of_reach` and does not move the stamp. Exactly 1000 is still in reach. A
+refusal inside 2.5 seconds is `refused/throttled` and does not move the stamp.
+
+Before the helper, the plugin also refuses when an item menu, the console or a load is open
+(`refused/menu_busy`), and when any menu watch is already unconfirmed (`refused/pending`). That
+watch is not replaced and a second menu is not opened. The vanilla dialogue menu does not block
+the call.
+
+`CHIM_Helpers.OpenInventoryMenu` calls `beginOpenInventory` and only then one donor call. The claim
+is the last check. Its false result does not open a menu. The kind is chosen on the game thread:
+
+| Action | Actor | Menu | Call |
+| --- | --- | --- | --- |
+| `accept_gift` | the bound listener | `GiftMenu` | `ShowGiftMenu(true, None, false, false)` |
+| `open_inventory` | player teammate and `CurrentFollowerFaction` `0005C84E` rank at least 0 | `ContainerMenu` | `OpenInventory(true)` |
+| `open_inventory` | anyone else | `BarterMenu` | `ShowBarterMenu()` |
+
+A teammate without that faction, or a faction member who is not a teammate, gets barter. The
+plugin does not call `PlayerFollowers::standingOf`. Gift never selects the container.
+
+`applied` / `menu_opened` is one later open of that menu name. The menu callback may be a UI
+thread, so the target is read on the game thread: `GetTargetRefHandle()` resolves to the captured
+handle and FormID, on the same load. `ContainerMenu` must also be in NPC mode. A second open does
+not report again. Closing the menu does not cancel `applied`. Another actor, menu, mode or load
+does not apply. If 15 seconds pass with no matching open, the receipt is `expired` /
+`menu_not_observed`, including when no later menu event arrives. The wait is checked from the menu
+callback, the existing player update and the next direct line. A death or bleedout before that
+witness is `unknown` / `actor_lost`. A load discards the receipt.
+
+Follower `ContainerMenu` exchanges stay with `ItemEvents`. Barter and gift are not taught to that
+path. Nothing is moved by this action.
+
+Not verified in game.
+
 ## Come closer
 
 ```json
@@ -549,20 +617,21 @@ Reported only for something the plugin actually observed:
 | `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that a package changed. A gap of 384 or less can arrive without issuing movement. |
 | `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
 | `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
+| `menu_opened` | After the one-shot claim, the requested `GiftMenu`, `BarterMenu` or NPC-mode `ContainerMenu` was open on the game thread for the captured handle and FormID | The player moved an item, a later close, or a menu that was already open before the claim. |
 
 A release that is still pending is not `applied` yet. A Sit order's later seat retry or stand-up is not another report.
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, or the sheathe, come-closer, or forgive actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one), `no_free_order_slot`, `in_other_order_slot`. Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, or the sheathe, come-closer, or forgive actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one), `no_free_order_slot`, `in_other_order_slot`. Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`. Open inventory and accept gift can also return `out_of_reach` (straight distance above 1000; 1000 remains allowed), `throttled` (the shared 2.5 second stamp was not moved), `pending` (a menu watch is already unconfirmed), and `menu_busy` (an item menu, the console or a load is open). `open_inventory` or `accept_gift` not being the JSON boolean `true` is `binding_mismatch`.
 
 ### cancelled
 
-The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, or a player cancel moved on before forgive or sheathe changed the game). A disconnect or a load uses the drop above instead of `cancelled`.
+The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, or a player cancel moved on before forgive, sheathe, open inventory or accept gift changed the game). A disconnect or a load uses the drop above instead of `cancelled`.
 
 ### expired
 
-`lifetime`: the inspect was still pending when its 90 seconds ran out. `transition_timeout`: a change of order was still waiting for the old release after 5 seconds, so the new order was not bound.
+`lifetime`: the inspect was still pending when its 90 seconds ran out. `transition_timeout`: a change of order was still waiting for the old release after 5 seconds, so the new order was not bound. `menu_not_observed`: open inventory or accept gift did not witness its menu within 15 seconds.
 
 ### failed
 

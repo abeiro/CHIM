@@ -64,6 +64,11 @@ namespace chim {
         // Returns false when the helper could not be queued.
         static bool equipOwnedItem(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.OpenInventoryMenu(npc, kind, token). The helper calls
+        // beginOpenInventory and, only when that returns true, ShowGiftMenu, OpenInventory(true) or
+        // ShowBarterMenu for kind 2, 1 or 0. Returns false when the helper could not be queued.
+        static bool openInventoryMenu(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken);
+
         // Game thread only. Queues a bounded journal sample for the ready load.
         static void captureSkyrimStats();
 
@@ -135,6 +140,10 @@ namespace chim {
 
         // CHIM_Functions.beginEquipGear: last check before the helper calls EquipItem. True once per token.
         static bool beginEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
+
+        // CHIM_Functions.beginOpenInventory: last check before the helper opens the donor menu.
+        // True once per token. A false result must not open a menu.
+        static bool beginOpenInventory(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argKind, std::string argToken);
 
         // CHIM_Functions.noteEquipGear: EquipItem has returned. The worn read that can report this call.
         static void noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
