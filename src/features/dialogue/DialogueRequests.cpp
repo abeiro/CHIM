@@ -1106,10 +1106,19 @@ namespace chim {
             body[RoomRental::CAPABILITY] = 1;
         }
         const auto hireCarriageGeneration = directPlayerLine ? ServerHandshake::get().hireCarriageGeneration() : std::nullopt;
+        const auto hireFerryGeneration = directPlayerLine ? ServerHandshake::get().hireFerryGeneration() : std::nullopt;
         nlohmann::json carriageDestinations;
-        if (hireCarriageGeneration && HireCarriage::get().offer(*argListener, argSession, chainId, *hireCarriageGeneration, carriageDestinations)) {
-            body[HireCarriage::CAPABILITY] = 1;
-            body[HireCarriage::DESTINATIONS] = std::move(carriageDestinations);
+        nlohmann::json ferryDestinations;
+        if ((hireCarriageGeneration || hireFerryGeneration) && HireCarriage::get().offer(
+                *argListener, argSession, chainId, hireCarriageGeneration, hireFerryGeneration, carriageDestinations, ferryDestinations)) {
+            if (!carriageDestinations.empty()) {
+                body[HireCarriage::CAPABILITY] = 1;
+                body[HireCarriage::DESTINATIONS] = std::move(carriageDestinations);
+            }
+            if (!ferryDestinations.empty()) {
+                body[HireCarriage::FERRY_CAPABILITY] = 1;
+                body[HireCarriage::FERRY_DESTINATIONS] = std::move(ferryDestinations);
+            }
         }
         // A sale is offered only while this NPC may trade now; any other line withdraws a pending one.
         // take_gold_from_player uses that same offer, only while the server still advertises it and the
@@ -1155,6 +1164,8 @@ namespace chim {
             body.erase(RoomRental::CAPABILITY);
             body.erase(HireCarriage::CAPABILITY);
             body.erase(HireCarriage::DESTINATIONS);
+            body.erase(HireCarriage::FERRY_CAPABILITY);
+            body.erase(HireCarriage::FERRY_DESTINATIONS);
             ConfirmedTrading::get().disallowGold(chainId);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
@@ -1178,7 +1189,9 @@ namespace chim {
             UseSoulGaze::get().noteDirectLine(chainId, body.contains(UseSoulGaze::CAPABILITY) ? useSoulGazeGeneration : std::nullopt);
             // Rechat has already removed the flag. An empty generation drops that line's room offer.
             RoomRental::get().noteDirectLine(chainId, body.contains(RoomRental::CAPABILITY) ? rentRoomGeneration : std::nullopt);
-            HireCarriage::get().noteDirectLine(chainId, body.contains(HireCarriage::CAPABILITY) ? hireCarriageGeneration : std::nullopt);
+            const auto rideGeneration = body.contains(HireCarriage::CAPABILITY) ? hireCarriageGeneration
+                : (body.contains(HireCarriage::FERRY_CAPABILITY) ? hireFerryGeneration : std::nullopt);
+            HireCarriage::get().noteDirectLine(chainId, rideGeneration);
         }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
@@ -1397,7 +1410,7 @@ namespace chim {
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
-            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || inventoryDetailGeneration || openInventoryGeneration ||
+            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
@@ -1405,7 +1418,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
@@ -1515,9 +1528,17 @@ namespace chim {
                     RoomRental::get().withdrawOffer(chainId);
                     spdlog::info("rent_room_dropped reason=server_capability_changed");
                 }
-                if (hireCarriageGeneration && ServerHandshake::get().hireCarriageGeneration() != hireCarriageGeneration &&
-                    argBody.erase(HireCarriage::CAPABILITY) > 0) {
+                const bool carriageLost = hireCarriageGeneration && ServerHandshake::get().hireCarriageGeneration() != hireCarriageGeneration &&
+                    argBody.erase(HireCarriage::CAPABILITY) > 0;
+                const bool ferryLost = hireFerryGeneration && ServerHandshake::get().hireFerryGeneration() != hireFerryGeneration &&
+                    argBody.erase(HireCarriage::FERRY_CAPABILITY) > 0;
+                if (carriageLost) {
                     argBody.erase(HireCarriage::DESTINATIONS);
+                }
+                if (ferryLost) {
+                    argBody.erase(HireCarriage::FERRY_DESTINATIONS);
+                }
+                if ((carriageLost || ferryLost) && !argBody.contains(HireCarriage::CAPABILITY) && !argBody.contains(HireCarriage::FERRY_CAPABILITY)) {
                     HireCarriage::get().withdrawOffer(chainId);
                 }
                 if (followActorGeneration && ServerHandshake::get().followActorGeneration() != followActorGeneration) {

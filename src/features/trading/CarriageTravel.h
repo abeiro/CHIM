@@ -1,10 +1,11 @@
-// One already confirmed carriage fare. The later controller confirms the price and finishes the
-// closing reply, then asks this class to dispatch. Confirmation, speech, menus and fee configuration
+// One already confirmed carriage or ferry fare. The later controller confirms the price and finishes
+// the closing reply, then asks this class to dispatch. Confirmation, speech, menus and fee configuration
 // stay there. This class freezes the driver, the destination marker and the Gold001 stacks, and
 // queues one CHIM_Helpers.HireCarriageTravel(driver, destination, token). The helper must call
 // CHIM_Functions.beginHireCarriageTravel and, only when that returns true, Game.FastTravel once.
-// This file never calls Game.FastTravel. Gold is taken at most once, and only after a FastTravelEnd
-// in the same save proves the arrival. One trip is open at a time. Nothing is written to the save.
+// Ferry uses that same helper and the same one-trip gate. This file never calls Game.FastTravel.
+// Gold is taken at most once, and only after a FastTravelEnd in the same save proves the arrival.
+// A fare below 1 gold is refused. One trip is open at a time. Nothing is written to the save.
 // There is no deposit, refund or second charge.
 
 #pragma once
@@ -21,17 +22,23 @@
 #include <string>
 
 namespace chim {
+    // Which confirmed ride this fare is. CARRIAGE is the default and keeps the stock trip.
+    enum class RideKind : std::uint8_t { CARRIAGE, FERRY };
+
     // The fare the controller has already confirmed. Handles are the exact actor and, when dispatch
-    // resolves the destination, the marker CarriageDestinations returns for destination.
+    // resolves the destination, the marker the carriage or ferry reader returns for destination.
     struct ConfirmedFare {
         LoadSession session;
-        // The negotiated carriage connection generation captured with the confirmation.
+        // CARRIAGE unless the controller confirmed a ferry. The trip freezes this value.
+        RideKind kind = RideKind::CARRIAGE;
+        // The negotiated connection generation captured with the confirmation.
         std::uint64_t connection = 0;
         RE::ObjectRefHandle driver;
         RE::FormID driverId = 0;
         std::uint32_t driverNative = 0;
-        // Exact English name CarriageDestinations::resolve accepts, such as "Shor's Stone".
+        // Exact English name the ride's resolver accepts, such as "Shor's Stone" or "Giant's Tooth".
         std::string destination;
+        // Gold to take after a proven arrival. Below 1 is refused, including a zero fare.
         std::int32_t costGold = 0;
         CarriageDestinations::Destination marker;
     };
@@ -71,15 +78,20 @@ namespace chim {
         void cancel(const char* argReason);
 
         // Game thread. Last check before the helper's one Game.FastTravel. True only once, for this
-        // token, driver, marker and save, while the stock quest is idle and the player is still
-        // outside the marker. False means the helper must not travel.
+        // token, driver, marker and save, while that ride's quest is idle. A same-world trip must
+        // still be outside the marker. The Giant's Tooth ferry may instead be leaving Tamriel.
+        // False means the helper must not travel.
         bool beginHireCarriageTravel(RE::Actor* argDriver, RE::TESObjectREFR* argDestination, const std::string& argToken);
 
-        // Records that the authorized helper reached its travel call. Arrival is still observed separately.
+        // Records that the authorized helper reached its one travel call. Arrival is still observed separately.
         void noteHireCarriageTravel(RE::Actor* argDriver, RE::TESObjectREFR* argDestination, const std::string& argToken);
 
-        // Records the travel-end duration. The player update proves arrival after loading has ended.
+        // Records the travel-end duration. A same-world trip needs a positive duration. The approved
+        // Giant's Tooth crossing may record zero hours. The player update proves arrival after loading.
         void onFastTravelEnd(float argHours);
+
+        // Records a loading screen after an authorized cross-world departure.
+        void onLoadingMenuOpened();
 
         // Any thread. The save is ending. Drops the open trip and does not take gold.
         void onGameEnding();
@@ -108,6 +120,10 @@ namespace chim {
 
         // Validates an observed travel end against the exact marker and current player position.
         void settleArrival(const Trip& argTrip);
+
+        // Proves the one approved world change: Giant's Tooth, reached from Tamriel, after the load.
+        // Origin coordinates are not compared with the destination world.
+        void settleCrossWorld(const Trip& argTrip);
 
         // Claims the sole right to settle argToken. False when another path already claimed it.
         bool claim(const std::string& argToken);

@@ -393,7 +393,7 @@ namespace chim {
             }
             return;
         }
-        if (action == HireCarriage::ACTION) {
+        if (action == HireCarriage::ACTION || action == HireCarriage::FERRY_ACTION) {
             if (!result.contains(CompanionOrders::RESULT_FIELD)) {
                 HireCarriage::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {

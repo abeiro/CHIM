@@ -1,9 +1,11 @@
-// Hire carriage. The question waits the same way pay bounty and arrest do: the closing reply is
-// spoken, or 12 seconds pass without an explicit speech stop. stopAll() and holdForMicrophone()
-// bump SpeakerManager's stop generation before they cut a line. A new line, cancel and push-to-talk
-// drop the offer before that bump. Yes calls CarriageTravel::dispatch once the dialogue menu and
-// the message box are gone, and only when no other line is still being spoken. This file does not
-// take gold and does not call FastTravel. Cancel calls CarriageTravel::cancel, including after dispatch.
+// Hire carriage and hire ferry. One controller, one question and one trip. The question waits the
+// same way pay bounty and arrest do: the closing reply is spoken, or 12 seconds pass without an
+// explicit speech stop. stopAll() and holdForMicrophone() bump SpeakerManager's stop generation
+// before they cut a line. A new line, cancel and push-to-talk drop the offer before that bump.
+// Yes calls CarriageTravel::dispatch once the dialogue menu and the message box are gone, and only
+// when no other line is still being spoken. This file does not take gold and does not call
+// FastTravel. Cancel calls CarriageTravel::cancel, including after dispatch. A ferry confirmation
+// uses the same path and names the ferryman, the destination and the fare.
 
 #include "features/trading/HireCarriage.h"
 
@@ -36,6 +38,21 @@ namespace chim {
         constexpr auto BUTTON_CANCEL = "Cancel";
         constexpr std::size_t MAX_NAME_BYTES = 96;
         constexpr auto WITHDRAWN_NOTICE = "The carriage offer was withdrawn. Nothing was paid.";
+        constexpr auto FERRY_WITHDRAWN_NOTICE = "The ferry offer was withdrawn. Nothing was paid.";
+        constexpr auto GIANTS_TOOTH = "Giant's Tooth";
+        // Skyrim.esm Tamriel. Looked up by owning file so a load-order prefix is not assumed.
+        constexpr RE::FormID TAMRIEL_LOCAL_ID = 0x0000003C;
+
+        // Carriage log names stay hire_carriage. Ferry uses the same event with hire_ferry.
+        const char* rideStem(RideKind argKind) { return argKind == RideKind::FERRY ? "hire_ferry" : "hire_carriage"; }
+
+        // The sentence shown when a question that was already up is dropped.
+        const char* withdrawnNotice(RideKind argKind) { return argKind == RideKind::FERRY ? FERRY_WITHDRAWN_NOTICE : WITHDRAWN_NOTICE; }
+
+        // Names the ride in a short player notice. The carriage sentence is the original one.
+        const char* rideText(RideKind argKind, const char* argCarriage, const char* argFerry) {
+            return argKind == RideKind::FERRY ? argFerry : argCarriage;
+        }
 
         // Receives the box's button and only stores it. The game thread applies it.
         class CarriageBoxCallback final : public RE::IMessageBoxCallback {
@@ -86,8 +103,17 @@ namespace chim {
                        [argName](const RE::BGSLocation* argNode) { return Text::from(argNode->GetFullName()) == argName; }) != nullptr;
         }
 
-        // Excludes destinations outside the player's worldspace and stops they have already reached.
-        bool destinationUnavailable(std::string_view argName, const CarriageDestinations::Destination& argDestination) {
+        // The player's current worldspace is the Skyrim.esm Tamriel form, not a same-named child world.
+        bool tamrielWorld(const RE::TESWorldSpace& argWorld) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            const auto* tamriel = data ? data->LookupForm<RE::TESWorldSpace>(TAMRIEL_LOCAL_ID, "Skyrim.esm") : nullptr;
+            return tamriel && !tamriel->IsDeleted() && &argWorld == tamriel;
+        }
+
+        // Excludes a stop the player has already reached. Carriage must share the player's worldspace.
+        // Ferry uses that same rule, except Giant's Tooth may be offered while the player is in Tamriel.
+        // Coordinates are not compared across two worldspaces. The executor authorizes that crossing.
+        bool destinationUnavailable(std::string_view argName, const CarriageDestinations::Destination& argDestination, bool argFerryList) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || player->IsDeleted()) {
                 return true;
@@ -96,8 +122,11 @@ namespace chim {
                 return true;
             }
             auto* world = player->GetWorldspace();
-            if (!world || world->IsDeleted() || world->GetFormID() != argDestination.worldspaceId) {
+            if (!world || world->IsDeleted()) {
                 return true;
+            }
+            if (world->GetFormID() != argDestination.worldspaceId) {
+                return !(argFerryList && argName == GIANTS_TOOTH && tamrielWorld(*world));
             }
             const auto distance = player->GetPosition().GetDistance(argDestination.position);
             return std::isfinite(distance) && distance <= CarriageTravel::ARRIVAL_RADIUS;
@@ -214,11 +243,15 @@ namespace chim {
         return instance;
     }
 
-    bool HireCarriage::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
-        nlohmann::json& argDestinations) {
-        // The names are filled only for a line that captured a real snapshot. Anything else gets an empty list.
-        argDestinations = nlohmann::json::array();
-        if (argChainId.empty() || argConnection == 0 || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+    bool HireCarriage::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,
+        std::optional<std::uint64_t> argCarriageGeneration, std::optional<std::uint64_t> argFerryGeneration,
+        nlohmann::json& argCarriageDestinations, nlohmann::json& argFerryDestinations) {
+        // Both lists start empty. A side is filled only when that capability captures at least one stop.
+        argCarriageDestinations = nlohmann::json::array();
+        argFerryDestinations = nlohmann::json::array();
+        const bool carriageRequested = argCarriageGeneration && *argCarriageGeneration != 0;
+        const bool ferryRequested = argFerryGeneration && *argFerryGeneration != 0;
+        if (argChainId.empty() || (!carriageRequested && !ferryRequested) || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
             return false;
         }
         {
@@ -227,11 +260,21 @@ namespace chim {
                 return false;
             }
         }
-        const auto generation = ServerHandshake::get().hireCarriageGeneration();
+        const auto live = ServerHandshake::get().connectionGeneration();
+        const auto carriageNow = ServerHandshake::get().hireCarriageGeneration();
+        const auto ferryNow = ServerHandshake::get().hireFerryGeneration();
+        const bool carriageGate = carriageRequested && carriageNow && *carriageNow == *argCarriageGeneration && *carriageNow == live;
+        const bool ferryGate = ferryRequested && ferryNow && *ferryNow == *argFerryGeneration && *ferryNow == live;
+        if (!carriageGate && !ferryGate) {
+            return false;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!generation || *generation != argConnection || ServerHandshake::get().connectionGeneration() != argConnection || !player ||
-            player->GetFormID() != 0x14 || player->GetHandle().native_handle() == 0 || !safeDriver(argActor, argSession, 0) ||
-            !CarriageDestinations::idle()) {
+        if (!player || player->GetFormID() != 0x14 || player->GetHandle().native_handle() == 0 || !safeDriver(argActor, argSession, 0)) {
+            return false;
+        }
+        const bool carriageOpen = carriageGate && CarriageDestinations::idle();
+        const bool ferryOpen = ferryGate && CarriageDestinations::ferryIdle();
+        if (!carriageOpen && !ferryOpen) {
             return false;
         }
         const auto character = CrimeGoldBinding::managedCharacter(argActor, argSession, argActor.GetHandle().native_handle());
@@ -239,27 +282,40 @@ namespace chim {
         if (!character || !base) {
             return false;
         }
-        std::vector<Stop> stops;
-        const auto available = CarriageDestinations::available();
-        stops.reserve(available.size());
-        nlohmann::json names = nlohmann::json::array();
-        for (const auto& [name, destination] : available) {
-            const auto display = std::string(name);
-            const auto canonical = canonicalName(display);
-            if (display.empty() || display.size() > 64 || canonical.empty() || destinationUnavailable(display, destination)) {
-                continue;
+        // One pass per enabled route. The ferry pass is the only one that may keep Giant's Tooth from Tamriel.
+        const auto appendStops = [](const std::vector<std::pair<std::string_view, CarriageDestinations::Destination>>& argAvailable,
+                                     bool argFerryList, std::vector<Stop>& argStops, nlohmann::json& argNames) {
+            argStops.reserve(argAvailable.size());
+            for (const auto& [name, destination] : argAvailable) {
+                const auto display = std::string(name);
+                const auto canonical = canonicalName(display);
+                if (display.empty() || display.size() > 64 || canonical.empty() || destinationUnavailable(display, destination, argFerryList)) {
+                    continue;
+                }
+                Stop stop;
+                stop.name = display;
+                stop.canonical = canonical;
+                stop.markerId = destination.markerId;
+                stop.worldspaceId = destination.worldspaceId;
+                stop.position = destination.position;
+                stop.marker = destination.marker;
+                argNames.push_back(display);
+                argStops.push_back(std::move(stop));
             }
-            Stop stop;
-            stop.name = display;
-            stop.canonical = canonical;
-            stop.markerId = destination.markerId;
-            stop.worldspaceId = destination.worldspaceId;
-            stop.position = destination.position;
-            stop.marker = destination.marker;
-            names.push_back(display);
-            stops.push_back(std::move(stop));
+        };
+        std::vector<Stop> carriageStops;
+        std::vector<Stop> ferryStops;
+        nlohmann::json carriageNames = nlohmann::json::array();
+        nlohmann::json ferryNames = nlohmann::json::array();
+        if (carriageOpen) {
+            const auto available = CarriageDestinations::available();
+            appendStops(available, false, carriageStops, carriageNames);
         }
-        if (stops.empty()) {
+        if (ferryOpen) {
+            const auto available = CarriageDestinations::availableFerry();
+            appendStops(available, true, ferryStops, ferryNames);
+        }
+        if (carriageStops.empty() && ferryStops.empty()) {
             return false;
         }
         Offer created;
@@ -267,19 +323,19 @@ namespace chim {
         created.chainId = argChainId;
         created.ownerRid = ReferenceResolver::toRid(argActor.GetFormID());
         created.npcName = Text::limit(Text::from(argActor.GetDisplayFullName()), MAX_NAME_BYTES);
-        if (created.npcName.empty()) {
-            created.npcName = "the driver";
-        }
         created.actorId = argActor.GetFormID();
         created.actorHandle = argActor.GetHandle().native_handle();
         created.actorBaseId = base->GetFormID();
         created.driver = argActor.GetHandle();
         created.characterId = *character;
-        created.connection = argConnection;
+        created.connection = live;
         created.playerFormId = player->GetFormID();
         created.playerHandle = player->GetHandle().native_handle();
         created.stopGeneration = SpeakerManager::get().currentStopGeneration();
-        created.destinations = std::move(stops);
+        created.destinations = std::move(carriageStops);
+        created.ferryStops = std::move(ferryStops);
+        const auto carriageCount = created.destinations.size();
+        const auto ferryCount = created.ferryStops.size();
         Dropped dropped;
         {
             std::lock_guard lock(mutex);
@@ -292,24 +348,31 @@ namespace chim {
             dropped = dropLocked(std::nullopt, 0, false, false, "new_line");
             capturedOffer = std::move(created);
         }
-        argDestinations = std::move(names);
+        argCarriageDestinations = std::move(carriageNames);
+        argFerryDestinations = std::move(ferryNames);
         if (dropped.closeToken != 0) {
             closeDialog(dropped.closeToken);
         }
-        if (dropped.shown && dropped.receipt) {
-            notify(WITHDRAWN_NOTICE, dropped.receipt->session);
+        if (dropped.shown && dropped.receipt && dropped.notice) {
+            notify(dropped.notice, dropped.receipt->session);
         }
         finish(dropped.receipt, ActionReceipts::Outcome::CANCELLED, dropped.reason);
         if (dropped.voidFare) {
             CarriageTravel::get().cancel(dropped.reason);
         }
         wake.notify_all();
-        spdlog::info("hire_carriage_offered chain_id={} destinations={}", argChainId, argDestinations.size());
+        if (carriageCount != 0) {
+            spdlog::info("hire_carriage_offered chain_id={} destinations={}", argChainId, carriageCount);
+        }
+        if (ferryCount != 0) {
+            spdlog::info("hire_ferry_offered chain_id={} destinations={}", argChainId, ferryCount);
+        }
         return true;
     }
 
     void HireCarriage::noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection) {
-        // The captured chain stays only while this direct line still carries the same capability generation.
+        // The captured chain stays only while this direct line still carries the same live connection generation.
+        // hire_carriage and hire_ferry both use that generation.
         Dropped dropped;
         {
             std::lock_guard lock(mutex);
@@ -327,8 +390,8 @@ namespace chim {
         if (dropped.closeToken != 0) {
             closeDialog(dropped.closeToken);
         }
-        if (dropped.shown && dropped.receipt) {
-            notify(WITHDRAWN_NOTICE, dropped.receipt->session);
+        if (dropped.shown && dropped.receipt && dropped.notice) {
+            notify(dropped.notice, dropped.receipt->session);
         }
         finish(dropped.receipt, ActionReceipts::Outcome::CANCELLED, dropped.reason);
         if (dropped.voidFare) {
@@ -385,6 +448,7 @@ namespace chim {
         // A skip without that change keeps the 12 second limit.
         std::optional<Pending> ready;
         std::optional<ActionReceipt> stopped;
+        const char* stoppedStem = "hire_carriage";
         bool askNow = false;
         {
             std::lock_guard lock(mutex);
@@ -393,8 +457,11 @@ namespace chim {
                 capturedOffer->reply->originEpoch != argOriginEpoch || capturedOffer->reply->speakerId != argSpeakerId) {
                 return;
             }
+            const bool ferryOnly = capturedOffer->destinations.empty() && !capturedOffer->ferryStops.empty();
+            const char* stem = waiting && waiting->closingMessageId == argMessageId ? rideStem(waiting->kind)
+                                                                                     : (ferryOnly ? "hire_ferry" : "hire_carriage");
             if (capturedOffer->reply->played) {
-                spdlog::info("hire_carriage_speech_replay message_id={}", argMessageId);
+                spdlog::info("{}_speech_replay message_id={}", stem, argMessageId);
                 return;
             }
             capturedOffer->reply->played = true;
@@ -403,6 +470,7 @@ namespace chim {
             if (!waiting || waiting->closingMessageId != argMessageId) {
                 return;
             }
+            stoppedStem = stem;
             if (capturedOffer->reply->speechStopped) {
                 stopped = std::move(waiting->receipt);
                 waiting.reset();
@@ -414,7 +482,7 @@ namespace chim {
         }
         wake.notify_all();
         if (stopped) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=speech_stopped", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=speech_stopped", stoppedStem, argMessageId);
             finish(stopped, ActionReceipts::Outcome::CANCELLED, "cancelled");
         }
         if (askNow && ready) {
@@ -424,12 +492,19 @@ namespace chim {
 
     void HireCarriage::onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
         std::optional<ActionReceipt> argReceipt) {
-        // The action names the driver, the chain, the price and one offered destination. The closing
-        // id is beside that object. The destination text has to be the captured display name, and the
-        // name with spaces and apostrophes removed has to be that same stop's canonical name.
+        // The action names the ride, the sender, the chain, the positive fare and one offered destination.
+        // The matching offer object is required. The other ride's offer object is forbidden. The closing
+        // id is beside that object. The destination text has to be the captured display name for that
+        // ride, and the name with spaces and apostrophes removed has to be that stop's canonical name.
         const auto result = argPayload.value("result", nlohmann::json::object());
         const auto action = CrimeGoldBinding::text(result, "action");
-        const auto offerField = result.find(RESULT_FIELD);
+        const bool ferryAction = action == FERRY_ACTION;
+        const bool carriageAction = action == ACTION;
+        const RideKind kind = ferryAction ? RideKind::FERRY : RideKind::CARRIAGE;
+        const char* stem = rideStem(kind);
+        const bool otherRide = ferryAction ? result.contains(RESULT_FIELD) : result.contains(FERRY_RESULT_FIELD);
+        const auto offerField = (carriageAction || ferryAction) && !otherRide ? result.find(ferryAction ? FERRY_RESULT_FIELD : RESULT_FIELD)
+                                                                               : result.end();
         const bool offerObject = offerField != result.end() && exactOffer(*offerField);
         const auto cost = offerObject ? strictCost(offerField->at("cost_gold")) : std::nullopt;
         const auto destination = offerObject ? CrimeGoldBinding::text(*offerField, "destination") : std::string();
@@ -443,15 +518,15 @@ namespace chim {
         const auto offerCharacter = offerObject ? CrimeGoldBinding::integer(*offerField, "character_id") : std::nullopt;
         const auto closingId = CrimeGoldBinding::integer(result, CLOSING_FIELD);
         const auto actorId = ReferenceResolver::parseRid(owner);
-        const auto generation = ServerHandshake::get().hireCarriageGeneration();
-        const bool bound = action == ACTION && offerObject && cost && !destination.empty() && !canonical.empty() && !requestId.empty() &&
-            !payloadChain.empty() && payloadChain == offerChain && owner == offerOwner && actorId && characterId && offerCharacter &&
-            *characterId > 0 && *characterId == *offerCharacter && closingId && *closingId > 0;
+        const bool bound = (carriageAction || ferryAction) && !otherRide && offerObject && cost && !destination.empty() && !canonical.empty() &&
+            !requestId.empty() && !payloadChain.empty() && payloadChain == offerChain && owner == offerOwner && actorId && characterId &&
+            offerCharacter && *characterId > 0 && *characterId == *offerCharacter && closingId && *closingId > 0;
         if (!bound) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=binding_mismatch", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=binding_mismatch", stem, argMessageId);
             finish(argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             return;
         }
+        const auto generation = ferryAction ? ServerHandshake::get().hireFerryGeneration() : ServerHandshake::get().hireCarriageGeneration();
         std::optional<Pending> ready;
         bool replay = false;
         bool superseded = false;
@@ -468,7 +543,8 @@ namespace chim {
             int originalHits = 0;
             int canonicalHits = 0;
             if (capturedOffer) {
-                for (const auto& candidate : capturedOffer->destinations) {
+                const auto& offered = kind == RideKind::FERRY ? capturedOffer->ferryStops : capturedOffer->destinations;
+                for (const auto& candidate : offered) {
                     if (candidate.name == destination) {
                         ++originalHits;
                         stop = &candidate;
@@ -504,6 +580,7 @@ namespace chim {
                 pending.npcName = capturedOffer->npcName;
                 pending.destination = stop->name;
                 pending.canonical = stop->canonical;
+                pending.kind = kind;
                 pending.actorId = capturedOffer->actorId;
                 pending.actorHandle = capturedOffer->actorHandle;
                 pending.actorBaseId = capturedOffer->actorBaseId;
@@ -531,31 +608,31 @@ namespace chim {
         }
         wake.notify_all();
         if (replay) {
-            spdlog::info("hire_carriage_replay message_id={}", argMessageId);
+            spdlog::info("{}_replay message_id={}", stem, argMessageId);
             return;
         }
         if (busy) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=pending", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=pending", stem, argMessageId);
             finish(argReceipt, ActionReceipts::Outcome::REFUSED, "pending");
             return;
         }
         if (superseded) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=superseded", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=superseded", stem, argMessageId);
             finish(argReceipt, ActionReceipts::Outcome::CANCELLED, "superseded");
             return;
         }
         if (mismatch) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=binding_mismatch", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=binding_mismatch", stem, argMessageId);
             finish(argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             return;
         }
         if (speechStopped) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=speech_stopped", argMessageId);
+            spdlog::info("{}_rejected message_id={} reason=speech_stopped", stem, argMessageId);
             finish(argReceipt, ActionReceipts::Outcome::CANCELLED, "cancelled");
             return;
         }
         if (wait) {
-            spdlog::info("hire_carriage_waiting message_id={} closing_message_id={}", argMessageId, *closingId);
+            spdlog::info("{}_waiting message_id={} closing_message_id={}", stem, argMessageId, *closingId);
             if (!ensureWaiter()) {
                 std::optional<Pending> failed;
                 {
@@ -584,12 +661,14 @@ namespace chim {
         std::optional<ActionReceipt> dropped;
         std::uint64_t token = 0;
         LoadSession session;
+        RideKind kind = RideKind::CARRIAGE;
         {
             std::lock_guard lock(mutex);
             if (answer || !prompt || prompt->settled || !prompt->shown || !prompt->inDialog) {
                 return;
             }
             token = prompt->uiToken;
+            kind = prompt->pending.kind;
         }
         if (token == 0 || ConfirmationView::isAnswerable(token, ConfirmationView::Kind::PAYMENT)) {
             return;
@@ -601,13 +680,14 @@ namespace chim {
             }
             dropped = std::move(prompt->pending.receipt);
             session = prompt->pending.session;
+            kind = prompt->pending.kind;
             prompt.reset();
             ++waitTicket;
         }
         wake.notify_all();
         closeDialog(token);
-        spdlog::info("hire_carriage_rejected token={} reason=interrupted", token);
-        notify(WITHDRAWN_NOTICE, session);
+        spdlog::info("{}_rejected token={} reason=interrupted", rideStem(kind), token);
+        notify(withdrawnNotice(kind), session);
         finish(dropped, ActionReceipts::Outcome::CANCELLED, "interrupted");
     }
 
@@ -655,8 +735,8 @@ namespace chim {
         if (dropped.closeToken != 0) {
             closeDialog(dropped.closeToken);
         }
-        if (dropped.shown && dropped.receipt) {
-            notify(WITHDRAWN_NOTICE, dropped.receipt->session);
+        if (dropped.shown && dropped.receipt && dropped.notice) {
+            notify(dropped.notice, dropped.receipt->session);
         }
         finish(dropped.receipt, ActionReceipts::Outcome::CANCELLED, dropped.reason);
         CarriageTravel::get().cancel(reason);
@@ -720,11 +800,12 @@ namespace chim {
                 waiting.reset();
                 ++waitTicket;
                 lock.unlock();
+                const char* stem = rideStem(pending.kind);
                 if (stopped) {
-                    spdlog::info("hire_carriage_rejected message_id={} reason=speech_stopped", pending.messageId);
+                    spdlog::info("{}_rejected message_id={} reason=speech_stopped", stem, pending.messageId);
                     finish(pending.receipt, ActionReceipts::Outcome::CANCELLED, "cancelled");
                 } else {
-                    spdlog::info("hire_carriage_timeout message_id={}", pending.messageId);
+                    spdlog::info("{}_timeout message_id={}", stem, pending.messageId);
                     schedule(std::move(pending));
                 }
                 lock.lock();
@@ -737,15 +818,16 @@ namespace chim {
             const auto token = prompt->uiToken;
             const auto dialog = prompt->inDialog;
             const auto session = prompt->pending.session;
+            const auto kind = prompt->pending.kind;
             prompt.reset();
             answer.reset();
             ++waitTicket;
             lock.unlock();
-            spdlog::info("hire_carriage_rejected token={} reason=lifetime", token);
+            spdlog::info("{}_rejected token={} reason=lifetime", rideStem(kind), token);
             if (dialog) {
                 closeDialog(token);
             }
-            notify(WITHDRAWN_NOTICE, session);
+            notify(withdrawnNotice(kind), session);
             finish(receipt, ActionReceipts::Outcome::CANCELLED, "lifetime");
             lock.lock();
         }
@@ -790,6 +872,9 @@ namespace chim {
                 dropped.closeToken = prompt->uiToken;
             }
             dropped.shown = prompt->shown;
+            if (prompt->shown) {
+                dropped.notice = withdrawnNotice(prompt->pending.kind);
+            }
             prompt.reset();
             answer.reset();
             ++waitTicket;
@@ -809,7 +894,7 @@ namespace chim {
         // The API worker and the waiter must not open a view. The task rechecks the captured line.
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=helper_unavailable", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=helper_unavailable", rideStem(argPending.kind), argPending.messageId);
             finish(argPending.receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
@@ -817,20 +902,22 @@ namespace chim {
     }
 
     void HireCarriage::present(Pending argPending) {
-        // Game thread. One question. A failed open does not dispatch and does not ask again.
+        // Game thread. One question for the ride already chosen. A failed open does not dispatch or ask again.
+        const char* stem = rideStem(argPending.kind);
+        const bool ferry = argPending.kind == RideKind::FERRY;
         if (!LoadEpoch::matches(argPending.session)) {
-            spdlog::info("hire_carriage_unknown message_id={} reason=load", argPending.messageId);
+            spdlog::info("{}_unknown message_id={} reason=load", stem, argPending.messageId);
             if (argPending.receipt) {
                 ActionReceipts::get().discard(*argPending.receipt);
             }
             return;
         }
         if (!ActorCondition::onMainThread()) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=actors_unavailable", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=actors_unavailable", stem, argPending.messageId);
             finish(argPending.receipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
             return;
         }
-        const auto generation = ServerHandshake::get().hireCarriageGeneration();
+        const auto generation = ferry ? ServerHandshake::get().hireFerryGeneration() : ServerHandshake::get().hireCarriageGeneration();
         bool current = false;
         {
             std::lock_guard lock(mutex);
@@ -842,20 +929,21 @@ namespace chim {
                 activeConnection && *activeConnection == *generation && *generation == argPending.connection;
         }
         if (!current) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=superseded", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=superseded", stem, argPending.messageId);
             finish(argPending.receipt, ActionReceipts::Outcome::CANCELLED, "superseded");
             return;
         }
         if (SpeakerManager::get().currentStopGeneration() != argPending.stopGeneration) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=speech_stopped", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=speech_stopped", stem, argPending.messageId);
             finish(argPending.receipt, ActionReceipts::Outcome::CANCELLED, "cancelled");
             return;
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
+        const bool routeIdle = ferry ? CarriageDestinations::ferryIdle() : CarriageDestinations::idle();
         if (!player || player->GetFormID() != argPending.playerFormId || player->GetHandle().native_handle() != argPending.playerHandle ||
             !sameDriver(argPending.actorId, argPending.actorHandle, argPending.actorBaseId, argPending.driver, argPending.characterId, argPending.session) ||
-            !CarriageDestinations::idle() || ServerHandshake::get().connectionGeneration() != argPending.connection) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=actors_unavailable", argPending.messageId);
+            !routeIdle || ServerHandshake::get().connectionGeneration() != argPending.connection) {
+            spdlog::info("{}_rejected message_id={} reason=actors_unavailable", stem, argPending.messageId);
             finish(argPending.receipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
             return;
         }
@@ -863,13 +951,17 @@ namespace chim {
         auto* gold = TradeTransfer::goldForm();
         if (!driver || !gold || TradeTransfer::checkGold(TradeTransfer::captureOne(player, gold),
                 TradeTransfer::captureOne(driver, gold), argPending.costGold) != TradeTransfer::Refusal::NONE) {
-            notify("The carriage fare could not be paid.", argPending.session);
+            notify(rideText(argPending.kind, "The carriage fare could not be paid.", "The ferry fare could not be paid."), argPending.session);
             finish(argPending.receipt, ActionReceipts::Outcome::REFUSED, "engine_refused");
             return;
         }
-        const auto body = std::format("Pay {} gold for {} to take you to {}?", argPending.costGold, argPending.npcName, argPending.destination);
+        const auto speaker = argPending.npcName.empty() ? (ferry ? std::string("the ferryman") : std::string("the driver")) : argPending.npcName;
+        const auto body = ferry ? (argPending.npcName.empty()
+                ? std::format("Pay {} gold for the ferryman to take you to {}?", argPending.costGold, argPending.destination)
+                : std::format("Pay {} gold for ferryman {} to take you to {}?", argPending.costGold, argPending.npcName, argPending.destination))
+                                 : std::format("Pay {} gold for {} to take you to {}?", argPending.costGold, speaker, argPending.destination);
         if (body.empty() || body.size() > ConfirmationView::MAX_MESSAGE_BYTES) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=helper_unavailable", argPending.messageId);
+            spdlog::info("{}_rejected message_id={} reason=helper_unavailable", stem, argPending.messageId);
             finish(argPending.receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
@@ -892,7 +984,7 @@ namespace chim {
             }
         }
         if (token == 0) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=superseded", messageId);
+            spdlog::info("{}_rejected message_id={} reason=superseded", stem, messageId);
             finish(argPending.receipt, ActionReceipts::Outcome::CANCELLED, "superseded");
             return;
         }
@@ -925,7 +1017,7 @@ namespace chim {
                 closeDialog(token);
             }
             if (failure) {
-                spdlog::info("hire_carriage_rejected token={} reason={}", token, failure);
+                spdlog::info("{}_rejected token={} reason={}", stem, token, failure);
                 const bool busy = std::string_view(failure) == "menu_busy";
                 finish(failed, busy ? ActionReceipts::Outcome::REFUSED : ActionReceipts::Outcome::FAILED, failure);
             }
@@ -947,7 +1039,7 @@ namespace chim {
             finish(waiterFailed, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
-        spdlog::info("hire_carriage_dialog token={} dialog={} message_id={}", token, inDialog, messageId);
+        spdlog::info("{}_dialog token={} dialog={} message_id={}", stem, token, inDialog, messageId);
     }
 
     void HireCarriage::applyAnswer() {
@@ -984,7 +1076,8 @@ namespace chim {
             const auto taken = *answer;
             answer.reset();
             if (!prompt || prompt->settled || prompt->uiToken != taken.token || prompt->pending.session.localEpoch != taken.epoch) {
-                spdlog::info("hire_carriage_answer_ignored token={} reason=stale", taken.token);
+                const char* ignored = prompt ? rideStem(prompt->pending.kind) : "hire_carriage";
+                spdlog::info("{}_answer_ignored token={} reason=stale", ignored, taken.token);
                 return;
             }
             declined = !taken.accepted;
@@ -997,7 +1090,7 @@ namespace chim {
             return;
         }
         if (declined) {
-            spdlog::info("hire_carriage_declined token={}", ready->uiToken);
+            spdlog::info("{}_declined token={}", rideStem(ready->pending.kind), ready->uiToken);
             if (ready->inDialog) {
                 closeDialog(ready->uiToken);
             }
@@ -1019,8 +1112,10 @@ namespace chim {
             finish(*receipt, argOutcome, argReason);
         };
         const auto& pending = argPrompt.pending;
+        const char* stem = rideStem(pending.kind);
+        const auto kind = pending.kind;
         if (!LoadEpoch::matches(pending.session)) {
-            spdlog::info("hire_carriage_unknown message_id={} reason=load", pending.messageId);
+            spdlog::info("{}_unknown message_id={} reason=load", stem, pending.messageId);
             if (*receipt) {
                 ActionReceipts::get().discard(**receipt);
                 gate->store(true);
@@ -1034,14 +1129,16 @@ namespace chim {
             dispatchChain = pending.chainId;
             dispatchConnection = pending.connection;
         }
-        const auto generation = ServerHandshake::get().hireCarriageGeneration();
+        const auto generation = kind == RideKind::FERRY ? ServerHandshake::get().hireFerryGeneration() : ServerHandshake::get().hireCarriageGeneration();
         const bool speechStopped = SpeakerManager::get().currentStopGeneration() != pending.stopGeneration;
-        const auto liveMarker = CarriageDestinations::resolve(pending.destination);
+        const auto liveMarker = kind == RideKind::FERRY ? CarriageDestinations::resolveFerry(pending.destination)
+                                                         : CarriageDestinations::resolve(pending.destination);
         const bool sameMarker = liveMarker && liveMarker->markerId == pending.markerId && liveMarker->worldspaceId == pending.worldspaceId &&
             liveMarker->markerId != 0;
+        const bool routeIdle = kind == RideKind::FERRY ? CarriageDestinations::ferryIdle() : CarriageDestinations::idle();
         const bool identity = generation && *generation == pending.connection && ServerHandshake::get().connectionGeneration() == pending.connection &&
             sameDriver(pending.actorId, pending.actorHandle, pending.actorBaseId, pending.driver, pending.characterId, pending.session) &&
-            CarriageDestinations::idle() && sameMarker;
+            routeIdle && sameMarker;
         auto* player = RE::PlayerCharacter::GetSingleton();
         const bool samePlayer = player && player->GetFormID() == pending.playerFormId && player->GetHandle().native_handle() == pending.playerHandle;
         bool aborted = false;
@@ -1062,8 +1159,8 @@ namespace chim {
             clearDispatch();
             const bool cancelled = aborted || speechStopped;
             const char* reason = cancelled ? "cancelled" : "actors_unavailable";
-            spdlog::info("hire_carriage_rejected message_id={} reason={}", pending.messageId, reason);
-            notify(WITHDRAWN_NOTICE, pending.session);
+            spdlog::info("{}_rejected message_id={} reason={}", stem, pending.messageId, reason);
+            notify(withdrawnNotice(kind), pending.session);
             report(cancelled ? ActionReceipts::Outcome::CANCELLED : ActionReceipts::Outcome::REFUSED, reason);
             return;
         }
@@ -1075,9 +1172,10 @@ namespace chim {
         fare.driverNative = pending.actorHandle;
         fare.destination = pending.destination;
         fare.costGold = pending.costGold;
+        fare.kind = kind;
         fare.marker = {pending.marker, pending.markerId, pending.worldspaceId, pending.markerPosition};
         const bool started = CarriageTravel::get().dispatch(fare,
-            [this, report, chain = pending.chainId, session = pending.session](CarriageTravel::Result argResult) {
+            [this, report, chain = pending.chainId, session = pending.session, kind](CarriageTravel::Result argResult) {
                 {
                     std::lock_guard lock(mutex);
                     if (openTrip && openTrip->chainId == chain) {
@@ -1089,19 +1187,19 @@ namespace chim {
                         report(ActionReceipts::Outcome::APPLIED, "arrived");
                         return;
                     case CarriageTravel::Result::UNPAID:
-                        notify("You arrived, but the carriage fare was not paid.", session);
+                        notify(rideText(kind, "You arrived, but the carriage fare was not paid.", "You arrived, but the ferry fare was not paid."), session);
                         report(ActionReceipts::Outcome::REFUSED, "engine_refused");
                         return;
                     case CarriageTravel::Result::REFUSED:
-                        notify("The carriage could not depart. Nothing was paid.", session);
+                        notify(rideText(kind, "The carriage could not depart. Nothing was paid.", "The ferry could not depart. Nothing was paid."), session);
                         report(ActionReceipts::Outcome::REFUSED, "engine_refused");
                         return;
                     case CarriageTravel::Result::CANCELLED:
-                        notify(WITHDRAWN_NOTICE, session);
+                        notify(withdrawnNotice(kind), session);
                         report(ActionReceipts::Outcome::CANCELLED, "cancelled");
                         return;
                     case CarriageTravel::Result::UNKNOWN:
-                        notify("The carriage trip or fare could not be verified.", session);
+                        notify(rideText(kind, "The carriage trip or fare could not be verified.", "The ferry trip or fare could not be verified."), session);
                         report(ActionReceipts::Outcome::UNKNOWN, "not_observed");
                         return;
                 }
@@ -1123,11 +1221,11 @@ namespace chim {
             }
         }
         if (!started) {
-            spdlog::info("hire_carriage_rejected message_id={} reason=dispatch_refused", pending.messageId);
-            notify("The carriage could not depart. Nothing was paid.", pending.session);
+            spdlog::info("{}_rejected message_id={} reason=dispatch_refused", stem, pending.messageId);
+            notify(rideText(kind, "The carriage could not depart. Nothing was paid.", "The ferry could not depart. Nothing was paid."), pending.session);
             report(ActionReceipts::Outcome::REFUSED, "engine_refused");
         } else {
-            spdlog::info("hire_carriage_dispatched message_id={} destination=\"{}\" cost={}", pending.messageId, pending.destination, pending.costGold);
+            spdlog::info("{}_dispatched message_id={} destination=\"{}\" cost={}", stem, pending.messageId, pending.destination, pending.costGold);
         }
         if (followUpCancel) {
             CarriageTravel::get().cancel("cancelled");

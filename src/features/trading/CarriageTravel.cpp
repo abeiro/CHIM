@@ -1,8 +1,8 @@
-// Settles one confirmed carriage fare. See CarriageTravel.h. The helper is
-// CHIM_Helpers.HireCarriageTravel. It calls beginHireCarriageTravel and, only when that returns
-// true, Game.FastTravel once on its own. Gold uses TradeTransfer's existing Gold001 read and its
-// one takeGold. The driver is resolved by form id and native handle, not by AgentRegistry and not
-// by whether the actor's 3D is loaded.
+// Settles one confirmed carriage or ferry fare. See CarriageTravel.h. The helper is
+// CHIM_Helpers.HireCarriageTravel for both. It calls beginHireCarriageTravel and, only when that
+// returns true, Game.FastTravel once on its own. Gold uses TradeTransfer's existing Gold001 read
+// and its one takeGold. A fare below 1 is not taken. The driver is resolved by form id and native
+// handle, not by AgentRegistry and not by whether the actor's 3D is loaded.
 
 #include "features/trading/CarriageTravel.h"
 
@@ -105,9 +105,41 @@ namespace chim {
             return false;
         }
 
-        // An old or non-carriage connection cannot authorize departure or payment.
-        bool sameConnection(std::uint64_t argGeneration) {
-            return argGeneration != 0 && ServerHandshake::get().hireCarriageGeneration() == argGeneration;
+        // Tamriel, Skyrim.esm local 0000003C. The only world a cross-world ferry may leave.
+        constexpr auto TAMRIEL_FILE = "Skyrim.esm";
+        constexpr RE::FormID TAMRIEL_WORLD = 0x0000003C;
+        // Giant's Tooth marker and world, local ids in the Creation Club file. Optional: a missing file
+        // makes the owning-form lookup return nothing, and then no world change is approved.
+        constexpr auto GIANTS_TOOTH_FILE = "cckrtsse001_altar.esl";
+        constexpr RE::FormID GIANTS_TOOTH_MARKER = 0x00000E7C;
+        constexpr RE::FormID GIANTS_TOOTH_WORLD = 0x00000A5F;
+        constexpr auto GIANTS_TOOTH_NAME = "Giant's Tooth";
+
+        // The live generation for this ride, or nothing when that capability is off.
+        std::optional<std::uint64_t> rideGeneration(RideKind argKind) {
+            return argKind == RideKind::FERRY ? ServerHandshake::get().hireFerryGeneration() : ServerHandshake::get().hireCarriageGeneration();
+        }
+
+        // An old or unsupported connection cannot authorize departure or payment.
+        bool sameConnection(RideKind argKind, std::uint64_t argGeneration) {
+            const auto live = rideGeneration(argKind);
+            return argGeneration != 0 && live && *live == argGeneration;
+        }
+
+        // The marker reader for this ride. Carriage names stay on resolve.
+        std::optional<CarriageDestinations::Destination> resolveRide(RideKind argKind, std::string_view argName) {
+            return argKind == RideKind::FERRY ? CarriageDestinations::resolveFerry(argName) : CarriageDestinations::resolve(argName);
+        }
+
+        // The quest gate for this ride. A ferry does not consult the carriage driver.
+        bool rideIdle(RideKind argKind) {
+            return argKind == RideKind::FERRY ? CarriageDestinations::ferryIdle() : CarriageDestinations::idle();
+        }
+
+        // Runtime id of argLocalId in argFile, or 0 when that owning file is not loaded.
+        RE::FormID owningRuntimeId(RE::FormID argLocalId, const char* argFile) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            return data && argFile ? data->LookupFormID(argLocalId, argFile) : 0;
         }
 
         // The actor argFare names. LookupByID plus the native handle is enough; 3D loaded is not required.
@@ -159,6 +191,33 @@ namespace chim {
             return place;
         }
 
+        // True when argWorldId is the Tamriel worldspace owned by Skyrim.esm.
+        bool tamrielWorld(RE::FormID argWorldId) {
+            auto* world = argWorldId != 0 ? RE::TESForm::LookupByID<RE::TESWorldSpace>(argWorldId) : nullptr;
+            const auto* editor = world ? world->GetFormEditorID() : nullptr;
+            return world && !world->IsDeleted() && world->GetFormID() == argWorldId && owningRuntimeId(TAMRIEL_WORLD, TAMRIEL_FILE) == argWorldId &&
+                editor && std::string_view(editor) == "Tamriel";
+        }
+
+        // True when argDestination is the Creation Club Giant's Tooth marker in that file's world.
+        bool giantsToothTarget(const CarriageDestinations::Destination& argDestination, RE::TESObjectREFR* argMarker) {
+            const auto markerId = owningRuntimeId(GIANTS_TOOTH_MARKER, GIANTS_TOOTH_FILE);
+            const auto worldId = owningRuntimeId(GIANTS_TOOTH_WORLD, GIANTS_TOOTH_FILE);
+            auto* marker = markerId != 0 ? RE::TESForm::LookupByID<RE::TESObjectREFR>(markerId) : nullptr;
+            auto* world = worldId != 0 ? RE::TESForm::LookupByID<RE::TESWorldSpace>(worldId) : nullptr;
+            return argMarker && marker && world && !marker->IsDeleted() && !marker->IsDisabled() && !world->IsDeleted() && argMarker == marker &&
+                argDestination.markerId == markerId && argDestination.worldspaceId == worldId && marker->GetFormID() == markerId &&
+                world->GetFormID() == worldId && marker->GetWorldspace() == world;
+        }
+
+        // The only departure that may leave its world: the Giant's Tooth ferry, from Tamriel.
+        // The two positions are not compared.
+        bool approvedCrossWorld(RideKind argKind, std::string_view argName, const PlayerPlace& argPlace,
+            const CarriageDestinations::Destination& argDestination, RE::TESObjectREFR* argMarker) {
+            return argKind == RideKind::FERRY && argName == GIANTS_TOOTH_NAME && argPlace.usable && argPlace.worldId != argDestination.worldspaceId &&
+                tamrielWorld(argPlace.worldId) && giantsToothTarget(argDestination, argMarker);
+        }
+
         // Queues CHIM_Helpers.HireCarriageTravel. Papyrus travels; this only passes the frozen references.
         bool queueHelper(RE::Actor* argDriver, RE::TESObjectREFR* argMarker, const std::string& argToken) {
             auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
@@ -181,7 +240,11 @@ namespace chim {
 
     struct CarriageTravel::Trip {
         LoadSession session;
+        RideKind kind = RideKind::CARRIAGE;
         std::uint64_t connection = 0;
+        // Set only for the approved Giant's Tooth departure. Same-world proof does not read it.
+        bool crossWorld = false;
+        bool loadingObserved = false;
         std::string token;
         std::string destination;
         RE::ObjectRefHandle driver;
@@ -296,8 +359,8 @@ namespace chim {
             ~Release() { flag.store(false); }
         } release{dispatching};
 
-        if (!RE::ScriptEventSourceHolder::GetSingleton() || !LoadEpoch::matches(argFare.session) || !sameConnection(argFare.connection) || argFare.destination.empty() ||
-            argFare.destination.size() > MAX_DESTINATION_BYTES || menuBlocksTravel() || loadingOpen()) {
+        if (!RE::ScriptEventSourceHolder::GetSingleton() || !LoadEpoch::matches(argFare.session) || !sameConnection(argFare.kind, argFare.connection) ||
+            argFare.destination.empty() || argFare.destination.size() > MAX_DESTINATION_BYTES || menuBlocksTravel() || loadingOpen()) {
             spdlog::info("hire_carriage_refused reason=not_ready");
             return false;
         }
@@ -306,21 +369,27 @@ namespace chim {
             spdlog::info("hire_carriage_refused reason=driver");
             return false;
         }
-        const auto destination = CarriageDestinations::resolve(argFare.destination);
+        const auto destination = resolveRide(argFare.kind, argFare.destination);
         const auto heldMarker = destination ? destination->marker.get() : RE::NiPointer<RE::TESObjectREFR>{};
         auto* marker = heldMarker.get();
         const auto markerNative = marker ? marker->GetHandle().native_handle() : 0u;
         const auto markerChange = destination ? distanceBetween(argFare.marker.position, destination->position) : std::nullopt;
-        if (!destination || !marker || marker->IsDeleted() || marker->IsDisabled() || markerNative == 0 || destination->markerId != marker->GetFormID() ||
+        if (!destination || !marker || marker->IsDeleted() || (argFare.kind == RideKind::CARRIAGE && marker->IsDisabled()) || markerNative == 0 || destination->markerId != marker->GetFormID() ||
             destination->markerId != argFare.marker.markerId || destination->worldspaceId != argFare.marker.worldspaceId ||
             markerNative != argFare.marker.marker.native_handle() || !markerChange || *markerChange > MOVE_SLACK) {
             spdlog::info("hire_carriage_refused reason=destination");
             return false;
         }
         const auto place = playerPlace(true);
-        const auto gap = place.usable && place.worldId == destination->worldspaceId ? distanceBetween(place.position, destination->position) : std::nullopt;
-        if (!CarriageDestinations::idle() || !gap || *gap <= ARRIVAL_RADIUS) {
-            spdlog::info("hire_carriage_refused reason={}", CarriageDestinations::idle() ? "inside_radius" : "not_idle");
+        const bool cross = approvedCrossWorld(argFare.kind, argFare.destination, place, *destination, marker);
+        const auto gap = !cross && place.usable && place.worldId == destination->worldspaceId ? distanceBetween(place.position, destination->position) : std::nullopt;
+        if (!rideIdle(argFare.kind)) {
+            spdlog::info("hire_carriage_refused reason=not_idle");
+            return false;
+        }
+        if (!cross && (!gap || *gap <= ARRIVAL_RADIUS)) {
+            const bool otherWorld = argFare.kind == RideKind::FERRY && place.usable && place.worldId != destination->worldspaceId;
+            spdlog::info("hire_carriage_refused reason={}", otherWorld ? "world" : "inside_radius");
             return false;
         }
         auto* gold = TradeTransfer::goldForm();
@@ -343,6 +412,8 @@ namespace chim {
 
         Trip created;
         created.session = argFare.session;
+        created.kind = argFare.kind;
+        created.crossWorld = cross;
         created.connection = argFare.connection;
         created.token = Uuid::random();
         created.destination = argFare.destination;
@@ -359,7 +430,7 @@ namespace chim {
         created.driverGold = driverGold;
         created.originWorldId = place.worldId;
         created.originPosition = place.position;
-        created.originGap = *gap;
+        created.originGap = cross ? 0.0f : *gap;
         created.originHours = *hours;
         created.deadline = Clock::now() + PROOF_WAIT;
         created.completion = std::move(argCompletion);
@@ -435,14 +506,14 @@ namespace chim {
         const auto markerNative = argDestination->GetHandle().native_handle();
         const bool driverLive = !argDriver->IsDeleted() && !argDriver->IsDisabled() && !argDriver->IsDead() && !argDriver->IsPlayerRef() && driverNative != 0 &&
             RE::TESForm::LookupByID<RE::Actor>(driverId) == argDriver;
-        const bool markerLive = !argDestination->IsDeleted() && !argDestination->IsDisabled() && markerNative != 0 &&
+        const bool markerLive = !argDestination->IsDeleted() && markerNative != 0 &&
             RE::TESForm::LookupByID<RE::TESObjectREFR>(markerId) == argDestination;
         const auto place = playerPlace(true);
         const auto hours = calendarHours();
         const bool screenClear = !menuBlocksTravel() && !loadingOpen();
-        const bool questIdle = CarriageDestinations::idle();
 
         std::string destinationName;
+        RideKind kind = RideKind::CARRIAGE;
         LoadSession session;
         std::uint64_t connection = 0;
         RE::FormID frozenDriver = 0;
@@ -460,6 +531,7 @@ namespace chim {
                 return false;
             }
             destinationName = trip->destination;
+            kind = trip->kind;
             session = trip->session;
             connection = trip->connection;
             frozenDriver = trip->driverId;
@@ -471,15 +543,18 @@ namespace chim {
             cancelled = trip->cancelled;
         }
 
-        const auto resolved = CarriageDestinations::resolve(destinationName);
+        const bool questIdle = rideIdle(kind);
+        const auto resolved = resolveRide(kind, destinationName);
         const auto resolvedHeld = resolved ? resolved->marker.get() : RE::NiPointer<RE::TESObjectREFR>{};
-        const auto gap = resolved && place.usable ? distanceBetween(place.position, resolved->position) : std::nullopt;
+        const bool samePlace = resolved && place.usable && place.worldId == resolved->worldspaceId;
+        const auto gap = samePlace ? distanceBetween(place.position, resolved->position) : std::nullopt;
         const auto drift = resolved ? distanceBetween(frozenPosition, resolved->position) : std::nullopt;
         const bool sameMarker = resolved && resolvedHeld.get() == argDestination && resolved->markerId == frozenMarker &&
             resolved->worldspaceId == frozenWorld && drift && *drift <= MOVE_SLACK;
         const bool outside = gap && place.worldId == frozenWorld && *gap > ARRIVAL_RADIUS;
-        const bool accept = driverLive && markerLive && screenClear && questIdle && hours && sameMarker && outside && !cancelled &&
-            LoadEpoch::matches(session) && sameConnection(connection) && driverId == frozenDriver && driverNative == frozenDriverNative &&
+        const bool cross = resolved && sameMarker && approvedCrossWorld(kind, destinationName, place, *resolved, argDestination);
+        const bool accept = driverLive && markerLive && screenClear && questIdle && hours && sameMarker && (outside || cross) && !cancelled &&
+            LoadEpoch::matches(session) && sameConnection(kind, connection) && driverId == frozenDriver && driverNative == frozenDriverNative &&
             markerId == frozenMarker && markerNative == frozenMarkerNative;
 
         bool refused = false;
@@ -489,17 +564,22 @@ namespace chim {
                 return false;
             }
             trip->beginDecided = true;
-            if (accept && !trip->cancelled && Clock::now() < trip->deadline && LoadEpoch::matches(trip->session) && sameConnection(trip->connection)) {
+            if (accept && !trip->cancelled && Clock::now() < trip->deadline && LoadEpoch::matches(trip->session) && sameConnection(trip->kind, trip->connection)) {
                 trip->begun = true;
+                trip->crossWorld = cross;
                 trip->originWorldId = place.worldId;
                 trip->originPosition = place.position;
-                trip->originGap = *gap;
+                trip->originGap = cross ? 0.0f : *gap;
                 trip->originHours = *hours;
                 trip->markerPosition = resolved->position;
                 const auto now = Clock::now();
                 trip->deadline = now + PROOF_WAIT;
                 trip->loadingLimit = now + std::chrono::minutes(10);
-                spdlog::info("hire_carriage_armed token={} world={:08X} gap={:.1f} hours={:.3f}", argToken, place.worldId, *gap, *hours);
+                if (cross) {
+                    spdlog::info("hire_carriage_armed token={} world={:08X} from={:08X} hours={:.3f}", argToken, frozenWorld, place.worldId, *hours);
+                } else {
+                    spdlog::info("hire_carriage_armed token={} world={:08X} gap={:.1f} hours={:.3f}", argToken, place.worldId, *gap, *hours);
+                }
                 return true;
             }
             trip->closing = true;
@@ -522,7 +602,8 @@ namespace chim {
             return Result::UNPAID;
         }
         const auto sameParties = [&argTrip, player, driver, gold]() {
-            if (loadingOpen() || !LoadEpoch::matches(argTrip.session) || !sameConnection(argTrip.connection)) {
+            if (loadingOpen() || !LoadEpoch::matches(argTrip.session) || !sameConnection(argTrip.kind, argTrip.connection) ||
+                (argTrip.kind == RideKind::FERRY && !CarriageDestinations::ferryIdle())) {
                 return false;
             }
             bool cancelled = false;
@@ -546,6 +627,7 @@ namespace chim {
     }
 
     void CarriageTravel::noteHireCarriageTravel(RE::Actor* argDriver, RE::TESObjectREFR* argDestination, const std::string& argToken) {
+        // One correlation for this token, driver and marker. A second call does not start another trip.
         if (!ActorCondition::onMainThread() || !argDriver || !argDestination) {
             return;
         }
@@ -554,7 +636,7 @@ namespace chim {
         const auto markerId = argDestination->GetFormID();
         const auto markerNative = argDestination->GetHandle().native_handle();
         std::lock_guard lock(mutex);
-        if (trip && trip->begun && !trip->closing && trip->token == argToken && LoadEpoch::matches(trip->session) &&
+        if (trip && trip->begun && !trip->issued && !trip->closing && trip->token == argToken && LoadEpoch::matches(trip->session) &&
             trip->driverId == driverId && trip->driverNative == driverNative && trip->markerId == markerId && trip->markerNative == markerNative) {
             trip->issued = true;
         }
@@ -562,25 +644,36 @@ namespace chim {
 
     void CarriageTravel::onFastTravelEnd(float argHours) {
         // The event may arrive while the destination is still loading. Record its duration only.
-        if (!std::isfinite(argHours) || argHours <= 0.0f || argHours > MAX_HOUR_ADVANCE) {
+        // A same-world trip still requires a positive duration. Zero is kept only for the approved crossing.
+        if (!std::isfinite(argHours) || argHours < 0.0f || argHours > MAX_HOUR_ADVANCE) {
             return;
         }
         std::lock_guard lock(mutex);
-        if (trip && trip->begun && !trip->closing && !trip->travelHours && LoadEpoch::matches(trip->session) && (Clock::now() < trip->deadline || loadingOpen()) && Clock::now() < trip->loadingLimit) {
-            trip->travelHours = argHours;
-            trip->deadline = std::min(Clock::now() + PROOF_WAIT, trip->loadingLimit);
+        if (!trip || !trip->begun || trip->closing || trip->travelHours || !LoadEpoch::matches(trip->session)) {
+            return;
         }
+        if ((argHours == 0.0f && !trip->crossWorld) || !(Clock::now() < trip->deadline || loadingOpen()) || Clock::now() >= trip->loadingLimit) {
+            return;
+        }
+        trip->travelHours = argHours;
+        trip->deadline = std::min(Clock::now() + PROOF_WAIT, trip->loadingLimit);
     }
 
     void CarriageTravel::settleArrival(const Trip& copy) {
+        // A world change is proved on its own path. This path never measures across two worlds.
+        if (copy.crossWorld) {
+            settleCrossWorld(copy);
+            return;
+        }
         const auto place = playerPlace();
         const auto nowHours = calendarHours();
-        const auto resolved = CarriageDestinations::resolve(copy.destination);
+        const auto resolved = resolveRide(copy.kind, copy.destination);
         const auto resolvedHeld = resolved ? resolved->marker.get() : RE::NiPointer<RE::TESObjectREFR>{};
         auto* resolvedMarker = resolvedHeld.get();
         const auto markerNative = resolvedMarker ? resolvedMarker->GetHandle().native_handle() : 0u;
-        const auto arrival = resolved && place.usable ? distanceBetween(place.position, resolved->position) : std::nullopt;
-        const auto moved = place.usable ? distanceBetween(copy.originPosition, place.position) : std::nullopt;
+        const bool samePlace = resolved && place.usable && place.worldId == resolved->worldspaceId && place.worldId == copy.originWorldId;
+        const auto arrival = samePlace ? distanceBetween(place.position, resolved->position) : std::nullopt;
+        const auto moved = samePlace ? distanceBetween(copy.originPosition, place.position) : std::nullopt;
         const auto markerChange = resolved ? distanceBetween(copy.markerPosition, resolved->position) : std::nullopt;
         const bool sameWorld = resolved && place.usable && place.worldId == resolved->worldspaceId && resolved->worldspaceId == copy.worldspaceId &&
             copy.originWorldId == copy.worldspaceId && markerNative == copy.markerNative && resolved->markerId == copy.markerId &&
@@ -600,7 +693,53 @@ namespace chim {
             }
         }
         spdlog::info("hire_carriage_arrived token={} marker={:08X} travel_hours={:.3f}", copy.token, copy.markerId, *copy.travelHours);
-        finish(copy.token, !cancelled && sameConnection(copy.connection) ? pay(copy) : Result::UNPAID);
+        finish(copy.token, !cancelled && sameConnection(copy.kind, copy.connection) ? pay(copy) : Result::UNPAID);
+    }
+
+    void CarriageTravel::onLoadingMenuOpened() {
+        // The event can arrive before the next player update during a worldspace change.
+        std::lock_guard lock(mutex);
+        if (trip && trip->crossWorld && trip->begun && !trip->closing && LoadEpoch::matches(trip->session)) {
+            trip->loadingObserved = true;
+        }
+    }
+
+    void CarriageTravel::settleCrossWorld(const Trip& copy) {
+        // Giant's Tooth only, and only after the load. The recorded origin must still be Tamriel.
+        // The live marker and world must be the Creation Club records resolveFerry returns now.
+        // Hours may be zero when the calendar did not move. Origin coordinates are not read.
+        if (copy.kind != RideKind::FERRY || !copy.crossWorld || !copy.loadingObserved || !copy.issued || !copy.travelHours ||
+            copy.destination != GIANTS_TOOTH_NAME || loadingOpen()) {
+            return;
+        }
+        const auto place = playerPlace();
+        const auto nowHours = calendarHours();
+        const auto resolved = CarriageDestinations::resolveFerry(copy.destination);
+        const auto resolvedHeld = resolved ? resolved->marker.get() : RE::NiPointer<RE::TESObjectREFR>{};
+        auto* resolvedMarker = resolvedHeld.get();
+        const auto markerNative = resolvedMarker ? resolvedMarker->GetHandle().native_handle() : 0u;
+        if (!resolved || !place.usable || !resolvedMarker || place.worldId != resolved->worldspaceId || resolved->worldspaceId != copy.worldspaceId ||
+            copy.originWorldId == copy.worldspaceId || !tamrielWorld(copy.originWorldId) || !giantsToothTarget(*resolved, resolvedMarker)) {
+            return;
+        }
+        const auto arrival = distanceBetween(place.position, resolved->position);
+        const auto markerChange = distanceBetween(copy.markerPosition, resolved->position);
+        const float elapsed = nowHours ? *nowHours - copy.originHours : -1.0f;
+        const bool hoursFit = nowHours && elapsed >= 0.0f && std::fabs(elapsed - *copy.travelHours) <= HOUR_MATCH;
+        const bool reached = arrival && *arrival <= ARRIVAL_RADIUS && markerChange && *markerChange <= MOVE_SLACK &&
+            resolved->markerId == copy.markerId && markerNative == copy.markerNative;
+        if (!hoursFit || !reached || !LoadEpoch::matches(copy.session) || !claim(copy.token)) {
+            return;
+        }
+        bool cancelled = true;
+        {
+            std::lock_guard lock(mutex);
+            if (trip && trip->token == copy.token) {
+                cancelled = trip->cancelled;
+            }
+        }
+        spdlog::info("hire_carriage_arrived token={} marker={:08X} travel_hours={:.3f}", copy.token, copy.markerId, *copy.travelHours);
+        finish(copy.token, !cancelled && sameConnection(copy.kind, copy.connection) ? pay(copy) : Result::UNPAID);
     }
 
     void CarriageTravel::onGameEnding() {
