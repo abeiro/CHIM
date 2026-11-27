@@ -13,6 +13,7 @@
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ConsumeItem.h"
 #include "features/dialogue/AddBounty.h"
 #include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/ArrestPlayer.h"
@@ -256,6 +257,16 @@ namespace chim {
             if (gear != result.end() && gear->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The actor and the captured stack are checked again on the game thread.
                 EquipGear::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == ConsumeItem::ACTION) {
+            const auto consume = result.find(ConsumeItem::RESULT_FIELD);
+            if (consume != result.end() && consume->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The actor and the captured stack are checked again on the game thread. One DrinkPotion.
+                ConsumeItem::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

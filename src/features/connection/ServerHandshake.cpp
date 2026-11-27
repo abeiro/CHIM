@@ -130,6 +130,8 @@ namespace chim {
             result.comeCloser = closer != capabilities->end() && closer->is_boolean() && closer->get<bool>();
             const auto equipGear = capabilities->find("equip_gear");
             result.equipGear = equipGear != capabilities->end() && equipGear->is_boolean() && equipGear->get<bool>();
+            const auto consume = capabilities->find("consume");
+            result.consume = consume != capabilities->end() && consume->is_boolean() && consume->get<bool>();
             const auto toast = capabilities->find("toast");
             result.toast = toast != capabilities->end() && toast->is_boolean() && toast->get<bool>();
             const auto forgive = capabilities->find("forgive_crime");
@@ -405,6 +407,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::consumeGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for consume alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.consume) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::comeCloserGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for come_closer alone.
         std::lock_guard lock(stateMutex);
@@ -505,6 +516,7 @@ namespace chim {
             && logged.acceptGift == argResult.acceptGift
             && logged.comeCloser == argResult.comeCloser
             && logged.equipGear == argResult.equipGear
+            && logged.consume == argResult.consume
             && logged.toast == argResult.toast
             && logged.forgiveCrime == argResult.forgiveCrime
             && logged.addBounty == argResult.addBounty
@@ -520,12 +532,12 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} toast={} forgive_crime={} add_bounty={} pay_bounty={} arrest_player={} open_inventory={} accept_gift={} training={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} arrest_player={} open_inventory={} accept_gift={} training={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
-                    argResult.comeCloser, argResult.equipGear, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
+                    argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
                     argResult.payBounty, argResult.arrestPlayer, argResult.openInventory, argResult.acceptGift, argResult.training);
                 break;
             case State::Mismatch:

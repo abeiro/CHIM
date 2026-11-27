@@ -63,6 +63,7 @@ namespace chim {
         // acceptGift is server.capabilities.accept_gift, JSON true on its own.
         // comeCloser is server.capabilities.come_closer, JSON true on its own.
         // equipGear is server.capabilities.equip_gear, JSON true on its own.
+        // consume is server.capabilities.consume, JSON true on its own.
         // toast is server.capabilities.toast, JSON true on its own.
         // forgiveCrime is server.capabilities.forgive_crime, JSON true on its own.
         // addBounty is server.capabilities.add_bounty, JSON true on its own.
@@ -91,6 +92,7 @@ namespace chim {
             bool        acceptGift = false;
             bool        comeCloser = false;
             bool        equipGear = false;
+            bool        consume = false;
             bool        toast = false;
             bool        forgiveCrime = false;
             bool        addBounty = false;
@@ -215,6 +217,11 @@ namespace chim {
         // server.capabilities.equip_gear as JSON true, else nothing. A direct line asks before it
         // sets equip_gear and again right before the request is written.
         std::optional<std::uint64_t> equipGearGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.consume as JSON true, else nothing. A direct line asks before it
+        // sets consume and again right before the request is written.
+        std::optional<std::uint64_t> consumeGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.toast as JSON true, else nothing. A direct line asks before

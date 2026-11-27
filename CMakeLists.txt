@@ -165,6 +165,8 @@ add_commonlibsse_plugin(
 		src/features/dialogue/Training.cpp src/features/dialogue/Training.h
 		src/features/dialogue/ComeCloser.cpp src/features/dialogue/ComeCloser.h
 		src/features/dialogue/EquipGear.cpp src/features/dialogue/EquipGear.h
+		src/features/dialogue/ConsumeItem.cpp src/features/dialogue/ConsumeItem.h
+		src/features/dialogue/ConsumeSelection.cpp src/features/dialogue/ConsumeSelection.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
 		src/features/dialogue/ForgiveCrime.cpp src/features/dialogue/ForgiveCrime.h
 		src/features/dialogue/CrimeGoldBinding.cpp src/features/dialogue/CrimeGoldBinding.h
@@ -221,6 +223,17 @@ target_include_directories(chim_resolved_gesture_accept PRIVATE src)
 target_link_libraries(chim_resolved_gesture_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_resolved_gesture_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_resolved_gesture_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks consume selection, binding and proof without the game or chim.dll. Not deployed.
+add_executable(chim_consume_selection_accept EXCLUDE_FROM_ALL
+	tools/consume_selection_accept.cpp
+	src/features/dialogue/ConsumeSelection.cpp
+	src/features/dialogue/ConsumeSelection.h)
+target_compile_features(chim_consume_selection_accept PRIVATE cxx_std_23)
+target_include_directories(chim_consume_selection_accept PRIVATE src)
+target_link_libraries(chim_consume_selection_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_consume_selection_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_consume_selection_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Checks the check-inventory detail object without the game or chim.dll. Not deployed.
 add_executable(chim_inventory_detail_accept EXCLUDE_FROM_ALL
