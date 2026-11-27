@@ -119,6 +119,8 @@ namespace chim {
             result.endConversation = ending != capabilities->end() && ending->is_boolean() && ending->get<bool>();
             const auto sheathe = capabilities->find("sheathe_weapon");
             result.sheatheWeapon = sheathe != capabilities->end() && sheathe->is_boolean() && sheathe->get<bool>();
+            const auto equipGear = capabilities->find("equip_gear");
+            result.equipGear = equipGear != capabilities->end() && equipGear->is_boolean() && equipGear->get<bool>();
         }
         return result;
     }
@@ -346,6 +348,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::equipGearGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for equip_gear alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.equipGear) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -377,7 +388,8 @@ namespace chim {
             && logged.inspectSurroundings == argResult.inspectSurroundings
             && logged.checkInventory == argResult.checkInventory
             && logged.endConversation == argResult.endConversation
-            && logged.sheatheWeapon == argResult.sheatheWeapon) {
+            && logged.sheatheWeapon == argResult.sheatheWeapon
+            && logged.equipGear == argResult.equipGear) {
             return;
         }
         anythingLogged = true;
@@ -387,11 +399,11 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} end_conversation={} "
-                             "sheathe_weapon={}",
+                             "sheathe_weapon={} equip_gear={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
-                    argResult.checkInventory, argResult.endConversation, argResult.sheatheWeapon);
+                    argResult.checkInventory, argResult.endConversation, argResult.sheatheWeapon, argResult.equipGear);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

@@ -58,6 +58,17 @@ function ClearLookAt(Actor npc) global
 	npc.ClearLookAt()
 endFunction
 
+bool function EquipOwnedItem(Actor npc, Form item, String token) global
+	; Equips item on npc only after chim.dll accepts this one-shot token.
+	; EquipItem is the next call: prevent removal true, silent true.
+	if (!CHIM_Functions.beginEquipGear(npc, item, token))
+		return false
+	endIf
+	npc.EquipItem(item, true, true)
+	CHIM_Functions.noteEquipGear(npc, item, token)
+	return true
+endFunction
+
 function InspectTarget(Actor npc, Actor target, String actionId, String helperToken) global
 	; Called by chim.dll for a dialogue.action "inspect": npc walks to target, kneels by a dead one,
 	; looks, then reports what it saw so the server makes npc comment on it. helperToken is echoed

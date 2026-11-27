@@ -89,6 +89,13 @@ namespace chim {
                 "own_follower_package",
                 "recruit_follower",
                 "weapon_sheathed",
+                "gear_equipped",
+                "ambiguous_stack",
+                "item_absent",
+                "item_unequippable",
+                "quest_item",
+                "item_unverified",
+                "already_equipped",
                 "actor_lost",
                 "unobservable",
             };

@@ -172,9 +172,17 @@ API worker before the POST; a different answer removes only that flag. Rechat re
 The sheathe arrives later as `dialogue.action` and is described in
 [Dialogue actions](dialogue-actions.md#sheathe-weapon).
 
+`equip_gear` allows that same direct line to send `"equip_gear": 1` when the line also carries
+`listener_inventory` and the listener is the managed, loaded, living answering actor. It is read by
+the same rule, on its own. `ServerHandshake::equipGearGeneration()` returns the connection number
+under the same conditions. `DialogueRequests` asks before it sets the flag and again on the API
+worker before the POST; a different answer removes only that flag. The equip arrives later as
+`dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#equip-gear).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
-`check_inventory=true|false`, `end_conversation=true|false` and `sheathe_weapon=true|false`,
+`check_inventory=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false` and
+`equip_gear=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

@@ -57,6 +57,7 @@ namespace chim {
         // checkInventory is server.capabilities.check_inventory, JSON true on its own.
         // endConversation is server.capabilities.end_conversation, JSON true on its own.
         // sheatheWeapon is server.capabilities.sheathe_weapon, JSON true on its own.
+        // equipGear is server.capabilities.equip_gear, JSON true on its own.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -74,6 +75,7 @@ namespace chim {
             bool        checkInventory = false;
             bool        endConversation = false;
             bool        sheatheWeapon = false;
+            bool        equipGear = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -168,6 +170,11 @@ namespace chim {
         // server.capabilities.sheathe_weapon as JSON true, else nothing. A direct line asks before
         // it sets sheathe_weapon and again right before the request is written.
         std::optional<std::uint64_t> sheatheWeaponGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.equip_gear as JSON true, else nothing. A direct line asks before it
+        // sets equip_gear and again right before the request is written.
+        std::optional<std::uint64_t> equipGearGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

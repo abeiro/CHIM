@@ -37,6 +37,14 @@ in this session. Rechat removes the flag. It is an integer `1`. It is removed be
 the generation changed (`sheathe_weapon_dropped reason=server_capability_changed`). No other request
 carries it. It is independent of the inspect flags and of `end_conversation`.
 
+The same direct line carries `"equip_gear": 1` only when that health answer has
+`server.capabilities.equip_gear` as the JSON boolean `true`, that answer is still the live
+generation, and the line already carries `listener_inventory`. The listener has to be the managed,
+loaded, living answering actor. It is an integer `1`. It is removed before the POST if the
+generation changed (`equip_gear_dropped reason=server_capability_changed`). No other request carries
+it. Rechat does not remove it. It is independent of the inspect flags, `end_conversation` and
+`sheathe_weapon`.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -68,6 +76,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `check_inventory`: see below. It reads the answering NPC's own inventory and ignores any target.
 - `end_conversation`: see below. It names no target. The game applies it after the closing line.
 - `sheathe_weapon`: see below. It names no target and no closing line. The game sheathes the named actor.
+- `equip_gear`: see below. It names one base from that line's `listener_inventory`. The game equips that stack.
 
 ## Inspect
 
@@ -282,6 +291,51 @@ A player cancellation drops the pending offer before the engine call. The contex
 Not verified in game. Orders, sales, inspect, look-around, inventory and end conversation keep
 their previous handlers.
 
+## Equip gear
+
+```json
+"result": {"kind": "npc_action", "action": "equip_gear", "owner_rid": "0001A694",
+           "character_id": 42,
+           "equip_gear": {"base_rid": "0001397A", "base_plugin": "skyrim.esm"}}
+```
+
+`result.equip_gear` must be an object with exactly `base_rid` and `base_plugin`. `base_rid` is eight
+uppercase hex digits, the same text `listener_inventory` attached. `base_plugin` is that item's
+plugin name in canonical lowercase. Any other shape is `binding_mismatch` when the message asked for a receipt.
+The action is bound by the message's `origin_request_id`, `chain_id` and `session_id`, and by
+`result.owner_rid` and `result.character_id`, and those have to be the actor and chain captured when
+the direct line sent `equip_gear: 1`. The base has to be one identity that line's `listener_inventory`
+attached. A replay of the same action message is ignored. A second action for that captured line is
+`binding_mismatch`. A line or capability generation that has moved on is `cancelled/superseded`.
+
+The donor is HerikaServer `015c076e` `functions/functions.php` EquipGear, which sends
+`Actor.EquipItem(actor, item, true)`. The PHP builder's silent argument defaults to true, so the
+helper calls Papyrus `Actor.EquipItem(item, true, true)`: prevent removal, silent. The native SDK's
+`ActorEquipManager::EquipObject` has no prevent-removal parameter, so that engine call is
+not used. The plugin queues `CHIM_Helpers.EquipOwnedItem(npc, item, token)` once. `token` is a random
+id for that call. The helper calls `CHIM_Functions.beginEquipGear` and, only when that returns true,
+calls `npc.EquipItem(item, true, true)` as the next call, then `CHIM_Functions.noteEquipGear`.
+Nothing is added or removed, and no second call is made when the result is unknown.
+
+`beginEquipGear` runs on the game thread immediately before that `EquipItem`. It accepts the token
+once, and only when the actor is still that handle and character, on that chain, connection and load,
+and the live inventory still has one eligible unworn stack of that same item. More than one stack, or
+more than one extra list on that stack, is `ambiguous_stack`. A missing stack is `item_absent`. A
+quest item according to the live inventory entry is `quest_item`. A non-playable weapon, armor or ammo, or
+armor with no biped slot, is `item_unequippable`. Any other form, including potions, scrolls, books
+and ingredients, is `item_unverified` because EquipItem would use or change it in a way this action
+does not check. A stack that is already worn is `already_equipped`. Those results do not call EquipItem.
+
+`applied` / `gear_equipped` is posted only when `noteEquipGear` reads `InventoryEntryData::IsWorn`,
+either hand's equipped object, or the current ammo, or when an equip event after that return wakes
+the same read. An equip event before `EquipItem` returns does not apply. The wait is 4 seconds from
+the return, expired by the existing player update. If the stack is no longer the one requested, or
+the window ends without proof, the outcome is `unknown` and EquipItem is not called again. A load
+discards the receipt. A player cancel before the call does not equip.
+
+Not verified in game. Orders, sales, inspect, look-around, inventory, end conversation and sheathe
+keep their previous handlers. Acquisition and trading are not changed.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -304,7 +358,7 @@ that and stops. `action_receipt_sent` means the post was queued. `action_receipt
 the HTTP answer was 2xx. Neither line means the NPC arrived, started walking, or spoke.
 
 `outcome` is one of `applied`, `refused`, `cancelled`, `expired`, `failed` or
-`unknown`. An unobserved sheathe can report `unknown` while its load is current. A
+`unknown`. An unobserved sheathe or equip can report `unknown` while its load is current. A
 load, a new game or a dropped server link discards any report that has yet to be
 written. The server can still show a missing receipt as unknown.
 
@@ -328,12 +382,13 @@ Reported only for something the plugin actually observed:
 | `recruit_follower` | `SetFollower` returned success, and any CHIM order on that NPC was released | The NPC is walking. |
 | `released` | An explicit Release finished with `OrderQuest::release()` returning DONE, either on that update or when the cleanup it left pending later finished cleanly | The NPC's ordinary AI has resumed, or a later reset, combat, scene, or disconnect released it. Those later ends are not a second report. |
 | `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
+| `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
 
 A release that is still pending is not `applied` yet. A Sit order's later seat retry or stand-up is not another report.
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, or the sheathe actor was not that managed loaded actor), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation` or `sheathe_weapon` was not the JSON boolean `true`, or the sheathe actor was not the captured offer), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event), `no_free_order_slot`, `in_other_order_slot`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, or the sheathe actor was not that managed loaded actor), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation` or `sheathe_weapon` was not the JSON boolean `true`, `equip_gear` was not the two-field object, or the sheathe or equip actor was not the captured offer), `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, `already_equipped`, `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event), `no_free_order_slot`, `in_other_order_slot`.
 
 ### cancelled
 
@@ -345,7 +400,7 @@ The action was dropped before it was applied. Codes: `cancelled`, `stale` (the c
 
 ### failed
 
-The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued, or the look-around or inventory task interface was missing), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `scan_unavailable` (the look-around NPC was usable but the cell or process list was not), `apply_failed`, `recruit_failed`, `release_refused`.
+The action was attempted and did not reach the observed state above. Codes: `helper_unavailable` (the inspect helper could not be queued, the equip helper could not be queued, or the look-around or inventory task interface was missing), `actors_unavailable` (the helper itself saw the NPC dead, missing, or in combat before the walk), `out_of_reach` (after the helper's bounded walk the distance was still above 512; this is that distance check, not a pathing result), `interrupted` (the NPC died or entered combat during the helper), `not_observed` (the helper ended the inspect without a stored observation), `scan_unavailable` (the look-around NPC was usable but the cell or process list was not), `apply_failed`, `recruit_failed`, `release_refused`.
 
 `out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed.
 

@@ -12,7 +12,9 @@
 // not read another actor and does not change the inventory. An end_conversation result is handed to
 // EndConversation, which waits for that chain's closing line. A sheathe_weapon result is handed to
 // SheatheWeapon, which asks that actor to sheathe without unequipping or taking a package, and only
-// after the captured chain is checked again. When the action message carries
+// after the captured chain is checked again. An equip_gear result is handed to EquipGear, which
+// calls Papyrus Actor.EquipItem once for one base from that line's listener_inventory and reports
+// applied only after the stack is worn or equipped. When the action message carries
 // action_receipt 1, the outcome is reported once (ActionReceipts). Inspect does not release a
 // Background Life drive; the helper's walk can lose to that package. See docs/design/dialogue-actions.md.
 
