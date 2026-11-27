@@ -19,6 +19,7 @@
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/OpenInventory.h"
+#include "features/dialogue/AddBounty.h"
 #include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
@@ -533,6 +534,7 @@ namespace chim {
                 EquipGear::get().clear();
                 Toast::get().clear();
                 ForgiveCrime::get().clear();
+                AddBounty::get().clear();
                 OpenInventory::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
@@ -561,6 +563,7 @@ namespace chim {
                 EquipGear::get().clear();
                 Toast::get().clear();
                 ForgiveCrime::get().clear();
+                AddBounty::get().clear();
                 OpenInventory::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();

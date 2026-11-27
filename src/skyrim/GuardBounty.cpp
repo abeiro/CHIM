@@ -36,4 +36,27 @@ namespace chim {
         }
         return reading;
     }
+
+    std::optional<CrimeGoldPools> GuardBounty::pools(const RE::TESFaction* faction) {
+        // Both getters are player crime gold for this faction. A missing player must not look like zero.
+        const auto* main = RE::Main::GetSingleton();
+        if (!main || main->threadID != ::GetCurrentThreadId() || !faction || faction->IsDeleted()) {
+            return std::nullopt;
+        }
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->GetFormID() != 0x14 || !player->GetParentCell()) {
+            return std::nullopt;
+        }
+        const auto violent = faction->GetCrimeGoldViolent();
+        const auto nonViolent = faction->GetCrimeGoldNonViolent();
+        const auto total = faction->GetCrimeGold();
+        if (violent < 0 || nonViolent < 0 || total < 0) {
+            return std::nullopt;
+        }
+        const auto sum = static_cast<std::int64_t>(violent) + static_cast<std::int64_t>(nonViolent);
+        if (sum != static_cast<std::int64_t>(total)) {
+            return std::nullopt;
+        }
+        return CrimeGoldPools{violent, nonViolent, total};
+    }
 }

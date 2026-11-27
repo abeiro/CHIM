@@ -134,6 +134,8 @@ namespace chim {
             result.toast = toast != capabilities->end() && toast->is_boolean() && toast->get<bool>();
             const auto forgive = capabilities->find("forgive_crime");
             result.forgiveCrime = forgive != capabilities->end() && forgive->is_boolean() && forgive->get<bool>();
+            const auto bounty = capabilities->find("add_bounty");
+            result.addBounty = bounty != capabilities->end() && bounty->is_boolean() && bounty->get<bool>();
         }
         return result;
     }
@@ -424,6 +426,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::addBountyGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for add_bounty alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.addBounty) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -462,7 +473,8 @@ namespace chim {
             && logged.comeCloser == argResult.comeCloser
             && logged.equipGear == argResult.equipGear
             && logged.toast == argResult.toast
-            && logged.forgiveCrime == argResult.forgiveCrime) {
+            && logged.forgiveCrime == argResult.forgiveCrime
+            && logged.addBounty == argResult.addBounty) {
             return;
         }
         anythingLogged = true;
@@ -472,12 +484,13 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} toast={} forgive_crime={} open_inventory={} accept_gift={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} toast={} forgive_crime={} add_bounty={} open_inventory={} accept_gift={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
-                    argResult.comeCloser, argResult.equipGear, argResult.toast, argResult.forgiveCrime, argResult.openInventory, argResult.acceptGift);
+                    argResult.comeCloser, argResult.equipGear, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
+                    argResult.openInventory, argResult.acceptGift);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

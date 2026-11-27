@@ -13,6 +13,7 @@
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
+#include "features/dialogue/AddBounty.h"
 #include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -275,6 +276,15 @@ namespace chim {
             if (!result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The faction is checked again on the game thread. There is no payment and no arrest.
                 ForgiveCrime::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == AddBounty::ACTION) {
+            if (!result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The faction and both crime-gold pools are checked again on the game thread.
+                AddBounty::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
