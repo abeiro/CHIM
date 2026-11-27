@@ -25,6 +25,7 @@
 #include "features/saves/SaveState.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
+#include "features/trading/HireCarriage.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
 
@@ -44,18 +45,20 @@
 
 namespace chim {
     namespace {
-        // Pay bounty and arrest share the same bound reply. Both hear every completion; each ignores a line it did not offer.
+        // Actions anchored to a closing reply each ignore completions from other lines.
         void noteSharedReplyPlayback(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId,
             const std::string& argSessionId, std::uint64_t argOriginEpoch, RE::FormID argSpeakerId, bool argSpoken) {
             PayBounty::get().noteReplyPlayback(argMessageId, argRequestId, argChainId, argSessionId, argOriginEpoch, argSpeakerId, argSpoken);
             ArrestPlayer::get().noteReplyPlayback(argMessageId, argRequestId, argChainId, argSessionId, argOriginEpoch, argSpeakerId, argSpoken);
+            HireCarriage::get().noteReplyPlayback(argMessageId, argRequestId, argChainId, argSessionId, argOriginEpoch, argSpeakerId, argSpoken);
         }
 
-        // The same pair for the reply that was accepted or refused before playback.
+        // Same binding for a reply accepted or refused before playback.
         void noteSharedReplyQueued(const std::string& argChainId, const std::string& argRequestId, const std::string& argSessionId,
             std::uint64_t argOriginEpoch, RE::FormID argSpeakerId, std::int64_t argMessageId, bool argAccepted) {
             PayBounty::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
             ArrestPlayer::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
+            HireCarriage::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
         }
 
         // A string field, or an empty string when it is missing or not text.

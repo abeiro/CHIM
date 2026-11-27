@@ -47,6 +47,8 @@
 #include "features/speech/VanillaVoiceMute.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
+#include "features/trading/CarriageTravel.h"
+#include "features/trading/HireCarriage.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/UseSoulGaze.h"
@@ -129,6 +131,8 @@ namespace chim {
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
             // A room question, helper note or stock expiry waits here. It returns at once when none is open.
             RoomRental::get().onPlayerUpdate(*argPlayer);
+            HireCarriage::get().onPlayerUpdate();
+            CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
@@ -380,6 +384,7 @@ namespace chim {
             FollowActor::get().clear();
             ConfirmedTrading::get().onDisconnected();
             RoomRental::get().onDisconnected();
+            HireCarriage::get().cancel("cancelled");
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
@@ -471,6 +476,7 @@ namespace chim {
                         ConfirmedTrading::get().cancelPending("player_cancel");
                         // A grant already started on this save is rolled back. A paid room is left to its timer.
                         RoomRental::get().cancelPending("player_cancel");
+                        HireCarriage::get().cancel("player_cancel");
                         CombatBark::get().invalidate("player_cancel");
                         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                         if (!session || !NarratorDialogue::isTarget(*session)) {
@@ -500,6 +506,8 @@ namespace chim {
                     // this thread. The view cleanup stays deferred and is unchanged.
                     PluginActions::get().onGameEnding();
                     RoomRental::get().onGameEnding();
+                    HireCarriage::get().clear();
+                    CarriageTravel::get().onGameEnding();
                     // Revert-only transitions follow the same path; queued work keeps its original epoch.
                     const auto epoch = LoadEpoch::current();
                     ViewSupport::onGameThread([epoch]() {
@@ -798,6 +806,7 @@ namespace chim {
                 Training::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     RoomRental::get().onVanillaDialogueOpened();
+                    HireCarriage::get().cancel("interrupted");
                     ContextEvents::onDialogueMenuOpened();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
@@ -892,7 +901,10 @@ namespace chim {
         listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
         });
-        listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) { ActionEvents::onFastTravel(argEvent.fastTravelEndHours); });
+        listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) {
+            CarriageTravel::get().onFastTravelEnd(argEvent.fastTravelEndHours);
+            ActionEvents::onFastTravel(argEvent.fastTravelEndHours);
+        });
         listen<RE::TESSwitchRaceCompleteEvent>([](const RE::TESSwitchRaceCompleteEvent& argEvent) {
             ActionEvents::onRaceSwitched(argEvent.subject ? argEvent.subject->As<RE::Actor>() : nullptr);
         });

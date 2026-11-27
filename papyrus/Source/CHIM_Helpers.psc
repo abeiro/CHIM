@@ -581,3 +581,20 @@ function RentRoomRollback(Actor innkeeper, ObjectReference bed, ActorBase player
 	endIf
 	CHIM_Functions.noteRentRoomRollback(innkeeper, bed, token, proved)
 endFunction
+
+bool function HireCarriageTravel(Actor driver, ObjectReference destination, String token) global
+	; Fast-travels to destination only after chim.dll accepts this one-shot token.
+	; The driver, destination and token must all be present. beginHireCarriageTravel is the next
+	; call, and Game.FastTravel(destination) runs only when that returns true. This does not move
+	; gold, refund, change fast travel, wait, or move the driver. chim.dll speaks and takes payment
+	; after arrival.
+	if (!driver || !destination || !token)
+		return false
+	endIf
+	if (!CHIM_Functions.beginHireCarriageTravel(driver, destination, token))
+		return false
+	endIf
+	Game.FastTravel(destination)
+	CHIM_Functions.noteHireCarriageTravel(driver, destination, token)
+	return true
+endFunction
