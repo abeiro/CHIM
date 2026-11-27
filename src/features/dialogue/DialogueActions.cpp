@@ -8,6 +8,7 @@
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/EndConversation.h"
+#include "features/dialogue/SheatheWeapon.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/references/ReferenceResolver.h"
@@ -186,6 +187,17 @@ namespace chim {
                 !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The closing line may already have finished, or it may still be queued.
                 EndConversation::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == SheatheWeapon::ACTION) {
+            const auto flag = result.find(SheatheWeapon::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The actor is checked again on the game thread. There is no closing line to wait for.
+                SheatheWeapon::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

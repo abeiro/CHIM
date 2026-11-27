@@ -24,7 +24,7 @@ namespace chim {
             return true;
         }
 
-        // The wire word for argOutcome. Unknown is never sent; a missing report leaves that to the server.
+        // The wire word for the terminal outcome a feature observed or could not confirm.
         const char* outcomeName(ActionReceipts::Outcome argOutcome) {
             switch (argOutcome) {
                 case ActionReceipts::Outcome::APPLIED:
@@ -37,6 +37,8 @@ namespace chim {
                     return "expired";
                 case ActionReceipts::Outcome::FAILED:
                     return "failed";
+                case ActionReceipts::Outcome::UNKNOWN:
+                    return "unknown";
             }
             return nullptr;
         }
@@ -85,6 +87,9 @@ namespace chim {
                 "released",
                 "own_follower_package",
                 "recruit_follower",
+                "weapon_sheathed",
+                "actor_lost",
+                "unobservable",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

@@ -15,6 +15,7 @@
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
+#include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
@@ -970,6 +971,10 @@ namespace chim {
         // Ending the exchange is offered only while this connection's health answer still has the capability.
         // The same generation is required again immediately before the POST is written.
         const auto endConversationGeneration = directPlayerLine ? ServerHandshake::get().endConversationGeneration() : std::nullopt;
+        // Sheathing is offered only while this connection's health answer still has the capability,
+        // and only for a drawn active follower who is awake and conscious. The same generation is
+        // required again immediately before the POST is written.
+        const auto sheatheWeaponGeneration = directPlayerLine ? ServerHandshake::get().sheatheWeaponGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
         }
@@ -984,6 +989,9 @@ namespace chim {
         }
         if (endConversationGeneration) {
             body[EndConversation::CAPABILITY] = 1;
+        }
+        if (sheatheWeaponGeneration && SheatheWeapon::get().offer(*argListener, argSession, chainId, *sheatheWeaponGeneration)) {
+            body[SheatheWeapon::CAPABILITY] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
@@ -1007,8 +1015,12 @@ namespace chim {
         }
         if (body.contains("rechat_mode")) {
             body.erase(EndConversation::CAPABILITY);
+            body.erase(SheatheWeapon::CAPABILITY);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
+        if (directPlayerLine) {
+            SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
+        }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
                 auto values = nlohmann::json::object();
@@ -1185,13 +1197,13 @@ namespace chim {
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
-            checkInventoryGeneration || endConversationGeneration) {
+            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration](nlohmann::json& argBody) {
+                               endConversationGeneration, sheatheWeaponGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
@@ -1208,6 +1220,11 @@ namespace chim {
                 if (endConversationGeneration && ServerHandshake::get().endConversationGeneration() != endConversationGeneration) {
                     if (argBody.erase(EndConversation::CAPABILITY) > 0) {
                         spdlog::info("end_conversation_dropped reason=server_capability_changed");
+                    }
+                }
+                if (sheatheWeaponGeneration && ServerHandshake::get().sheatheWeaponGeneration() != sheatheWeaponGeneration) {
+                    if (argBody.erase(SheatheWeapon::CAPABILITY) > 0) {
+                        spdlog::info("sheathe_weapon_dropped reason=server_capability_changed");
                     }
                 }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
@@ -1251,6 +1268,7 @@ namespace chim {
             if (!queued) {
                 CompanionOrders::get().withdrawOffer(chainId);
                 ConfirmedTrading::get().withdrawOffer(chainId);
+                SheatheWeapon::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -1273,6 +1291,7 @@ namespace chim {
         } else {
             CompanionOrders::get().withdrawOffer(chainId);
             ConfirmedTrading::get().withdrawOffer(chainId);
+            SheatheWeapon::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -1586,6 +1605,7 @@ namespace chim {
 
     void DialogueRequests::cancelReplies() {
         EndConversation::get().trackTurn({}, std::nullopt);
+        SheatheWeapon::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
@@ -1605,6 +1625,7 @@ namespace chim {
 
     void DialogueRequests::cancelRepliesForMicrophone() {
         EndConversation::get().trackTurn({}, std::nullopt);
+        SheatheWeapon::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();

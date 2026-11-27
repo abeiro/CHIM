@@ -30,6 +30,13 @@ generation. The flag is an integer `1`. It is removed before the POST if the gen
 (`end_conversation_dropped reason=server_capability_changed`). No other request carries it. It is
 independent of the inspect flags.
 
+The same direct line carries `"sheathe_weapon": 1` only when that health answer has
+`server.capabilities.sheathe_weapon` as the JSON boolean `true`, that answer is still the live
+generation, and the listener is a drawn active follower who is awake, conscious, loaded and managed
+in this session. Rechat removes the flag. It is an integer `1`. It is removed before the POST if
+the generation changed (`sheathe_weapon_dropped reason=server_capability_changed`). No other request
+carries it. It is independent of the inspect flags and of `end_conversation`.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -60,6 +67,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `inspect_surroundings`: see below. It does not read a target.
 - `check_inventory`: see below. It reads the answering NPC's own inventory and ignores any target.
 - `end_conversation`: see below. It names no target. The game applies it after the closing line.
+- `sheathe_weapon`: see below. It names no target and no closing line. The game sheathes the named actor.
 
 ## Inspect
 
@@ -232,6 +240,48 @@ this action in either resolution mode on an eligible direct line. Rechat is excl
 
 Not verified in game.
 
+## Sheathe weapon
+
+```json
+"result": {"kind": "npc_action", "action": "sheathe_weapon", "owner_rid": "0001A694",
+           "character_id": 42, "sheathe_weapon": true}
+```
+
+The result field `sheathe_weapon` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. There is
+no `closing_message_id`. A closing id on the result is ignored. The action is bound by the
+message's `origin_request_id`, `chain_id` and `session_id`, and by `result.owner_rid` and
+`result.character_id`, and those have to be the actor and chain captured when the direct line
+sent `sheathe_weapon: 1`. A replay of the same action message is ignored. A second action message
+for that captured line is `binding_mismatch`. A line or capability generation that has moved on is
+`cancelled/superseded`.
+
+The donor command is AIAgentScriptProxy command 75 at CHIM `3764eea`: `Actor.SheatheWeapon()`,
+which sheathes without unequipping. The plugin calls `DrawWeaponMagicHands(false)`, that same
+engine entry. The generic Papyrus utility `SheatheWeapon` unequips the right-hand weapon first;
+this action does not. Equipped stacks stay equipped. Companion orders and Background Life keep
+their packages. Nothing is evaluated, cleared or overridden.
+
+The flag is offered only for the current listener when, on the game thread, that actor is not the
+player, is enabled, 3D loaded, has a cell and an AI process, is the managed agent for this session
+and character, is an active follower (`CurrentFollowerFaction` or a player teammate), is alive
+(not unconscious, dead, restrained or bleeding out), is not sleeping or waking, and the weapon
+state is `kDrawn`. `kWantToSheathe` and `kSheathing` are not offered. The same checks run again
+immediately before the engine call, with the captured chain and the current
+`sheathe_weapon` capability generation.
+
+`applied` / `weapon_sheathed` is posted only when the existing SKSE action event `kEndSheathe`
+arrives for that exact actor within 4 seconds and the weapon state is then `kSheathed`. The wait
+uses the existing event, with expiry checked by later dialogue or actor events. There is no
+per-frame poll. An interrupted or unobserved change reports `unknown` when a receipt is
+negotiated and the load remains current. Without the event source, the plugin requests the
+sheath and reports `unknown/unobservable`. A discarded load does not send a late receipt.
+A player cancellation drops the pending offer before the engine call. The context event
+`npc.action` with `sheathe_weapon` remains separate from this action's correlated receipt.
+
+Not verified in game. Orders, sales, inspect, look-around, inventory and end conversation keep
+their previous handlers.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
@@ -253,11 +303,10 @@ The post is not retried. If the HTTP queue is full, or the answer is not a 2xx, 
 that and stops. `action_receipt_sent` means the post was queued. `action_receipt_answered` means
 the HTTP answer was 2xx. Neither line means the NPC arrived, started walking, or spoke.
 
-`outcome` is only `applied`, `refused`, `cancelled`, `expired` or `failed`. The plugin never
-posts `unknown`. A load, a new game, or a dropped server link throws away a report that has not
-yet been written and does not send it later. The server is left to settle that message as
-unknown. A report already written to the socket is not recalled. A report still waiting in the
-HTTP queue is withdrawn.
+`outcome` is one of `applied`, `refused`, `cancelled`, `expired`, `failed` or
+`unknown`. An unobserved sheathe can report `unknown` while its load is current. A
+load, a new game or a dropped server link discards any report that has yet to be
+written. The server can still show a missing receipt as unknown.
 
 The message's `action` decides which result is reported. Inspect and a companion order in the
 same message both still run; only `action` is reported. A sale, `director_no_action`, or an
@@ -278,12 +327,13 @@ Reported only for something the plugin actually observed:
 | `own_follower_package` | An active follower's own follow package was resumed, after any CHIM order on that NPC was released | CHIM installed a package, or the NPC is walking. |
 | `recruit_follower` | `SetFollower` returned success, and any CHIM order on that NPC was released | The NPC is walking. |
 | `released` | An explicit Release finished with `OrderQuest::release()` returning DONE, either on that update or when the cleanup it left pending later finished cleanly | The NPC's ordinary AI has resumed, or a later reset, combat, scene, or disconnect released it. Those later ends are not a second report. |
+| `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
 
 A release that is still pending is not `applied` yet. A Sit order's later seat retry or stand-up is not another report.
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, or the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, or `inspect_surroundings` or `check_inventory` was not the JSON boolean `true`), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible`, `no_free_order_slot`, `in_other_order_slot`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, or the sheathe actor was not that managed loaded actor), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation` or `sheathe_weapon` was not the JSON boolean `true`, or the sheathe actor was not the captured offer), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event), `no_free_order_slot`, `in_other_order_slot`.
 
 ### cancelled
 
