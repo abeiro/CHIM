@@ -282,6 +282,15 @@ again on the API worker before the POST; a different answer removes the flag, th
 and the stack list. Rechat does not carry them. The gift arrives later as `dialogue.action` and is
 described in [Dialogue actions](dialogue-actions.md#give-item).
 
+`follow_actor` allows that same direct line to send `"follow_actor": 1` when the line already
+carries `companion_orders`. The line also sends `follow_actor_targets` for the player and the
+loaded actors within 1024 units in the same attached interior cell or exterior worldspace. It is read by the same rule, on its own.
+`ServerHandshake::followActorGeneration()` returns the connection number under the same conditions.
+`DialogueRequests` asks before it sets the flag and again on the API worker before the POST; a
+different answer removes the flag and the target list. Rechat does not carry either. The choice
+arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#follow-an-actor).
+
 `use_soulgaze` allows that same original direct line to send `"use_soulgaze": 1` when local
 `[Vision] UseSoulGaze` is on and the listener handle, listener cell, player cell and load still
 match the line. It is read by the same rule, on its own. `ServerHandshake::useSoulGazeGeneration()`

@@ -29,7 +29,7 @@ namespace chim {
 
     // The order a reply carried, already matched to its offer; see CompanionOrders::takeReplyOrder().
     struct CompanionOrderCommand {
-        enum class Verb : std::uint8_t { FOLLOW, WAIT, RELEASE, SIT };
+        enum class Verb : std::uint8_t { FOLLOW, WAIT, RELEASE, SIT, FOLLOW_ACTOR };
 
         Verb verb = Verb::RELEASE;
         LoadSession session;
@@ -41,6 +41,13 @@ namespace chim {
         std::uint64_t fence = 0;
         // Set only for a dialogue.action the server marked with action_receipt 1. Reply lines leave it empty.
         std::optional<ActionReceipt> receipt;
+        // Set only for FOLLOW_ACTOR: the actor named by the line, checked again before any alias changes.
+        // playerTarget uses the existing follower route or the CHIM Follow package.
+        RE::ObjectRefHandle target;
+        RE::FormID targetFormId = 0;
+        bool playerTarget = false;
+        // The health generation that exposed follow_actor. A later answer refuses the order.
+        std::uint64_t connection = 0;
     };
 
     // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
@@ -73,12 +80,21 @@ namespace chim {
         // and Sit too when the first slot's record set has its package.
         void enable() {
             sitAvailable = slots[0].quest.hasSit();
+            followActorAvailable = slots[0].quest.hasFollowActor();
             available = slots[0].quest.isQualified();
         }
 
         // Any thread: true when a request that carries CAPABILITY may also carry SEAT_CAPABILITY, because
         // the selected record set has the Sit package.
         bool supportsSit() const { return sitAvailable.load(); }
+
+        // Any thread: true when the selected record set has the follow-actor package. Older plugins leave
+        // this false; Follow, Wait, Sit and targeted player follow still work.
+        bool supportsFollowActor() const { return followActorAvailable.load(); }
+
+        // Any thread: the cancellation count an order taken now must carry. queue() drops it if a cancel
+        // landed after this read.
+        std::uint64_t cancellationFence() const { return fence.load(); }
 
         // Game thread, for each typed or spoken line to argListener. Replaces any earlier offer and drops
         // an order not yet applied. Returns true when the request may carry CAPABILITY.
@@ -156,6 +172,9 @@ namespace chim {
             std::uint64_t generation = 0;
             // A Sit order, also while it waits in place as its last fallback; SeatOrder watches it.
             bool seat = false;
+            // The actor alias 1 follows while mode is FOLLOW_ACTOR. Empty for every other mode.
+            RE::ObjectRefHandle target;
+            RE::FormID targetFormId = 0;
         };
 
         // A change of order whose old order is still being released; game thread only.
@@ -202,6 +221,10 @@ namespace chim {
 
         // The route of a Follow order for argActor, read from the follower system now.
         static FollowRoute followRoute(RE::Actor& argActor);
+
+        // Why a targeted follow must not change the quest yet, or nullptr when the captured target is
+        // still the same live actor within range in the same interior cell or exterior worldspace.
+        const char* followTargetRefusal(const CompanionOrderCommand& argCommand, RE::Actor& argGiver) const;
 
         // Carries out a Follow order on a follower: releases CHIM's order on argActor (argSlot, which
         // may be nullptr), then recruits it or lets its own follow package run again.
@@ -251,6 +274,8 @@ namespace chim {
         std::atomic_bool available{false};
         // Set with available; a "sit" verb is refused while it is false.
         std::atomic_bool sitAvailable{false};
+        // Set with available. Targeted follow of another actor is refused while it is false.
+        std::atomic_bool followActorAvailable{false};
 
         // Offer and taken order, shared by the game thread, the API worker and the socket thread.
         std::mutex mutex;

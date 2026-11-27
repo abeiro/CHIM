@@ -2,11 +2,12 @@
 // them. CompanionOrders keeps one OrderQuest per slot, so several NPCs can hold orders at once; each
 // slot has its own quest, mode global and packages and never reads or writes another slot's. It
 // fills and clears the quest's two aliases, sets the order mode global and creates and deletes the Wait marker and the
-// ground seat. Alias 1 holds the Wait marker, the furniture a Sit order uses, or the ground seat
-// CHIM placed when no furniture could be used. The first slot's records come from exactly one
+// ground seat. Alias 1 holds the Wait marker, the furniture a Sit order uses, the ground seat
+// CHIM placed when no furniture could be used, or the actor a targeted follow is tracking. The first slot's records come from exactly one
 // set: CHIM_CompanionOrders.esp while that earlier plugin is loaded (saves made with it keep
 // working), otherwise the first slot of CHIM.esp; the other slots exist only in CHIM.esp. A set built before the Sit package existed still
-// serves Follow and Wait. Every method except qualify() and disableMode() runs on the canonical
+// serves Follow and Wait. A set without the follow-actor package still serves those orders and Sit.
+// Every method except qualify() and disableMode() runs on the canonical
 // player update, from CompanionOrders. Nothing here touches another quest, alias, package, faction
 // or an actor's base record, or the record set that was not selected. It keeps a ledger of what it
 // wrote in the current world, and clears or deletes only that.
@@ -23,7 +24,8 @@ namespace chim {
     class OrderQuest {
     public:
         // One complete set of order records: the plugin that holds them and their local FormIDs. The
-        // Sit package came last, so a plugin built before it has the other four records only.
+        // Sit package came after the first four, and the follow-actor package came after Background
+        // Life, so a plugin built before either one simply lacks that record. None of the earlier IDs move.
         struct RecordSet {
             const char* pluginName;
             RE::FormID modeId;
@@ -31,22 +33,26 @@ namespace chim {
             RE::FormID waitId;
             RE::FormID questId;
             RE::FormID sitId;
+            // 0 when the set has no follow-actor package. CHIM.esp puts these after 0x86A.
+            RE::FormID followActorId;
         };
 
         // The earlier separate plugin. Used whenever it is loaded, so existing saves keep their records.
-        static constexpr RecordSet LEGACY_RECORDS{"CHIM_CompanionOrders.esp", 0x800, 0x801, 0x802, 0x803, 0x804};
+        // 0x805 is the follow-actor package; an older copy of this plugin stops at 0x804.
+        static constexpr RecordSet LEGACY_RECORDS{"CHIM_CompanionOrders.esp", 0x800, 0x801, 0x802, 0x803, 0x804, 0x805};
 
         // How many NPCs may hold an order at once: the order slots of CHIM.esp.
         static constexpr std::size_t SLOTS = 5;
 
         // The order slots built into CHIM.esp, next to its MCM quest (0x800) and voice type (0x801):
-        // the first at 0x802, each further one five IDs later, in the same record order.
+        // the first at 0x802, each further one five IDs later, in the same record order. The follow-actor
+        // package of each slot is 0x86B onwards, after the Background Life block, so 0x802 to 0x86A stay.
         static constexpr std::array<RecordSet, SLOTS> CONSOLIDATED_SLOTS{{
-            {"CHIM.esp", 0x802, 0x803, 0x804, 0x805, 0x806},
-            {"CHIM.esp", 0x807, 0x808, 0x809, 0x80A, 0x80B},
-            {"CHIM.esp", 0x80C, 0x80D, 0x80E, 0x80F, 0x810},
-            {"CHIM.esp", 0x811, 0x812, 0x813, 0x814, 0x815},
-            {"CHIM.esp", 0x816, 0x817, 0x818, 0x819, 0x81A},
+            {"CHIM.esp", 0x802, 0x803, 0x804, 0x805, 0x806, 0x86B},
+            {"CHIM.esp", 0x807, 0x808, 0x809, 0x80A, 0x80B, 0x86C},
+            {"CHIM.esp", 0x80C, 0x80D, 0x80E, 0x80F, 0x810, 0x86D},
+            {"CHIM.esp", 0x811, 0x812, 0x813, 0x814, 0x815, 0x86E},
+            {"CHIM.esp", 0x816, 0x817, 0x818, 0x819, 0x81A, 0x86F},
         }};
 
         // The record set of slot argIndex (0 for the first): the legacy plugin's for the first slot while
@@ -56,7 +62,8 @@ namespace chim {
         }
 
         // The value of CHIM_OrderMode, which selects the alias package that may run.
-        enum class Mode : std::uint8_t { NONE = 0, FOLLOW = 1, WAIT = 2, SIT = 3 };
+        // FOLLOW_ACTOR follows the actor in alias 1. FOLLOW still follows the player.
+        enum class Mode : std::uint8_t { NONE = 0, FOLLOW = 1, WAIT = 2, SIT = 3, FOLLOW_ACTOR = 4 };
 
         // The outcome of one cleanup step: everything owned is gone, it must wait for the actor or
         // marker to be loaded, or the owned state is no longer what CHIM wrote and is left alone.
@@ -91,6 +98,10 @@ namespace chim {
         // True once qualify() passed with the Sit package, so sit() and sitOnGround() can work. Set
         // once at kDataLoaded and only read afterwards.
         bool hasSit() const { return isQualified() && sitPackage != nullptr; }
+
+        // True once qualify() passed with the follow-actor package. An older plugin leaves this false
+        // and Follow, Wait, Sit and Release keep working.
+        bool hasFollowActor() const { return isQualified() && followActorPackage != nullptr; }
 
         // Game thread: turns the order mode off, so neither owned package can run. Writes only CHIM's
         // own global and works without qualification, which a saved order on another runtime needs.
@@ -148,6 +159,11 @@ namespace chim {
         // Creates the Wait marker where argActor stands, records it, fills alias 1 and sets the mode to
         // wait. argActor was just bound.
         bool wait(RE::Actor& argActor);
+
+        // Fills alias 1 with argTarget, an actor CHIM did not create, and sets the mode to follow that
+        // actor. argActor was just bound. The target is never disabled or deleted. False without
+        // hasFollowActor(), or when the target is the player or argActor.
+        bool followActor(RE::Actor& argActor, RE::Actor& argTarget);
 
         // Fills alias 1 with argSeat, furniture CHIM did not create, and sets the mode to sit. argActor
         // was just bound, or its earlier point was cleared with clearPoint(). False without hasSit().
@@ -211,6 +227,9 @@ namespace chim {
         // True when argMarker holds alias 1 with no package, and no other alias.
         bool holdsMarkerAlias(RE::TESObjectREFR& argMarker) const;
 
+        // True when alias 1 on argTarget has no package. Other quests' aliases on that actor may stay.
+        bool holdsTargetAlias(RE::TESObjectREFR& argTarget) const;
+
         // Creates a reference of argBase where argActor stands and records it as CHIM's own point, so
         // release() deletes it even when a later check fails. nullptr when it was not created as asked.
         RE::TESObjectREFR* placePoint(RE::Actor& argActor, RE::TESBoundObject* argBase, const char* argWhat);
@@ -230,6 +249,9 @@ namespace chim {
         RE::TESPackage* waitPackage = nullptr;
         // nullptr when the selected set has no Sit package; Sit is then never offered or carried out.
         RE::TESPackage* sitPackage = nullptr;
+        // nullptr when the selected set has no follow-actor package. Targeted follow of another actor
+        // is then refused; Player following and waiting remain available.
+        RE::TESPackage* followActorPackage = nullptr;
         // Found by qualify() before the other checks, so disableMode() works on an unqualified runtime.
         RE::TESGlobal* mode = nullptr;
         RE::TESBoundObject* markerBase = nullptr;
@@ -243,6 +265,7 @@ namespace chim {
         Owned boundActor;
         Owned releasedActor;
         Owned createdMarker;
+        RE::ObjectRefHandle followTarget;
         // Set by onWorldReplaced() until the saved aliases are empty.
         bool scrub = false;
     };

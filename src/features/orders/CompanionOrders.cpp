@@ -2,6 +2,8 @@
 
 #include "features/orders/CompanionOrders.h"
 
+#include "features/connection/ServerHandshake.h"
+#include "features/orders/FollowActor.h"
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "features/bgl/BglDrive.h"
@@ -9,11 +11,13 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
+#include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/PlayerFollowers.h"
 #include "skyrim/SeatFinder.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace chim {
@@ -66,6 +70,8 @@ namespace chim {
                     return "wait";
                 case CompanionOrderCommand::Verb::SIT:
                     return "sit";
+                case CompanionOrderCommand::Verb::FOLLOW_ACTOR:
+                    return "follow_actor";
                 default:
                     return "release";
             }
@@ -500,7 +506,9 @@ namespace chim {
         const bool owner = slot != nullptr;
         // Follow is left to the follower system for a follower: an active one keeps its own follow
         // package, and one that could be recruited is recruited through it. Neither needs a slot.
-        const auto route = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW && actor ? followRoute(*actor) : FollowRoute::CHIM;
+        const bool targeted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR;
+        const bool followsPlayer = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW || (targeted && argCommand.playerTarget);
+        const auto route = followsPlayer && actor ? followRoute(*actor) : FollowRoute::CHIM;
         if (!slot && argCommand.verb != CompanionOrderCommand::Verb::RELEASE && route == FollowRoute::CHIM) {
             slot = freeSlot();
         }
@@ -523,7 +531,12 @@ namespace chim {
                 refusal = "sit_unsupported";
             } else if (!slot->quest.isEligible(*actor, owner)) {
                 refusal = "actor_not_eligible";
+            } else if (targeted && !argCommand.playerTarget && !slot->quest.hasFollowActor()) {
+                refusal = "follow_actor_unsupported";
             }
+        }
+        if (!refusal && targeted) {
+            refusal = followTargetRefusal(argCommand, *actor);
         }
         if (refusal) {
             spdlog::info("companion_order_refused verb={} reason={} chain_id={}", verb, refusal, argCommand.chainId);
@@ -531,8 +544,8 @@ namespace chim {
                 if (argCommand.receipt) {
                     ActionReceipts::get().discard(*argCommand.receipt);
                 }
-            } else if (std::strcmp(refusal, "stale") == 0) {
-                finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, "stale");
+            } else if (std::strcmp(refusal, "stale") == 0 || std::strcmp(refusal, "superseded") == 0) {
+                finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, refusal);
             } else {
                 finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, refusal);
             }
@@ -560,6 +573,20 @@ namespace chim {
             return;
         }
         auto& target = *slot;
+        if (argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR && argCommand.playerTarget && target.active &&
+            target.active->mode == OrderQuest::Mode::FOLLOW) {
+            // A targeted player order keeps its own receipt when the CHIM Follow package is already active.
+            spdlog::info("companion_order_unchanged verb=follow_actor reason=already_following chain_id={}", argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_following");
+            return;
+        }
+        if (argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR && !argCommand.playerTarget && target.active &&
+            target.active->mode == OrderQuest::Mode::FOLLOW_ACTOR && target.active->targetFormId == argCommand.targetFormId &&
+            target.active->target == argCommand.target) {
+            spdlog::info("companion_order_unchanged verb=follow_actor reason=already_following chain_id={}", argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_following");
+            return;
+        }
         if (target.active && target.active->mode == OrderQuest::Mode::FOLLOW && argCommand.verb == CompanionOrderCommand::Verb::FOLLOW) {
             spdlog::info("companion_order_unchanged verb=follow reason=already_following chain_id={}", argCommand.chainId);
             finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_following");
@@ -599,6 +626,30 @@ namespace chim {
         target.transition = Transition{argCommand, generation, Clock::now() + TRANSITION_LIMIT};
         spdlog::info("companion_order_transition_pending verb={} slot={} generation={} chain_id={}", verb, target.quest.slot(), generation,
             argCommand.chainId);
+    }
+
+    const char* CompanionOrders::followTargetRefusal(const CompanionOrderCommand& argCommand, RE::Actor& argGiver) const {
+        // The captured handle has to still be that actor in the same loaded interior or exterior worldspace, inside the donor range.
+        const auto generation = ServerHandshake::get().followActorGeneration();
+        if (!generation || *generation != argCommand.connection || !LoadEpoch::matches(argCommand.session)) {
+            return "superseded";
+        }
+        auto* target = resolve(argCommand.target, argCommand.targetFormId);
+        if (!target || target == &argGiver || target->IsPlayerRef() != argCommand.playerTarget || target->IsDead() || target->IsDisabled() ||
+            target->IsDeleted() || !target->Is3DLoaded()) {
+            return target && target == &argGiver ? "self_target" : "target_unavailable";
+        }
+        const auto* giverCell = argGiver.GetParentCell();
+        const auto* targetCell = target->GetParentCell();
+        if (!giverCell || !targetCell || !giverCell->IsAttached() || !targetCell->IsAttached() ||
+            (!argCommand.playerTarget && !target->GetActorRuntimeData().currentProcess)) {
+            return "target_unavailable";
+        }
+        const float gap = ActorApproach::distance(&argGiver, target);
+        if (!std::isfinite(gap) || gap < 0.0f || gap > FollowActor::RANGE) {
+            return "target_unavailable";
+        }
+        return nullptr;
     }
 
     CompanionOrders::FollowRoute CompanionOrders::followRoute(RE::Actor& argActor) {
@@ -652,17 +703,43 @@ namespace chim {
         }
         // From here the aliases change; any failure turns the mode off and leaves the ledger to the cleanup.
         // A Sit order picks its seat now, on the same update, so it sees the furniture as it is.
+        if (argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR) {
+            // The target can leave, die or change cell while a release is still finishing.
+            const auto* why = !argCommand.playerTarget && !argSlot.quest.hasFollowActor()
+                ? "follow_actor_unsupported" : followTargetRefusal(argCommand, argActor);
+            if (why) {
+                spdlog::info("companion_order_refused verb=follow_actor reason={} chain_id={}", why, argCommand.chainId);
+                if (std::strcmp(why, "superseded") == 0 && !LoadEpoch::matches(argCommand.session)) {
+                    if (argCommand.receipt) {
+                        ActionReceipts::get().discard(*argCommand.receipt);
+                    }
+                } else {
+                    const auto outcome = std::strcmp(why, "superseded") == 0 ? ActionReceipts::Outcome::CANCELLED : ActionReceipts::Outcome::REFUSED;
+                    finishReceipt(argCommand, outcome, why);
+                }
+                return;
+            }
+        }
         const bool sit = argCommand.verb == CompanionOrderCommand::Verb::SIT;
-        auto wanted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW ? OrderQuest::Mode::FOLLOW : OrderQuest::Mode::WAIT;
+        const bool followActor = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR;
+        const bool followPlayer = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW || (followActor && argCommand.playerTarget);
+        auto wanted = followPlayer ? OrderQuest::Mode::FOLLOW : OrderQuest::Mode::WAIT;
+        if (followActor && !argCommand.playerTarget) {
+            wanted = OrderQuest::Mode::FOLLOW_ACTOR;
+        }
         // Companion orders win over Background Life: the NPC leaves its drive slot first.
         BglDrive::get().releaseFor(argActor, "companion_order");
         bool applied = argSlot.quest.bind(argActor);
-        if (applied && sit) {
+        if (applied && followActor && !argCommand.playerTarget) {
+            auto* targetActor = resolve(argCommand.target, argCommand.targetFormId);
+            applied = targetActor && argSlot.quest.followActor(argActor, *targetActor);
+        } else if (applied && sit) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             argSlot.seatOrder.begin(argSlot.sitResumesFollow);
             applied = player && seatNext(argSlot, argActor, *player);
             wanted = argSlot.seatOrder.kind() == SeatOrder::Kind::WAIT ? OrderQuest::Mode::WAIT : OrderQuest::Mode::SIT;
         } else if (applied) {
+            // Explicit player targets and Follow Player both use the same package when CHIM owns the order.
             applied = wanted == OrderQuest::Mode::FOLLOW ? argSlot.quest.follow(argActor) : argSlot.quest.wait(argActor);
         }
         argSlot.sitResumesFollow = false;
@@ -673,6 +750,10 @@ namespace chim {
             return;
         }
         argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
+        if (wanted == OrderQuest::Mode::FOLLOW_ACTOR) {
+            argSlot.active->target = argCommand.target;
+            argSlot.active->targetFormId = argCommand.targetFormId;
+        }
         finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "order_bound");
         const auto* package = argActor.GetCurrentPackage();
         spdlog::info("companion_order_applied verb={} slot={} actor={:08X} generation={} chain_id={} selected_package={:08X}", verb, argSlot.quest.slot(),
@@ -775,6 +856,15 @@ namespace chim {
             (actor->IsPlayerTeammate() && !quest.admitsTeammate(*actor)) || quest.isShared(*actor)) {
             endOrder(argSlot, "actor_taken_over");
             return;
+        }
+        if (argSlot.active->mode == OrderQuest::Mode::FOLLOW_ACTOR) {
+            auto* target = resolve(argSlot.active->target, argSlot.active->targetFormId);
+            const auto point = quest.point();
+            const auto targetHandle = target ? RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(target)) : RE::ObjectRefHandle();
+            if (!target || target->IsDead() || target->IsDisabled() || target->IsDeleted() || !target->Is3DLoaded() || point != targetHandle) {
+                endOrder(argSlot, "target_lost");
+                return;
+            }
         }
         quest.keepFirst(*actor);
         if (argSlot.active->seat) {

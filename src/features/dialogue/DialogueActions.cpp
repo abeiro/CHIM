@@ -25,6 +25,7 @@
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/orders/FollowActor.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorApproach.h"
@@ -180,6 +181,9 @@ namespace chim {
         const auto requestId = text(argPayload, "origin_request_id");
         const auto action = text(result, "action");
         if (text(result, "kind") == "director_no_action") {
+            if (!chainId.empty()) {
+                FollowActor::get().withdrawOffer(chainId);
+            }
             if (!chainId.empty() && CompanionOrders::get().withdrawOffer(chainId)) {
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
                     tasks->AddTask([session = *session]() {
@@ -343,6 +347,16 @@ namespace chim {
             if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The captured recipient and the captured amount are checked again on the game thread.
                 GiveGoldTo::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == FollowActor::ACTION) {
+            const auto follow = result.find(FollowActor::RESULT_FIELD);
+            if (follow != result.end() && follow->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The captured target is checked again on the player update, before any quest change.
+                FollowActor::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

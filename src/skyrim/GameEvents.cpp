@@ -37,6 +37,7 @@
 #include "features/npcs/NpcActivationChoice.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
@@ -373,6 +374,7 @@ namespace chim {
         CombatBark::get().invalidate("disconnect");
         if (argWasOpen) {
             CompanionOrders::get().onDisconnected();
+            FollowActor::get().clear();
             ConfirmedTrading::get().onDisconnected();
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
@@ -541,6 +543,7 @@ namespace chim {
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
                 CompanionOrders::get().onGameEnding();
+                FollowActor::get().clear();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
@@ -577,6 +580,7 @@ namespace chim {
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
                 CompanionOrders::get().onGameEnding();
+                FollowActor::get().clear();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();

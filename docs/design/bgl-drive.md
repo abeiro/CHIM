@@ -24,7 +24,7 @@ Eat, Work, Find) can be added without moving any ID:
 | +6, +7 | reserved | | Not written. |
 
 Slot 1 starts at 0x81B (the first free ID after the order slots), slot n at 0x81B + 8 × (n − 1);
-slot 10 ends at 0x86A and the header's next object ID becomes 0x86B. Both templates are pinned by
+slot 10 ends at 0x86A. The follow-actor packages use 0x86B onward, so the header's next object ID is 0x870 (see companion-orders.md). Both templates are pinned by
 the SHA-256 of their uncompressed record data, as the order templates are:
 
 - `DA05RunilStart`: `12e6c918fa16961129a68e3f86e2835e2e5df94876bb02e9e5bc4e4cbe2915c9`
