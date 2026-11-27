@@ -186,11 +186,17 @@ under the same conditions. `DialogueRequests` asks before it sets the flag and a
 worker before the POST; a different answer removes only that flag. The equip arrives later as
 `dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#equip-gear).
 
+`toast` allows that same direct line to send `"toast": 1` when the listener is a managed NPC who
+  is loaded, awake, out of a seat and outside combat. It is read by the same rule, on its own. `ServerHandshake::toastGeneration()`
+returns the connection number under the same conditions. `DialogueRequests` asks before it sets the
+flag and again on the API worker before the POST; a different answer removes only that flag. Rechat
+removes it as well. The action arrives later as `dialogue.action` for either resolution mode and is
+described in [Dialogue actions](dialogue-actions.md#toast).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
-`check_inventory=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false` and
-`come_closer=true|false`,
-`equip_gear=true|false`,
+`check_inventory=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
+`come_closer=true|false`, `equip_gear=true|false` and `toast=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

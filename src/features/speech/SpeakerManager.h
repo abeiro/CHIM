@@ -207,6 +207,10 @@ namespace chim {
         // Ends the hold of argTakeId (any thread). Ignored when another take holds it now.
         void releaseMicrophone(std::uint64_t argTakeId);
 
+        // Any thread. The actor whose line is being prepared or spoken, or 0 when none is.
+        // The narrator's window returns 0. This reads the existing speak() line. It is not a new speech state.
+        RE::FormID activeSpeaker();
+
         // Changes on explicit stops and when a microphone hold starts or ends.
         std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
 
@@ -309,6 +313,10 @@ namespace chim {
         std::atomic<std::uint64_t> readingEpoch{0};
         // Under mutex: true from the moment a line may make sound until it has ended, signalled on quiet.
         bool                    speaking = false;
+        // Under mutex with speaking. The actor of that window. 0 for the narrator and when the window is empty.
+        RE::FormID              speakingActor = 0;
+        // Under mutex. Set for the whole of speak(), including the download before sound starts.
+        RE::FormID              preparedSpeaker = 0;
         std::condition_variable quiet;
         // Under mutex: the take that holds the microphone, 0 when none.
         std::uint64_t           microphoneHolder = 0;
