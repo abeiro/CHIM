@@ -9,7 +9,10 @@
 // "action_result"). A look-around action (inspect_surroundings) uses that same comment request after
 // a fresh NPC-relative scan, with no target and no walk. A check of the answering NPC's own inventory
 // (check_inventory) uses that same comment request after one ActorInventory read of that NPC. It does
-// not read another actor and does not change the inventory. An end_conversation result is handed to
+// not read another actor and does not change the inventory. When the current connection's health
+// answer has check_inventory_detail, that one read keeps equipped stacks first and the comment
+// request also carries dialogue.inventory_observation. The sentence stays when that capability is
+// absent or gone before the request is written. An end_conversation result is handed to
 // EndConversation, which waits for that chain's closing line. A sheathe_weapon result is handed to
 // SheatheWeapon, which asks that actor to sheathe without unequipping or taking a package, and only
 // after the captured chain is checked again. A come_closer result is handed to ComeCloser, which
@@ -117,7 +120,8 @@ namespace chim {
             std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);
 
         // Game thread: rechecks the named NPC, replaces any pending inspect for them, reads that NPC's
-        // own inventory once and posts the comment. A target on the action is not read. argReceipt is
+        // own inventory once and posts the comment. A target on the action is not read. The read is
+        // readNamedStacks while check_inventory_detail is current, and read() otherwise. argReceipt is
         // set only when this message asked for an outcome report.
         void startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
             std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);

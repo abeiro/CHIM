@@ -115,6 +115,9 @@ namespace chim {
             result.inspectSurroundings = surroundings != capabilities->end() && surroundings->is_boolean() && surroundings->get<bool>();
             const auto inventory = capabilities->find("check_inventory");
             result.checkInventory = inventory != capabilities->end() && inventory->is_boolean() && inventory->get<bool>();
+            // The structured inventory on an action result is its own boolean. A 1 or a string leaves it off.
+            const auto inventoryDetail = capabilities->find("check_inventory_detail");
+            result.checkInventoryDetail = inventoryDetail != capabilities->end() && inventoryDetail->is_boolean() && inventoryDetail->get<bool>();
             const auto ending = capabilities->find("end_conversation");
             result.endConversation = ending != capabilities->end() && ending->is_boolean() && ending->get<bool>();
             const auto sheathe = capabilities->find("sheathe_weapon");
@@ -336,6 +339,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::checkInventoryDetailGeneration() const {
+        // The same connection rule as checkInventoryGeneration(), for check_inventory_detail alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.checkInventoryDetail) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::endConversationGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for end_conversation alone.
         std::lock_guard lock(stateMutex);
@@ -420,6 +432,7 @@ namespace chim {
             && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts
             && logged.inspectSurroundings == argResult.inspectSurroundings
             && logged.checkInventory == argResult.checkInventory
+            && logged.checkInventoryDetail == argResult.checkInventoryDetail
             && logged.endConversation == argResult.endConversation
             && logged.sheatheWeapon == argResult.sheatheWeapon
             && logged.comeCloser == argResult.comeCloser
@@ -434,13 +447,13 @@ namespace chim {
             case State::Compatible:
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
-                             "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} end_conversation={} "
+                             "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
                              "sheathe_weapon={} come_closer={} equip_gear={} toast={} forgive_crime={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
-                    argResult.checkInventory, argResult.endConversation, argResult.sheatheWeapon, argResult.comeCloser, argResult.equipGear,
-                    argResult.toast, argResult.forgiveCrime);
+                    argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
+                    argResult.comeCloser, argResult.equipGear, argResult.toast, argResult.forgiveCrime);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

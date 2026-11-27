@@ -34,6 +34,14 @@ namespace chim {
         bool                       truncated = false;
     };
 
+    // The named-stack read used by a check-inventory detail. snapshot is the retained list.
+    // goldKnown is true only when snapshot.gold is every gold stack in the container and that sum
+    // fits in a non-negative 32-bit integer. A cut list can still know its gold.
+    struct InventoryObservationRead {
+        InventorySnapshot snapshot;
+        bool              goldKnown = false;
+    };
+
     // Reads actor inventories.
     class ActorInventory {
     public:
@@ -41,8 +49,14 @@ namespace chim {
         static constexpr std::size_t DEFAULT_LIMIT = 500;
 
         // Reads the actor's inventory, at most argLimit stacks. Call on the game's main thread: it walks
-        // engine containers. A null actor gives an empty snapshot.
+        // engine containers. A null actor gives an empty snapshot. Stops once argLimit stacks are stored,
+        // in container order, so gold and worn stacks later in that order can be missed.
         static InventorySnapshot read(RE::Actor* argActor, std::size_t argLimit = DEFAULT_LIMIT);
+
+        // Game thread. Walks the whole container once. Counts every gold stack, then keeps at most
+        // argLimit stacks that have a name: equipped first, then by name and form. Empty names are left
+        // out and do not take a slot. Does not change the stacks read() returns.
+        static InventoryObservationRead readNamedStacks(RE::Actor* argActor, std::size_t argLimit = DEFAULT_LIMIT);
 
         // Turns a snapshot into the JSON sent to the server: items, gold and truncated. Safe from any
         // thread, because the snapshot holds no game objects.

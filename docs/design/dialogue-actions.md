@@ -22,7 +22,8 @@ The same direct line carries `"check_inventory": 1` only when that health answer
 `server.capabilities.check_inventory` as the JSON boolean `true` and that answer is still the live
 generation. The flag is an integer `1`. It is removed before the POST if the generation changed
 (`check_inventory_dropped reason=server_capability_changed`). No other request carries it. It is
-independent of `inspect_surroundings`.
+independent of `inspect_surroundings`. `check_inventory_detail` is not a flag on this line. It is
+read only when the later action result is built.
 
 The same direct line carries `"end_conversation": 1` only when that health answer has
 `server.capabilities.end_conversation` as the JSON boolean `true` and that answer is still the live
@@ -215,16 +216,41 @@ It replaces any pending inspect for that NPC (`cancelled` / `replaced`). The rea
 there is no 90-second pending row. Nothing is registered per frame, and nothing is added, removed
 or equipped.
 
-`ActorInventory::read()` supplies the stacks. The observation is at most 4000 bytes. Equipped stacks
-are listed first, then by name and form. Each named stack keeps its count, and an equipped stack is
-marked `(equipped)`. Gold is included only when the reader finished the container. A cut list says
-the list is incomplete. Empty names are left out.
+The inventory is read once. While the current connection's compatible health answer has
+`server.capabilities.check_inventory_detail` as the JSON boolean `true`, that read is
+`ActorInventory::readNamedStacks()`. It walks the whole container, counts every gold stack, and
+keeps at most 500 stacks that have a name: equipped first, then by name and form. Empty names do
+not take a slot. Any other connection, including a server that only has `check_inventory`, still
+uses `ActorInventory::read()`, which stops at 500 stacks in container order.
+
+The legacy sentence is unchanged in shape. It is at most 4000 bytes. Equipped stacks are listed
+first, then by name and form. Each named stack keeps its count, and an equipped stack is marked
+`(equipped)`. Gold is written in the sentence only when the retained list is complete. A cut list
+says the list is incomplete. Empty names are left out. That sentence is what an older server
+receives, and it is what is sent if `check_inventory_detail` is gone before the POST
+(`inventory_observation_dropped reason=server_capability_changed`). The sentence is not rebuilt
+from a second read.
+
+When the detail capability is still the same generation at send, the same request also carries
+`dialogue.inventory_observation`. No other request carries it. The object is:
+
+```json
+{"items": [{"name": "Iron Sword", "count": 1, "equipped": true}], "gold": 42, "truncated": false}
+```
+
+`items` has at most 500 objects. Each `name` is trimmed UTF-8 of 1 to 160 bytes with no control
+characters. `count` is a positive 32-bit integer. `equipped` is a boolean. `gold` is a non-negative
+32-bit integer, or `null` when the gold sum does not fit. `null` is sent only with `truncated`
+true. `truncated` is true when named stacks were left out, a name could not be represented, the
+compact object would pass 96 KiB (98304 bytes of the same compact JSON the plugin writes), or gold
+is unknown. Known gold is still sent when the stack list was cut. `truncated` true is not a full
+inventory. The object has no owner, form id, value or weight.
 
 The observation is posted with the existing `dialogue/observe` request: `input_mode` `action_result`,
 `dialogue.observation`, `action_message_id`, and that request's own `session_id`, the action's
 `chain_id` and `routing.listener_rid`. The receipt keeps the same chain and owner. `applied` /
 `observation_captured` means the inventory text was stored. It does not mean the observe request was
-queued, accepted or spoken.
+queued, accepted or spoken, and it does not mean the structured object was accepted.
 
 Differences from the donor function, on purpose: `ActorInventory` skips deleted forms, unresolved
 leveled lists and non-playable weapons, armor and ammo, and it reports gold apart from the stacks.

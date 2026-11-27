@@ -19,6 +19,7 @@
 
 namespace chim {
     struct ApiResponse;
+    struct InventorySnapshot;
     struct RpcOutcome;
 
     // The NPC chosen to answer a line, kept from the moment the player starts speaking (push-to-talk)
@@ -231,7 +232,14 @@ namespace chim {
         // (dialogue/observe, input_mode "action_result"), so it comments on it. Refused like a Soulgaze
         // scene when the NPC can no longer listen or argSession is no longer the one played.
         static bool sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
-            const LoadSession& argSession, std::string_view argActionChain = {}, bool argReadInventory = true);
+            const LoadSession& argSession, std::string_view argActionChain = {}, bool argReadInventory = true,
+            std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
+            std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt);
+
+        // The check_inventory detail object from one snapshot. InventoryDetail applies the name, count
+        // and size limits. Gold is null when argGoldKnown is false, and then truncated is true.
+        // Safe from any thread.
+        static nlohmann::json checkInventoryDetail(const InventorySnapshot& argSnapshot, bool argGoldKnown);
 
         // The player pressed Cancel reply: stops any line being spoken and asks the server to drop every
         // pending reply to the player (POST /api/v1/dialogue/cancel). Game thread.
@@ -275,7 +283,9 @@ namespace chim {
         // Returns whether the request was queued.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
             const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0, std::int64_t argActionMessageId = 0,
-            std::string_view argActionChain = {}, bool argReadInventory = true);
+            std::string_view argActionChain = {}, bool argReadInventory = true,
+            std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
+            std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt);
 
         // The server's answer to a request of argSession that was not accepted (API worker): logs it and
         // tells the player in the chat from the game thread, only while argSession is still the ready
