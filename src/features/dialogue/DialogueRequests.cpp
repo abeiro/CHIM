@@ -22,6 +22,7 @@
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
@@ -959,6 +960,11 @@ namespace chim {
         // and only for a drawn active follower who is awake and conscious. The same generation is
         // required again immediately before the POST is written.
         const auto sheatheWeaponGeneration = directPlayerLine ? ServerHandshake::get().sheatheWeaponGeneration() : std::nullopt;
+        // Opening a trade menu is offered only while this connection's health answer still has that
+        // capability, and only for a managed living listener within 1000 units. Each flag is its own.
+        // The same generation is required again immediately before the POST is written.
+        const auto openInventoryGeneration = directPlayerLine ? ServerHandshake::get().openInventoryGeneration() : std::nullopt;
+        const auto acceptGiftGeneration = directPlayerLine ? ServerHandshake::get().acceptGiftGeneration() : std::nullopt;
         // Come closer is offered only while this connection's health answer still has the capability,
         // and only for a loaded, awake, managed listener who is not in combat. The same generation is
         // required again immediately before the POST is written.
@@ -992,6 +998,12 @@ namespace chim {
         }
         if (sheatheWeaponGeneration && SheatheWeapon::get().offer(*argListener, argSession, chainId, *sheatheWeaponGeneration)) {
             body[SheatheWeapon::CAPABILITY] = 1;
+        }
+        if (openInventoryGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *openInventoryGeneration, false)) {
+            body[OpenInventory::OPEN_CAPABILITY] = 1;
+        }
+        if (acceptGiftGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *acceptGiftGeneration, true)) {
+            body[OpenInventory::GIFT_CAPABILITY] = 1;
         }
         if (comeCloserGeneration && ComeCloser::get().offer(*argListener, argSession, chainId, *comeCloserGeneration)) {
             body[ComeCloser::CAPABILITY] = 1;
@@ -1030,12 +1042,17 @@ namespace chim {
         if (body.contains("rechat_mode")) {
             body.erase(EndConversation::CAPABILITY);
             body.erase(SheatheWeapon::CAPABILITY);
+            body.erase(OpenInventory::OPEN_CAPABILITY);
+            body.erase(OpenInventory::GIFT_CAPABILITY);
             body.erase(ComeCloser::CAPABILITY);
             body.erase(Toast::CAPABILITY);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
             SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
+            OpenInventory::get().noteDirectLine(chainId,
+                body.contains(OpenInventory::OPEN_CAPABILITY) ? openInventoryGeneration : std::nullopt,
+                body.contains(OpenInventory::GIFT_CAPABILITY) ? acceptGiftGeneration : std::nullopt);
             ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
@@ -1237,14 +1254,14 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            toastGeneration || forgiveCrimeGeneration || inventoryDetailGeneration) {
+            toastGeneration || forgiveCrimeGeneration || inventoryDetailGeneration || openInventoryGeneration || acceptGiftGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, toastGeneration,
-                               forgiveCrimeGeneration, inventoryDetailGeneration](nlohmann::json& argBody) {
+                               forgiveCrimeGeneration, inventoryDetailGeneration, openInventoryGeneration, acceptGiftGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
@@ -1272,6 +1289,16 @@ namespace chim {
                 if (sheatheWeaponGeneration && ServerHandshake::get().sheatheWeaponGeneration() != sheatheWeaponGeneration) {
                     if (argBody.erase(SheatheWeapon::CAPABILITY) > 0) {
                         spdlog::info("sheathe_weapon_dropped reason=server_capability_changed");
+                    }
+                }
+                if (openInventoryGeneration && ServerHandshake::get().openInventoryGeneration() != openInventoryGeneration) {
+                    if (argBody.erase(OpenInventory::OPEN_CAPABILITY) > 0) {
+                        spdlog::info("open_inventory_dropped reason=server_capability_changed");
+                    }
+                }
+                if (acceptGiftGeneration && ServerHandshake::get().acceptGiftGeneration() != acceptGiftGeneration) {
+                    if (argBody.erase(OpenInventory::GIFT_CAPABILITY) > 0) {
+                        spdlog::info("accept_gift_dropped reason=server_capability_changed");
                     }
                 }
                 if (equipGearGeneration && ServerHandshake::get().equipGearGeneration() != equipGearGeneration) {
@@ -1336,6 +1363,7 @@ namespace chim {
                 CompanionOrders::get().withdrawOffer(chainId);
                 ConfirmedTrading::get().withdrawOffer(chainId);
                 SheatheWeapon::get().withdrawOffer(chainId);
+                OpenInventory::get().withdrawOffer(chainId);
                 ComeCloser::get().withdrawOffer(chainId);
                 EquipGear::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
@@ -1364,6 +1392,7 @@ namespace chim {
             CompanionOrders::get().withdrawOffer(chainId);
             ConfirmedTrading::get().withdrawOffer(chainId);
             SheatheWeapon::get().withdrawOffer(chainId);
+            OpenInventory::get().withdrawOffer(chainId);
             ComeCloser::get().withdrawOffer(chainId);
             EquipGear::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
@@ -1682,6 +1711,7 @@ namespace chim {
     void DialogueRequests::cancelReplies() {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
@@ -1706,6 +1736,7 @@ namespace chim {
     void DialogueRequests::cancelRepliesForMicrophone() {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);

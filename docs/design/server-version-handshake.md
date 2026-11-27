@@ -179,6 +179,20 @@ API worker before the POST; a different answer removes only that flag. Rechat re
 The sheathe arrives later as `dialogue.action` and is described in
 [Dialogue actions](dialogue-actions.md#sheathe-weapon).
 
+`open_inventory` allows that same direct line to send `"open_inventory": 1` when the listener is
+the managed, loaded, living actor within 1000 units. It is read by the same rule, on its own.
+`ServerHandshake::openInventoryGeneration()` returns the connection number under the same
+conditions. `DialogueRequests` asks before it sets the flag and again on the API worker before the
+POST; a different answer removes only that flag. Rechat removes it as well. The menu arrives later
+as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#open-inventory-and-accept-gift).
+
+`accept_gift` allows that same direct line to send `"accept_gift": 1` for that same listener. It
+is read by the same rule, on its own. `ServerHandshake::acceptGiftGeneration()` returns the
+connection number under the same conditions. `DialogueRequests` asks before it sets the flag and
+again on the API worker before the POST; a different answer removes only that flag. Rechat removes
+it as well. The gift menu arrives later as `dialogue.action` and is described in the same section.
+
 `come_closer` allows that same direct line to send `"come_closer": 1` when the listener is a
 managed NPC who is awake, loaded and not in combat. It is read by the same rule, on its own.
 `ServerHandshake::comeCloserGeneration()` returns the connection number under the same conditions.
@@ -211,8 +225,8 @@ clear arrives later as `dialogue.action` and is described in
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
-`come_closer=true|false`, `equip_gear=true|false`, `toast=true|false` and
-`forgive_crime=true|false`,
+`come_closer=true|false`, `equip_gear=true|false`, `toast=true|false`,
+`forgive_crime=true|false`, `open_inventory=true|false` and `accept_gift=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

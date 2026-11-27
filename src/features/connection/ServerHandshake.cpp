@@ -122,6 +122,10 @@ namespace chim {
             result.endConversation = ending != capabilities->end() && ending->is_boolean() && ending->get<bool>();
             const auto sheathe = capabilities->find("sheathe_weapon");
             result.sheatheWeapon = sheathe != capabilities->end() && sheathe->is_boolean() && sheathe->get<bool>();
+            const auto openInventory = capabilities->find("open_inventory");
+            result.openInventory = openInventory != capabilities->end() && openInventory->is_boolean() && openInventory->get<bool>();
+            const auto acceptGift = capabilities->find("accept_gift");
+            result.acceptGift = acceptGift != capabilities->end() && acceptGift->is_boolean() && acceptGift->get<bool>();
             const auto closer = capabilities->find("come_closer");
             result.comeCloser = closer != capabilities->end() && closer->is_boolean() && closer->get<bool>();
             const auto equipGear = capabilities->find("equip_gear");
@@ -366,6 +370,24 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::openInventoryGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for open_inventory alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.openInventory) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::acceptGiftGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for accept_gift alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.acceptGift) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::equipGearGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for equip_gear alone.
         std::lock_guard lock(stateMutex);
@@ -435,6 +457,8 @@ namespace chim {
             && logged.checkInventoryDetail == argResult.checkInventoryDetail
             && logged.endConversation == argResult.endConversation
             && logged.sheatheWeapon == argResult.sheatheWeapon
+            && logged.openInventory == argResult.openInventory
+            && logged.acceptGift == argResult.acceptGift
             && logged.comeCloser == argResult.comeCloser
             && logged.equipGear == argResult.equipGear
             && logged.toast == argResult.toast
@@ -448,12 +472,12 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} toast={} forgive_crime={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} toast={} forgive_crime={} open_inventory={} accept_gift={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
-                    argResult.comeCloser, argResult.equipGear, argResult.toast, argResult.forgiveCrime);
+                    argResult.comeCloser, argResult.equipGear, argResult.toast, argResult.forgiveCrime, argResult.openInventory, argResult.acceptGift);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

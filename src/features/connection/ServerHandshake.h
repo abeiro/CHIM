@@ -59,6 +59,8 @@ namespace chim {
         // It does not turn check_inventory on, and check_inventory does not turn it on.
         // endConversation is server.capabilities.end_conversation, JSON true on its own.
         // sheatheWeapon is server.capabilities.sheathe_weapon, JSON true on its own.
+        // openInventory is server.capabilities.open_inventory, JSON true on its own.
+        // acceptGift is server.capabilities.accept_gift, JSON true on its own.
         // comeCloser is server.capabilities.come_closer, JSON true on its own.
         // equipGear is server.capabilities.equip_gear, JSON true on its own.
         // toast is server.capabilities.toast, JSON true on its own.
@@ -81,6 +83,8 @@ namespace chim {
             bool        checkInventoryDetail = false;
             bool        endConversation = false;
             bool        sheatheWeapon = false;
+            bool        openInventory = false;
+            bool        acceptGift = false;
             bool        comeCloser = false;
             bool        equipGear = false;
             bool        toast = false;
@@ -185,6 +189,16 @@ namespace chim {
         // server.capabilities.sheathe_weapon as JSON true, else nothing. A direct line asks before
         // it sets sheathe_weapon and again right before the request is written.
         std::optional<std::uint64_t> sheatheWeaponGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.open_inventory as JSON true, else nothing. A direct line asks before
+        // it sets open_inventory and again right before the request is written.
+        std::optional<std::uint64_t> openInventoryGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.accept_gift as JSON true, else nothing. A direct line asks before
+        // it sets accept_gift and again right before the request is written.
+        std::optional<std::uint64_t> acceptGiftGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.come_closer as JSON true, else nothing. A direct line asks before

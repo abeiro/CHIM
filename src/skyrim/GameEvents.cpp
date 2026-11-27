@@ -18,6 +18,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
+#include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
@@ -116,6 +117,8 @@ namespace chim {
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
+            // A trade menu waiting for its open expires here even when no later menu event arrives.
+            OpenInventory::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
@@ -530,6 +533,7 @@ namespace chim {
                 EquipGear::get().clear();
                 Toast::get().clear();
                 ForgiveCrime::get().clear();
+                OpenInventory::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -557,6 +561,7 @@ namespace chim {
                 EquipGear::get().clear();
                 Toast::get().clear();
                 ForgiveCrime::get().clear();
+                OpenInventory::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();
@@ -744,6 +749,8 @@ namespace chim {
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.
                 ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);
+                // The name is copied here. OpenInventory reads the target only on the game thread.
+                OpenInventory::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     ContextEvents::onDialogueMenuOpened();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
@@ -770,6 +777,7 @@ namespace chim {
                 ActionEvents::onDeath(dying, argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
                 if (dying) {
                     SheatheWeapon::get().onActorLost(dying->GetFormID());
+                    OpenInventory::get().onActorLost(dying->GetFormID());
                     Toast::get().onActorLost(dying->GetFormID());
                     releaseOwnedApproach(dying);
                     EquipGear::get().onActorLost(dying->GetFormID());
@@ -792,6 +800,7 @@ namespace chim {
             ActionEvents::onBleedout(actor);
             if (actor) {
                 SheatheWeapon::get().onActorLost(actor->GetFormID());
+                OpenInventory::get().onActorLost(actor->GetFormID());
                 Toast::get().onActorLost(actor->GetFormID());
                 releaseOwnedApproach(actor);
                 EquipGear::get().onActorLost(actor->GetFormID());

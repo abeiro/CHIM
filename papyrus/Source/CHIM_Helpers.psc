@@ -350,3 +350,20 @@ Function CaptureSkyrimStats(String requestId) Global
 	values[78] = Game.QueryStat("Trespasses")
 	CHIM_Functions.reportSkyrimStats(requestId, values)
 EndFunction
+
+bool function OpenInventoryMenu(Actor npc, int kind, String token) global
+	; Opens one donor menu only after chim.dll accepts this one-shot token.
+	; kind 2 calls ShowGiftMenu(true, None, false, false).
+	; kind 1 calls OpenInventory(true). kind 0 calls ShowBarterMenu().
+	if (!npc || !CHIM_Functions.beginOpenInventory(npc, kind, token))
+		return false
+	endIf
+	if (kind == 2)
+		npc.ShowGiftMenu(true, None, false, false)
+	elseif (kind == 1)
+		npc.OpenInventory(true)
+	else
+		npc.ShowBarterMenu()
+	endIf
+	return true
+endFunction
