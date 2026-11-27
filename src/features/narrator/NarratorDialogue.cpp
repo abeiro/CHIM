@@ -11,6 +11,7 @@
 #include "core/Text.h"
 #include "features/context/ContextEvents.h"
 #include "features/trading/ConfirmedTrading.h"
+#include "features/trading/RoomRental.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/WorldObservation.h"
 #include "features/speech/SpeakerManager.h"
@@ -1317,6 +1318,7 @@ namespace chim {
         DialogueRequests::invalidateCompanionComment();
         CombatBark::get().invalidate("narrator_line");
         ConfirmedTrading::get().cancelPending("narrator_line");
+        RoomRental::get().cancelPending("narrator_line");
         const bool voice = static_cast<bool>(argCommit);
         auto& operation = argTurn.checkpoint;
         if (!operation.applied || argText.empty() || !NarratorCheckpoint::current(operation) ||
@@ -1375,6 +1377,7 @@ namespace chim {
     bool NarratorDialogue::requestCommentary(Turn argTurn) {
         DialogueRequests::invalidateCompanionComment();
         ConfirmedTrading::get().cancelPending("narrator_line");
+        RoomRental::get().cancelPending("narrator_line");
         if (!argTurn.addressee.object.is_null()) {
             return false;
         }

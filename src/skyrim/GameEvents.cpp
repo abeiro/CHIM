@@ -46,6 +46,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "features/trading/ConfirmedTrading.h"
+#include "features/trading/RoomRental.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/UseSoulGaze.h"
@@ -126,6 +127,8 @@ namespace chim {
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
+            // A room question, helper note or stock expiry waits here. It returns at once when none is open.
+            RoomRental::get().onPlayerUpdate(*argPlayer);
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
@@ -376,6 +379,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             FollowActor::get().clear();
             ConfirmedTrading::get().onDisconnected();
+            RoomRental::get().onDisconnected();
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
@@ -465,6 +469,8 @@ namespace chim {
                         // Withdraws a waiting purchase even while the narrator is the target, where the
                         // NPC replies below are left alone.
                         ConfirmedTrading::get().cancelPending("player_cancel");
+                        // A grant already started on this save is rolled back. A paid room is left to its timer.
+                        RoomRental::get().cancelPending("player_cancel");
                         CombatBark::get().invalidate("player_cancel");
                         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                         if (!session || !NarratorDialogue::isTarget(*session)) {
@@ -493,6 +499,7 @@ namespace chim {
                     // pass the pre-load or new-game action cleanup. Drop the open plugin attempt on
                     // this thread. The view cleanup stays deferred and is unchanged.
                     PluginActions::get().onGameEnding();
+                    RoomRental::get().onGameEnding();
                     // Revert-only transitions follow the same path; queued work keeps its original epoch.
                     const auto epoch = LoadEpoch::current();
                     ViewSupport::onGameThread([epoch]() {
@@ -790,6 +797,7 @@ namespace chim {
                 // Training reads its trainer only on the game thread, and only after its own claim.
                 Training::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
+                    RoomRental::get().onVanillaDialogueOpened();
                     ContextEvents::onDialogueMenuOpened();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
