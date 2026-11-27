@@ -152,8 +152,15 @@ conditions. `DialogueRequests` asks before it sets the flag and again on the API
 POST; a different answer removes only that flag. The look itself arrives later as `dialogue.action`
 and is described in [Dialogue actions](dialogue-actions.md#look-around).
 
+`check_inventory` allows a direct typed or spoken line to send `"check_inventory": 1`.
+It is read by the same rule, on its own. `ServerHandshake::checkInventoryGeneration()` returns the
+connection number under the same conditions. `DialogueRequests` asks before it sets the flag and
+again on the API worker before the POST; a different answer removes only that flag. The read itself
+arrives later as `dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#check-own-inventory).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
-`dialogue_target_equipment=true|false` and `inspect_surroundings=true|false`,
+`dialogue_target_equipment=true|false`, `inspect_surroundings=true|false` and
+`check_inventory=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

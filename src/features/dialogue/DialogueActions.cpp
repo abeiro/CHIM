@@ -15,6 +15,7 @@
 #include "skyrim/Papyrus.h"
 #include "ui/ChatView.h"
 
+#include <algorithm>
 #include <string_view>
 #include <vector>
 
@@ -91,6 +92,53 @@ namespace chim {
             observation += complete ? "." : ", and more nearby than this list holds.";
             return observation;
         }
+
+        // The answering NPC's own stacks, equipped first, within the observation byte cap. Counts stay
+        // on every named stack. Gold is stated only when the reader finished the container.
+        std::string describeInventory(const InventorySnapshot& argSnapshot) {
+            auto items = argSnapshot.items;
+            std::sort(items.begin(), items.end(), [](const InventoryItem& argLeft, const InventoryItem& argRight) {
+                if (argLeft.equipped != argRight.equipped) {
+                    return argLeft.equipped;
+                }
+                if (argLeft.name != argRight.name) {
+                    return argLeft.name < argRight.name;
+                }
+                return argLeft.formId < argRight.formId;
+            });
+            std::string observation = "You check what you are carrying: ";
+            bool any = false;
+            bool complete = !argSnapshot.truncated;
+            for (const auto& item : items) {
+                if (item.name.empty() || item.count <= 0) {
+                    continue;
+                }
+                std::string entry = item.name + " x" + std::to_string(item.count);
+                if (item.equipped) {
+                    entry += " (equipped)";
+                }
+                const std::string piece = (any ? "; " : "") + entry;
+                if (!appendBounded(observation, piece, DialogueActions::OBSERVATION_BYTES - 64)) {
+                    complete = false;
+                    break;
+                }
+                any = true;
+            }
+            if (complete && argSnapshot.gold > 0) {
+                const std::string gold = (any ? "; " : "") + std::to_string(argSnapshot.gold) + " gold";
+                if (!appendBounded(observation, gold, DialogueActions::OBSERVATION_BYTES - 64)) {
+                    complete = false;
+                } else {
+                    any = true;
+                }
+            }
+            if (!any) {
+                observation += complete ? "nothing." : "more than this list holds.";
+                return observation;
+            }
+            observation += complete ? "." : "; and more you did not list.";
+            return observation;
+        }
     }
 
     DialogueActions& DialogueActions::get() {
@@ -131,7 +179,7 @@ namespace chim {
         // A receipt follows the action the message names. An order and an inspect in one message still
         // both run; only the named action is reported.
         const auto receipt = ActionReceipts::prepare(argMessageId, argPayload, *session);
-        const bool reportOrder = receipt && action != "inspect" && action != SURROUNDINGS_ACTION;
+        const bool reportOrder = receipt && action != "inspect" && action != SURROUNDINGS_ACTION && action != CHECK_INVENTORY_ACTION;
         if (result.contains(CompanionOrders::RESULT_FIELD)) {
             auto taken = CompanionOrders::get().takeActionOrder(result, chainId, requestId, sessionId);
             if (taken.command) {
@@ -181,6 +229,24 @@ namespace chim {
                 startSurroundings(argMessageId, session, owner, characterId, chainId, surroundingsReceipt);
             });
         } else if (action == SURROUNDINGS_ACTION && receipt) {
+            ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+        }
+        const auto inventoryFlag = result.find(CHECK_INVENTORY_ACTION);
+        const bool checkInventory = inventoryFlag != result.end() && inventoryFlag->is_boolean() && inventoryFlag->get<bool>();
+        if (action == CHECK_INVENTORY_ACTION && checkInventory) {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
+                }
+                return;
+            }
+            const auto inventoryReceipt = receipt;
+            tasks->AddTask([this, argMessageId, session = *session, owner = text(result, "owner_rid"),
+                               characterId = integer(result, "character_id"), chainId, inventoryReceipt]() {
+                startCheckInventory(argMessageId, session, owner, characterId, chainId, inventoryReceipt);
+            });
+        } else if (action == CHECK_INVENTORY_ACTION && receipt) {
             ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
         }
     }
@@ -324,6 +390,64 @@ namespace chim {
         }
         const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId);
         spdlog::info("dialogue_action_follow_up message_id={} action=inspect_surroundings sent={}", argMessageId, sent);
+    }
+
+    void DialogueActions::startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+        std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt) {
+        // Game thread. The NPC must still be the managed agent the server named. The donor command
+        // reads that agent and ignores its optional target, so no other actor is opened here.
+        // A pending inspect for this NPC is replaced; a helper already waiting in Papyrus is not stopped.
+        if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return;
+        }
+        const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
+        auto* npc = npcId ? RE::TESForm::LookupByID<RE::Actor>(*npcId) : nullptr;
+        const auto agent = AgentRegistry::get().find(argOwnerRid);
+        if (!npc || !npc->Is3DLoaded() || npc->IsDead() || npc->IsInCombat() || !agent || agent->state != Agent::State::MANAGED ||
+            agent->characterId != argCharacterId || agent->sessionId != argSession.sessionId) {
+            spdlog::info("dialogue_action_rejected message_id={} action=check_inventory reason=actors_unavailable", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return;
+        }
+        std::vector<ActionReceipt> replaced;
+        {
+            std::lock_guard lock(mutex);
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.npcId != *npcId) {
+                    ++entry;
+                    continue;
+                }
+                if (auto taken = takeReceipt(entry->second)) {
+                    replaced.push_back(std::move(*taken));
+                }
+                entry = pending.erase(entry);
+            }
+        }
+        for (const auto& replacedReceipt : replaced) {
+            ActionReceipts::get().report(replacedReceipt, ActionReceipts::Outcome::CANCELLED, "replaced");
+        }
+        const auto snapshot = ActorInventory::read(npc);
+        if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return;
+        }
+        const auto observation = describeInventory(snapshot);
+        const bool goldKnown = !snapshot.truncated && snapshot.gold >= 0;
+        spdlog::info("dialogue_action_observed message_id={} action=check_inventory npc={:08X} items={} gold_known={} truncated={} bytes={}",
+            argMessageId, *npcId, snapshot.items.size(), goldKnown, snapshot.truncated, observation.size());
+        if (argReceipt) {
+            ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::APPLIED, "observation_captured");
+        }
+        // The observation already holds the inventory read. Do not take another snapshot for it.
+        const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId, false);
+        spdlog::info("dialogue_action_follow_up message_id={} action=check_inventory sent={}", argMessageId, sent);
     }
 
     bool DialogueActions::sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId) {

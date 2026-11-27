@@ -747,7 +747,7 @@ namespace chim {
     }
 
     bool DialogueRequests::sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
-        const LoadSession& argSession, std::string_view argActionChain) {
+        const LoadSession& argSession, std::string_view argActionChain, bool argReadInventory) {
         if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
             return false;
         }
@@ -755,11 +755,11 @@ namespace chim {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
-        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain);
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain, argReadInventory);
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain) {
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory) {
         const auto observationTicket = invalidateObservation();
         invalidateCompanionComment();
         // The request is queued after the npc.add for the listener, so the server knows them both.
@@ -803,8 +803,10 @@ namespace chim {
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
-                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
-            {"listener_inventory", listenerInventory(argListener)}};
+                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}}};
+        if (argReadInventory) {
+            body["listener_inventory"] = listenerInventory(argListener);
+        }
         if (narrationPartsGeneration) {
             body["inline_narration_parts"] = true;
         }
@@ -960,6 +962,9 @@ namespace chim {
         // Look-around is offered only while this connection's health answer still has the capability.
         // The same generation is required again immediately before the POST is written.
         const auto inspectSurroundingsGeneration = directPlayerLine ? ServerHandshake::get().inspectSurroundingsGeneration() : std::nullopt;
+        // Own-inventory check is offered only while this connection's health answer still has the capability.
+        // The same generation is required again immediately before the POST is written.
+        const auto checkInventoryGeneration = directPlayerLine ? ServerHandshake::get().checkInventoryGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
         }
@@ -968,6 +973,9 @@ namespace chim {
         }
         if (inspectSurroundingsGeneration) {
             body[DialogueActions::SURROUNDINGS_ACTION] = 1;
+        }
+        if (checkInventoryGeneration) {
+            body[DialogueActions::CHECK_INVENTORY_ACTION] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
@@ -1164,18 +1172,24 @@ namespace chim {
         const bool sendsPower = body.contains("actor_power_observation");
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
-        if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration) {
+        if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
+            checkInventoryGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
-                               actionReceiptsGeneration, inspectSurroundingsGeneration](nlohmann::json& argBody) {
+                               actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
                 if (inspectSurroundingsGeneration && ServerHandshake::get().inspectSurroundingsGeneration() != inspectSurroundingsGeneration) {
                     if (argBody.erase(DialogueActions::SURROUNDINGS_ACTION) > 0) {
                         spdlog::info("inspect_surroundings_dropped reason=server_capability_changed");
+                    }
+                }
+                if (checkInventoryGeneration && ServerHandshake::get().checkInventoryGeneration() != checkInventoryGeneration) {
+                    if (argBody.erase(DialogueActions::CHECK_INVENTORY_ACTION) > 0) {
+                        spdlog::info("check_inventory_dropped reason=server_capability_changed");
                     }
                 }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
