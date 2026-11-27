@@ -7,10 +7,10 @@
 #include <utility>
 
 namespace chim {
-    std::optional<ActorSkillsReading> ActorSkills::read(RE::Actor* actor, std::uint32_t expectedRef) {
+    std::optional<ActorSkillsReading> ActorSkills::read(RE::Actor* actor, std::uint32_t expectedRef, bool allowPlayer) {
         // Qualify the thread before touching the exact loaded actor and its values.
         if (!ActorCondition::onMainThread() || !actor || expectedRef == 0 || actor->GetFormID() != expectedRef
-            || actor->IsPlayerRef() || actor->IsDead() || actor->IsDisabled() || actor->IsDeleted()
+            || (!allowPlayer && actor->IsPlayerRef()) || actor->IsDead() || actor->IsDisabled() || actor->IsDeleted()
             || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess) {
             return std::nullopt;
         }

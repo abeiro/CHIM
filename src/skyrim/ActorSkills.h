@@ -25,6 +25,6 @@ namespace chim {
     class ActorSkills {
     public:
         // Refuse unavailable actors and callers outside Skyrim's main thread.
-        static std::optional<ActorSkillsReading> read(RE::Actor* actor, std::uint32_t expectedRef);
+        static std::optional<ActorSkillsReading> read(RE::Actor* actor, std::uint32_t expectedRef, bool allowPlayer = false);
     };
 }
