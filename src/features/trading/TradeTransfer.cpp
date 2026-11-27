@@ -165,6 +165,26 @@ namespace chim {
         return gold && gold->Is(RE::FormType::Misc) && gold->IsGold() ? gold : nullptr;
     }
 
+    TradeStack TradeTransfer::captureOne(RE::TESObjectREFR* argOwner, RE::TESBoundObject* argObject) {
+        // Same filtered read as a purchase. A missing owner or object is not readable.
+        return captureStack(argOwner, argObject);
+    }
+
+    bool TradeTransfer::canGivePlain(const TradeStack& argStack, std::int32_t argCount) {
+        // Zero is not a gift. The purchase rule refuses any stack that is not entirely plain.
+        return argCount > 0 && canGive(argStack, argCount);
+    }
+
+    bool TradeTransfer::canReceivePlain(const TradeStack& argStack, std::int32_t argCount) {
+        // The receiver's total is added in 64 bits, the same bound a purchase uses before it moves an item.
+        return argCount > 0 && std::int64_t{argStack.total} + argCount <= MAX_STACK_TOTAL && canReceive(argStack);
+    }
+
+    bool TradeTransfer::plainMoveExact(const TradeStack& argBefore, const TradeStack& argAfter, std::int64_t argDelta) {
+        // Lists, flags and owner must be unchanged. Only the plain count may move.
+        return matchesPlainMove(argBefore, argAfter, argDelta);
+    }
+
     TradeStacks TradeTransfer::capture(const TradeParties& argParties) {
         // Four filtered reads, each of a single object, never a whole inventory.
         return {captureStack(argParties.player, argParties.item), captureStack(argParties.npc, argParties.item),

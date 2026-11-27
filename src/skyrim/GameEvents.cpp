@@ -26,6 +26,7 @@
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
+#include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -80,6 +81,7 @@ namespace chim {
             }
             ComeCloser::get().onActorLost(argActor->GetFormID());
             GiveGoldTo::get().onActorLost(argActor->GetFormID());
+            GiveItemTo::get().onActorLost(argActor->GetFormID());
             DialogueActions::get().onActorLost(argActor->GetFormID());
         }
 
@@ -551,6 +553,7 @@ namespace chim {
                 PayBounty::get().clear();
                 ArrestPlayer::get().clear();
                 GiveGoldTo::get().clear();
+                GiveItemTo::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 AgentRegistry::get().clear();
@@ -585,6 +588,7 @@ namespace chim {
                 PayBounty::get().clear();
                 ArrestPlayer::get().clear();
                 GiveGoldTo::get().clear();
+                GiveItemTo::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);

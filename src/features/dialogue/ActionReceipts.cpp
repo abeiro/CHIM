@@ -119,6 +119,7 @@ namespace chim {
                 "actor_lost",
                 "unobservable",
                 "gold_transferred",
+                "item_transferred",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

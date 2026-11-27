@@ -10,6 +10,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/GiveGoldTo.h"
+#include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
@@ -599,8 +600,10 @@ namespace chim {
 
     bool Papyrus::beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId) {
         // Check the feature's request and the shared slot immediately before the engine call.
-        if (actionId == GiveGoldTo::ACTION) {
-            return GiveGoldTo::get().isCurrent(actor, token) && ActorApproach::beginIssue(actor, target, token);
+        if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
+            // Give item uses the gold helper, so that helper's action id also names an item walk.
+            const bool current = GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
+            return current && ActorApproach::beginIssue(actor, target, token);
         }
         const bool current = actionId.empty() ? ComeCloser::get().isCurrent(actor, token) :
             DialogueActions::get().isInspectCurrent(actor, actionId, token);
@@ -638,13 +641,17 @@ namespace chim {
     }
 
     void Papyrus::notifyGiveGold(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
-        // Arrival is decided from the distance read in GiveGoldTo, not from this string alone.
+        // Arrival is decided from the distance read by the walk that owns this token.
+        if (GiveItemTo::get().ownsWalk(argToken)) {
+            GiveItemTo::get().onResult(argNpc, argToken, argReason);
+            return;
+        }
         GiveGoldTo::get().onResult(argNpc, argToken, argReason);
     }
 
     bool Papyrus::giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // Rechecks the bound gift walk without changing the movement slot.
-        return GiveGoldTo::get().isCurrent(actor, token);
+        // Rechecks the bound gift walk without changing the movement slot. An item walk uses the same helper.
+        return GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
     }
 
     bool Papyrus::toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
