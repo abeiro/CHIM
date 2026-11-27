@@ -994,6 +994,11 @@ namespace chim {
         if (sheatheWeaponGeneration && SheatheWeapon::get().offer(*argListener, argSession, chainId, *sheatheWeaponGeneration)) {
             body[SheatheWeapon::CAPABILITY] = 1;
         }
+        // A direct typed or spoken line is the only request that may receive one named gesture.
+        // The flag is the JSON boolean true. Book, scene and action requests do not send it.
+        if (directPlayerLine) {
+            body["supports_resolved_gesture"] = true;
+        }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
         if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId)) {
