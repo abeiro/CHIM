@@ -80,34 +80,40 @@ namespace chim {
                 return;
             }
             boundCalls.emplace_back([this, id, method, handler = found->second.handler, params, deadline, originEpoch, connection] {
-                runGameCall(id, method, handler, params, deadline, originEpoch, connection);
+                runGameCall(id, method, handler, params, deadline, originEpoch, connection, false);
             });
             return;
         }
 
+        // Bound tasks use the same game queue as legacy calls and fence their replies to this connection.
+        const bool boundTask = found->second.thread == Thread::BoundTask;
+        const auto connection = boundTask ? ServerSocket::get().connectionEpoch() : 0;
+        if (boundTask && !connection) {
+            return;
+        }
         // Game calls take an in-flight slot until the game thread has handled them.
         if (inFlight.fetch_add(1) >= MAX_IN_FLIGHT) {
             inFlight.fetch_sub(1);
-            respond(id, method, RpcOutcome::failure("busy", "Too many game calls are waiting."));
+            respond(id, method, RpcOutcome::failure("busy", "Too many game calls are waiting."), connection, deadline);
             return;
         }
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             inFlight.fetch_sub(1);
-            respond(id, method, RpcOutcome::failure("not_in_game", "The game task interface is not available."));
+            respond(id, method, RpcOutcome::failure("not_in_game", "The game task interface is not available."), connection, deadline);
             return;
         }
         // The game confirmed when the call arrived; a call that waits across a load is refused.
         const Handler handler = found->second.handler;
         const auto    originEpoch = LoadEpoch::ready();
         try {
-            tasks->AddTask([this, id, method, handler, params, deadline, originEpoch]() {
-                runGameCall(id, method, handler, params, deadline, originEpoch, 0);
+            tasks->AddTask([this, id, method, handler, params, deadline, originEpoch, connection]() {
+                runGameCall(id, method, handler, params, deadline, originEpoch, connection, true);
             });
         } catch (const std::exception& argError) {
             inFlight.fetch_sub(1);
             spdlog::error("rpc_task_failed id={} method={} error={}", id, method, argError.what());
-            respond(id, method, RpcOutcome::failure("internal_error", "The call could not be queued for the game."));
+            respond(id, method, RpcOutcome::failure("internal_error", "The call could not be queued for the game."), connection, deadline);
         }
     }
 
@@ -126,7 +132,7 @@ namespace chim {
     }
 
     void RpcDispatcher::runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
-        std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch, std::uint64_t connection) {
+        std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch, std::uint64_t argConnection, bool argTaskSlot) {
         // A call whose time ran out is skipped: the server has already answered its caller with a
         // timeout, so reading the game would only cost a frame.
         struct InFlightRelease {
@@ -136,24 +142,24 @@ namespace chim {
                     counter->fetch_sub(1);
                 }
             }
-        } release{connection ? nullptr : &inFlight};
+        } release{argTaskSlot ? &inFlight : nullptr};
 
         if (std::chrono::steady_clock::now() > argDeadline) {
             spdlog::warn("rpc_call_skipped id={} method={} reason=deadline_passed", argId, argMethod);
             return;
         }
-        if (connection && connection != ServerSocket::get().connectionEpoch()) {
+        if (argConnection && argConnection != ServerSocket::get().connectionEpoch()) {
             return;
         }
         if (!LoadEpoch::isReady(argOriginEpoch)) {
-            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "The game changed before the call ran."), connection, argDeadline);
+            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "The game changed before the call ran."), argConnection, argDeadline);
             return;
         }
         if (!isGameReady()) {
-            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "No game is loaded."), connection, argDeadline);
+            respond(argId, argMethod, RpcOutcome::failure("not_in_game", "No game is loaded."), argConnection, argDeadline);
             return;
         }
-        respond(argId, argMethod, invoke(argHandler, argParams), connection, argDeadline);
+        respond(argId, argMethod, invoke(argHandler, argParams), argConnection, argDeadline);
     }
 
     bool RpcDispatcher::isGameReady() {

@@ -4,6 +4,8 @@
 
 #include "features/bgl/BglDrive.h"
 
+#include "core/LoadEpoch.h"
+#include "core/Uuid.h"
 #include "features/references/ReferenceResolver.h"
 
 #include <algorithm>
@@ -253,10 +255,47 @@ namespace chim {
     }
 
     void BglDrive::installRpc() {
-        // All four read or change engine state, so they run on the game thread.
+        // These calls read or change engine state, so they run on the game thread.
         auto& dispatcher = RpcDispatcher::get();
         dispatcher.add(DRIVE_METHOD, RpcDispatcher::Thread::Game, drive);
+        dispatcher.add(DRIVE_FOR_DIALOGUE_METHOD, RpcDispatcher::Thread::BoundTask, [](const nlohmann::json& argParams) {
+            // Bind the original dialogue load before changing the actor's travel package.
+            if (!argParams.is_object() || argParams.size() != 6 || !argParams.contains("actor") || !argParams.contains("target") ||
+                argParams.value("mode", nlohmann::json()) != "travel") {
+                return RpcOutcome::failure("bad_params", "Dialogue drive needs a travel mode, actor, target and load identity.");
+            }
+            const auto& actor = argParams.at("actor");
+            const auto& target = argParams.at("target");
+            const bool exactActor = actor.is_object() && ((actor.size() == 1 && actor.contains("rid")) ||
+                (actor.size() == 2 && actor.contains("plugin") && actor.contains("refid")));
+            const bool exactTarget = target.is_object() && target.size() == 1 && target.contains("location") &&
+                target.at("location").is_object() && target.at("location").size() == 2 &&
+                target.at("location").contains("plugin") && target.at("location").contains("baseid");
+            if (!exactActor || !exactTarget) {
+                return RpcOutcome::failure("bad_params", "Dialogue drive needs one actor identity and one location target.");
+            }
+            const auto playthrough = argParams.find("playthrough_id");
+            const auto load = argParams.find("session_id");
+            const auto request = argParams.find("request_id");
+            if (playthrough == argParams.end() || !playthrough->is_string() || !Uuid::isValid(playthrough->get_ref<const std::string&>()) ||
+                load == argParams.end() || !load->is_string() || !Uuid::isValid(load->get_ref<const std::string&>()) ||
+                request == argParams.end() || !request->is_string() || !Uuid::isValid(request->get_ref<const std::string&>())) {
+                return RpcOutcome::failure("bad_params", "playthrough_id, session_id and request_id must be lowercase UUIDs.");
+            }
+            const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            if (!session || session->playthroughId != playthrough->get_ref<const std::string&>() ||
+                session->sessionId != load->get_ref<const std::string&>()) {
+                return RpcOutcome::failure("session_mismatch", "The call names another playthrough or load session.");
+            }
+            auto outcome = assignDrive(argParams, request->get<std::string>());
+            if (outcome.ok) {
+                outcome.result["dialogue_request_id"] = *request;
+            }
+            outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
+            return outcome;
+        });
         dispatcher.add(RELEASE_METHOD, RpcDispatcher::Thread::Game, release);
+        dispatcher.add(RELEASE_FOR_DIALOGUE_METHOD, RpcDispatcher::Thread::BoundTask, releaseForDialogue);
         dispatcher.add(LIST_METHOD, RpcDispatcher::Thread::Game, list);
         dispatcher.add(ARRIVE_METHOD, RpcDispatcher::Thread::Game, arrive);
     }
@@ -333,6 +372,7 @@ namespace chim {
         playerReleased.clear();
         for (auto& slot : slots) {
             slot.startRequested = false;
+            slot.dialogueRequestId.clear();
             if (slot.usable()) {
                 ensureRunning(slot);
             }
@@ -429,6 +469,7 @@ namespace chim {
     }
 
     void BglDrive::clear(Slot& argSlot, const char* argReason) {
+        argSlot.dialogueRequestId.clear();
         // Mode first, so no package of the slot can run while the aliases are emptied.
         const auto actorHandle = binding(argSlot, ACTOR_ALIAS);
         argSlot.mode->value = static_cast<float>(Mode::NONE);
@@ -443,6 +484,10 @@ namespace chim {
     }
 
     RpcOutcome BglDrive::drive(const nlohmann::json& argParams) {
+        return assignDrive(argParams, {});
+    }
+
+    RpcOutcome BglDrive::assignDrive(const nlohmann::json& argParams, std::string argDialogueRequestId) {
         // 1. Everything is checked before any alias changes. 2. The actor keeps its slot from call to
         // call; a new one takes the first free slot. 3. Each fill is read back; a mismatch empties the slot.
         auto& self = get();
@@ -519,6 +564,7 @@ namespace chim {
             }
         }
         slot->mode->value = static_cast<float>(mode);
+        slot->dialogueRequestId = std::move(argDialogueRequestId);
         const bool moved = QuestAliasHelpers::putFirst(*actor, slot->quest);
         reevaluate(*actor);
         spdlog::info("bgl_drive_applied slot={} actor={:08X} mode={} target={:08X} kept_slot={} put_first={}", slot->number,
@@ -544,6 +590,39 @@ namespace chim {
             spdlog::info("bgl_drive_player_release_cleared actor={:08X}", formId);
         }
         return RpcOutcome::success({{"released", self.releaseFor(**found, "server")}, {"player_release_cleared", cleared}});
+    }
+
+    RpcOutcome BglDrive::releaseForDialogue(const nlohmann::json& argParams) {
+        if (!argParams.is_object() || argParams.size() != 4) {
+            return RpcOutcome::failure("bad_params", "Dialogue release needs the original actor, request and load identity.");
+        }
+        const auto actorRid = argParams.value("actor_rid", nlohmann::json());
+        const auto playthrough = argParams.value("playthrough_id", nlohmann::json());
+        const auto load = argParams.value("session_id", nlohmann::json());
+        const auto request = argParams.value("request_id", nlohmann::json());
+        if (!actorRid.is_string() || !playthrough.is_string() || !Uuid::isValid(playthrough.get_ref<const std::string&>()) ||
+            !load.is_string() || !Uuid::isValid(load.get_ref<const std::string&>()) ||
+            !request.is_string() || !Uuid::isValid(request.get_ref<const std::string&>())) {
+            return RpcOutcome::failure("bad_params", "Dialogue release needs the original actor, request and load identity.");
+        }
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session || session->playthroughId != playthrough.get_ref<const std::string&>() || session->sessionId != load.get_ref<const std::string&>()) {
+            return RpcOutcome::failure("session_mismatch", "The call names another playthrough or load session.");
+        }
+        const auto actor = actorOf({{"rid", actorRid}});
+        if (!actor) {
+            return RpcOutcome::failure("bad_params", "Dialogue release needs a runtime actor ID.");
+        }
+        auto& self = get();
+        auto* slot = *actor ? self.slotOf(**actor) : nullptr;
+        const bool owned = slot && slot->dialogueRequestId == request.get_ref<const std::string&>() &&
+            slot->mode->value == static_cast<float>(Mode::TRAVEL);
+        if (owned) {
+            self.clear(*slot, "dialogue_return_home");
+        }
+        auto outcome = RpcOutcome::success({{"released", owned}, {"dialogue_request_id", request}});
+        outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
+        return outcome;
     }
 
     RpcOutcome BglDrive::arrive(const nlohmann::json& argParams) {
@@ -608,6 +687,9 @@ namespace chim {
             used.push_back({{"slot", slot.number}, {"actor_rid", actor ? nlohmann::json(ReferenceResolver::toRid(actor->GetFormID())) : nullptr},
                 {"mode", nameOf(static_cast<Mode>(static_cast<int>(slot.mode->value)))},
                 {"target_rid", target ? nlohmann::json(ReferenceResolver::toRid(target->GetFormID())) : nullptr}});
+            if (actor && target && !slot.dialogueRequestId.empty()) {
+                used.back()["dialogue_request_id"] = slot.dialogueRequestId;
+            }
         }
         nlohmann::json released = nlohmann::json::array();
         for (const auto formId : self.playerReleased) {
