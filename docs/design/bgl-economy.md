@@ -48,10 +48,9 @@ Steps:
    Barter, Container or Gift menu is open the call answers `busy` and nothing moves.
 3. The four stacks (item and gold of the NPC and of the container) are read with a filtered inventory
    read. A stack a deal touches must be usable: no quest flag, worn or enchanted units, and extra data
-   only of the count, leveled-item and ownership kinds. Ownership is accepted only by the side itself: the
-   NPC's base record, one of its factions or the player for the NPC's stacks (a follower or steward
-   carries gold the player gave it, marked as the player's: in game Orianne's 267 gold had owner
-   00000007), the vendor faction or the merchant for the container's. Refusals here: `no_item`, `merchant_no_item`, `item_not_plain`,
+   only of the count, leveled-item and ownership kinds. Ownership is not checked, whoever it names: what an
+   inventory holds belongs to whoever holds it (in game Orianne's 267 gold was marked as the player's,
+   00000007, because the player gave it to her). Refusals here: `no_item`, `merchant_no_item`, `item_not_plain`,
    `no_funds`, `merchant_no_funds`, `gold_not_plain`; their message lists the four stacks and why a stack
    is not usable (for example `npc_gold=1332(extra_type=1C)`).
 4. The item moves first (`RemoveItem` into the other side, or `kRemove` for the market), and all four

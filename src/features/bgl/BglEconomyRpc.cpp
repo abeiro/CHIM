@@ -21,16 +21,13 @@ namespace chim {
         // One object's stack in one inventory, reduced to what a transfer checks.
         struct Stack {
             std::int64_t total = 0;
-            // False when the stack holds anything a transfer must not touch: another owner, a quest flag,
-            // worn or enchanted units, or extra data other than a count, a leveled-item tag and ownership.
+            // False when the stack holds anything a transfer must not touch: a quest flag, worn or enchanted
+            // units, or extra data other than a count, a leveled-item tag and ownership. Ownership is not
+            // checked: what an inventory holds belongs to whoever holds it, whoever it was marked for.
             bool usable = true;
             // Why the stack is not usable, for the log; empty while it is.
             std::string why;
         };
-
-        // The owners a side's own stacks may carry: the NPC itself or its factions, or for a merchant
-        // container the vendor faction and the merchant. Goods marked as theirs are theirs to trade.
-        using Owners = std::vector<const RE::TESForm*>;
 
         // The four stacks a deal touches: the item and the gold of the NPC and of the other side.
         // The other side is the merchant container, or nothing for the market (its stacks stay empty).
@@ -139,16 +136,10 @@ namespace chim {
             argStack.usable = false;
         }
 
-        // True when an owner is none, or one of the side's own owners.
-        bool ownOwner(const RE::TESForm* argOwner, const Owners& argOwners) {
-            return !argOwner || std::ranges::find(argOwners, argOwner) != argOwners.end();
-        }
-
         // Reads one object's stack in argHolder's inventory; a null holder (the market) gives an empty stack.
         // Extra data may only be a count, a leveled-item tag (how generated goods and gold come out of
-        // leveled lists) and ownership by the side itself (argOwners: an NPC's own goods, or a vendor
-        // faction's goods in its container). None of them changes what the units are.
-        Stack stackOf(RE::TESObjectREFR* argHolder, RE::TESBoundObject* argObject, const Owners& argOwners) {
+        // leveled lists) and ownership, whoever it names. None of them changes what the units are.
+        Stack stackOf(RE::TESObjectREFR* argHolder, RE::TESBoundObject* argObject) {
             Stack stack;
             if (!argHolder || !argObject) {
                 return stack;
@@ -163,9 +154,6 @@ namespace chim {
             if (!entry) {
                 return stack;
             }
-            if (!ownOwner(entry->GetOwner(), argOwners)) {
-                reject(stack, std::format("owner={:08X}", entry->GetOwner()->GetFormID()));
-            }
             if (entry->IsQuestObject() || entry->IsWorn() || entry->IsEnchanted()) {
                 reject(stack, std::format("quest={} worn={} enchanted={}", entry->IsQuestObject(), entry->IsWorn(), entry->IsEnchanted()));
             }
@@ -179,9 +167,6 @@ namespace chim {
                         reject(stack, "too_many_lists");
                         break;
                     }
-                    if (!ownOwner(list->GetOwner(), argOwners)) {
-                        reject(stack, std::format("list_owner={:08X}", list->GetOwner()->GetFormID()));
-                    }
                     for (const auto& extra : *list) {
                         const auto type = extra.GetType();
                         if (type != RE::ExtraDataType::kCount && type != RE::ExtraDataType::kLeveledItem && type != RE::ExtraDataType::kOwnership) {
@@ -193,26 +178,9 @@ namespace chim {
             return stack;
         }
 
-        // The owners an NPC's own stacks may carry: its base record, the factions it belongs to, and the
-        // player. A follower or steward carries gold the player gave it (marked as the player's), and the
-        // deals the server sends for it are the player's errands, so that gold is its to spend.
-        Owners ownersOf(RE::Actor& argNpc) {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            Owners owners{argNpc.GetActorBase(), player ? player->GetActorBase() : nullptr};
-            argNpc.VisitFactions([&owners](RE::TESFaction* argFaction, std::int8_t argRank) {
-                if (argFaction && argRank >= 0) {
-                    owners.push_back(argFaction);
-                }
-                return false;
-            });
-            return owners;
-        }
-
         // Reads the four stacks of a deal at one moment.
-        DealStacks capture(RE::Actor* argNpc, RE::TESObjectREFR* argOther, RE::TESBoundObject* argItem, RE::TESBoundObject* argGold,
-            const Owners& argNpcOwners, const Owners& argOtherOwners) {
-            return {stackOf(argNpc, argItem, argNpcOwners), stackOf(argOther, argItem, argOtherOwners), stackOf(argNpc, argGold, argNpcOwners),
-                stackOf(argOther, argGold, argOtherOwners)};
+        DealStacks capture(RE::Actor* argNpc, RE::TESObjectREFR* argOther, RE::TESBoundObject* argItem, RE::TESBoundObject* argGold) {
+            return {stackOf(argNpc, argItem), stackOf(argOther, argItem), stackOf(argNpc, argGold), stackOf(argOther, argGold)};
         }
 
         // Short text of a deal's stacks for the log, with why a stack is not usable.
@@ -319,7 +287,6 @@ namespace chim {
             }
             RE::TESObjectREFR* container = nullptr;
             RE::Actor*         merchant = nullptr;
-            Owners             containerOwners;
             const auto         merchantParam = argParams.value("merchant", nlohmann::json());
             if (!merchantParam.is_null()) {
                 const auto foundMerchant = actorOf(merchantParam);
@@ -335,9 +302,7 @@ namespace chim {
                     return refused("not_a_merchant", "The merchant belongs to no vendor faction with a merchant container.");
                 }
                 container = faction->vendorData.merchantContainer;
-                containerOwners = {faction, merchant->GetActorBase()};
             }
-            const auto npcOwners = ownersOf(*npc);
 
             const auto give = argParams.value("give", nlohmann::json());
             const auto take = argParams.value("take", nlohmann::json());
@@ -373,7 +338,7 @@ namespace chim {
                 return refused("busy", "An inventory menu is open; try again later.");
             }
 
-            const auto before = capture(npc, container, item, goldForm, npcOwners, containerOwners);
+            const auto before = capture(npc, container, item, goldForm);
             const auto amount = gold > 0 ? gold : -gold;
             // Every refusal names the stacks it saw, so the log says which stack held what.
             const auto seen = " Stacks: " + describe(before) + ".";
@@ -407,7 +372,7 @@ namespace chim {
                 } else {
                     static_cast<void>(container->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, npc));
                 }
-                const auto afterItem = capture(npc, container, item, goldForm, npcOwners, containerOwners);
+                const auto afterItem = capture(npc, container, item, goldForm);
                 const std::int64_t npcDelta = sale ? -count : count;
                 const bool exact = afterItem.npcItem.total == before.npcItem.total + npcDelta &&
                                    (!container || afterItem.otherItem.total == before.otherItem.total - npcDelta) &&
@@ -430,7 +395,7 @@ namespace chim {
             } else {
                 static_cast<void>(npc->RemoveItem(goldForm, amount32, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, container));
             }
-            const auto after = capture(npc, container, item, goldForm, npcOwners, containerOwners);
+            const auto after = capture(npc, container, item, goldForm);
             const std::int64_t goldDelta = gold;
             const bool paid = after.npcGold.total == before.npcGold.total + goldDelta && (!container || after.otherGold.total == before.otherGold.total - goldDelta);
             if (!paid) {
@@ -446,7 +411,7 @@ namespace chim {
                 } else {
                     static_cast<void>(npc->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, container));
                 }
-                const auto restored = capture(npc, container, item, goldForm, npcOwners, containerOwners);
+                const auto restored = capture(npc, container, item, goldForm);
                 const bool back = restored.npcItem.total == before.npcItem.total && restored.otherItem.total == before.otherItem.total &&
                                   restored.npcGold.total == before.npcGold.total && restored.otherGold.total == before.otherGold.total;
                 return back ? refused("gold_not_moved", "No gold moved, so the item was given back.")
