@@ -162,6 +162,7 @@ add_commonlibsse_plugin(
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
+		src/skyrim/NpcSurroundings.cpp src/skyrim/NpcSurroundings.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
