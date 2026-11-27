@@ -15,14 +15,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace chim {
-    // Owns the Background Life slots and answers bgl.drive, bgl.release, bgl.drive.list and bgl.arrive.
+    // Owns Background Life slots and answers their ordinary and dialogue-bound RPCs.
     class BglDrive {
     public:
         static constexpr auto DRIVE_METHOD = "bgl.drive";
+        static constexpr auto DRIVE_FOR_DIALOGUE_METHOD = "bgl.drive.for_dialogue";
         static constexpr auto RELEASE_METHOD = "bgl.release";
+        static constexpr auto RELEASE_FOR_DIALOGUE_METHOD = "bgl.release.for_dialogue";
         static constexpr auto LIST_METHOD = "bgl.drive.list";
         static constexpr auto ARRIVE_METHOD = "bgl.arrive";
         static constexpr auto PLUGIN = "CHIM.esp";
@@ -39,12 +42,15 @@ namespace chim {
         // The one instance for the process.
         static BglDrive& get();
 
-        // Registers the three game calls. Called once from the plugin entry point.
+        // Registers the game calls. Called once from the plugin entry point.
         static void installRpc();
 
         // kDataLoaded, game thread, once: checks every slot's records and the alias helpers. Slots that
         // fail are not used; true when at least one slot can be used.
         bool install();
+
+        // True once this client has qualified Background Life slots. Read on the game thread.
+        bool readyForDialogue() const { return available; }
 
         // Game thread: a load or new game replaced the world; each slot quest is asked to start now.
         void onGameStarted();
@@ -77,6 +83,7 @@ namespace chim {
             RE::TESPackage* sleep = nullptr;
             RE::TESPackage* eat = nullptr;
             bool startRequested = false;
+            std::string dialogueRequestId;
 
             // True once install() accepted the slot.
             bool usable() const { return quest != nullptr; }
@@ -86,9 +93,15 @@ namespace chim {
         // {reference}). Sleep and eat are refused with mode_unavailable when CHIM.esp lacks their packages.
         static RpcOutcome drive(const nlohmann::json& argParams);
 
+        // Applies the normal drive, recording a load-local dialogue owner when supplied.
+        static RpcOutcome assignDrive(const nlohmann::json& argParams, std::string argDialogueRequestId);
+
         // Game thread. params: actor. Answers {released, player_release_cleared}; the second is true when
         // the call cleared a reset key mark, so bgl.drive accepts the actor again.
         static RpcOutcome release(const nlohmann::json& argParams);
+
+        // Releases only the exact actor's travel slot still owned by the original dialogue request.
+        static RpcOutcome releaseForDialogue(const nlohmann::json& argParams);
 
         // Game thread. Answers {slots: [{slot, actor_rid, mode, target_rid}], player_released: [rid]}: the
         // slots in use, and the actors the reset key marked.

@@ -12,6 +12,7 @@
 #include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/bgl/BglDrive.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
@@ -1025,8 +1026,13 @@ namespace chim {
         // Targeted follow is offered only on the original direct line, and only while this connection
         // still advertises it. The same generation is required again immediately before the POST.
         const auto followActorGeneration = directPlayerLine ? ServerHandshake::get().followActorGeneration() : std::nullopt;
+        const auto returnBackHomeGeneration = directPlayerLine && ActorCondition::onMainThread() && BglDrive::get().readyForDialogue()
+            ? ServerHandshake::get().returnBackHomeGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
+        }
+        if (returnBackHomeGeneration) {
+            body["return_back_home"] = 1;
         }
         if (actionReceiptsGeneration) {
             body[ActionReceipts::CAPABILITY] = 1;
@@ -1174,6 +1180,7 @@ namespace chim {
             body.erase(HireCarriage::FERRY_CAPABILITY);
             body.erase(HireCarriage::FERRY_DESTINATIONS);
             body.erase(MakeFollower::CAPABILITY);
+            body.erase("return_back_home");
             ConfirmedTrading::get().disallowGold(chainId);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
@@ -1420,7 +1427,7 @@ namespace chim {
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
-            acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration) {
+            acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
@@ -1428,7 +1435,10 @@ namespace chim {
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
-                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration](nlohmann::json& argBody) {
+                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration](nlohmann::json& argBody) {
+                if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
+                    argBody.erase("return_back_home");
+                }
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }

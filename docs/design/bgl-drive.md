@@ -63,7 +63,9 @@ Game calls (`RpcDispatcher::Thread::Game`):
 | Method | Params | Result |
 | --- | --- | --- |
 | `bgl.drive` | `actor` (`plugin` + `refid`, or `rid`), `mode` (`travel`, `stay`, `sleep` or `eat`), `target`: `{location: {plugin, baseid}}` or `{reference: {plugin, refid}}` | `{slot, target_rid, distance}`; errors below |
+| `bgl.drive.for_dialogue` | One `actor` identity as above, `mode: "travel"`, `target: {location: {plugin, baseid}}`, `playthrough_id`, `session_id`, `request_id` | Same assignment result and ownership checks as `bgl.drive`. A mismatched load is refused. The result is sent only on the original connection and load. The assigned slot reports `dialogue_request_id` in `bgl.drive.list` until replaced, cleared or loaded again. |
 | `bgl.release` | `actor` | `{released, player_release_cleared}`: `released` is false when it held no slot; `player_release_cleared` is true when it cleared a reset key mark |
+| `bgl.release.for_dialogue` | `actor_rid`, `playthrough_id`, `session_id`, `request_id` | `{released, dialogue_request_id}`. Releases only the slot still owned by that request. A missing or replaced slot returns `released: false`. |
 | `bgl.drive.list` | none | `{available, slots: [{slot, actor_rid, mode, target_rid}], player_released: [rid]}` |
 | `bgl.arrive` | `actor`, `target` (as for `bgl.drive`) | `{moved: true, target_rid}`: the actor is moved (`MoveTo`) to its slot's travel target. Refusals: `not_travelling`, `target_differs`, `actor_loaded`, `target_loaded` |
 

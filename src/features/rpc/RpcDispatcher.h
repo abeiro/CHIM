@@ -55,8 +55,9 @@ namespace chim {
         static constexpr int DEFAULT_TIMEOUT_MS = 3000;
         static constexpr int MAX_TIMEOUT_MS = 10000;
 
-        // Where a handler runs. Socket handlers must not touch game objects.
-        enum class Thread { Socket, Game, BoundSocket, BoundGame };
+        // Socket handlers must not touch game objects. BoundGame uses the player update queue.
+        // BoundTask uses the SKSE task queue and keeps the original connection and reply guard.
+        enum class Thread { Socket, Game, BoundSocket, BoundGame, BoundTask };
 
         // Runs one call with its params object and returns the outcome.
         using Handler = std::function<RpcOutcome(const nlohmann::json& argParams)>;
@@ -83,10 +84,10 @@ namespace chim {
         RpcDispatcher();
 
         // Runs a game call on the main thread unless its time ran out, no game is loaded or another
-        // load began since it arrived (argOriginEpoch), and sends its answer. The in-flight slot
-        // taken by onRequest is given back here.
+        // load began since it arrived (argOriginEpoch), and sends its answer. A call with
+        // argTaskSlot returns the in-flight slot it acquired in onRequest.
         void runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
-            std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch, std::uint64_t connection);
+            std::chrono::steady_clock::time_point argDeadline, std::uint64_t argOriginEpoch, std::uint64_t argConnection, bool argTaskSlot);
 
         // True while a game is loaded and running: the player exists and no main or loading menu is
         // open. Call on the game's main thread.
