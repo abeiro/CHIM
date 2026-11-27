@@ -3,7 +3,10 @@
 // server may then return one allowlisted verb with the reply. Sleep is also offered only while the
 // exact-bed records qualified and this actor can be sent to bed (sleep_orders: 1). The order is bound to
 // that exact line (chain_id), session, NPC and character, taken at most once, and applied on the player
-// update through OrderQuest. A sleep order keeps its receipt until SleepOrder proves the bed, and the
+// update through OrderQuest. A Rechat continuation stores a separate sleep offer for its pinned responder,
+// chain, load and parent request. Later turns of that chain keep their own offers. None of them replaces
+// a direct offer or advertises other verbs.
+// A sleep order keeps its receipt until SleepOrder proves the bed, and the
 // package stays after that proof until a normal release. Each NPC holds at most one order, in one of the
 // order slots (one OrderQuest each), so up to OrderQuest::SLOTS NPCs hold orders at once; nothing of them
 // is saved or restored by CHIM.
@@ -25,6 +28,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace chim {
     struct SpeechLine;
@@ -50,6 +54,11 @@ namespace chim {
         bool playerTarget = false;
         // The health generation that exposed follow_actor. A later answer refuses the order.
         std::uint64_t connection = 0;
+        // Set only for Go To Sleep taken from a Rechat continuation. queue() will not replace a direct
+        // order that is already waiting. A direct order that arrives while this one is waiting replaces
+        // it and reports its receipt.
+        bool rechatParent = false;
+        std::uint64_t rechatFence = 0;
     };
 
     // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
@@ -73,6 +82,9 @@ namespace chim {
         static constexpr auto SLEEP_PROOF_LIMIT = std::chrono::minutes(3);
         // How long an offer waits for its reply.
         static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
+        // The most follow-ups one exchange can name. RechatMaxTurns is clamped to this, and the server
+        // rejects a larger rechat_max_turns. Pending Rechat sleep offers stop at the same bound.
+        static constexpr std::size_t RECHAT_SLEEP_OFFER_LIMIT = 1000;
 
         // The one CompanionOrders of the plugin.
         static CompanionOrders& get();
@@ -115,6 +127,35 @@ namespace chim {
         // The request of argChainId was not queued, so no reply can bring its order.
         bool withdrawOffer(const std::string& argChainId);
 
+        // Game thread, from the admitted Rechat continuation. Stores sleep for argResponder, this load,
+        // argChainId and the exact parent request, with the cancellation fence at this moment. Does not
+        // replace a direct offer, drop a queued order, or remove another parent's offer on this chain.
+        // Does not advertise Follow, Wait, Sit, Release or targeted follow. argGeneration is the live
+        // generation shared by action receipts and sleep orders. False when this actor would not be
+        // offered a direct order now, or when RECHAT_SLEEP_OFFER_LIMIT offers are already waiting.
+        bool offerRechatSleep(RE::Actor& argResponder, const LoadSession& argSession, const std::string& argChainId,
+            const std::string& argParentRequestId, std::int64_t argCharacterId, std::uint64_t argGeneration);
+
+        // Drops Rechat sleep offers for argChainId. When argParentRequestId is set, only that parent
+        // is dropped, so other continuations on the same chain stay stored. An empty parent drops the
+        // whole chain. Speech that ends normally does not call this.
+        bool withdrawRechatSleep(const std::string& argChainId, const std::string& argParentRequestId = {});
+
+        // Drops every stored Rechat sleep offer. Reset uses this after a normal end, when the exchange
+        // is already gone and there is no chain left to name. A direct companion offer is left stored.
+        void clearRechatSleepOffers();
+
+        // API worker, immediately before the continuation body is written. True only while that parent,
+        // chain, generation and offer-time fence are still current on this load.
+        bool rechatSleepPending(const std::string& argChainId, const std::string& argParentRequestId, std::uint64_t argGeneration);
+
+        // API worker: a receipt-bearing go_to_sleep result that carries result.rechat_parent_request_id.
+        // The parent, actor, chain and session must match the stored continuation. The command keeps
+        // the fence from when that parent was offered. A wrong action or a verb other than sleep is
+        // refused and the offer stays. A direct offer is left in place.
+        ActionOrderResult takeRechatSleep(const nlohmann::json& argResult, const std::string& argChainId,
+            const std::string& argRequestId, const std::string& argSessionId);
+
         // API worker: takes the order of an NPC reply when it matches the open offer exactly, and closes
         // that offer. Nothing when the reply has no order, or it does not match. Never throws on a
         // malformed field; a field of the wrong JSON type refuses the order.
@@ -128,6 +169,7 @@ namespace chim {
             const std::string& argRequestId, const std::string& argSessionId);
 
         // API worker: hands a taken order to the game thread, once its reply line was accepted for playback.
+        // A direct order replaces a waiting Rechat sleep and reports that sleep's receipt after the lock.
         void queue(CompanionOrderCommand argCommand);
 
         // Any thread: Cancel reply, push-to-talk or a new line drops an offer and an order not yet
@@ -178,6 +220,21 @@ namespace chim {
             std::int64_t characterId = 0;
             Clock::time_point expires;
             std::optional<std::uint64_t> sleepGeneration;
+        };
+
+        // Sleep for one admitted Rechat continuation. It is not a general companion offer.
+        // fence is the cancellation count when the offer was stored. A later line must not replace it.
+        struct RechatSleepOffer {
+            std::string chainId;
+            std::string parentRequestId;
+            LoadSession session;
+            RE::ObjectRefHandle actor;
+            RE::FormID formId = 0;
+            std::string rid;
+            std::int64_t characterId = 0;
+            std::uint64_t generation = 0;
+            std::uint64_t fence = 0;
+            Clock::time_point expires;
         };
 
         // The applied order of one slot; game thread only.
@@ -352,9 +409,12 @@ namespace chim {
         // Protected by mutex. Cutoff for unproven attempts cancelled by the explicit player action.
         std::uint64_t unprovenSleepCancelThrough = 0;
         std::optional<Offer> openOffer;
+        // One exact parent at a time, up to RECHAT_SLEEP_OFFER_LIMIT. A later turn does not erase an earlier one.
+        std::vector<RechatSleepOffer> rechatSleepOffers;
         std::optional<CompanionOrderCommand> queued;
         std::atomic_bool commandQueued{false};
         std::atomic<std::uint64_t> fence{0};
+        std::atomic<std::uint64_t> rechatSleepFence{0};
         // The NPC the reset key asked to reset, until the player update does it.
         struct ResetRequest {
             RE::ObjectRefHandle actor;

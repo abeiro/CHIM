@@ -272,6 +272,174 @@ namespace chim {
         return false;
     }
 
+    bool CompanionOrders::offerRechatSleep(RE::Actor& argResponder, const LoadSession& argSession, const std::string& argChainId,
+        const std::string& argParentRequestId, std::int64_t argCharacterId, std::uint64_t argGeneration) {
+        // The continuation already admitted this responder. This parent is stored beside any direct offer
+        // and beside any earlier parent of the same chain. ticket is captured before the slot checks and
+        // stored on the offer, so a line that starts during this call cannot lend the offer its new fence.
+        const auto ticket = fence.load();
+        if (argChainId.empty() || argParentRequestId.empty() || argCharacterId <= 0 || argGeneration == 0 || !canOfferSleep(argResponder)) {
+            return false;
+        }
+        if (!available.load() || !LoadEpoch::matches(argSession) || loading.load() || replaced.load() || retained.load()) {
+            return false;
+        }
+        const auto formId = argResponder.GetFormID();
+        const auto rid = ReferenceResolver::toRid(formId);
+        const auto agent = AgentRegistry::get().find(rid);
+        if (!agent || agent->state != Agent::State::MANAGED || agent->sessionId != argSession.sessionId || agent->characterId != argCharacterId) {
+            return false;
+        }
+        // The same distance, slot and quest checks as offer(). A continuation that would be refused at
+        // apply is not advertised. offer() itself is unchanged.
+        const auto refuse = [&argResponder](const char* argReason) {
+            spdlog::info("rechat_sleep_not_offered npc={:08X} reason={}", argResponder.GetFormID(), argReason);
+            return false;
+        };
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->GetPosition().GetDistance(argResponder.GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+            return refuse("too_far");
+        }
+        const RE::ObjectRefHandle handle(static_cast<RE::TESObjectREFR*>(&argResponder));
+        auto* slot = slotOf(handle, formId);
+        const bool owner = slot != nullptr;
+        if (slot && (slot->transition || slot->cleanup || slot->blocked)) {
+            return refuse(slot->blocked ? "blocked_until_load" : "cleanup_pending");
+        }
+        if (!slot) {
+            slot = freeSlot();
+            if (!slot) {
+                return refuse("no_free_order_slot");
+            }
+        }
+        if (!slot->quest.ensureRunning()) {
+            return refuse("quest_not_running");
+        }
+        if (heldElsewhere(argResponder, slot)) {
+            return refuse("in_other_order_slot");
+        }
+        if (const auto* reason = slot->quest.ineligibility(argResponder, owner)) {
+            return refuse(reason);
+        }
+        std::lock_guard lock(mutex);
+        if (fence.load() != ticket || !LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        const auto now = Clock::now();
+        std::erase_if(rechatSleepOffers, [&](const RechatSleepOffer& argOffer) { return now >= argOffer.expires; });
+        const auto sameParent = std::find_if(rechatSleepOffers.begin(), rechatSleepOffers.end(), [&](const RechatSleepOffer& argOffer) {
+            return argOffer.chainId == argChainId && argOffer.parentRequestId == argParentRequestId;
+        });
+        // A parent that is already waiting keeps the fence it was offered under. A later call must not
+        // rewrite it, or an action already in flight would inherit the newer ticket.
+        if (sameParent != rechatSleepOffers.end()) {
+            return sameParent->fence == ticket && sameParent->generation == argGeneration && sameParent->characterId == argCharacterId &&
+                sameParent->rid == rid;
+        }
+        if (rechatSleepOffers.size() >= RECHAT_SLEEP_OFFER_LIMIT) {
+            spdlog::info("rechat_sleep_not_offered npc={:08X} reason=offer_limit", formId);
+            return false;
+        }
+        rechatSleepOffers.push_back(RechatSleepOffer{argChainId, argParentRequestId, argSession, handle, formId, rid, argCharacterId,
+            argGeneration, ticket, now + OFFER_LIFETIME});
+        return true;
+    }
+
+    bool CompanionOrders::withdrawRechatSleep(const std::string& argChainId, const std::string& argParentRequestId) {
+        // An empty parent drops every offer on that chain. A named parent drops only that continuation,
+        // which is how an unsent or rejected continuation leaves earlier admitted offers stored.
+        std::lock_guard lock(mutex);
+        if (argParentRequestId.empty()) {
+            ++rechatSleepFence;
+        }
+        const auto before = rechatSleepOffers.size();
+        std::erase_if(rechatSleepOffers, [&](const RechatSleepOffer& argOffer) {
+            if (argOffer.chainId != argChainId) {
+                return false;
+            }
+            return argParentRequestId.empty() || argOffer.parentRequestId == argParentRequestId;
+        });
+        return rechatSleepOffers.size() != before;
+    }
+
+    void CompanionOrders::clearRechatSleepOffers() {
+        // The exchange may already be gone. Reset, new input and a new root still drop what it left.
+        std::lock_guard lock(mutex);
+        ++rechatSleepFence;
+        rechatSleepOffers.clear();
+    }
+
+    bool CompanionOrders::rechatSleepPending(const std::string& argChainId, const std::string& argParentRequestId,
+        std::uint64_t argGeneration) {
+        // The queued continuation may send the flags only while this exact offer is still current,
+        // including the fence captured when it was stored.
+        std::lock_guard lock(mutex);
+        const auto now = Clock::now();
+        const auto ticket = fence.load();
+        return std::any_of(rechatSleepOffers.begin(), rechatSleepOffers.end(), [&](const RechatSleepOffer& argOffer) {
+            return argOffer.chainId == argChainId && argOffer.parentRequestId == argParentRequestId &&
+                argOffer.generation == argGeneration && argOffer.fence == ticket && LoadEpoch::matches(argOffer.session) &&
+                now < argOffer.expires;
+        });
+    }
+
+    ActionOrderResult CompanionOrders::takeRechatSleep(const nlohmann::json& argResult, const std::string& argChainId,
+        const std::string& argRequestId, const std::string& argSessionId) {
+        // The parent is checked before any offer is taken. A mismatch leaves every stored parent in place.
+        // A matching parent with the wrong action, or a verb other than sleep, is refused the same way:
+        // that offer stays for a later exact go_to_sleep. Follow, Wait, Sit, Release and targeted follow
+        // are never returned from this path.
+        ActionOrderResult taken;
+        const auto parentField = argResult.find("rechat_parent_request_id");
+        if (parentField == argResult.end() || !parentField->is_string() || parentField->get_ref<const std::string&>().empty()) {
+            spdlog::info("companion_order_rejected reason=binding_mismatch chain_id={}", argChainId);
+            taken.refusal = "binding_mismatch";
+            return taken;
+        }
+        const auto& parentId = parentField->get_ref<const std::string&>();
+        const auto order = argResult.find(RESULT_FIELD);
+        const bool sleepAction = hasText(argResult, "action", "go_to_sleep");
+        const bool sleepVerb = order != argResult.end() && order->is_object() && hasText(*order, "verb", "sleep");
+        const auto sleepGeneration = ServerHandshake::get().sleepOrdersGeneration();
+        const auto receiptGeneration = ServerHandshake::get().actionReceiptsGeneration();
+        std::lock_guard lock(mutex);
+        const auto found = std::find_if(rechatSleepOffers.begin(), rechatSleepOffers.end(), [&](const RechatSleepOffer& argOffer) {
+            return argOffer.chainId == argChainId && argOffer.parentRequestId == parentId;
+        });
+        if (found == rechatSleepOffers.end()) {
+            spdlog::info("companion_order_rejected reason=no_matching_offer chain_id={}", argChainId);
+            taken.refusal = "no_matching_offer";
+            return taken;
+        }
+        if (!sleepAction || !sleepVerb) {
+            spdlog::info("companion_order_rejected reason=binding_mismatch chain_id={}", argChainId);
+            taken.refusal = "binding_mismatch";
+            return taken;
+        }
+        const auto offered = std::move(*found);
+        rechatSleepOffers.erase(found);
+        const bool generationLive = sleepAvailable.load() && sleepGeneration && receiptGeneration && *sleepGeneration == offered.generation &&
+            *receiptGeneration == offered.generation;
+        if (!generationLive) {
+            spdlog::info("companion_order_rejected reason=sleep_unsupported chain_id={}", argChainId);
+            taken.refusal = "sleep_unsupported";
+            return taken;
+        }
+        if (!hasText(*order, "chain_id", offered.chainId) || !hasText(*order, "owner_rid", offered.rid) ||
+            !hasText(argResult, "owner_rid", offered.rid) || !hasInteger(*order, "character_id", offered.characterId) ||
+            !hasInteger(argResult, "character_id", offered.characterId) || argSessionId != offered.session.sessionId ||
+            !LoadEpoch::matches(offered.session) || Clock::now() >= offered.expires) {
+            spdlog::info("companion_order_rejected reason=binding_mismatch chain_id={}", argChainId);
+            taken.refusal = "binding_mismatch";
+            return taken;
+        }
+        taken.command = CompanionOrderCommand{CompanionOrderCommand::Verb::SLEEP, offered.session, offered.actor, offered.formId, offered.chainId,
+            argRequestId, offered.fence};
+        taken.command->rechatParent = true;
+        taken.command->rechatFence = rechatSleepFence.load();
+        return taken;
+    }
+
     std::optional<CompanionOrderCommand> CompanionOrders::takeReplyOrder(const nlohmann::json& argResult, const SpeechLine& argLine,
         const std::string& argSessionId) {
         // Every field must name the offered line, NPC, character and session, with its JSON type; the
@@ -316,6 +484,13 @@ namespace chim {
             return taken;
         }
         const auto sleepGeneration = ServerHandshake::get().sleepOrdersGeneration();
+        // A Rechat parent belongs to takeRechatSleep(). Another companion action that carries one is
+        // refused here, so neither the direct offer nor the stored sleep offer is consumed.
+        if (argResult.contains("rechat_parent_request_id")) {
+            spdlog::info("companion_order_rejected reason=binding_mismatch chain_id={}", argChainId);
+            taken.refusal = "binding_mismatch";
+            return taken;
+        }
         std::lock_guard lock(mutex);
         if (!openOffer || !order->is_object() || argChainId != openOffer->chainId || !hasText(*order, "chain_id", openOffer->chainId)) {
             spdlog::info("companion_order_rejected reason=no_matching_offer chain_id={}", argChainId);
@@ -343,20 +518,45 @@ namespace chim {
     }
 
     void CompanionOrders::queue(CompanionOrderCommand argCommand) {
-        // A cancellation since the order was taken already dropped it.
-        std::lock_guard lock(mutex);
-        if (argCommand.fence != fence.load()) {
-            spdlog::info("companion_order_rejected reason=cancelled chain_id={}", argCommand.chainId);
-            finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, "cancelled");
-            return;
+        // A cancellation since the order was taken already dropped it. Receipts are posted after the
+        // lock: the report queues a request, and it must not run while this mutex is held.
+        std::optional<CompanionOrderCommand> reportCommand;
+        ActionReceipts::Outcome reportOutcome = ActionReceipts::Outcome::CANCELLED;
+        const char* reportReason = nullptr;
+        std::optional<ActionReceipt> replacedReceipt;
+        {
+            std::lock_guard lock(mutex);
+            if (argCommand.fence != fence.load() ||
+                (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load())) {
+                spdlog::info("companion_order_rejected reason=cancelled chain_id={}", argCommand.chainId);
+                reportCommand = std::move(argCommand);
+                reportReason = "cancelled";
+            } else if (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && !argCommand.receipt) {
+                spdlog::info("companion_order_rejected reason=receipt_required chain_id={}", argCommand.chainId);
+            } else if (argCommand.rechatParent && queued) {
+                // The Rechat sleep order waits behind a direct order that was already taken.
+                spdlog::info("companion_order_rejected reason=direct_pending chain_id={}", argCommand.chainId);
+                reportCommand = std::move(argCommand);
+                reportOutcome = ActionReceipts::Outcome::REFUSED;
+                reportReason = "no_free_order_slot";
+            } else {
+                // A direct order is applied ahead of a Rechat sleep that is already waiting. The sleep
+                // receipt is kept and reported; it is not dropped with the command.
+                if (queued && queued->rechatParent && queued->receipt) {
+                    spdlog::info("companion_order_cancelled reason=superseded chain_id={}", queued->chainId);
+                    replacedReceipt = std::move(*queued->receipt);
+                }
+                spdlog::info("companion_order_taken verb={} chain_id={} request_id={}", nameOf(argCommand.verb), argCommand.chainId, argCommand.requestId);
+                queued = std::move(argCommand);
+                commandQueued = true;
+            }
         }
-        if (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && !argCommand.receipt) {
-            spdlog::info("companion_order_rejected reason=receipt_required chain_id={}", argCommand.chainId);
-            return;
+        if (reportCommand) {
+            finishReceipt(*reportCommand, reportOutcome, reportReason);
         }
-        spdlog::info("companion_order_taken verb={} chain_id={} request_id={}", nameOf(argCommand.verb), argCommand.chainId, argCommand.requestId);
-        queued = std::move(argCommand);
-        commandQueued = true;
+        if (replacedReceipt) {
+            ActionReceipts::get().report(*replacedReceipt, ActionReceipts::Outcome::CANCELLED, "superseded");
+        }
     }
 
     void CompanionOrders::cancelPending(const char* argReason) {
@@ -369,13 +569,14 @@ namespace chim {
         std::optional<ActionReceipt> droppedReceipt;
         {
             std::lock_guard lock(mutex);
-            if (openOffer || queued) {
+            if (openOffer || queued || !rechatSleepOffers.empty()) {
                 spdlog::info("companion_order_cancelled reason={}", argReason);
             }
             if (queued && queued->receipt) {
                 droppedReceipt = std::move(*queued->receipt);
             }
             openOffer.reset();
+            rechatSleepOffers.clear();
             queued.reset();
             commandQueued = false;
             ++fence;
@@ -576,7 +777,8 @@ namespace chim {
             slot = freeSlot();
         }
         const char* refusal = nullptr;
-        if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session)) {
+        if (argCommand.fence != fence.load() ||
+            (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load()) || !LoadEpoch::matches(argCommand.session)) {
             refusal = "stale";
         } else if (slot && (slot->cleanup || slot->blocked || slot->transition)) {
             refusal = "cleanup_pending";
@@ -771,7 +973,8 @@ namespace chim {
         // disconnect that raises the fence after this check still finds the order and ends it.
         const auto verb = nameOf(argCommand.verb);
         appliedGeneration = argGeneration;
-        if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session) || argGeneration != lastGeneration ||
+        if (argCommand.fence != fence.load() ||
+            (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load()) || !LoadEpoch::matches(argCommand.session) || argGeneration != lastGeneration ||
             resolve(argCommand.actor, argCommand.formId) != &argActor) {
             spdlog::info("companion_order_refused verb={} reason=cancelled chain_id={}", verb, argCommand.chainId);
             if (LoadEpoch::matches(argCommand.session)) {

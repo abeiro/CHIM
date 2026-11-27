@@ -536,7 +536,8 @@ the NPC's ordinary AI state was restored.
 
 A two-step order (the order on `dialogue.action`, not the order on the spoken line) is reported
 only when that message's top-level `action_receipt` is the integer `1`. The request advertised
-`action_receipts` on the direct line, or on a Director instruction that also offered sleep.
+`action_receipts` on the direct line, on a Director instruction that also offered sleep, or on the
+Rechat continuation that offered sleep for its pinned responder.
 The speech gate is unchanged: a reply-line order is still
 queued only after the line is accepted for playback, and it is not reported. A `dialogue.action`
 order is still queued when the message is taken.
@@ -569,6 +570,41 @@ A Director instruction offers sleep for that one eligible listener only, and onl
 `action_receipts` and `sleep_orders` are the same live handshake generation. Both flags are
 removed before the request is written if the generation changed. The receipt and the bed
 execution are the same `dialogue.action` path as a direct line. Multi-actor scenes do not offer sleep.
+
+A Rechat continuation offers sleep for the pinned responder only. The request sends integer
+`sleep_orders` and `action_receipts` when both are the same live generation, that actor can be
+sent to bed, and that actor would pass the same distance, slot and quest checks as a direct offer.
+It does not send `companion_orders`, so Follow, Wait, Sit, Release and targeted follow stay on the
+direct line. The offer stores that responder, chain, load, exact parent request and the cancellation
+fence from the moment it was stored. Taking the order uses that fence, so a newer line cannot lend
+the action its own ticket. The offer does not replace a direct offer or a queued direct order.
+Each parent of the chain keeps its own offer until that parent's action is taken, it times out, or
+the offer is invalidated. A later continuation does not remove an earlier parent's offer. A normal
+end does not either. The last turn, an answer with no next speaker, and a rejected later
+continuation leave earlier delivered offers until they are taken or expire, because the spoken lines
+and the sleep action are acquired separately. A rejected or unsent continuation withdraws only that
+latest parent. Reset, a new root, new input, push-to-talk, a fence change, player cancellation,
+disconnect, a changed load, and an unsafe break drop the remaining offers on the chain. A new
+line does that by resetting the exchange. An order already taken under an older fence is refused
+when that fence has moved. An unsafe break
+is unproven or interrupted speech, a changed turn, a missing speaker, no hearers, a departed group
+member, sneaking, or a spoken receipt that was withdrawn or rejected. At most
+1000 of these offers wait at once. That is the upper bound accepted for `RechatMaxTurns` and for
+the server's `rechat_max_turns`. A setting of 0 still allows unlimited turns, and sleep offers stop
+at this bound. A timed-out offer is removed when another one is stored, so it does not keep the
+bound full. When 1000 are already waiting, the new continuation is not offered sleep and the earlier
+offers stay. Before the body is written, both integers are removed
+if the generation changed, the stored fence is no longer current, or the offer is no longer that
+parent. Only that parent is withdrawn. A direct order that is queued while a Rechat sleep is
+already waiting replaces it and reports that sleep as `cancelled` / `superseded`. A `go_to_sleep`
+result whose verb is missing or not `sleep` does not use up the matching offer. Any action other
+than `go_to_sleep` keeps its ordinary handling. A companion order in that result is refused as
+`binding_mismatch`, and both the direct offer and the Rechat sleep offer stay stored. The server echoes
+`result.rechat_parent_request_id` with the existing owner, character, chain and session on one
+receipt-bearing `go_to_sleep` result. The parent and actor are checked before the order is taken.
+Bed search, proof and cleanup stay on the companion sleep path. Turn budget, speaker selection and
+speech proof are unchanged. An older server ignores the two fields. Group text, group voice,
+instruction, welcome, cheatmode and a responder who is not the pinned one do not use this offer.
 
 ## Paired protocol
 

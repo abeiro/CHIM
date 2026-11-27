@@ -1008,7 +1008,11 @@ A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"act
 next to `"dialogue_actions": 1`. A Director instruction carries `"action_receipts": 1` only together
 with `"sleep_orders": 1`, for the one eligible listener passed to the companion offer, while both
 capabilities are the same live handshake generation. Those Director flags are removed before the
-POST if that generation is no longer current. No other request carries `action_receipts`. An older
+POST if that generation is no longer current. A Rechat continuation carries both integers only for
+its pinned responder, and only while that actor can be sent to bed and both capabilities are that
+same live generation. Both are removed before the continuation is written if the generation changed
+or that parent is no longer the current offer. The continuation does not advertise other companion
+verbs. No other request carries `action_receipts`. An older
 server that does not know the field is unchanged: it never sends `action_receipt`, so nothing is reported.
 
 A `dialogue.action` payload is reported only when its own top-level `action_receipt` is the JSON

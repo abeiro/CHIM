@@ -19,6 +19,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/dialogue/ActionReceipts.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/relationships/RelationshipCheckpoint.h"
@@ -650,7 +651,19 @@ namespace chim {
             return Config::get().rechatOffWhileSneaking && argPlayer && argPlayer->IsSneaking();
         }
 
-        // Called only while holding rechatMutex. Invalidates waiters without touching engine state.
+        // Called only while holding rechatMutex. Drops every stored Rechat sleep offer on this chain.
+        // An unsafe break calls it while this exchange still names that chain. Reset clears every
+        // stored offer instead, including after a normal end has already dropped the exchange.
+        // A normal speech end does not call this: the sleep action can still arrive after the lines finish.
+        // A direct companion offer is left stored.
+        void dropRechatSleepOffers() {
+            if (exchange && !exchange->chain.empty()) {
+                CompanionOrders::get().withdrawRechatSleep(exchange->chain);
+            }
+        }
+
+        // Called only while holding rechatMutex. Ends the exchange and wakes waiters. It does not touch
+        // engine objects or Rechat sleep offers. Callers that invalidate the chain drop those first.
         void clearRechat() {
             if (exchange && exchange->line) {
                 exchange->line->phase = RechatLine::Phase::Failed;
@@ -728,6 +741,7 @@ namespace chim {
             const auto actor = exchange->audience.find(rid);
             const auto id = argNext.find("character_id");
             if (actor == exchange->audience.end() || id == argNext.end() || *id != actor->second.characterId) {
+                // No usable next speaker. Admitted sleep offers stay until taken or expiry.
                 clearRechat();
                 return;
             }
@@ -735,6 +749,7 @@ namespace chim {
             if (!exchange->roster.empty() && !exchange->roster.contains(rid)) {
                 spdlog::info("rechat_next_refused reason=not_in_group rid={} ordinal={} {}", rid, argParent->ordinal + 1,
                     turnIds(argParent->request, argParent->chain, exchange->session.sessionId));
+                // The named speaker is outside the group, so the chain has no next turn. Offers stay.
                 closeServerRechat();
                 clearRechat();
                 return;
@@ -759,6 +774,8 @@ namespace chim {
                 spdlog::info("rechat_ended reason=output_unproven ordinal={} proof={} fresh={} same_turn={} index={} expected={} {}", argLine->ordinal,
                     static_cast<int>(proof), fresh, sameTurn, argLine->segmentIndex ? static_cast<std::int64_t>(*argLine->segmentIndex) : -1,
                     exchange->provenSegments, turnIds(argLine->request, argLine->chain, argLine->session.sessionId));
+                // Unproven output is an unsafe break. The chain's sleep offers are no longer valid.
+                dropRechatSleepOffers();
                 closeServerRechat();
                 clearRechat();
                 return;
@@ -827,6 +844,8 @@ namespace chim {
             if (failure) {
                 spdlog::info("rechat_ended reason={} ordinal={} {}", failure, line->ordinal,
                     turnIds(line->request, line->chain, line->session.sessionId));
+                // A changed turn, a missing speaker, no hearers, or sneaking breaks the live turn.
+                dropRechatSleepOffers();
                 closeServerRechat();
                 clearRechat();
                 return;
@@ -860,12 +879,15 @@ namespace chim {
                     if (next == response.body.end() || !next->is_object()) {
                         spdlog::info("rechat_ended reason=no_next_speaker status={} ordinal={} {}", response.status, line->ordinal,
                             turnIds(line->request, line->chain, line->session.sessionId));
+                        // The server ended the chain. Admitted sleep offers stay until taken or expiry.
                         closeServerRechat();
                         clearRechat();
                         return;
                     }
                     takeRechatNext(*next, line);
                 }, session.localEpoch, canSend)) {
+                // The completion report never left, so the turn cannot be trusted to continue.
+                dropRechatSleepOffers();
                 clearRechat();
             }
         }
@@ -1019,9 +1041,14 @@ namespace chim {
             }
             exchange->narratorHold.reset();
             if (settled != Settlement::Resume || !narratorTurnCurrent(session, hold.parent, hold.responder)) {
+                const bool timeout = settled == Settlement::Pending;
                 spdlog::info("rechat_ended reason={} ordinal={} sequence={} {}",
-                    settled == Settlement::Pending ? "narrator_timeout" : settled == Settlement::Drop ? "narrator_invalidated" : "turn_changed",
+                    timeout ? "narrator_timeout" : settled == Settlement::Drop ? "narrator_invalidated" : "turn_changed",
                     hold.parent->ordinal, hold.sequence, turnIds(hold.parent->request, hold.parent->chain, hold.parent->session.sessionId));
+                // A timeout never sent the follow-up, so admitted offers stay. Invalidation and a changed turn do not.
+                if (!timeout) {
+                    dropRechatSleepOffers();
+                }
                 closeServerRechat();
                 clearRechat();
                 return false;
@@ -1100,6 +1127,7 @@ namespace chim {
             if (!narratorTurnCurrent(session, parent, responder)) {
                 spdlog::info("rechat_ended reason=turn_changed ordinal={} sequence={} taken={} {}", parent->ordinal, sequence, taken,
                     turnIds(parent->request, parent->chain, parent->session.sessionId));
+                dropRechatSleepOffers();
                 closeServerRechat();
                 clearRechat();
                 return false;
@@ -1250,6 +1278,8 @@ namespace chim {
                 if (!owns && !idleTurn) {
                     return;
                 }
+                // The group was not proven, so the chain's sleep offers are dropped with the exchange.
+                dropRechatSleepOffers();
                 closeServerRechat();
                 clearRechat();
             };
@@ -1262,6 +1292,8 @@ namespace chim {
                 }
                 if (response.withdrawn || response.status != 200) {
                     if (!exchange->line || exchange->line == argPlayback) {
+                        // A withdrawn or rejected spoken receipt breaks the turn. Admitted offers end with it.
+                        dropRechatSleepOffers();
                         clearRechat();
                     }
                     return;
@@ -1305,6 +1337,7 @@ namespace chim {
             exchange->line.reset();
             if (exchange->isLastTurn(argPlayback->ordinal)) {
                 if (argPlayback->lastSegment) {
+                    // The last turn finished. Its sleep action can still arrive, so the offers stay.
                     clearRechat();
                 }
             } else if (argPlayback->completion && !argPlayback->directionOnlyReply) {
@@ -1330,6 +1363,9 @@ namespace chim {
         if (argCloseServer) {
             closeServerRechat();
         }
+        // New input, a new root, cancellation, disconnect and load all come through here.
+        // Clear every stored offer: a normal end has already dropped the exchange and kept them.
+        CompanionOrders::get().clearRechatSleepOffers();
         clearRechat();
     }
 
@@ -1469,6 +1505,8 @@ namespace chim {
             return;
         }
         if (!LoadEpoch::matches(exchange->session)) {
+            // The load changed under this exchange. Its sleep offers belong to the previous game.
+            dropRechatSleepOffers();
             closeServerRechat();
             clearRechat();
             return;
@@ -1493,8 +1531,14 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
-        if (!ui || ui->GameIsPaused() || !player || !speaker || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal ||
-            exchange->isLastTurn(parent->ordinal)) {
+        // A pause or the last allowed turn ends further speech and leaves admitted offers stored.
+        // A missing actor, a hearing failure, or a changed ordinal is an unsafe break.
+        const bool paused = ui && ui->GameIsPaused();
+        const bool unsafeFollowUp = !ui || !player || !speaker || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal;
+        if (paused || unsafeFollowUp || exchange->isLastTurn(parent->ordinal)) {
+            if (unsafeFollowUp) {
+                dropRechatSleepOffers();
+            }
             closeServerRechat();
             clearRechat();
             return;
@@ -1507,6 +1551,8 @@ namespace chim {
             (member == exchange->roster.end() || !DialogueRequests::isGroupMember(member->first, member->second))) {
             spdlog::info("rechat_ended reason=group_member_left rid={} ordinal={} {}", exchange->pendingResponder, parent->ordinal,
                 turnIds(parent->request, parent->chain, parent->session.sessionId));
+            // The responder left the captured group. The chain's sleep offers are dropped with it.
+            dropRechatSleepOffers();
             closeServerRechat();
             clearRechat();
             return;
@@ -1516,6 +1562,8 @@ namespace chim {
         if (rechatHeldBySneaking(player)) {
             spdlog::info("rechat_ended reason=player_sneaking ordinal={} {}", parent->ordinal,
                 turnIds(parent->request, parent->chain, parent->session.sessionId));
+            // Sneaking stops the exchange. Drop the offers now, including when a line is still playing.
+            dropRechatSleepOffers();
             closeServerRechat();
             exchange->stopped = true;
             if (!exchange->line) {
@@ -1582,14 +1630,53 @@ namespace chim {
                 spdlog::info("inline_narration_part_receipts_dropped reason=server_capability_changed");
             };
         }
-        if (!ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(body), [chain](const ApiResponse& response) {
+        // Sleep is offered only for this pinned responder, and only while action receipts and sleep orders
+        // are the same live generation. This parent is stored beside any earlier parent of the chain.
+        // It does not advertise other companion verbs or replace a direct offer. A later turn that cannot
+        // offer sleep leaves those earlier parents stored. A changed generation, or a fence that has
+        // moved since the offer, removes both integers and withdraws only this parent.
+        const std::string parentRequest = parent->request;
+        std::optional<std::uint64_t> rechatSleepGeneration;
+        if (ActorCondition::onMainThread() && responder) {
+            const auto receiptsNow = ServerHandshake::get().actionReceiptsGeneration();
+            const auto sleepNow = ServerHandshake::get().sleepOrdersGeneration();
+            if (receiptsNow && sleepNow && *receiptsNow == *sleepNow &&
+                CompanionOrders::get().offerRechatSleep(*responder, exchange->session, chain, parentRequest, actor.characterId, *sleepNow)) {
+                rechatSleepGeneration = *sleepNow;
+                body[ActionReceipts::CAPABILITY] = 1;
+                body[CompanionOrders::SLEEP_CAPABILITY] = 1;
+            }
+        }
+        if (rechatSleepGeneration) {
+            const auto generation = *rechatSleepGeneration;
+            auto narration = std::move(prepareNarration);
+            prepareNarration = [narration = std::move(narration), generation, chain, parentRequest](nlohmann::json& argBody) {
+                if (narration) {
+                    narration(argBody);
+                }
+                const auto receipts = ServerHandshake::get().actionReceiptsGeneration();
+                const auto sleep = ServerHandshake::get().sleepOrdersGeneration();
+                const bool generationLive = receipts && sleep && *receipts == generation && *sleep == generation;
+                if (generationLive && CompanionOrders::get().rechatSleepPending(chain, parentRequest, generation)) {
+                    return;
+                }
+                argBody.erase(ActionReceipts::CAPABILITY);
+                argBody.erase(CompanionOrders::SLEEP_CAPABILITY);
+                CompanionOrders::get().withdrawRechatSleep(chain, parentRequest);
+                spdlog::info("rechat_sleep_offer_dropped reason={} chain_id={}", generationLive ? "not_current" : "server_capability_changed", chain);
+            };
+        }
+        if (!ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(body), [chain, parentRequest](const ApiResponse& response) {
                 if (response.withdrawn || response.status != 202) {
                     std::lock_guard guard(rechatMutex);
+                    // This continuation was not admitted. Earlier admitted parents on the chain stay.
+                    CompanionOrders::get().withdrawRechatSleep(chain, parentRequest);
                     if (exchange && exchange->chain == chain) {
                         clearRechat();
                     }
                 }
             }, epoch, {}, std::move(prepareNarration))) {
+            CompanionOrders::get().withdrawRechatSleep(chain, parentRequest);
             clearRechat();
         }
     }
@@ -1696,6 +1783,8 @@ namespace chim {
                     if (!tasks) {
                         std::lock_guard lock(rechatMutex);
                         if (exchange && exchange->chain == chainId && exchange->ordinal == playback->ordinal && !exchange->line) {
+                            // The refused result cannot be reported. The turn is unsafe, so its offers are dropped.
+                            dropRechatSleepOffers();
                             closeServerRechat();
                             clearRechat();
                         }
@@ -1712,6 +1801,7 @@ namespace chim {
                         std::lock_guard lock(rechatMutex);
                         if (exchange && exchange->chain == chainId && exchange->ordinal == playback->ordinal &&
                             exchange->session.sessionId == sessionId && !exchange->line) {
+                            dropRechatSleepOffers();
                             closeServerRechat();
                             clearRechat();
                         }
@@ -1993,6 +2083,8 @@ namespace chim {
                                 return;
                             }
                             if (response.withdrawn || response.status != 200) {
+                                // The start receipt was withdrawn or rejected, so this turn's offers are dropped.
+                                dropRechatSleepOffers();
                                 clearRechat();
                                 return;
                             }
@@ -2007,6 +2099,7 @@ namespace chim {
                             }
                             takeRechatNext(*next, playback);
                         }, session.localEpoch)) {
+                        dropRechatSleepOffers();
                         clearRechat();
                     }
                 };
@@ -2016,6 +2109,8 @@ namespace chim {
                     const bool played = outcome == SpeechOutcome::SPOKEN || outcome == SpeechOutcome::OUTPUT_COMPLETED;
                     if (!playback->reported || !played) {
                         if (exchange && exchange->chain == playback->chain) {
+                            // Interrupted or skipped after the line was accepted. The turn's offers are dropped.
+                            dropRechatSleepOffers();
                             closeServerRechat();
                             clearRechat();
                         }
@@ -2027,6 +2122,7 @@ namespace chim {
                         exchange->line.reset();
                         if (exchange->isLastTurn(playback->ordinal)) {
                             if (playback->lastSegment) {
+                                // The last turn played out. Admitted sleep offers stay until taken or expiry.
                                 clearRechat();
                             }
                         } else if (playback->completion) {
