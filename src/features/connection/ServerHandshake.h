@@ -53,6 +53,14 @@ namespace chim {
         // inlineNarrationParts is server.capabilities.inline_narration_parts and
         // inlineNarrationPartReceipts is server.capabilities.inline_narration_part_receipts.
         // Each is JSON true on its own; one does not turn the other on.
+        // inspectSurroundings is server.capabilities.inspect_surroundings, JSON true on its own.
+        // checkInventory is server.capabilities.check_inventory, JSON true on its own.
+        // endConversation is server.capabilities.end_conversation, JSON true on its own.
+        // sheatheWeapon is server.capabilities.sheathe_weapon, JSON true on its own.
+        // comeCloser is server.capabilities.come_closer, JSON true on its own.
+        // equipGear is server.capabilities.equip_gear, JSON true on its own.
+        // toast is server.capabilities.toast, JSON true on its own.
+        // forgiveCrime is server.capabilities.forgive_crime, JSON true on its own.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -66,6 +74,14 @@ namespace chim {
             bool        inlineNarrationParts = false;
             bool        inlineNarrationPartReceipts = false;
             bool        actionReceipts = false;
+            bool        inspectSurroundings = false;
+            bool        checkInventory = false;
+            bool        endConversation = false;
+            bool        sheatheWeapon = false;
+            bool        comeCloser = false;
+            bool        equipGear = false;
+            bool        toast = false;
+            bool        forgiveCrime = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -140,6 +156,44 @@ namespace chim {
 
         // Current compatible connection with an explicit action_receipts capability.
         std::optional<std::uint64_t> actionReceiptsGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.inspect_surroundings as JSON true, else nothing. A direct line asks
+        // before it sets inspect_surroundings and again right before the request is written.
+        std::optional<std::uint64_t> inspectSurroundingsGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.check_inventory as JSON true, else nothing. A direct line asks before
+        // it sets check_inventory and again right before the request is written.
+        std::optional<std::uint64_t> checkInventoryGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.end_conversation as JSON true, else nothing. A direct line asks before
+        // it sets end_conversation and again right before the request is written.
+        std::optional<std::uint64_t> endConversationGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.sheathe_weapon as JSON true, else nothing. A direct line asks before
+        // it sets sheathe_weapon and again right before the request is written.
+        std::optional<std::uint64_t> sheatheWeaponGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.come_closer as JSON true, else nothing. A direct line asks before
+        // it sets come_closer and again right before the request is written.
+        std::optional<std::uint64_t> comeCloserGeneration() const;
+        // server.capabilities.equip_gear as JSON true, else nothing. A direct line asks before it
+        // sets equip_gear and again right before the request is written.
+        std::optional<std::uint64_t> equipGearGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.toast as JSON true, else nothing. A direct line asks before
+        // it sets toast and again right before the request is written.
+        std::optional<std::uint64_t> toastGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.forgive_crime as JSON true, else nothing. A direct line asks before
+        // it sets forgive_crime and again right before the request is written.
+        std::optional<std::uint64_t> forgiveCrimeGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

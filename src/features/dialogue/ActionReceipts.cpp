@@ -2,6 +2,7 @@
 
 #include "features/dialogue/ActionReceipts.h"
 
+#include "core/Log.h"
 #include "net/ApiClient.h"
 
 #include <atomic>
@@ -24,7 +25,7 @@ namespace chim {
             return true;
         }
 
-        // The wire word for argOutcome. Unknown is never sent; a missing report leaves that to the server.
+        // The wire word for the terminal outcome a feature observed or could not confirm.
         const char* outcomeName(ActionReceipts::Outcome argOutcome) {
             switch (argOutcome) {
                 case ActionReceipts::Outcome::APPLIED:
@@ -37,6 +38,8 @@ namespace chim {
                     return "expired";
                 case ActionReceipts::Outcome::FAILED:
                     return "failed";
+                case ActionReceipts::Outcome::UNKNOWN:
+                    return "unknown";
             }
             return nullptr;
         }
@@ -76,11 +79,28 @@ namespace chim {
                 "recruit_failed",
                 "release_refused",
                 "not_observed",
+                "scan_unavailable",
                 "observation_captured",
+                "unspoken",
+                "held",
+                "superseded",
                 "order_bound",
                 "released",
                 "own_follower_package",
                 "recruit_follower",
+                "weapon_sheathed",
+                "arrived",
+                "movement_held",
+                "gear_equipped",
+                "ambiguous_stack",
+                "item_absent",
+                "item_unequippable",
+                "quest_item",
+                "item_unverified",
+                "already_equipped",
+                "bounty_cleared",
+                "actor_lost",
+                "unobservable",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {
@@ -151,7 +171,8 @@ namespace chim {
 
     void ActionReceipts::discard(const ActionReceipt& argReceipt) {
         // Local only. The server is left to settle the message on its own.
-        spdlog::info("action_receipt_dropped message_id={} reason=load_or_disconnect", argReceipt.messageId);
+        spdlog::info("action_receipt_dropped message_id={} request_id={} chain_id={} session_id={} reason=load_or_disconnect", argReceipt.messageId,
+            Log::shown(argReceipt.originRequestId), Log::shown(argReceipt.chainId), Log::shown(argReceipt.session.sessionId));
     }
 
     void ActionReceipts::report(const ActionReceipt& argReceipt, Outcome argOutcome, const char* argReason) {
@@ -166,7 +187,8 @@ namespace chim {
         }
         const char* reason = allowedReason(argReason);
         if (argReason && argReason[0] != '\0' && !reason) {
-            spdlog::warn("action_receipt_reason_omitted message_id={} reason={}", argReceipt.messageId, argReason);
+            spdlog::warn("action_receipt_reason_omitted message_id={} request_id={} chain_id={} session_id={}", argReceipt.messageId,
+                Log::shown(argReceipt.originRequestId), Log::shown(argReceipt.chainId), Log::shown(argReceipt.session.sessionId));
         }
         nlohmann::json body = {{"action_message_id", argReceipt.messageId}, {"origin_request_id", argReceipt.originRequestId},
             {"chain_id", argReceipt.chainId}, {"session_id", argReceipt.session.sessionId},
@@ -178,28 +200,35 @@ namespace chim {
         const auto generation = argReceipt.dropGeneration;
         const auto session = argReceipt.session;
         const auto messageId = argReceipt.messageId;
+        const auto requestId = Log::shown(argReceipt.originRequestId);
+        const auto chainId = Log::shown(argReceipt.chainId);
+        const auto sessionId = Log::shown(argReceipt.session.sessionId);
         // Queued once. canSend runs on the API worker just before the body is written, so a load or
         // disconnect that landed after this call still withdraws it. A failure is not posted again.
         const bool queued = ApiClient::get().post(
             PATH, std::move(body),
-            [messageId](const ApiResponse& argResponse) {
+            [messageId, requestId, chainId, sessionId](const ApiResponse& argResponse) {
                 if (argResponse.withdrawn) {
-                    spdlog::info("action_receipt_dropped message_id={} reason=withdrawn", messageId);
+                    spdlog::info("action_receipt_dropped message_id={} request_id={} chain_id={} session_id={} reason=withdrawn", messageId, requestId,
+                        chainId, sessionId);
                     return;
                 }
                 if (argResponse.status < 200 || argResponse.status >= 300) {
-                    spdlog::warn("action_receipt_not_accepted message_id={} status={}", messageId, argResponse.status);
+                    spdlog::warn("action_receipt_not_accepted message_id={} request_id={} chain_id={} session_id={} status={} {}", messageId, requestId,
+                        chainId, sessionId, argResponse.status, Log::answer(argResponse.body));
                     return;
                 }
-                spdlog::info("action_receipt_answered message_id={} status={}", messageId, argResponse.status);
+                spdlog::info("action_receipt_answered message_id={} request_id={} chain_id={} session_id={} status={}", messageId, requestId, chainId,
+                    sessionId, argResponse.status);
             },
             session.localEpoch,
             [generation, session]() { return ActionReceipts::get().dropGeneration.load() == generation && LoadEpoch::matches(session); });
         if (!queued) {
-            spdlog::warn("action_receipt_dropped message_id={} reason=not_queued", messageId);
+            spdlog::warn("action_receipt_dropped message_id={} request_id={} chain_id={} session_id={} reason=not_queued", messageId, requestId, chainId,
+                sessionId);
             return;
         }
-        spdlog::info("action_receipt_sent message_id={} action={} outcome={} reason={}", messageId, argReceipt.action, outcome,
-            reason ? reason : "");
+        spdlog::info("action_receipt_sent message_id={} request_id={} chain_id={} session_id={} action={} outcome={} reason={}", messageId, requestId,
+            chainId, sessionId, argReceipt.action, outcome, reason ? reason : "");
     }
 }

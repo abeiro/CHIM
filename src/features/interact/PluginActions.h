@@ -11,6 +11,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -107,14 +108,17 @@ namespace chim {
         static PluginActions& get();
 
         // Called from the plugin entry point, on the game thread. Remembers that thread and starts
-        // the deadline timer. The timer waits; it does not poll frames.
+        // the deadline timer. The timer waits; it does not poll frames. Shutdown requests a stop,
+        // wakes that wait and joins the thread without sitting out an open deadline.
         void start();
 
         // Binds CHIMInteractExtensions. Called once from Papyrus::registerFunctions when the VM exists.
         void bind(RE::BSScript::IVirtualMachine* argVm);
 
-        // Game thread, after the load epoch has moved (kPreLoadGame and kNewGame). Drops the open
-        // attempt and registrations from any other epoch. Nothing is replayed and nothing is posted.
+        // Game thread, after the load epoch has moved. kPreLoadGame and kNewGame call this directly.
+        // SaveState's ending handler calls it as well, so revert and reactivate take the same path.
+        // Drops the open attempt and registrations from any other epoch. Nothing is replayed and
+        // nothing is posted. A second call for the same epoch finds nothing left to drop.
         void onGameEnding();
 
         // Game thread, once the new load is ready. Sends READY_EVENT once for that load.
@@ -151,13 +155,12 @@ namespace chim {
             bool claimed = false;
         };
 
-        PluginActions() = default;
-
         // True on the thread that called start(), which is the game thread.
         bool onGameThread() const;
 
-        // Waits until an attempt's deadline, then records unknown if the handler has not reported.
-        void runTimer();
+        // Waits until an attempt's real-time deadline, then records unknown if the handler has not
+        // reported. argStop wakes the wait so shutdown can join without waiting out the deadline.
+        void runTimer(std::stop_token argStop);
 
         // Drops registry entries whose generation is not the current load. The caller holds stateMutex.
         void purgeLocked();
@@ -187,30 +190,41 @@ namespace chim {
         // Papyrus UnregisterAction, bound from bind().
         static bool unregisterActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId);
 
-        // Papyrus UnregisterAction body.
+        // Papyrus UnregisterAction body. Removes this form's id. An attempt already dispatched to
+        // that form stays open for CompleteAction; another form still cannot claim it.
         bool unregisterAction(RE::TESForm* argHandler, const std::string& argActionId);
 
         // Papyrus IsActionPending, bound from bind().
         static bool actionPendingNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep);
 
-        // Papyrus IsActionPending body.
+        // Papyrus IsActionPending body. Live target eligibility and current registration, not the
+        // completion check.
         bool actionPending(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep);
 
         // Papyrus CompleteAction, bound from bind().
         static bool completeActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep, std::string argStatus,
             std::string argDetail);
 
-        // Papyrus CompleteAction body. True only for the call that claims the open attempt.
+        // Papyrus CompleteAction body. True only for the call that claims the captured attempt.
+        // The target and the registration are not read again.
         bool completeAction(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep, const std::string& argStatus,
             const std::string& argDetail);
+
+        // One registry. Destruction stops the deadline thread, wakes it and joins it.
+        PluginActions() = default;
+
+        // The timer member is destroyed before the mutex it waits on. Stop wakes that wait, then join returns.
+        ~PluginActions() = default;
 
         std::thread::id gameThreadId;
         bool timerStarted = false;
         std::uint64_t notifiedEpoch = 0;
         mutable std::mutex stateMutex;
-        std::condition_variable timerCv;
+        std::condition_variable_any timerCv;
         std::map<std::string, Entry> registry;
         std::optional<Pending> pending;
         std::optional<Completion> completion;
+        // Declared last so it is destroyed before the mutex and the condition variable it waits on.
+        std::jthread timer;
     };
 }

@@ -1,6 +1,6 @@
 /*
  * CHIM 4 Utilities window behaviour. The window is laid out like the original CHIM master menu:
- * a Tools foldout holds the two exports and Name this place, and the footer shows help for the control in use.
+ * a Tools foldout holds the two exports and Save this place, and the footer shows help for the control in use.
  * The footer keeps one height: a longer help text scrolls inside it one line at a time, with
  * Page Up / Page Down from any control but the name field and the size picker, with the mouse wheel
  * over the footer, or with the arrow keys once Tab reaches the footer.
@@ -10,7 +10,7 @@
  *   {"action": "stop_voices"}    the game voices Stop button
  *   {"action": "export_locations"}  the Send locations button
  *   {"action": "stop_locations"}    the locations Stop button
- *   {"action": "create_place", "name", "radius", "shared"}  the Name this place button
+ *   {"action": "create_place", "name", "radius", "shared"}  the Save this place button
  *   {"action": "rename_place", "location_id", "name"}        Rename, with the place ID as text
  *   {"action": "remove_place", "location_id"}                Remove, pressed a second time to confirm
  *   {"action": "close", "opening"}  Esc or the close button
@@ -288,12 +288,12 @@
         if (hasPlace) {
             placeHere.textContent = state.name + (placeIsShared ? ' (every playthrough)' : ' (this playthrough)');
         } else {
-            placeHere.textContent = state.outdoors === true ? 'No named place here.' : 'Not outdoors.';
+            placeHere.textContent = state.outdoors === true ? 'No saved place here.' : 'Not outdoors.';
         }
         var limit = count(state.limit);
         var message = typeof state.message === 'string' ? state.message : '';
         if (message === '' && limit > 0) {
-            message = count(state.count) + ' of ' + limit + ' places of this playthrough named.';
+            message = count(state.count) + ' of ' + limit + ' places of this playthrough saved.';
         }
         placeStatus.textContent = message;
         placeCreateButton.disabled = busy;
@@ -365,7 +365,7 @@
         removeEnterHeld = false;
     });
 
-    // Enter in the name field names the place, as the button does.
+    // Enter in the name field saves the place, as the button does.
     placeName.addEventListener('keydown', function (event) {
         if ((event.key === 'Enter' || event.keyCode === 13) && !placeCreateButton.disabled) {
             event.preventDefault();

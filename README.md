@@ -25,13 +25,14 @@ Chat and Utilities shortcuts still open their original windows; no binding is ch
 - Choosing up to three NPCs in the chat for a group conversation: [docs/design/group-conversations.md](docs/design/group-conversations.md).
 - [Post-combat companion comments](docs/design/companion-comments.md).
 - Follow, Wait, Sit and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
-- Two-step inspect and companion-order outcomes, when a direct line asks and the action message opts in: [docs/design/dialogue-actions.md](docs/design/dialogue-actions.md).
+- Two-step inspect, look-around, own-inventory check and companion-order outcomes, when a direct line asks and the action message opts in: [docs/design/dialogue-actions.md](docs/design/dialogue-actions.md).
 - Load-scoped Papyrus plugin actions and the unconnected player entry that can start one of them: [docs/design/plugin-actions.md](docs/design/plugin-actions.md).
 - Saving Automatic, Always enabled or Excluded for one NPC in one playthrough ([Npcs] ChoiceKey): [docs/design/npc-activation.md](docs/design/npc-activation.md).
 - Buying one item from the NPC the player speaks to, after a Yes/Cancel box: [docs/design/confirmed-trading.md](docs/design/confirmed-trading.md).
 - CHIM status displays and the purchase dialog: [docs/design/prisma-overlays.md](docs/design/prisma-overlays.md).
 - The shared look of the CHIM pages and how to make a theme pack: [docs/design/prisma-themes.md](docs/design/prisma-themes.md).
 - Push-to-talk speech input: [docs/design/push-to-talk.md](docs/design/push-to-talk.md).
+- One named gesture on an ordinary NPC reply: [docs/design/named-gestures.md](docs/design/named-gestures.md).
 - Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
 - The server build and protocol check behind `getChimServerVersion()`: [docs/design/server-version-handshake.md](docs/design/server-version-handshake.md).
 

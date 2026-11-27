@@ -6,15 +6,26 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/dialogue/ActionReceipts.h"
+#include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/Toast.h"
+#include "features/dialogue/EndConversation.h"
+#include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/SheatheWeapon.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/ActorApproach.h"
+#include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
+#include "skyrim/NpcSurroundings.h"
 #include "skyrim/Papyrus.h"
 #include "ui/ChatView.h"
 
+#include <algorithm>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace chim {
@@ -44,6 +55,98 @@ namespace chim {
             }
             argText.append(argPart);
             return true;
+        }
+
+        // The look text for argScan, nearest first, within the observation byte cap. One state cue
+        // per actor, in the donor order. A cut list says so instead of reading as complete.
+        std::string describeSurroundings(const SurroundingsScan& argScan) {
+            std::string observation = "You look around from where you stand. Nearby: ";
+            if (argScan.actors.empty()) {
+                observation += argScan.truncated ? "too many to list." : "nobody.";
+                return observation;
+            }
+            bool any = false;
+            bool complete = !argScan.truncated;
+            for (const auto& actor : argScan.actors) {
+                std::string entry = actor.name;
+                if (actor.creature) {
+                    entry += " (creature)";
+                }
+                if (actor.dead) {
+                    entry += " (dead)";
+                } else if (actor.hostile) {
+                    entry += " (hostile)";
+                } else if (actor.busy) {
+                    entry += " (busy)";
+                } else if (actor.inCombat) {
+                    entry += " (in combat)";
+                } else if (actor.restrained) {
+                    entry += " (restrained)";
+                } else if (actor.unconscious) {
+                    entry += " (unconscious)";
+                } else if (actor.sleeping) {
+                    entry += " (sleeping)";
+                }
+                const std::string piece = (any ? ", " : "") + entry;
+                if (!appendBounded(observation, piece, DialogueActions::OBSERVATION_BYTES - 64)) {
+                    complete = false;
+                    break;
+                }
+                any = true;
+            }
+            if (!any) {
+                observation += complete ? "nobody." : "too many to list.";
+                return observation;
+            }
+            observation += complete ? "." : ", and more nearby than this list holds.";
+            return observation;
+        }
+
+        // The answering NPC's own stacks, equipped first, within the observation byte cap. Counts stay
+        // on every named stack. Gold is stated only when the reader finished the container.
+        std::string describeInventory(const InventorySnapshot& argSnapshot) {
+            auto items = argSnapshot.items;
+            std::sort(items.begin(), items.end(), [](const InventoryItem& argLeft, const InventoryItem& argRight) {
+                if (argLeft.equipped != argRight.equipped) {
+                    return argLeft.equipped;
+                }
+                if (argLeft.name != argRight.name) {
+                    return argLeft.name < argRight.name;
+                }
+                return argLeft.formId < argRight.formId;
+            });
+            std::string observation = "You check what you are carrying: ";
+            bool any = false;
+            bool complete = !argSnapshot.truncated;
+            for (const auto& item : items) {
+                if (item.name.empty() || item.count <= 0) {
+                    continue;
+                }
+                std::string entry = item.name + " x" + std::to_string(item.count);
+                if (item.equipped) {
+                    entry += " (equipped)";
+                }
+                const std::string piece = (any ? "; " : "") + entry;
+                if (!appendBounded(observation, piece, DialogueActions::OBSERVATION_BYTES - 64)) {
+                    complete = false;
+                    break;
+                }
+                any = true;
+            }
+            if (complete && argSnapshot.gold > 0) {
+                const std::string gold = (any ? "; " : "") + std::to_string(argSnapshot.gold) + " gold";
+                if (!appendBounded(observation, gold, DialogueActions::OBSERVATION_BYTES - 64)) {
+                    complete = false;
+                } else {
+                    any = true;
+                }
+            }
+            if (!any) {
+                observation += complete ? "nothing." : "more than this list holds.";
+                return observation;
+            }
+            observation += complete ? "." : "; and more you did not list.";
+            return observation;
         }
     }
 
@@ -85,7 +188,73 @@ namespace chim {
         // A receipt follows the action the message names. An order and an inspect in one message still
         // both run; only the named action is reported.
         const auto receipt = ActionReceipts::prepare(argMessageId, argPayload, *session);
-        const bool reportOrder = receipt && action != "inspect";
+        if (action == EndConversation::ACTION) {
+            const auto flag = result.find(EndConversation::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The closing line may already have finished, or it may still be queued.
+                EndConversation::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == SheatheWeapon::ACTION) {
+            const auto flag = result.find(SheatheWeapon::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The actor is checked again on the game thread. There is no closing line to wait for.
+                SheatheWeapon::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == EquipGear::ACTION) {
+            const auto gear = result.find(EquipGear::RESULT_FIELD);
+            if (gear != result.end() && gear->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The actor and the captured stack are checked again on the game thread.
+                EquipGear::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == ComeCloser::ACTION) {
+            const auto flag = result.find(ComeCloser::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The player is the target. The actor and the chain are checked again on the game thread.
+                ComeCloser::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == Toast::ACTION) {
+            const auto flag = result.find(Toast::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // Both idles are requested on the game thread. A receipt is not posted for this action.
+                Toast::get().onAction(argMessageId, *session, argPayload);
+            } else {
+                spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
+                if (argPayload.contains("action_receipt")) {
+                    spdlog::info("toast_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
+                }
+            }
+            return;
+        }
+        if (action == ForgiveCrime::ACTION) {
+            if (!result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The faction is checked again on the game thread. There is no payment and no arrest.
+                ForgiveCrime::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        const bool reportOrder = receipt && action != "inspect" && action != SURROUNDINGS_ACTION && action != CHECK_INVENTORY_ACTION;
         if (result.contains(CompanionOrders::RESULT_FIELD)) {
             auto taken = CompanionOrders::get().takeActionOrder(result, chainId, requestId, sessionId);
             if (taken.command) {
@@ -117,6 +286,42 @@ namespace chim {
                 startInspect(argMessageId, session, owner, characterId, targetRid, targetName, chainId, inspectReceipt);
             });
         } else if (action == "inspect" && receipt) {
+            ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+        }
+        const auto surroundingsFlag = result.find(SURROUNDINGS_ACTION);
+        const bool surroundings = surroundingsFlag != result.end() && surroundingsFlag->is_boolean() && surroundingsFlag->get<bool>();
+        if (action == SURROUNDINGS_ACTION && surroundings) {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
+                }
+                return;
+            }
+            const auto surroundingsReceipt = receipt;
+            tasks->AddTask([this, argMessageId, session = *session, owner = text(result, "owner_rid"),
+                               characterId = integer(result, "character_id"), chainId, surroundingsReceipt]() {
+                startSurroundings(argMessageId, session, owner, characterId, chainId, surroundingsReceipt);
+            });
+        } else if (action == SURROUNDINGS_ACTION && receipt) {
+            ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+        }
+        const auto inventoryFlag = result.find(CHECK_INVENTORY_ACTION);
+        const bool checkInventory = inventoryFlag != result.end() && inventoryFlag->is_boolean() && inventoryFlag->get<bool>();
+        if (action == CHECK_INVENTORY_ACTION && checkInventory) {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
+                }
+                return;
+            }
+            const auto inventoryReceipt = receipt;
+            tasks->AddTask([this, argMessageId, session = *session, owner = text(result, "owner_rid"),
+                               characterId = integer(result, "character_id"), chainId, inventoryReceipt]() {
+                startCheckInventory(argMessageId, session, owner, characterId, chainId, inventoryReceipt);
+            });
+        } else if (action == CHECK_INVENTORY_ACTION && receipt) {
             ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
         }
     }
@@ -159,6 +364,18 @@ namespace chim {
         }
         const auto actionId = std::to_string(argMessageId);
         const auto helperToken = Uuid::random();
+        // Reserve even for a near target. The Papyrus helper may see a larger gap when it starts.
+        // A near inspection can look without touching an offset held by Come Closer.
+        const bool willWalk = ActorApproach::distance(npc, target) > ActorApproach::NEAR_DISTANCE;
+        const auto claimed = ActorApproach::grant(ActorApproach::Request{helperToken, ActorApproach::Purpose::Inspect, argSession,
+            argChainId, *npcId, *targetId, npc->GetHandle().native_handle(), target->GetHandle().native_handle()});
+        if (willWalk && claimed == ActorApproach::Grant::Rejected) {
+            spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=movement_held", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "movement_held");
+            }
+            return;
+        }
         std::vector<ActionReceipt> replaced;
         {
             std::lock_guard lock(mutex);
@@ -184,6 +401,12 @@ namespace chim {
         if (Papyrus::inspectTarget(npc, target, actionId, helperToken)) {
             return;
         }
+        if (claimed != ActorApproach::Grant::Rejected) {
+            // The helper never ran. Clear only an offset this token still owns.
+            if (const auto release = ActorApproach::releaseOrDrop(helperToken)) {
+                Papyrus::releaseOwnedApproach(npc, *release);
+            }
+        }
         // The helper never started, so the pending row would never hear from it.
         std::optional<ActionReceipt> failed;
         {
@@ -197,6 +420,127 @@ namespace chim {
         if (failed) {
             ActionReceipts::get().report(*failed, ActionReceipts::Outcome::FAILED, "helper_unavailable");
         }
+    }
+
+    void DialogueActions::startSurroundings(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+        std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt) {
+        // Game thread. The NPC must still be the managed agent the server named. There is no target.
+        // A pending inspect for this NPC is replaced here; a helper already waiting in Papyrus is not
+        // stopped, and its later native call finds no row.
+        if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return;
+        }
+        const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
+        auto* npc = npcId ? RE::TESForm::LookupByID<RE::Actor>(*npcId) : nullptr;
+        const auto agent = AgentRegistry::get().find(argOwnerRid);
+        if (!npc || !npc->Is3DLoaded() || npc->IsDead() || npc->IsInCombat() || !agent || agent->state != Agent::State::MANAGED ||
+            agent->characterId != argCharacterId || agent->sessionId != argSession.sessionId) {
+            spdlog::info("dialogue_action_rejected message_id={} action=inspect_surroundings reason=actors_unavailable", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return;
+        }
+        std::vector<ActionReceipt> replaced;
+        {
+            std::lock_guard lock(mutex);
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.npcId != *npcId) {
+                    ++entry;
+                    continue;
+                }
+                if (auto taken = takeReceipt(entry->second)) {
+                    replaced.push_back(std::move(*taken));
+                }
+                entry = pending.erase(entry);
+            }
+        }
+        for (const auto& replacedReceipt : replaced) {
+            ActionReceipts::get().report(replacedReceipt, ActionReceipts::Outcome::CANCELLED, "replaced");
+        }
+        const auto scan = NpcSurroundings::read(npc);
+        if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return;
+        }
+        if (!scan.ready) {
+            spdlog::info("dialogue_action_rejected message_id={} action=inspect_surroundings reason=scan_unavailable", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::FAILED, "scan_unavailable");
+            }
+            return;
+        }
+        const auto observation = describeSurroundings(scan);
+        spdlog::info("dialogue_action_observed message_id={} action=inspect_surroundings npc={:08X} actors={} truncated={} bytes={}",
+            argMessageId, *npcId, scan.actors.size(), scan.truncated, observation.size());
+        if (argReceipt) {
+            ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::APPLIED, "observation_captured");
+        }
+        const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId);
+        spdlog::info("dialogue_action_follow_up message_id={} action=inspect_surroundings sent={}", argMessageId, sent);
+    }
+
+    void DialogueActions::startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
+        std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt) {
+        // Game thread. The NPC must still be the managed agent the server named. The donor command
+        // reads that agent and ignores its optional target, so no other actor is opened here.
+        // A pending inspect for this NPC is replaced; a helper already waiting in Papyrus is not stopped.
+        if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return;
+        }
+        const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
+        auto* npc = npcId ? RE::TESForm::LookupByID<RE::Actor>(*npcId) : nullptr;
+        const auto agent = AgentRegistry::get().find(argOwnerRid);
+        if (!npc || !npc->Is3DLoaded() || npc->IsDead() || npc->IsInCombat() || !agent || agent->state != Agent::State::MANAGED ||
+            agent->characterId != argCharacterId || agent->sessionId != argSession.sessionId) {
+            spdlog::info("dialogue_action_rejected message_id={} action=check_inventory reason=actors_unavailable", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return;
+        }
+        std::vector<ActionReceipt> replaced;
+        {
+            std::lock_guard lock(mutex);
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.npcId != *npcId) {
+                    ++entry;
+                    continue;
+                }
+                if (auto taken = takeReceipt(entry->second)) {
+                    replaced.push_back(std::move(*taken));
+                }
+                entry = pending.erase(entry);
+            }
+        }
+        for (const auto& replacedReceipt : replaced) {
+            ActionReceipts::get().report(replacedReceipt, ActionReceipts::Outcome::CANCELLED, "replaced");
+        }
+        const auto snapshot = ActorInventory::read(npc);
+        if (!LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return;
+        }
+        const auto observation = describeInventory(snapshot);
+        const bool goldKnown = !snapshot.truncated && snapshot.gold >= 0;
+        spdlog::info("dialogue_action_observed message_id={} action=check_inventory npc={:08X} items={} gold_known={} truncated={} bytes={}",
+            argMessageId, *npcId, snapshot.items.size(), goldKnown, snapshot.truncated, observation.size());
+        if (argReceipt) {
+            ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::APPLIED, "observation_captured");
+        }
+        // The observation already holds the inventory read. Do not take another snapshot for it.
+        const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId, false);
+        spdlog::info("dialogue_action_follow_up message_id={} action=check_inventory sent={}", argMessageId, sent);
     }
 
     bool DialogueActions::sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId) {
@@ -276,6 +620,18 @@ namespace chim {
         return sent;
     }
 
+    bool DialogueActions::isInspectCurrent(RE::Actor* actor, const std::string& actionId, const std::string& token) {
+        // A replacement observation or a load ends the old helper's movement.
+        if (!ActorCondition::onMainThread() || !actor) {
+            return false;
+        }
+        std::lock_guard lock(mutex);
+        const auto found = pending.find(actionId);
+        return found != pending.end() && found->second.helperToken == token &&
+            found->second.npcId == actor->GetFormID() && LoadEpoch::matches(found->second.session) &&
+            Clock::now() < found->second.expires;
+    }
+
     bool DialogueActions::notifyInspectFailed(RE::Actor* argNpc, const std::string& argActionId, const std::string& argHelperToken,
         const std::string& argReason) {
         // Game thread. The helper stopped before sendActionObservation. The row stays until the token,
@@ -289,14 +645,17 @@ namespace chim {
         ActionReceipts::Outcome outcome = ActionReceipts::Outcome::FAILED;
         const char* reason = argReason.c_str();
         bool discard = false;
+        RE::FormID npcId = 0;
         {
             std::lock_guard lock(mutex);
             const auto found = pending.find(argActionId);
-            if (found == pending.end() || found->second.helperToken != argHelperToken || !argNpc || found->second.npcId != argNpc->GetFormID() ||
+            if (found == pending.end() || found->second.helperToken != argHelperToken ||
+                (argNpc ? found->second.npcId != argNpc->GetFormID() : argReason != "actors_unavailable") ||
                 !found->second.observation.empty() || found->second.receiptSettled) {
                 spdlog::info("dialogue_action_failure_ignored action_id={}", argActionId);
                 return false;
             }
+            npcId = found->second.npcId;
             if (!LoadEpoch::matches(found->second.session)) {
                 receipt = takeReceipt(found->second);
                 pending.erase(found);
@@ -311,6 +670,12 @@ namespace chim {
                 pending.erase(found);
             }
         }
+        // A missing script actor can still release a reservation through the exact helper token.
+        if (const auto release = ActorApproach::releaseOrDrop(argHelperToken)) {
+            if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(npcId)) {
+                Papyrus::releaseOwnedApproach(actor, *release);
+            }
+        }
         spdlog::info("dialogue_action_failed action_id={} reason={}", argActionId, discard ? "load_or_disconnect" : reason);
         if (!receipt) {
             return !discard;
@@ -323,9 +688,40 @@ namespace chim {
         return true;
     }
 
+    void DialogueActions::onActorLost(RE::FormID argActorId) {
+        // Game thread. An inspect that has not looked yet cannot finish after combat or death.
+        // One that already stored its observation is left for the helper's follow-up.
+        if (!ActorCondition::onMainThread() || argActorId == 0) {
+            return;
+        }
+        std::vector<std::pair<ActionReceipt, bool>> dropped;
+        {
+            std::lock_guard lock(mutex);
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.npcId != argActorId || !entry->second.observation.empty()) {
+                    ++entry;
+                    continue;
+                }
+                const bool current = LoadEpoch::matches(entry->second.session);
+                if (auto receipt = takeReceipt(entry->second)) {
+                    dropped.emplace_back(std::move(*receipt), current);
+                }
+                entry = pending.erase(entry);
+            }
+        }
+        for (auto& droppedReceipt : dropped) {
+            if (!droppedReceipt.second) {
+                ActionReceipts::get().discard(droppedReceipt.first);
+            } else {
+                ActionReceipts::get().report(droppedReceipt.first, ActionReceipts::Outcome::FAILED, "interrupted");
+            }
+        }
+    }
+
     void DialogueActions::clear() {
-        // A load drops every inspect locally. Reports already copied out still fail their send check.
+        // A load drops every inspect locally and forgets approach slots without clearing the new game.
         ActionReceipts::get().invalidate();
+        ActorApproach::dropAll();
         std::vector<ActionReceipt> dropped;
         {
             std::lock_guard lock(mutex);

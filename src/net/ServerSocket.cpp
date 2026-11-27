@@ -3,6 +3,8 @@
 
 #include "net/ServerSocket.h"
 
+#include "core/Log.h"
+
 #include <httplib.h>
 #include <spdlog/spdlog.h>
 
@@ -36,7 +38,7 @@ namespace chim {
             }
         }
         if (!valid) {
-            spdlog::error("socket_disabled reason=socket_url_must_be_plain_ws_or_http url={}", argUrl);
+            spdlog::error("socket_disabled reason=socket_url_must_be_plain_ws_or_http transport={}", Log::transport(argUrl));
             return false;
         }
 
@@ -58,7 +60,7 @@ namespace chim {
             return false;
         }
         running = true;
-        spdlog::info("socket_started url={}", url);
+        spdlog::info("socket_started transport={}", Log::transport(url));
         return true;
     }
 
@@ -175,7 +177,7 @@ namespace chim {
             onNarrationFrame(argFrame, message, type);
             return;
         }
-        spdlog::info("socket_received bytes={} frame={}", argFrame.size(), argFrame.substr(0, MAX_LOGGED_FRAME));
+        spdlog::info("socket_received bytes={} type={} {}", argFrame.size(), Log::shown(type), Log::correlation(message).format());
         if (message.is_discarded() || !message.is_object()) {
             spdlog::warn("socket_frame_ignored reason=not_a_json_object");
             return;
@@ -183,7 +185,7 @@ namespace chim {
         if (type == "welcome") {
             const auto id = message.contains("client_id") && message["client_id"].is_string() ? message["client_id"].get<std::string>() : std::string();
             setClientId(id);
-            spdlog::info("socket_welcome client_id={}", id);
+            spdlog::info("socket_welcome client_id={}", Log::shown(id));
         }
         if (onMessage) {
             try {
@@ -200,7 +202,8 @@ namespace chim {
         // is still the published one.
         const bool plainType = !argType.empty() && argType.size() <= 40 &&
             std::all_of(argType.begin(), argType.end(), [](char argCharacter) { return (argCharacter >= 'a' && argCharacter <= 'z') || argCharacter == '.'; });
-        spdlog::info("socket_received bytes={} type={}", argFrame.size(), plainType ? argType : std::string("narration.other"));
+        spdlog::info("socket_received bytes={} type={} {}", argFrame.size(), plainType ? argType : std::string("narration.other"),
+            Log::correlation(argMessage).format());
         if (!argMessage.is_object()) {
             spdlog::warn("socket_frame_ignored reason=not_a_json_object");
             return;
@@ -286,26 +289,27 @@ namespace chim {
                 sendQueue.pop_front();
             }
             const auto& message = queued.message;
-            const auto type = message.is_object() ? message.value("type", std::string()) : std::string();
+            const auto type = Log::shown(message.is_object() ? message.value("type", std::string()) : std::string());
+            const auto ids = Log::correlation(message).format();
             std::string frame;
             try {
                 frame = message.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             } catch (const std::exception& argError) {
-                spdlog::error("socket_send_failed reason=serialize type={} error={}", type, argError.what());
+                spdlog::error("socket_send_failed reason=serialize type={} error={} {}", type, argError.what(), ids);
                 continue;
             }
 
             std::lock_guard lock(socketMutex);
             if (!openSocket) {
-                spdlog::warn("socket_send_dropped reason=disconnected type={} bytes={}", type, frame.size());
+                spdlog::warn("socket_send_dropped reason=disconnected type={} bytes={} {}", type, frame.size(), ids);
             } else if (queued.expectedEpoch && queued.expectedEpoch != socketEpoch.load()) {
-                spdlog::info("socket_send_dropped reason=connection_changed type={} bytes={}", type, frame.size());
+                spdlog::info("socket_send_dropped reason=connection_changed type={} bytes={} {}", type, frame.size(), ids);
             } else if (queued.canSend && !queued.canSend()) {
-                spdlog::info("socket_send_dropped reason=stale_response type={} bytes={}", type, frame.size());
+                spdlog::info("socket_send_dropped reason=stale_response type={} bytes={} {}", type, frame.size(), ids);
             } else if (!openSocket->send(frame)) {
-                spdlog::warn("socket_send_failed reason=write type={} bytes={}", type, frame.size());
+                spdlog::warn("socket_send_failed reason=write type={} bytes={} {}", type, frame.size(), ids);
             } else {
-                spdlog::info("socket_sent type={} bytes={}", type, frame.size());
+                spdlog::info("socket_sent type={} bytes={} {}", type, frame.size(), ids);
             }
         }
     }

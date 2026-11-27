@@ -46,6 +46,7 @@ Error codes: `unknown_method`, `bad_params`, `actor_not_found`, `not_in_game`
 | `ai_quest.progress.get` | game thread, bound | `QuestProgressRpc` → `QuestProgress::read` |
 | `ai_quest.progress.advance` | game thread, bound | `QuestProgressRpc` → `QuestProgress::advance` |
 | `quests.active.get` | game thread, bound | `ActiveQuestsRpc` → `QuestJournal::readActive` |
+| `book.lookup` | game thread | `BookLookupRpc` |
 
 `ActorInventory` is the generic reader: it knows nothing about calls or
 sockets, so a later inventory sync can reuse it. Gold is reported apart, and
@@ -69,6 +70,60 @@ rules are in CHEVO `api/v1/dialogue/PLAN.md`, section 4.
 The actor is named by `plugin` + `refid`, the FormID local to the plugin, as
 the server stores actors; `TESDataHandler::LookupForm` places it in the
 current load order. A runtime `FF` reference is named by `rid` instead.
+
+## Book lookup
+
+`book.lookup` copies the text of one book or note the reader or the player
+already holds. It does not open the book menu or change what anyone carries.
+Params are `session_id`, `reader.rid` and `title`. An optional `base_rid` is
+that book's base FormID as eight uppercase hexadecimal digits, never
+`00000000`. Any other value is `bad_params`. An optional `query` is a JSON
+boolean. Any other type is `bad_params`. `query` true together with
+`base_rid` is `bad_params`, including when that base RID would itself be
+invalid. `query` false, or no `query` field, keeps the exact title and
+`base_rid` search and does not add `query` to the answer.
+
+Without `base_rid`, the title is compared as before: the reader first, then
+the player, and only stacks with a positive count. With `base_rid`, those
+same walks keep only a book or note whose base FormID is exactly that value,
+and the title is compared after that. A different form is never used, and
+the id is never used to read a form that nobody holds. A same-titled item
+that is not that form does not make the outcome `nonbook`; the outcome is
+`missing` unless that exact book or note is held. More than 4096 inventory
+entries is still `incomplete`, and the other holder is not searched.
+
+With `query` true, `title` is the admitted request text, still required and
+still at most 512 bytes. The plugin does not rewrite that text. The answer
+repeats `"query": true` on every successful outcome (`found`, `missing`,
+`ambiguous`, `incomplete`). Error responses are unchanged and do not add
+`query`. Not yet tested in game.
+
+The reader inventory is walked first, then the player. Only a book or note
+with a positive count and a name is eligible. Items that are not books or
+notes are ignored, so a query does not return `nonbook`. No world reference
+and no global form lookup is used. The name is the base object's name, the
+same name the exact search compares. Spaces, tabs and line breaks at either
+end of the admitted text and of that name are ignored for the exact compare
+only. Exact name matches are preferred to word matches, and those exact
+matches must still be one base FormID. When no exact name matches, the text
+is split into words on every byte that is not an ASCII
+letter or digit. The words "a", "aloud", "an", "book", "can", "could", "it",
+"me", "please", "read", "that", "the", "this", "to", "will", "would" and
+"you" are dropped, and a repeated word counts once. A held name matches when
+it contains every remaining word. Admitted text that leaves no word does not
+match by words.
+
+The matches that are used must be a single base FormID across the reader and
+the player. The same form in both inventories is one book, and the holder is
+the reader. Two forms are `ambiguous` even when their names are the same, as
+are two different names that both contain the words. More than 4096 inventory
+entries on the reader is `incomplete`, and the player is not searched. The
+same bound on the player is `incomplete` as well, and no book is chosen.
+
+The answer fields stay `outcome`, `holder` and, when found, `book` (`rid`,
+`plugin`, `title`, `kind`, `content`). A handled query also has `query` set
+to true. The load is checked before the actors are read and again before the
+answer is returned (`stale_session`).
 
 ## AI quest progress
 

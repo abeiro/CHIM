@@ -4,7 +4,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Registers the CHIM_Functions native functions with the Papyrus virtual machine and holds
@@ -43,7 +45,32 @@ namespace chim {
         // Returns false when the call could not be queued.
         static bool inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId, const std::string& argHelperToken);
 
+        // Game thread only. Queues CHIM_Helpers.ComeCloser(npc, player, token). The helper walks npc toward
+        // the player when they are far, and reports the measured result. Returns false when it could not
+        // be queued.
+        static bool comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.Toast(npc, token). The helper requests the start idle and,
+        // when the toast is still current, the release idle. Returns false when it could not be queued.
+        // Queuing the helper does not mean either idle finished.
+        static bool toast(RE::Actor* argNpc, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
+        // only when argToken still owns it.
+        static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.EquipOwnedItem(npc, item, token). The helper calls
+        // beginEquipGear and, only when that returns true, Actor.EquipItem(item, true, true) next.
+        // Returns false when the helper could not be queued.
+        static bool equipOwnedItem(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken);
+
+        // Game thread only. Queues a bounded journal sample for the ready load.
+        static void captureSkyrimStats();
+
     private:
+        // Accepts one callback from the most recent capture, only while its load is ready.
+        static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);
+
         // SKSE callback: binds every native function to SCRIPT_NAME. Runs once on the main thread
         // while the game starts. Returns false when the virtual machine is missing.
         static bool registerFunctions(RE::BSScript::IVirtualMachine* argVm);
@@ -66,6 +93,51 @@ namespace chim {
         // inspect is removed only when helperToken is the one chim.dll passed for this call.
         static bool notifyInspectFailed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId, std::string argHelperToken,
             std::string argReason);
+
+        // CHIM_Functions.beginApproachIssue: last check before the helper calls KeepOffsetFromActor.
+        static bool beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId);
+
+        // CHIM_Functions.noteApproachIssued: the helper has just called KeepOffsetFromActor for argToken.
+        static bool noteApproachIssued(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken);
+
+        // CHIM_Functions.approachOwned: true while argToken still holds argActor on this load and chain.
+        static bool approachOwned(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken);
+
+        // CHIM_Functions.beginApproachClear: true once when the helper may ClearKeepOffsetFromActor.
+        static bool beginApproachClear(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken);
+
+        // CHIM_Functions.finishApproachClear: drops the slot after that clear.
+        static void finishApproachClear(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken);
+
+        // CHIM_Functions.notifyComeCloser: the come-closer helper finished. Arrival is measured in C++.
+        static void notifyComeCloser(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // Lets a suspended Come Closer helper stop when the line or connection changed.
+        static bool comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // CHIM_Functions.toastCurrent: the helper may keep waiting for this token.
+        static bool toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // CHIM_Functions.toastMayRelease: the speaking window has left this actor, or the gap reached its cap.
+        static bool toastMayRelease(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // CHIM_Functions.toastStopOwned: a cancelled toast may still request the release idle.
+        static bool toastStopOwned(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // CHIM_Functions.noteToastIdle: records one PlayIdle request. accepted is that call's return value.
+        static bool noteToastIdle(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::int32_t idleId, bool accepted);
+
+        // CHIM_Functions.notifyToast: the helper stopped or finished its requests. dispatched is not completion.
+        static void notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason);
+
+        // Checks the pending Inspect action before the helper resumes its walk.
+        static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);
+
+        // CHIM_Functions.beginEquipGear: last check before the helper calls EquipItem. True once per token.
+        static bool beginEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
+
+        // CHIM_Functions.noteEquipGear: EquipItem has returned. The worn read that can report this call.
+        static void noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
 
         // CHIM_Functions.getConfigNumber(setting): the value chim.dll uses for one allowlisted numeric
         // chim.ini setting, named "Section.Key" (for example "Chat.ToggleKey"). Logs and returns
