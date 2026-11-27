@@ -598,3 +598,25 @@ bool function HireCarriageTravel(Actor driver, ObjectReference destination, Stri
 	CHIM_Functions.noteHireCarriageTravel(driver, destination, token)
 	return true
 endFunction
+
+bool function MakeFollower(Actor npc, String token) global
+	; Recruits npc through the stock DialogueFollower quest only when its follower alias is
+	; empty, its follower count is zero, and chim.dll accepts this one-shot token.
+	; SetFollower is the next call and runs once. Invalid input returns false.
+	if (!npc || !token)
+		return false
+	endIf
+	DialogueFollowerScript follower = Game.GetFormFromFile(0x000750BA, "Skyrim.esm") as DialogueFollowerScript
+	if (!follower || !follower.pFollowerAlias || follower.pFollowerAlias.GetReference())
+		return false
+	endIf
+	if (!follower.pPlayerFollowerCount || follower.pPlayerFollowerCount.GetValue() != 0.0)
+		return false
+	endIf
+	if (!CHIM_Functions.beginMakeFollower(npc, token))
+		return false
+	endIf
+	follower.SetFollower(npc)
+	CHIM_Functions.noteMakeFollower(npc, token)
+	return true
+endFunction

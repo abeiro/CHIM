@@ -12,6 +12,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
+#include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/WorldObservation.h"
@@ -1321,6 +1322,7 @@ namespace chim {
         ConfirmedTrading::get().cancelPending("narrator_line");
         RoomRental::get().cancelPending("narrator_line");
         HireCarriage::get().cancel("new_line");
+        MakeFollower::get().cancel("new_line");
         const bool voice = static_cast<bool>(argCommit);
         auto& operation = argTurn.checkpoint;
         if (!operation.applied || argText.empty() || !NarratorCheckpoint::current(operation) ||
@@ -1381,6 +1383,7 @@ namespace chim {
         ConfirmedTrading::get().cancelPending("narrator_line");
         RoomRental::get().cancelPending("narrator_line");
         HireCarriage::get().cancel("new_line");
+        MakeFollower::get().cancel("new_line");
         if (!argTurn.addressee.object.is_null()) {
             return false;
         }

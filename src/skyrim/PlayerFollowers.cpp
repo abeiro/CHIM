@@ -2,7 +2,10 @@
 
 #include "skyrim/PlayerFollowers.h"
 
+#include "skyrim/ActorCondition.h"
+
 #include <optional>
+#include <string_view>
 
 namespace chim {
     namespace {
@@ -47,37 +50,6 @@ namespace chim {
         return Standing::NONE;
     }
 
-    bool PlayerFollowers::canRecruit() {
-        // The vanilla recruitment line asks for PlayerFollowerCount below 1; frameworks that allow
-        // more followers keep that global low, so the same rule respects them.
-        auto* quest = skyrimForm<RE::TESQuest>(DIALOGUE_FOLLOWER_QUEST);
-        const auto* count = skyrimForm<RE::TESGlobal>(PLAYER_FOLLOWER_COUNT);
-        if (!quest || !count || !quest->IsRunning() || count->value >= 1.0f) {
-            return false;
-        }
-        return scriptHandle(quest, FOLLOWER_SCRIPT).has_value();
-    }
-
-    bool PlayerFollowers::recruit(RE::Actor& argActor) {
-        // The call runs later on a Papyrus thread; its result is not needed, the follower system
-        // reports the new follower through its own faction and alias.
-        const auto handle = scriptHandle(skyrimForm<RE::TESQuest>(DIALOGUE_FOLLOWER_QUEST), FOLLOWER_SCRIPT);
-        if (!handle) {
-            spdlog::warn("follower_recruit_failed npc={:08X} reason=no_follower_script", argActor.GetFormID());
-            return false;
-        }
-        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-        RE::TESObjectREFR* follower = &argActor;
-        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
-        auto* args = RE::MakeFunctionArguments(std::move(follower));
-        if (!vm->DispatchMethodCall(*handle, FOLLOWER_SCRIPT, "SetFollower", args, noResult)) {
-            spdlog::warn("follower_recruit_failed npc={:08X} reason=dispatch_refused", argActor.GetFormID());
-            return false;
-        }
-        spdlog::info("follower_recruit_requested npc={:08X}", argActor.GetFormID());
-        return true;
-    }
-
     bool PlayerFollowers::resumeFollowing(RE::Actor& argActor) {
         // Only a set WaitingForPlayer is cleared; a follower already following is left untouched.
         auto* values = argActor.AsActorValueOwner();
@@ -90,5 +62,55 @@ namespace chim {
         }
         spdlog::info("follower_wait_ended npc={:08X}", argActor.GetFormID());
         return true;
+    }
+
+    RE::BGSRefAlias* PlayerFollowers::stockFollowerAlias() {
+        // Identity is the winning DialogueFollower quest plus alias 0 named Follower. A different
+        // alias at that index, including Animal, is not the stock slot. Nothing is filled or cleared.
+        if (!ActorCondition::onMainThread()) {
+            return nullptr;
+        }
+        auto* quest = skyrimForm<RE::TESQuest>(DIALOGUE_FOLLOWER_QUEST);
+        const char* editorId = quest ? quest->GetFormEditorID() : nullptr;
+        if (!quest || !editorId || std::string_view(editorId) != "DialogueFollower" || STOCK_FOLLOWER_ALIAS >= quest->aliases.size()) {
+            return nullptr;
+        }
+        auto* alias = quest->aliases[STOCK_FOLLOWER_ALIAS];
+        if (!alias || alias->aliasID != STOCK_FOLLOWER_ALIAS || alias->owningQuest != quest ||
+            alias->GetVMTypeID() != RE::BGSRefAlias::VMTYPEID || alias->aliasName != "Follower") {
+            return nullptr;
+        }
+        return static_cast<RE::BGSRefAlias*>(alias);
+    }
+
+    bool PlayerFollowers::isExactStockMember(RE::Actor& argActor) {
+        // The alias, teammate flag, faction and count must agree after the stock call.
+        const auto* alias = stockFollowerAlias();
+        if (!alias) {
+            return false;
+        }
+        RE::ObjectRefHandle handle;
+        alias->owningQuest->CreateRefHandleByAliasID(handle, alias->aliasID);
+        const auto member = handle.get();
+        const auto* count = skyrimForm<RE::TESGlobal>(PLAYER_FOLLOWER_COUNT);
+        return member.get() == &argActor && argActor.IsPlayerTeammate() && count && count->value == 1.0f &&
+            inFaction(argActor, skyrimForm<RE::TESFaction>(CURRENT_FOLLOWER_FACTION));
+    }
+
+    bool PlayerFollowers::exactStockSlotVacant(bool argCheckScript) {
+        // Open only when the exact slot is empty, the stock quest is running, the count is a finite
+        // zero, and the follower script is bound. This read does not call SetFollower.
+        const auto* alias = stockFollowerAlias();
+        auto* quest = alias ? alias->owningQuest : nullptr;
+        const auto* count = skyrimForm<RE::TESGlobal>(PLAYER_FOLLOWER_COUNT);
+        const char* countId = count ? count->GetFormEditorID() : nullptr;
+        if (!alias || !quest || !quest->IsRunning() || !count || !countId ||
+            std::string_view(countId) != "PlayerFollowerCount" || count->value != 0.0f) {
+            return false;
+        }
+        // An occupied handle that cannot currently resolve is still an occupied slot.
+        RE::ObjectRefHandle handle;
+        quest->CreateRefHandleByAliasID(handle, alias->aliasID);
+        return handle.native_handle() == 0 && (!argCheckScript || scriptHandle(quest, FOLLOWER_SCRIPT).has_value());
     }
 }

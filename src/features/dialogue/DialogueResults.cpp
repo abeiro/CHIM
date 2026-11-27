@@ -25,6 +25,7 @@
 #include "features/saves/SaveState.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
+#include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
@@ -51,6 +52,7 @@ namespace chim {
             PayBounty::get().noteReplyPlayback(argMessageId, argRequestId, argChainId, argSessionId, argOriginEpoch, argSpeakerId, argSpoken);
             ArrestPlayer::get().noteReplyPlayback(argMessageId, argRequestId, argChainId, argSessionId, argOriginEpoch, argSpeakerId, argSpoken);
             HireCarriage::get().noteReplyPlayback(argMessageId, argRequestId, argChainId, argSessionId, argOriginEpoch, argSpeakerId, argSpoken);
+            MakeFollower::get().noteReplyPlayback(argMessageId, argRequestId, argChainId, argSessionId, argOriginEpoch, argSpeakerId, argSpoken);
         }
 
         // Same binding for a reply accepted or refused before playback.
@@ -59,6 +61,7 @@ namespace chim {
             PayBounty::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
             ArrestPlayer::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
             HireCarriage::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
+            MakeFollower::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
         }
 
         // A string field, or an empty string when it is missing or not text.

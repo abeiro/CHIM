@@ -505,7 +505,7 @@ namespace chim {
         auto* slot = slotOf(argCommand.actor, argCommand.formId);
         const bool owner = slot != nullptr;
         // Follow is left to the follower system for a follower: an active one keeps its own follow
-        // package, and one that could be recruited is recruited through it. Neither needs a slot.
+        // package. Only the explicit Make Follower action can recruit a new party member.
         const bool targeted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR;
         const bool followsPlayer = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW || (targeted && argCommand.playerTarget);
         const auto route = followsPlayer && actor ? followRoute(*actor) : FollowRoute::CHIM;
@@ -569,7 +569,7 @@ namespace chim {
             return;
         }
         if (route != FollowRoute::CHIM) {
-            followAsFollower(slot, *actor, route, argCommand);
+            followAsFollower(slot, *actor, argCommand);
             return;
         }
         auto& target = *slot;
@@ -653,35 +653,19 @@ namespace chim {
     }
 
     CompanionOrders::FollowRoute CompanionOrders::followRoute(RE::Actor& argActor) {
-        // A follower that could be recruited but cannot be now (the follower system is full or
-        // missing) is followed by CHIM, as any other NPC.
-        switch (PlayerFollowers::standingOf(argActor)) {
-            case PlayerFollowers::Standing::ACTIVE:
-                return FollowRoute::OWN_PACKAGE;
-            case PlayerFollowers::Standing::POTENTIAL:
-                return PlayerFollowers::canRecruit() ? FollowRoute::RECRUIT : FollowRoute::CHIM;
-            default:
-                return FollowRoute::CHIM;
-        }
+        // Active followers use their own follow package. CHIM only lends other actors a temporary order.
+        return PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE ? FollowRoute::OWN_PACKAGE : FollowRoute::CHIM;
     }
 
-    void CompanionOrders::followAsFollower(Slot* argSlot, RE::Actor& argActor, FollowRoute argRoute, const CompanionOrderCommand& argCommand) {
+    void CompanionOrders::followAsFollower(Slot* argSlot, RE::Actor& argActor, const CompanionOrderCommand& argCommand) {
         // CHIM's own order on this NPC (Wait, Sit or an earlier Follow) is released first, so the
         // follower system's package is the only one left to run.
-        if (argRoute == FollowRoute::RECRUIT && !PlayerFollowers::recruit(argActor)) {
-            spdlog::warn("companion_order_failed verb=follow reason=recruit_failed actor={:08X} chain_id={}", argActor.GetFormID(), argCommand.chainId);
-            finishReceipt(argCommand, ActionReceipts::Outcome::FAILED, "recruit_failed");
-            return;
-        }
         if (argSlot && argSlot->active) {
             endOrder(*argSlot, "follower_package");
         }
-        if (argRoute == FollowRoute::OWN_PACKAGE) {
-            PlayerFollowers::resumeFollowing(argActor);
-        }
-        const char* route = argRoute == FollowRoute::RECRUIT ? "recruit_follower" : "own_follower_package";
-        spdlog::info("companion_order_applied verb=follow actor={:08X} route={} chain_id={}", argActor.GetFormID(), route, argCommand.chainId);
-        finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, route);
+        PlayerFollowers::resumeFollowing(argActor);
+        spdlog::info("companion_order_applied verb=follow actor={:08X} route=own_follower_package chain_id={}", argActor.GetFormID(), argCommand.chainId);
+        finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "own_follower_package");
     }
 
     void CompanionOrders::start(Slot& argSlot, const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration) {
@@ -758,6 +742,25 @@ namespace chim {
         const auto* package = argActor.GetCurrentPackage();
         spdlog::info("companion_order_applied verb={} slot={} actor={:08X} generation={} chain_id={} selected_package={:08X}", verb, argSlot.quest.slot(),
             argCommand.formId, argGeneration, argCommand.chainId, package ? package->GetFormID() : 0);
+    }
+
+    void CompanionOrders::releaseForRecruitment(RE::Actor& argActor) {
+        // Once the stock alias holds this actor, stop only the movement CHIM owns for that actor.
+        if (!PlayerFollowers::isExactStockMember(argActor)) {
+            return;
+        }
+        const auto formId = argActor.GetFormID();
+        for (auto& slot : slots) {
+            if (slot.transition && slot.transition->command.formId == formId &&
+                resolve(slot.transition->command.actor, formId) == &argActor) {
+                dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "replaced", true);
+            }
+            if (slot.active && slot.active->formId == formId && resolve(slot.active->actor, formId) == &argActor) {
+                slot.sitResumesFollow = false;
+                endOrder(slot, "follower_package");
+            }
+        }
+        BglDrive::get().releaseFor(argActor, "follower_package");
     }
 
     void CompanionOrders::endOrder(Slot& argSlot, const char* argReason) {

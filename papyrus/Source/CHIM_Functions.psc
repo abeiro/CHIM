@@ -105,3 +105,8 @@ function noteRentRoomRollback(Actor innkeeper, ObjectReference bed, String token
 bool function beginHireCarriageTravel(Actor driver, ObjectReference destination, String token) Global Native
 ; Records the helper's travel call. The client checks the player's arrival separately.
 function noteHireCarriageTravel(Actor driver, ObjectReference destination, String token) Global Native
+; MakeFollower calls this immediately before DialogueFollowerScript.SetFollower. True only once,
+; for the npc and token chim.dll passed. A false result must not recruit.
+bool function beginMakeFollower(Actor npc, String token) Global Native
+; MakeFollower calls this immediately after SetFollower returns. This records that call.
+function noteMakeFollower(Actor npc, String token) Global Native

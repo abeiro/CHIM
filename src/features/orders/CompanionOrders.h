@@ -147,6 +147,9 @@ namespace chim {
         // longer hold it.
         void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
 
+        // Hands a proven party member back to the stock follower package.
+        void releaseForRecruitment(RE::Actor& argActor);
+
     private:
         using Clock = std::chrono::steady_clock;
         static constexpr auto SUPERVISE_INTERVAL = std::chrono::milliseconds(250);
@@ -216,8 +219,8 @@ namespace chim {
         void apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer);
 
         // How a Follow order reaches its NPC: CHIM's own Follow package, the follower's own follow
-        // package (an active follower), or recruitment through the follower system.
-        enum class FollowRoute : std::uint8_t { CHIM, OWN_PACKAGE, RECRUIT };
+        // package (an active follower).
+        enum class FollowRoute : std::uint8_t { CHIM, OWN_PACKAGE };
 
         // The route of a Follow order for argActor, read from the follower system now.
         static FollowRoute followRoute(RE::Actor& argActor);
@@ -227,8 +230,8 @@ namespace chim {
         const char* followTargetRefusal(const CompanionOrderCommand& argCommand, RE::Actor& argGiver) const;
 
         // Carries out a Follow order on a follower: releases CHIM's order on argActor (argSlot, which
-        // may be nullptr), then recruits it or lets its own follow package run again.
-        void followAsFollower(Slot* argSlot, RE::Actor& argActor, FollowRoute argRoute, const CompanionOrderCommand& argCommand);
+        // may be nullptr), then lets its own follow package run again.
+        void followAsFollower(Slot* argSlot, RE::Actor& argActor, const CompanionOrderCommand& argCommand);
 
         // Posts the command's receipt once, when it has one. A load or disconnect makes the post a local drop.
         void finishReceipt(const CompanionOrderCommand& argCommand, ActionReceipts::Outcome argOutcome, const char* argReason);

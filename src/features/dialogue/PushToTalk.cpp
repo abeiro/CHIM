@@ -14,6 +14,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
+#include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/UseSoulGaze.h"
@@ -81,6 +82,7 @@ namespace chim {
         ConfirmedTrading::get().cancelPending("push_to_talk");
         RoomRental::get().cancelPending("push_to_talk");
         HireCarriage::get().cancel("push_to_talk");
+        MakeFollower::get().cancel("push_to_talk");
         Soulgaze::get().cancel();
         UseSoulGaze::get().cancel("push_to_talk");
         const auto maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
@@ -171,6 +173,7 @@ namespace chim {
         ConfirmedTrading::get().cancelPending("push_to_talk");
         RoomRental::get().cancelPending("push_to_talk");
         HireCarriage::get().cancel("push_to_talk");
+        MakeFollower::get().cancel("push_to_talk");
         UseSoulGaze::get().cancel("push_to_talk");
         if (argPress) {
             Soulgaze::get().cancel();

@@ -300,14 +300,11 @@ DialogueFollowerScript but keep its factions, global and `WaitingForPlayer`):
   released, and a set `WaitingForPlayer` is cleared, as `DialogueFollowerScript.FollowerFollow()`
   does, so its own follow package runs again. Logged as
   `companion_order_applied verb=follow route=own_follower_package`.
-- **Follower not following now** (in `PotentialFollowerFaction`): recruited with
-  `DialogueFollowerScript.SetFollower()` on DialogueFollower, as the vanilla "Follow me" line does,
-  then any CHIM order on it is released (`route=recruit_follower`). Recruitment follows the
-  vanilla line's own rule, `PlayerFollowerCount` below 1; when the follower system is full or its
-  script is missing, the NPC is followed by CHIM like any other NPC.
-- **Any other NPC**: CHIM's Follow package, as in the table above.
+- **Any other NPC**, including a potential follower: CHIM's temporary Follow package, as in the
+  table above. An explicit Make Follower action recruits a new party member through the stock
+  follower quest.
 
-Neither follower route needs an order slot. Dead, commanded or fighting NPCs are refused
+An active follower resuming its own package needs no CHIM order slot. Dead, commanded or fighting NPCs are refused
 (`actor_not_eligible`). Wait and Sit are unchanged for followers.
 
 ### Reset key
@@ -545,7 +542,7 @@ order is still queued when the message is taken.
 
 The outcome words and the reason codes are in [Dialogue actions](dialogue-actions.md#action-receipts).
 For an order, `applied` is only `order_bound`, `already_following`, `already_sitting`,
-`own_follower_package`, `recruit_follower`, or `released`. `released` waits until an explicit
+`own_follower_package`, or `released`. `released` waits until an explicit
 Release has actually finished, including one whose cleanup was still pending. A load, a failed
 load, or a disconnect drops a report that has not been sent and does not send it afterwards.
 Nothing of the order is saved, and a dropped report is not rebuilt from the save.
