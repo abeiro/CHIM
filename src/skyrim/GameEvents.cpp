@@ -49,6 +49,7 @@
 #include "features/trading/RoomRental.h"
 #include "features/trading/CarriageTravel.h"
 #include "features/trading/CarriageDestinations.h"
+#include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
@@ -133,6 +134,7 @@ namespace chim {
             // A room question, helper note or stock expiry waits here. It returns at once when none is open.
             RoomRental::get().onPlayerUpdate(*argPlayer);
             HireCarriage::get().onPlayerUpdate();
+            MakeFollower::get().onPlayerUpdate();
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
@@ -386,6 +388,7 @@ namespace chim {
             ConfirmedTrading::get().onDisconnected();
             RoomRental::get().onDisconnected();
             HireCarriage::get().cancel("cancelled");
+            MakeFollower::get().cancel("cancelled");
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
@@ -478,6 +481,7 @@ namespace chim {
                         // A grant already started on this save is rolled back. A paid room is left to its timer.
                         RoomRental::get().cancelPending("player_cancel");
                         HireCarriage::get().cancel("player_cancel");
+                        MakeFollower::get().cancel("player_cancel");
                         CombatBark::get().invalidate("player_cancel");
                         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                         if (!session || !NarratorDialogue::isTarget(*session)) {
@@ -508,6 +512,7 @@ namespace chim {
                     PluginActions::get().onGameEnding();
                     RoomRental::get().onGameEnding();
                     HireCarriage::get().clear();
+                    MakeFollower::get().clear();
                     CarriageTravel::get().onGameEnding();
                     // Revert-only transitions follow the same path; queued work keeps its original epoch.
                     const auto epoch = LoadEpoch::current();
@@ -815,6 +820,7 @@ namespace chim {
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     RoomRental::get().onVanillaDialogueOpened();
                     HireCarriage::get().cancel("interrupted");
+                    MakeFollower::get().cancel("interrupted");
                     ContextEvents::onDialogueMenuOpened();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();

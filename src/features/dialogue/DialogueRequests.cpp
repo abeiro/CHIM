@@ -45,6 +45,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
+#include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -383,6 +384,7 @@ namespace chim {
         // A director line is not a room request. A grant already started on this save is rolled back.
         RoomRental::get().cancelPending("director_order");
         HireCarriage::get().cancel("new_line");
+        MakeFollower::get().cancel("new_line");
         nlohmann::json body = {{"type", "dialogue.director"}, {"playthrough_id", argSession->playthroughId},
             {"session_id", argSession->sessionId}, {"chain_id", chainId}, {"gamets", SaveState::currentGamets()},
             {"gametm", ContextEvents::currentGametm()}, {"listener_rid", rid}, {"listener_character_id", agent->characterId}, {"text", argText}};
@@ -1105,6 +1107,10 @@ namespace chim {
         if (rentRoomGeneration && RoomRental::get().offer(*argListener, argSession, chainId, *rentRoomGeneration)) {
             body[RoomRental::CAPABILITY] = 1;
         }
+        const auto makeFollowerGeneration = directPlayerLine ? ServerHandshake::get().makeFollowerGeneration() : std::nullopt;
+        if (makeFollowerGeneration && MakeFollower::get().offer(*argListener, argSession, chainId, *makeFollowerGeneration)) {
+            body[MakeFollower::CAPABILITY] = 1;
+        }
         const auto hireCarriageGeneration = directPlayerLine ? ServerHandshake::get().hireCarriageGeneration() : std::nullopt;
         const auto hireFerryGeneration = directPlayerLine ? ServerHandshake::get().hireFerryGeneration() : std::nullopt;
         nlohmann::json carriageDestinations;
@@ -1137,6 +1143,7 @@ namespace chim {
             // A book, scene or action line replaces the player line. A grant already started still rolls back.
             RoomRental::get().cancelPending("new_line");
             HireCarriage::get().cancel("new_line");
+            MakeFollower::get().cancel("new_line");
         }
         if (directPlayerLine) {
             DialogueResults::beginRechat(body, argSession, argListener, groupRids, narrationV2 ? narrationPartsGeneration : std::nullopt);
@@ -1166,6 +1173,7 @@ namespace chim {
             body.erase(HireCarriage::DESTINATIONS);
             body.erase(HireCarriage::FERRY_CAPABILITY);
             body.erase(HireCarriage::FERRY_DESTINATIONS);
+            body.erase(MakeFollower::CAPABILITY);
             ConfirmedTrading::get().disallowGold(chainId);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
@@ -1192,6 +1200,7 @@ namespace chim {
             const auto rideGeneration = body.contains(HireCarriage::CAPABILITY) ? hireCarriageGeneration
                 : (body.contains(HireCarriage::FERRY_CAPABILITY) ? hireFerryGeneration : std::nullopt);
             HireCarriage::get().noteDirectLine(chainId, rideGeneration);
+            MakeFollower::get().noteDirectLine(chainId, body.contains(MakeFollower::CAPABILITY) ? makeFollowerGeneration : std::nullopt);
         }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
@@ -1410,7 +1419,7 @@ namespace chim {
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
-            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || inventoryDetailGeneration || openInventoryGeneration ||
+            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
@@ -1418,7 +1427,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
@@ -1528,6 +1537,10 @@ namespace chim {
                     RoomRental::get().withdrawOffer(chainId);
                     spdlog::info("rent_room_dropped reason=server_capability_changed");
                 }
+                if (makeFollowerGeneration && ServerHandshake::get().makeFollowerGeneration() != makeFollowerGeneration &&
+                    argBody.erase(MakeFollower::CAPABILITY) > 0) {
+                    MakeFollower::get().withdrawOffer(chainId);
+                }
                 const bool carriageLost = hireCarriageGeneration && ServerHandshake::get().hireCarriageGeneration() != hireCarriageGeneration &&
                     argBody.erase(HireCarriage::CAPABILITY) > 0;
                 const bool ferryLost = hireFerryGeneration && ServerHandshake::get().hireFerryGeneration() != hireFerryGeneration &&
@@ -1596,6 +1609,7 @@ namespace chim {
                 ConfirmedTrading::get().withdrawOffer(chainId);
                 RoomRental::get().withdrawOffer(chainId);
                 HireCarriage::get().withdrawOffer(chainId);
+                MakeFollower::get().withdrawOffer(chainId);
                 SheatheWeapon::get().withdrawOffer(chainId);
                 UseSoulGaze::get().withdrawOffer(chainId);
                 OpenInventory::get().withdrawOffer(chainId);
@@ -1636,6 +1650,7 @@ namespace chim {
             ConfirmedTrading::get().withdrawOffer(chainId);
             RoomRental::get().withdrawOffer(chainId);
             HireCarriage::get().withdrawOffer(chainId);
+            MakeFollower::get().withdrawOffer(chainId);
             SheatheWeapon::get().withdrawOffer(chainId);
             UseSoulGaze::get().withdrawOffer(chainId);
             OpenInventory::get().withdrawOffer(chainId);
@@ -1988,6 +2003,7 @@ namespace chim {
         // Same save: a room whose grant has started is rolled back here, not discarded.
         RoomRental::get().cancelPending("player_cancel");
         HireCarriage::get().cancel("player_cancel");
+        MakeFollower::get().cancel("player_cancel");
         // Hold replies before stopping playback so an in-flight fetch cannot bring back the old turn.
         const auto ticket = DialogueResults::holdOlderReplies();
         SpeakerManager::get().stopAll();
@@ -2026,6 +2042,7 @@ namespace chim {
         // Same save: a room whose grant has started is rolled back here, not discarded.
         RoomRental::get().cancelPending("push_to_talk");
         HireCarriage::get().cancel("push_to_talk");
+        MakeFollower::get().cancel("push_to_talk");
         // Until a session is ready no line of this game was sent, so there is no reply to cancel.
         ChatView::setStatus({});
         const auto originEpoch = LoadEpoch::ready();

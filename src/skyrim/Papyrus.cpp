@@ -16,6 +16,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/trading/RoomRental.h"
+#include "features/orders/MakeFollower.h"
 #include "features/trading/CarriageTravel.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/Toast.h"
@@ -272,6 +273,16 @@ namespace {
         return chim::RoomRental::get().canContinueMutation(argInnkeeper, argBed, argToken, argRollback);
     }
 
+    // Rechecks the actor and save immediately before the stock follower call.
+    bool beginMakeFollower(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken) {
+        return chim::MakeFollower::get().begin(argActor, argToken);
+    }
+
+    // Records the exact actor's return from the stock follower call for verification.
+    void noteMakeFollower(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken) {
+        chim::MakeFollower::get().note(argActor, argToken);
+    }
+
     // Authorizes exactly one travel call for a confirmed carriage trip in the current save.
     bool beginHireCarriageTravel(RE::StaticFunctionTag*, RE::Actor* argDriver, RE::TESObjectREFR* argDestination, std::string argToken) {
         return chim::CarriageTravel::get().beginHireCarriageTravel(argDriver, argDestination, argToken);
@@ -336,6 +347,8 @@ namespace chim {
         argVm->RegisterFunction("beginRentRoomRollback", SCRIPT_NAME, beginRentRoomRollback, false);
         argVm->RegisterFunction("noteRentRoomRollback", SCRIPT_NAME, noteRentRoomRollback, false);
         argVm->RegisterFunction("canContinueRentRoomMutation", SCRIPT_NAME, canContinueRentRoomMutation, false);
+        argVm->RegisterFunction("beginMakeFollower", SCRIPT_NAME, beginMakeFollower, false);
+        argVm->RegisterFunction("noteMakeFollower", SCRIPT_NAME, noteMakeFollower, false);
         argVm->RegisterFunction("beginHireCarriageTravel", SCRIPT_NAME, beginHireCarriageTravel, false);
         argVm->RegisterFunction("noteHireCarriageTravel", SCRIPT_NAME, noteHireCarriageTravel, false);
         argVm->RegisterFunction("beginResistArrest", SCRIPT_NAME, beginResistArrest, false);

@@ -28,6 +28,7 @@
 #include "features/orders/FollowActor.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
+#include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorApproach.h"
@@ -388,6 +389,14 @@ namespace chim {
             if (room != result.end() && room->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // Typed and spoken lines both arrive as this action. The exact room_offer is checked by RoomRental.
                 RoomRental::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == MakeFollower::ACTION) {
+            if (!result.contains(CompanionOrders::RESULT_FIELD)) {
+                MakeFollower::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
