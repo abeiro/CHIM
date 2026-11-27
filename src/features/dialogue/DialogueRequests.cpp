@@ -14,6 +14,7 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/EndConversation.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
@@ -187,7 +188,8 @@ namespace chim {
         // True for a living, loaded NPC the plugin manages (not the player) whose saved activation choice
         // lets it answer; see NpcRegistration::allowsListener.
         bool canListen(RE::Actor* argActor) {
-            return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::allowsListener(argActor);
+            return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::allowsListener(argActor) &&
+                !EndConversation::get().unavailable(argActor);
         }
 
         // Recheck the exact registered actor on the game thread and retain the original cell.
@@ -965,6 +967,9 @@ namespace chim {
         // Own-inventory check is offered only while this connection's health answer still has the capability.
         // The same generation is required again immediately before the POST is written.
         const auto checkInventoryGeneration = directPlayerLine ? ServerHandshake::get().checkInventoryGeneration() : std::nullopt;
+        // Ending the exchange is offered only while this connection's health answer still has the capability.
+        // The same generation is required again immediately before the POST is written.
+        const auto endConversationGeneration = directPlayerLine ? ServerHandshake::get().endConversationGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
         }
@@ -976,6 +981,9 @@ namespace chim {
         }
         if (checkInventoryGeneration) {
             body[DialogueActions::CHECK_INVENTORY_ACTION] = 1;
+        }
+        if (endConversationGeneration) {
+            body[EndConversation::CAPABILITY] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
@@ -997,6 +1005,10 @@ namespace chim {
         } else {
             DialogueResults::resetRechat();
         }
+        if (body.contains("rechat_mode")) {
+            body.erase(EndConversation::CAPABILITY);
+        }
+        EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
                 auto values = nlohmann::json::object();
@@ -1173,12 +1185,13 @@ namespace chim {
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
-            checkInventoryGeneration) {
+            checkInventoryGeneration || endConversationGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
-                               actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration](nlohmann::json& argBody) {
+                               actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
+                               endConversationGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
@@ -1190,6 +1203,11 @@ namespace chim {
                 if (checkInventoryGeneration && ServerHandshake::get().checkInventoryGeneration() != checkInventoryGeneration) {
                     if (argBody.erase(DialogueActions::CHECK_INVENTORY_ACTION) > 0) {
                         spdlog::info("check_inventory_dropped reason=server_capability_changed");
+                    }
+                }
+                if (endConversationGeneration && ServerHandshake::get().endConversationGeneration() != endConversationGeneration) {
+                    if (argBody.erase(EndConversation::CAPABILITY) > 0) {
+                        spdlog::info("end_conversation_dropped reason=server_capability_changed");
                     }
                 }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
@@ -1567,6 +1585,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelReplies() {
+        EndConversation::get().trackTurn({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
@@ -1585,6 +1604,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
+        EndConversation::get().trackTurn({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();

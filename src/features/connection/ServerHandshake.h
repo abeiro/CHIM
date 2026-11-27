@@ -55,6 +55,7 @@ namespace chim {
         // Each is JSON true on its own; one does not turn the other on.
         // inspectSurroundings is server.capabilities.inspect_surroundings, JSON true on its own.
         // checkInventory is server.capabilities.check_inventory, JSON true on its own.
+        // endConversation is server.capabilities.end_conversation, JSON true on its own.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -70,6 +71,7 @@ namespace chim {
             bool        actionReceipts = false;
             bool        inspectSurroundings = false;
             bool        checkInventory = false;
+            bool        endConversation = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -154,6 +156,11 @@ namespace chim {
         // server.capabilities.check_inventory as JSON true, else nothing. A direct line asks before
         // it sets check_inventory and again right before the request is written.
         std::optional<std::uint64_t> checkInventoryGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.end_conversation as JSON true, else nothing. A direct line asks before
+        // it sets end_conversation and again right before the request is written.
+        std::optional<std::uint64_t> endConversationGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

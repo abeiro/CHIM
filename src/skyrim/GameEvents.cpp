@@ -14,6 +14,7 @@
 #include "features/context/ItemEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/EndConversation.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
@@ -489,6 +490,7 @@ namespace chim {
                 CompanionOrders::get().onGameEnding();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
+                EndConversation::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -509,6 +511,7 @@ namespace chim {
                 CompanionOrders::get().onGameEnding();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
+                EndConversation::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();

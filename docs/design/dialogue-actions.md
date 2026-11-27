@@ -24,6 +24,12 @@ generation. The flag is an integer `1`. It is removed before the POST if the gen
 (`check_inventory_dropped reason=server_capability_changed`). No other request carries it. It is
 independent of `inspect_surroundings`.
 
+The same direct line carries `"end_conversation": 1` only when that health answer has
+`server.capabilities.end_conversation` as the JSON boolean `true` and that answer is still the live
+generation. The flag is an integer `1`. It is removed before the POST if the generation changed
+(`end_conversation_dropped reason=server_capability_changed`). No other request carries it. It is
+independent of the inspect flags.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -53,6 +59,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `inspect`: see below.
 - `inspect_surroundings`: see below. It does not read a target.
 - `check_inventory`: see below. It reads the answering NPC's own inventory and ignores any target.
+- `end_conversation`: see below. It names no target. The game applies it after the closing line.
 
 ## Inspect
 
@@ -200,6 +207,30 @@ drive was released. Companion orders still release the drive before they bind, a
 Target inspect, verified in game so far: the action reaches the DLL and Papyrus starts. The walk,
 the idle name and the follow-up still need an in-game check. Action receipts have not been tested
 in game. Look-around has not been run in game.
+
+## End conversation
+
+```json
+"result": {"kind": "npc_action", "action": "end_conversation", "owner_rid": "0001A694",
+           "character_id": 42, "end_conversation": true, "closing_message_id": 88}
+```
+
+The result field `end_conversation` must be the JSON boolean `true`. An integer `1`, a string,
+`false` or a missing field is `binding_mismatch` when the message asked for a receipt. The action
+is bound by the message's `origin_request_id`, `chain_id` and `session_id`, and by `result.owner_rid`,
+`result.character_id` and `result.closing_message_id`. `closing_message_id` is the reply message
+whose speech has to finish first. A missing or non-positive ID is invalid. A spoken closing
+line from a different actor is reported as `binding_mismatch`. A skipped or interrupted
+line reports `cancelled/unspoken`. A new turn or connection cancels a pending action as
+`cancelled/superseded`. A replay of the same action message is ignored. A different second
+action for that turn is refused as `binding_mismatch`.
+
+After the closing line completes, the named NPC stays out of listener selection for 60 seconds.
+The hold is keyed to the actor, character and load. It clears when the player loads a save.
+Companion orders and Background Life keep ownership of their own packages. The server offers
+this action in either resolution mode on an eligible direct line. Rechat is excluded.
+
+Not verified in game.
 
 ## Action receipts
 
