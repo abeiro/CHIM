@@ -46,6 +46,7 @@ Error codes: `unknown_method`, `bad_params`, `actor_not_found`, `not_in_game`
 | `ai_quest.progress.get` | game thread, bound | `QuestProgressRpc` → `QuestProgress::read` |
 | `ai_quest.progress.advance` | game thread, bound | `QuestProgressRpc` → `QuestProgress::advance` |
 | `quests.active.get` | game thread, bound | `ActiveQuestsRpc` → `QuestJournal::readActive` |
+| `book.lookup` | game thread | `BookLookupRpc` |
 
 `ActorInventory` is the generic reader: it knows nothing about calls or
 sockets, so a later inventory sync can reuse it. Gold is reported apart, and
@@ -69,6 +70,27 @@ rules are in CHEVO `api/v1/dialogue/PLAN.md`, section 4.
 The actor is named by `plugin` + `refid`, the FormID local to the plugin, as
 the server stores actors; `TESDataHandler::LookupForm` places it in the
 current load order. A runtime `FF` reference is named by `rid` instead.
+
+## Book lookup
+
+`book.lookup` copies the text of one book or note the reader or the player
+already holds. It does not open the book menu or change what anyone carries.
+Params are `session_id`, `reader.rid` and `title`. An optional `base_rid` is
+that book's base FormID as eight uppercase hexadecimal digits, never
+`00000000`. Any other value is `bad_params`.
+
+Without `base_rid`, the title is compared as before: the reader first, then
+the player, and only stacks with a positive count. With `base_rid`, those
+same walks keep only a book or note whose base FormID is exactly that value,
+and the title is compared after that. A different form is never used, and
+the id is never used to read a form that nobody holds. A same-titled item
+that is not that form does not make the outcome `nonbook`; the outcome is
+`missing` unless that exact book or note is held. More than 4096 inventory
+entries is still `incomplete`, and the other holder is not searched.
+
+The answer fields stay `outcome`, `holder` and, when found, `book` (`rid`,
+`plugin`, `title`, `kind`, `content`). The load is checked before the actors
+are read and again before the answer is returned (`stale_session`).
 
 ## AI quest progress
 
