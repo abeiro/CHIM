@@ -398,6 +398,10 @@ namespace chim {
             // until that reply is accepted for playback. A speech line is not built here.
             ConfirmedTrading::get().takeActionOffer(result, chainId, requestId, sessionId);
         }
+        if (action == ConfirmedTrading::GOLD_ACTION && result.contains(ConfirmedTrading::GOLD_RESULT_FIELD)) {
+            // Same playback binding as a two-step sale. A trade_offer beside this gold request is refused.
+            ConfirmedTrading::get().takeActionOffer(result, chainId, requestId, sessionId);
+        }
         const auto inspect = result.find("inspect");
         if (action == "inspect" && inspect != result.end() && inspect->is_object()) {
             const auto* tasks = SKSE::GetTaskInterface();

@@ -4,6 +4,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
@@ -42,6 +43,10 @@ namespace chim {
         constexpr auto DECLINED_NOTICE = "You declined. Nothing changed.";
         constexpr auto BLOCKED_NOTICE = "Trading stopped: the last sale could not be verified. Check your inventory.";
         constexpr auto UNDONE_NOTICE = "The sale could not be finished and was undone. Trading is stopped until you restart the game.";
+        constexpr auto GOLD_BLOCKED_NOTICE = "Trading stopped: the last gold request could not be verified. Check your inventory.";
+        constexpr auto GOLD_CHANGED_NOTICE = "Things changed; no gold was given.";
+        constexpr auto GOLD_REFUSED_NOTICE = "No gold was given. Nothing changed.";
+        constexpr auto GOLD_NOTICE = "gold_request_notice";
 
         // Receives the box's answer on whatever thread the menu uses and only queues it as plain data.
         class TradeBoxCallback final : public RE::IMessageBoxCallback {
@@ -65,6 +70,37 @@ namespace chim {
         bool hasText(const nlohmann::json& argObject, const char* argKey, const std::string& argExpected) {
             const auto value = argObject.find(argKey);
             return value != argObject.end() && value->is_string() && value->get_ref<const std::string&>() == argExpected;
+        }
+
+        // True when argObject is exactly chain_id, owner_rid, character_id and amount. Any item field fails it.
+        bool exactGoldRequest(const nlohmann::json& argObject) {
+            return argObject.is_object() && argObject.size() == 4 && argObject.contains("chain_id") && argObject.contains("owner_rid") &&
+                   argObject.contains("character_id") && argObject.contains("amount");
+        }
+
+        // True while argGeneration is still the live health answer that advertises take_gold_from_player.
+        bool goldGenerationCurrent(const std::optional<std::uint64_t>& argGeneration) {
+            return argGeneration && ServerHandshake::get().takeGoldFromPlayerGeneration() == argGeneration;
+        }
+
+        // The amount of an exact gold request, from 1 through MAX_PRICE, or nothing when it is not that integer.
+        std::optional<std::int32_t> goldAmount(const nlohmann::json& argObject) {
+            const auto amount = argObject.find("amount");
+            if (amount == argObject.end() || !amount->is_number_integer()) {
+                return std::nullopt;
+            }
+            if (amount->is_number_unsigned()) {
+                const auto raw = amount->get<std::uint64_t>();
+                if (raw < 1 || raw > static_cast<std::uint64_t>(ConfirmedTrading::MAX_PRICE)) {
+                    return std::nullopt;
+                }
+                return static_cast<std::int32_t>(raw);
+            }
+            const auto raw = amount->get<std::int64_t>();
+            if (raw < 1 || raw > ConfirmedTrading::MAX_PRICE) {
+                return std::nullopt;
+            }
+            return static_cast<std::int32_t>(raw);
         }
 
         // True when argObject[argKey] is an integer equal to argExpected.
@@ -91,8 +127,16 @@ namespace chim {
                    argPlayer.GetPosition().GetDistance(argNpc.GetPosition()) <= DialogueRequests::MAX_LISTENER_DISTANCE;
         }
 
-        // The words for a check that refused a purchase, with nothing moved.
+        // The words for a check that refused a purchase or a gold request, with nothing moved.
         std::string refusalNotice(TradeTransfer::Refusal argRefusal, const TradeCommand& argCommand, std::int32_t argGold) {
+            if (argCommand.kind == TradeKind::GOLD_REQUEST) {
+                switch (argRefusal) {
+                    case TradeTransfer::Refusal::NO_FUNDS:
+                        return std::format("You don't have enough gold: {} asks for {} gold and you have {}.", argCommand.npcName, argCommand.amount, argGold);
+                    default:
+                        return "This payment can't be made safely right now. Nothing changed.";
+                }
+            }
             switch (argRefusal) {
                 case TradeTransfer::Refusal::NO_FUNDS:
                     return std::format("You don't have enough gold: {} costs {} gold and you have {}.", argCommand.itemName, argCommand.price, argGold);
@@ -130,7 +174,8 @@ namespace chim {
         return true;
     }
 
-    bool ConfirmedTrading::offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId) {
+    bool ConfirmedTrading::offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
+        std::optional<std::uint64_t> argGoldGeneration) {
         // Every new line closes the earlier offer, drops a taken one (including a two-step sale still
         // waiting on its reply) and withdraws a purchase waiting for an answer. The ticket must still
         // be current when the offer is published, so a cancellation in between wins.
@@ -160,8 +205,17 @@ namespace chim {
         if (fence.load() != ticket || !LoadEpoch::matches(argSession)) {
             return false;
         }
-        openOffer = Offer{argChainId, argSession, handle, argListener.GetFormID(), npcName, rid, agent->characterId, Clock::now() + OFFER_LIFETIME};
+        openOffer = Offer{argChainId, argSession, handle, argListener.GetFormID(), npcName, rid, agent->characterId,
+            Clock::now() + OFFER_LIFETIME, argGoldGeneration};
         return true;
+    }
+
+    void ConfirmedTrading::disallowGold(const std::string& argChainId) {
+        // The gold flag was removed after the offer was published. The sale on this line stays open.
+        std::lock_guard lock(mutex);
+        if (openOffer && openOffer->chainId == argChainId) {
+            openOffer->goldGeneration.reset();
+        }
     }
 
     void ConfirmedTrading::withdrawOffer(const std::string& argChainId) {
@@ -180,26 +234,55 @@ namespace chim {
 
     std::optional<TradeCommand> ConfirmedTrading::takeReplyOffer(const nlohmann::json& argResult, const SpeechLine& argLine,
         const std::string& argSessionId) {
-        // The direct sale still rides on the reply's first segment and that line's speaker.
+        // The direct sale or gold request still rides on the reply's first segment and that line's speaker.
         return takeBoundOffer(argResult, argLine.chainId, argLine.requestId, argLine.speakerId, argSessionId, true);
     }
 
     std::optional<TradeCommand> ConfirmedTrading::takeBoundOffer(const nlohmann::json& argResult, const std::string& argChainId,
         const std::string& argRequestId, RE::FormID argSpeakerId, const std::string& argSessionId, bool argRequireSegment) {
-        // Every field must name the offered line, NPC, character and session, with its JSON type; the
-        // item name and price are the only things the server chooses, and the count is always one. A
-        // message of the offered line closes the offer even when it fails, so an offer is taken at most
-        // once; a message of another line leaves it open. A missing field leaves it open too.
-        const auto offered = argResult.find(RESULT_FIELD);
-        if (offered == argResult.end()) {
+        // A sale and a gold request are different fields. Both at once close this line's offer and take
+        // neither; one is never read as the other. A missing field leaves the offer open. A message of
+        // another line leaves it open. A matching field of the wrong shape closes it and takes nothing.
+        const auto sale = argResult.find(RESULT_FIELD);
+        const auto gold = argResult.find(GOLD_RESULT_FIELD);
+        const bool hasSale = sale != argResult.end();
+        const bool hasGold = gold != argResult.end();
+        if (!hasSale && !hasGold) {
             return std::nullopt;
         }
+        const bool goldOnly = hasGold && !hasSale;
         std::lock_guard lock(mutex);
+        if (hasSale && hasGold) {
+            const bool thisLine = openOffer && argChainId == openOffer->chainId;
+            if (thisLine) {
+                openOffer.reset();
+            }
+            const bool alreadyHeld = awaitingPlayback && awaitingPlayback->chainId == argChainId;
+            const char* saleReason = thisLine || alreadyHeld ? "simultaneous_gold" : "no_matching_offer";
+            const char* goldReason = thisLine || alreadyHeld ? "simultaneous_sale" : "no_matching_offer";
+            spdlog::info("trade_offer_rejected reason={} chain_id={}", saleReason, argChainId);
+            spdlog::info("gold_request_rejected reason={} chain_id={}", goldReason, argChainId);
+            return std::nullopt;
+        }
+        if (goldOnly && openOffer && argChainId == openOffer->chainId && !goldGenerationCurrent(openOffer->goldGeneration)) {
+            // The request did not offer gold, or that server capability has since changed. The sale stays open.
+            spdlog::info("gold_request_rejected reason=not_offered chain_id={}", argChainId);
+            return std::nullopt;
+        }
+        const auto offered = goldOnly ? gold : sale;
         if (!openOffer || !offered->is_object() || argChainId != openOffer->chainId || !hasText(*offered, "chain_id", openOffer->chainId)) {
-            // The action message may already be holding this sale while the reply is still queued.
+            // The action message may already be holding this transfer while the reply is still queued.
             const bool alreadyHeld = awaitingPlayback && awaitingPlayback->chainId == argChainId;
             if (!alreadyHeld) {
-                spdlog::info("trade_offer_rejected reason=no_matching_offer chain_id={}", argChainId);
+                if (goldOnly) {
+                    spdlog::info("gold_request_rejected reason=no_matching_offer chain_id={}", argChainId);
+                } else {
+                    spdlog::info("trade_offer_rejected reason=no_matching_offer chain_id={}", argChainId);
+                }
+            } else if (goldOnly && awaitingPlayback->kind != TradeKind::GOLD_REQUEST) {
+                spdlog::info("gold_request_rejected reason=sale_pending chain_id={}", argChainId);
+            } else if (!goldOnly && awaitingPlayback->kind == TradeKind::GOLD_REQUEST) {
+                spdlog::info("trade_offer_rejected reason=gold_pending chain_id={}", argChainId);
             }
             return std::nullopt;
         }
@@ -213,8 +296,26 @@ namespace chim {
         if (!firstSegment || !speakerMatches || !actionOwner || !hasText(*offered, "owner_rid", open.rid) ||
             !hasInteger(*offered, "character_id", open.characterId) || argSessionId != open.session.sessionId ||
             !LoadEpoch::matches(open.session) || Clock::now() >= open.expires) {
-            spdlog::info("trade_offer_rejected reason=binding_mismatch chain_id={}", argChainId);
+            if (goldOnly) {
+                spdlog::info("gold_request_rejected reason=binding_mismatch chain_id={}", argChainId);
+            } else {
+                spdlog::info("trade_offer_rejected reason=binding_mismatch chain_id={}", argChainId);
+            }
             return std::nullopt;
+        }
+        if (goldOnly) {
+            // The amount is the only value the server chooses. Item name, count and price are not read.
+            const auto amount = exactGoldRequest(*offered) ? goldAmount(*offered) : std::nullopt;
+            if (!amount) {
+                spdlog::info("gold_request_rejected reason=invalid_offer chain_id={}", argChainId);
+                return std::nullopt;
+            }
+            TradeCommand command{open.session, open.actor, open.formId, open.npcName, open.chainId, argRequestId, {},
+                0, open.characterId, open.expires, fence.load()};
+            command.kind = TradeKind::GOLD_REQUEST;
+            command.amount = *amount;
+            command.goldGeneration = open.goldGeneration;
+            return command;
         }
         const auto item = offered->find("item_name");
         const auto price = offered->find("price");
@@ -230,8 +331,8 @@ namespace chim {
 
     void ConfirmedTrading::takeActionOffer(const nlohmann::json& argResult, const std::string& argChainId, const std::string& argRequestId,
         const std::string& argSessionId) {
-        // The sale is bound here, once. Playback may already have been accepted, or it may still be
-        // waiting behind earlier lines in the ordered fetch queue.
+        // The sale or gold request is bound here, once. Playback may already have been accepted, or it
+        // may still be waiting behind earlier lines in the ordered fetch queue.
         if (argRequestId.empty()) {
             return;
         }
@@ -281,9 +382,14 @@ namespace chim {
     std::optional<TradeCommand> ConfirmedTrading::joinPlayback(TradeCommand argCommand) {
         // A cancellation or a load since the sale was taken drops it. Until the reply is seen, the sale
         // waits; an accepted reply of this same request is ready to queue.
+        const bool gold = argCommand.kind == TradeKind::GOLD_REQUEST;
         if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session) || Clock::now() >= argCommand.expires) {
             const char* reason = argCommand.fence != fence.load() ? "cancelled" : "stale";
-            spdlog::info("trade_offer_rejected reason={} chain_id={}", reason, argCommand.chainId);
+            if (gold) {
+                spdlog::info("gold_request_rejected reason={} chain_id={}", reason, argCommand.chainId);
+            } else {
+                spdlog::info("trade_offer_rejected reason={} chain_id={}", reason, argCommand.chainId);
+            }
             return std::nullopt;
         }
         if (replyPlayback && replyPlayback->fence != fence.load()) {
@@ -291,14 +397,22 @@ namespace chim {
         }
         if (!replyPlayback || replyPlayback->chainId != argCommand.chainId || replyPlayback->fence != argCommand.fence) {
             awaitingPlayback = std::move(argCommand);
-            spdlog::info("trade_offer_held reason=reply_pending chain_id={}", awaitingPlayback->chainId);
+            if (awaitingPlayback->kind == TradeKind::GOLD_REQUEST) {
+                spdlog::info("gold_request_held reason=reply_pending chain_id={}", awaitingPlayback->chainId);
+            } else {
+                spdlog::info("trade_offer_held reason=reply_pending chain_id={}", awaitingPlayback->chainId);
+            }
             return std::nullopt;
         }
         const bool sameReply = replyPlayback->accepted && replyPlayback->requestId == argCommand.requestId &&
             replyPlayback->sessionId == argCommand.session.sessionId && replyPlayback->speakerId == argCommand.formId;
         if (!sameReply) {
             const char* reason = replyPlayback->accepted ? "stale" : "missed";
-            spdlog::info("trade_offer_rejected reason={} chain_id={}", reason, argCommand.chainId);
+            if (gold) {
+                spdlog::info("gold_request_rejected reason={} chain_id={}", reason, argCommand.chainId);
+            } else {
+                spdlog::info("trade_offer_rejected reason={} chain_id={}", reason, argCommand.chainId);
+            }
             return std::nullopt;
         }
         return argCommand;
@@ -308,10 +422,18 @@ namespace chim {
         // A cancellation since the offer was taken already dropped it.
         std::lock_guard lock(mutex);
         if (argCommand.fence != fence.load()) {
-            spdlog::info("trade_offer_rejected reason=cancelled chain_id={}", argCommand.chainId);
+            if (argCommand.kind == TradeKind::GOLD_REQUEST) {
+                spdlog::info("gold_request_rejected reason=cancelled chain_id={}", argCommand.chainId);
+            } else {
+                spdlog::info("trade_offer_rejected reason=cancelled chain_id={}", argCommand.chainId);
+            }
             return;
         }
-        spdlog::info("trade_offer_taken price={} chain_id={} request_id={}", argCommand.price, argCommand.chainId, argCommand.requestId);
+        if (argCommand.kind == TradeKind::GOLD_REQUEST) {
+            spdlog::info("gold_request_taken amount={} chain_id={} request_id={}", argCommand.amount, argCommand.chainId, argCommand.requestId);
+        } else {
+            spdlog::info("trade_offer_taken price={} chain_id={} request_id={}", argCommand.price, argCommand.chainId, argCommand.requestId);
+        }
         queued = std::move(argCommand);
         commandQueued = true;
     }
@@ -320,7 +442,14 @@ namespace chim {
         // Raising the fence also withdraws a taken offer and the purchase waiting for an answer; the
         // player update notices it before anything moves.
         std::lock_guard lock(mutex);
-        if (openOffer || queued || awaitingPlayback) {
+        const bool goldCommand = (queued && queued->kind == TradeKind::GOLD_REQUEST) ||
+            (awaitingPlayback && awaitingPlayback->kind == TradeKind::GOLD_REQUEST);
+        const bool saleCommand = openOffer.has_value() || (queued && queued->kind != TradeKind::GOLD_REQUEST) ||
+            (awaitingPlayback && awaitingPlayback->kind != TradeKind::GOLD_REQUEST);
+        if (goldCommand) {
+            spdlog::info("gold_request_cancelled reason={}", argReason);
+        }
+        if (saleCommand) {
             spdlog::info("trade_offer_cancelled reason={}", argReason);
         }
         openOffer.reset();
@@ -382,6 +511,10 @@ namespace chim {
         // One bounded read of the NPC's whole inventory, then filtered reads of the four stacks.
         if (proposal) {
             dropProposal("replaced", WITHDRAWN_NOTICE);
+        }
+        if (argCommand.kind == TradeKind::GOLD_REQUEST) {
+            prepareGold(argCommand, argPlayer);
+            return;
         }
         if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session)) {
             spdlog::info("trade_offer_refused reason=stale chain_id={}", argCommand.chainId);
@@ -456,7 +589,63 @@ namespace chim {
         spdlog::info("trade_proposal_ready token={} item={:08X} price={} chain_id={}", proposal->token, proposal->itemId, argCommand.price, argCommand.chainId);
     }
 
+    void ConfirmedTrading::prepareGold(const TradeCommand& argCommand, RE::PlayerCharacter& argPlayer) {
+        // The amount stays the one the offer stored. Gold001 is resolved by its form; the NPC's other
+        // inventory is not read, and nothing is moved until the player accepts.
+        if (argCommand.fence != fence.load() || !LoadEpoch::matches(argCommand.session)) {
+            spdlog::info("gold_request_refused reason=stale chain_id={}", argCommand.chainId);
+            return;
+        }
+        if (!goldGenerationCurrent(argCommand.goldGeneration)) {
+            spdlog::info("gold_request_refused reason=capability chain_id={}", argCommand.chainId);
+            notify(std::format("{} can't take gold right now. Nothing changed.", argCommand.npcName), GOLD_NOTICE);
+            return;
+        }
+        if (blocked) {
+            notify(BLOCKED_NOTICE, GOLD_NOTICE);
+            return;
+        }
+        if (argCommand.amount < 1 || argCommand.amount > MAX_PRICE) {
+            spdlog::info("gold_request_refused reason=invalid_amount amount={} chain_id={}", argCommand.amount, argCommand.chainId);
+            notify("This payment can't be made safely right now. Nothing changed.", GOLD_NOTICE);
+            return;
+        }
+        if (Clock::now() >= argCommand.expires) {
+            spdlog::info("gold_request_refused reason=expired chain_id={}", argCommand.chainId);
+            notify(std::format("{}'s request for {} gold expired. Nothing changed.", argCommand.npcName, argCommand.amount), GOLD_NOTICE);
+            return;
+        }
+        if (!TradeTransfer::goldForm()) {
+            spdlog::info("gold_request_refused reason=gold_form chain_id={}", argCommand.chainId);
+            notify(std::format("{} can't take gold right now. Nothing changed.", argCommand.npcName), GOLD_NOTICE);
+            return;
+        }
+        const auto parties = resolveGold(argCommand, argPlayer);
+        if (!parties) {
+            spdlog::info("gold_request_refused reason=npc_unavailable chain_id={}", argCommand.chainId);
+            notify(std::format("{} can't trade right now. Nothing changed.", argCommand.npcName), GOLD_NOTICE);
+            return;
+        }
+        TradeStacks stacks;
+        stacks.playerGold = TradeTransfer::captureOne(parties->player, parties->gold);
+        stacks.npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
+        const auto refusal = TradeTransfer::checkGold(stacks.playerGold, stacks.npcGold, argCommand.amount);
+        if (refusal != TradeTransfer::Refusal::NONE) {
+            spdlog::info("gold_request_refused reason=check_{} amount={} player_gold={} npc_gold={} chain_id={}", static_cast<int>(refusal),
+                argCommand.amount, stacks.playerGold.total, stacks.npcGold.total, argCommand.chainId);
+            notify(refusalNotice(refusal, argCommand, stacks.playerGold.total), GOLD_NOTICE);
+            return;
+        }
+        proposal = Proposal{argCommand, 0, ++lastToken, false, false, {}, stacks};
+        spdlog::info("gold_proposal_ready token={} amount={} chain_id={}", proposal->token, argCommand.amount, argCommand.chainId);
+    }
+
     void ConfirmedTrading::present(RE::PlayerCharacter& argPlayer) {
+        // A gold request has its own dialog and notices. The sale below is unchanged.
+        if (proposal->command.kind == TradeKind::GOLD_REQUEST) {
+            presentGold(argPlayer);
+            return;
+        }
         // While the chat or utilities window is open, or another menu owns the screen, the box waits
         // within the offer's lifetime; the chat is told once how to answer. A shown box only waits for its answer.
         auto& waiting = *proposal;
@@ -529,11 +718,98 @@ namespace chim {
         spdlog::info("trade_box_shown token={} dialog={} before=({})", waiting.token, inDialog, TradeTransfer::describe(waiting.before));
     }
 
+    void ConfirmedTrading::presentGold(RE::PlayerCharacter& argPlayer) {
+        // The same wait as a sale: chat, menus, pause and the offer lifetime. The question names the
+        // stored amount and the same NPC, then keeps the gold stacks the player was shown.
+        auto& waiting = *proposal;
+        const auto& command = waiting.command;
+        const auto now = Clock::now();
+        if (command.fence != fence.load() || !LoadEpoch::matches(command.session)) {
+            dropProposal("cancelled", WITHDRAWN_NOTICE);
+            return;
+        }
+        if (!goldGenerationCurrent(command.goldGeneration)) {
+            // A box already up is closed with this notice. One not shown yet is told here.
+            if (!waiting.shown) {
+                notify(std::format("{} can't take gold right now. Nothing changed.", command.npcName), GOLD_NOTICE);
+            }
+            dropProposal("capability", std::format("{} can't take gold right now. Nothing changed.", command.npcName));
+            return;
+        }
+        if (waiting.shown) {
+            if (now >= waiting.confirmBy) {
+                dropProposal("expired", std::format("{}'s request for {} gold expired. Nothing changed.", command.npcName, command.amount));
+            } else if (waiting.inDialog && !ConfirmationView::isAnswerable(waiting.token, ConfirmationView::Kind::PAYMENT)) {
+                dropProposal("interrupted", WITHDRAWN_NOTICE);
+            }
+            return;
+        }
+        if (now >= command.expires) {
+            notify(std::format("{}'s request for {} gold expired. Nothing changed.", command.npcName, command.amount), GOLD_NOTICE);
+            dropProposal("expired", {});
+            return;
+        }
+        if (ChatView::isVisible()) {
+            if (!waiting.chatNoticeSent) {
+                waiting.chatNoticeSent = true;
+                notify(std::format("{} asks you for {} gold. Close the chat to answer.", command.npcName, command.amount), GOLD_NOTICE);
+            }
+            return;
+        }
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BrowserView::isVisible() || SettingsView::isVisible() || ConfigManagerView::isVisible()) {
+            return;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (!ui || ui->GameIsPaused() || std::ranges::any_of(BLOCKING_MENUS, [ui](std::string_view argMenu) { return ui->IsMenuOpen(argMenu); })) {
+            return;
+        }
+        const auto parties = resolveGold(command, argPlayer);
+        if (!parties) {
+            notify(std::format("{} can't trade right now. Nothing changed.", command.npcName), GOLD_NOTICE);
+            dropProposal("npc_unavailable", {});
+            return;
+        }
+        TradeStacks stacks;
+        stacks.playerGold = TradeTransfer::captureOne(parties->player, parties->gold);
+        stacks.npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
+        const auto refusal = TradeTransfer::checkGold(stacks.playerGold, stacks.npcGold, command.amount);
+        if (refusal != TradeTransfer::Refusal::NONE) {
+            notify(refusalNotice(refusal, command, stacks.playerGold.total), GOLD_NOTICE);
+            dropProposal("check_failed", {});
+            return;
+        }
+        const auto body = std::format("{} asks you for {} gold.\n\nYou have {} gold.\n\nGive {} gold to {}?", command.npcName, command.amount,
+            stacks.playerGold.total, command.amount, command.npcName);
+        const bool inDialog = ConfirmationView::openPayment(waiting.token, command.session.localEpoch, body,
+            [](std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
+                ConfirmedTrading::get().queueAnswer(argToken, argEpoch, argAccepted ? ANSWER_YES : ANSWER_CANCEL);
+            });
+        if (!inDialog && !showBox(body, waiting.token, command.session.localEpoch)) {
+            notify("The offer could not be shown. Nothing changed.", GOLD_NOTICE);
+            dropProposal("box_unavailable", {});
+            return;
+        }
+        waiting.before = std::move(stacks);
+        waiting.shown = true;
+        waiting.inDialog = inDialog;
+        waiting.confirmBy = now + CONFIRM_LIFETIME;
+        spdlog::info("gold_box_shown token={} dialog={} amount={} player_gold={} npc_gold={}", waiting.token, inDialog, command.amount,
+            waiting.before.playerGold.total, waiting.before.npcGold.total);
+    }
+
     void ConfirmedTrading::answer(const Answer& argAnswer, RE::PlayerCharacter& argPlayer) {
+        // A gold answer never enters the purchase path, so a sale cannot be paid as a gold request.
+        // A stale gold box is answered here too; a stale purchase box stays on the sale path.
+        const bool goldProposal = proposal && proposal->command.kind == TradeKind::GOLD_REQUEST && proposal->shown && proposal->token == argAnswer.token;
+        const bool goldStale = staleBox && staleBox->gold && staleBox->token == argAnswer.token;
+        if (goldProposal || goldStale) {
+            answerGold(argAnswer, argPlayer);
+            return;
+        }
         // Only the answer of the box on screen for the waiting purchase counts, once. The purchase is
         // taken out before anything else, and a box whose purchase was withdrawn only gets a notice.
         if (!proposal || !proposal->shown || proposal->token != argAnswer.token) {
-            if (staleBox && staleBox->token == argAnswer.token) {
+            if (staleBox && !staleBox->gold && staleBox->token == argAnswer.token) {
                 notify(staleBox->notice);
                 staleBox.reset();
             }
@@ -609,20 +885,117 @@ namespace chim {
         }
     }
 
+    void ConfirmedTrading::answerGold(const Answer& argAnswer, RE::PlayerCharacter& argPlayer) {
+        // The request is taken out before any transfer. Decline, a stale box and a changed stack return
+        // without calling takeGold. Only an exact completion is told as success.
+        if (!proposal || proposal->command.kind != TradeKind::GOLD_REQUEST || !proposal->shown || proposal->token != argAnswer.token) {
+            if (staleBox && staleBox->gold && staleBox->token == argAnswer.token) {
+                notify(staleBox->notice, GOLD_NOTICE);
+                staleBox.reset();
+            }
+            spdlog::info("gold_box_answer_ignored token={} reason=no_matching_request", argAnswer.token);
+            return;
+        }
+        const auto taken = std::move(*proposal);
+        proposal.reset();
+        const auto& command = taken.command;
+        if (argAnswer.value != ANSWER_YES) {
+            spdlog::info("gold_request_declined token={} answer={}", taken.token, argAnswer.value);
+            notify(DECLINED_NOTICE, GOLD_NOTICE);
+            return;
+        }
+        if (argAnswer.boxEpoch != command.session.localEpoch || command.fence != fence.load() || !LoadEpoch::matches(command.session)) {
+            spdlog::info("gold_request_refused token={} reason=withdrawn", taken.token);
+            notify(WITHDRAWN_NOTICE, GOLD_NOTICE);
+            return;
+        }
+        if (Clock::now() >= taken.confirmBy) {
+            spdlog::info("gold_request_refused token={} reason=expired", taken.token);
+            notify(std::format("{}'s request for {} gold expired. Nothing changed.", command.npcName, command.amount), GOLD_NOTICE);
+            return;
+        }
+        if (blocked) {
+            notify(BLOCKED_NOTICE, GOLD_NOTICE);
+            return;
+        }
+        if (!goldGenerationCurrent(command.goldGeneration)) {
+            spdlog::info("gold_request_refused token={} reason=capability", taken.token);
+            notify(std::format("{} can't take gold right now. Nothing changed.", command.npcName), GOLD_NOTICE);
+            return;
+        }
+        const auto parties = resolveGold(command, argPlayer);
+        if (!parties) {
+            spdlog::info("gold_request_refused token={} reason=npc_unavailable", taken.token);
+            notify(std::format("{} can't trade right now. Nothing changed.", command.npcName), GOLD_NOTICE);
+            return;
+        }
+        const auto playerGold = TradeTransfer::captureOne(parties->player, parties->gold);
+        const auto npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
+        if (playerGold != taken.before.playerGold || npcGold != taken.before.npcGold ||
+            TradeTransfer::checkGold(playerGold, npcGold, command.amount) != TradeTransfer::Refusal::NONE) {
+            spdlog::info("gold_request_refused token={} reason=changed player_gold={} npc_gold={}", taken.token, playerGold.total, npcGold.total);
+            notify(GOLD_CHANGED_NOTICE, GOLD_NOTICE);
+            return;
+        }
+        if (command.fence != fence.load()) {
+            notify(WITHDRAWN_NOTICE, GOLD_NOTICE);
+            return;
+        }
+        const auto sameParties = [this, &command, &parties, &argPlayer]() {
+            const auto again = resolveGold(command, argPlayer);
+            return again && again->player == parties->player && again->npc == parties->npc && again->gold == parties->gold && again->item == nullptr;
+        };
+        spdlog::info("gold_request_begin token={} npc={:08X} amount={} player_gold={} npc_gold={}", taken.token, command.formId, command.amount,
+            playerGold.total, npcGold.total);
+        const auto result = TradeTransfer::takeGold(parties->player, parties->npc, parties->gold, playerGold, npcGold, command.amount, sameParties);
+        if (command.fence != fence.load()) {
+            spdlog::info("gold_request_cancelled_during_transfer token={}", taken.token);
+        }
+        switch (result) {
+            case TradeTransfer::Result::COMPLETED:
+                spdlog::info("gold_request_completed token={} amount={} npc={}", taken.token, command.amount, command.npcName);
+                notify(std::format("Gave {} gold to {}.", command.amount, command.npcName), GOLD_NOTICE);
+                break;
+            case TradeTransfer::Result::REFUSED:
+                spdlog::info("gold_request_refused token={} reason=not_exact amount={}", taken.token, command.amount);
+                notify(GOLD_REFUSED_NOTICE, GOLD_NOTICE);
+                break;
+            default:
+                blocked = true;
+                spdlog::critical("gold_request_blocked token={} amount={} result={}", taken.token, command.amount, static_cast<int>(result));
+                notify(GOLD_BLOCKED_NOTICE, GOLD_NOTICE);
+                break;
+        }
+    }
+
     void ConfirmedTrading::dropProposal(const char* argReason, const std::string& argNotice) {
         // A box cannot be taken off the screen, so its later answer is refused with argNotice.
         if (!proposal) {
             return;
         }
-        spdlog::info("trade_proposal_dropped token={} reason={} shown={}", proposal->token, argReason, proposal->shown);
+        const bool gold = proposal->command.kind == TradeKind::GOLD_REQUEST;
+        if (gold) {
+            spdlog::info("gold_proposal_dropped token={} reason={} shown={}", proposal->token, argReason, proposal->shown);
+        } else {
+            spdlog::info("trade_proposal_dropped token={} reason={} shown={}", proposal->token, argReason, proposal->shown);
+        }
         if (proposal->shown && proposal->inDialog) {
             // The dialog leaves the screen now, so the player is told now; a notice of an ended game is not shown.
-            ConfirmationView::close(proposal->token);
+            if (gold) {
+                ConfirmationView::close(proposal->token, ConfirmationView::Kind::PAYMENT);
+            } else {
+                ConfirmationView::close(proposal->token);
+            }
             if (LoadEpoch::matches(proposal->command.session)) {
-                notify(argNotice.empty() ? std::string(WITHDRAWN_NOTICE) : argNotice);
+                const auto notice = argNotice.empty() ? std::string(WITHDRAWN_NOTICE) : argNotice;
+                if (gold) {
+                    notify(notice, GOLD_NOTICE);
+                } else {
+                    notify(notice);
+                }
             }
         } else if (proposal->shown) {
-            staleBox = StaleBox{proposal->token, argNotice.empty() ? std::string(WITHDRAWN_NOTICE) : argNotice};
+            staleBox = StaleBox{proposal->token, argNotice.empty() ? std::string(WITHDRAWN_NOTICE) : argNotice, gold};
         }
         proposal.reset();
     }
@@ -640,13 +1013,43 @@ namespace chim {
         return TradeParties{player, npc, item, gold};
     }
 
-    void ConfirmedTrading::notify(const std::string& argText) {
+    std::optional<TradeParties> ConfirmedTrading::resolveGold(const TradeCommand& argCommand, RE::PlayerCharacter& argPlayer) const {
+        // The NPC comes from the offer's handle and form. Gold001 comes from TradeTransfer, not from a
+        // name search. No item pointer is returned.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* npc = resolveActor(argCommand.actor, argCommand.formId);
+        auto* gold = TradeTransfer::goldForm();
+        if (!argCommand.goldGeneration || ServerHandshake::get().takeGoldFromPlayerGeneration() != argCommand.goldGeneration ||
+            argCommand.fence != fence.load()) {
+            return std::nullopt;
+        }
+        const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argCommand.formId));
+        if (!agent || agent->state != Agent::State::MANAGED || agent->sessionId != argCommand.session.sessionId ||
+            agent->characterId != argCommand.characterId || (agent->actorHandle != 0 && agent->actorHandle != argCommand.actor.native_handle())) {
+            return std::nullopt;
+        }
+        if (player != &argPlayer || !npc || !gold || gold->GetFormID() != TradeTransfer::GOLD_FORM_ID || !LoadEpoch::matches(argCommand.session) ||
+            !canTrade(*npc, argPlayer)) {
+            return std::nullopt;
+        }
+        return TradeParties{player, npc, nullptr, gold};
+    }
+
+    void ConfirmedTrading::notify(const std::string& argText, const char* argEvent) {
         // The HUD and the chat page are engine and UI work, so they run as a game task. The chat line
         // matters because the HUD is hidden while the chat has focus.
-        spdlog::info("trade_notice text=\"{}\"", argText);
+        if (argEvent && std::string_view(argEvent) == GOLD_NOTICE) {
+            spdlog::info("gold_request_notice text=\"{}\"", argText);
+        } else {
+            spdlog::info("trade_notice text=\"{}\"", argText);
+        }
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
-            spdlog::error("trade_notice_skipped reason=no_task_interface");
+            if (argEvent && std::string_view(argEvent) == GOLD_NOTICE) {
+                spdlog::error("gold_request_notice_skipped reason=no_task_interface");
+            } else {
+                spdlog::error("trade_notice_skipped reason=no_task_interface");
+            }
             return;
         }
         // A notice still queued when its game ends is not written into the next game's Recent Context.

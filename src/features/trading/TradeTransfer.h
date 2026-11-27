@@ -1,8 +1,9 @@
-// The only code of confirmed trading that reads inventory stack shapes or moves items: it copies the
-// four stacks a purchase touches (the item and the gold of the player and of the NPC) into plain
-// values, decides whether a purchase may start, and runs it with the game's own item transfer. A
-// purchase moves one plain unit of the item from the NPC to the player, then the price in the
-// player's plain gold to the NPC, and checks the exact result after each step. Game thread only.
+// The only code of confirmed trading that reads inventory stack shapes or moves items. It copies the
+// stacks a transfer touches into plain values, decides whether the transfer may start, and runs it
+// with the game's own item transfer. A purchase moves one plain unit of the item from the NPC to the
+// player, then the price in the player's plain gold to the NPC, and checks the exact result after
+// each step. Taking gold moves only that gold from the player to the NPC, once, and does not repair
+// it. Any read or move is game thread only.
 
 #pragma once
 
@@ -74,7 +75,7 @@ namespace chim {
         RE::TESBoundObject*  gold = nullptr;
     };
 
-    // Reads and moves the stacks of one purchase.
+    // Reads and moves the stacks of one purchase, and moves confirmed gold from the player to the NPC.
     class TradeTransfer {
     public:
         // Gold is read from the inventory by its form; Actor::GetGoldAmount crashes on 1.6.1170.
@@ -85,12 +86,12 @@ namespace chim {
         static constexpr std::size_t  MAX_EXTRA_LISTS = 16;
         static constexpr std::size_t  MAX_EXTRA_TYPES = 32;
 
-        // Why a purchase may not start; NONE when it may.
+        // Why a confirmed transfer may not start; NONE when it may.
         enum class Refusal : std::uint8_t { NONE, NO_FUNDS, ITEM_NOT_PLAIN, PLAYER_ITEM_NOT_PLAIN, GOLD_NOT_PLAIN, TOO_MUCH };
 
-        // How a purchase ended. Only COMPLETED moved the item and the full price; REFUSED moved nothing
-        // because the participants changed first; UNDONE means no gold moved and the item went back
-        // exactly; BLOCKED means the result could not be proven safe.
+        // How a confirmed transfer ended. COMPLETED moved exactly what was confirmed. REFUSED moved
+        // nothing. UNDONE is a purchase whose item went back exactly after no gold moved. BLOCKED means
+        // a move was attempted and the result was partial or could not be proven safe.
         enum class Result : std::uint8_t { COMPLETED, REFUSED, UNDONE, BLOCKED };
 
         // The gold form, or null when the loaded data does not hold the expected one.
@@ -120,6 +121,19 @@ namespace chim {
         // UNDONE and BLOCKED must stop every later purchase; REFUSED moved nothing.
         static Result buy(const TradeParties& argParties, const TradeStacks& argBefore, std::int32_t argPrice,
             const std::function<bool()>& argSameParties);
+
+        // Whether argAmount of argPlayerGold may move onto argNpcGold. Both stacks are already captured.
+        // A non-positive amount, or one that would carry the NPC past the read limit, is TOO_MUCH.
+        static Refusal checkGold(const TradeStack& argPlayerGold, const TradeStack& argNpcGold, std::int32_t argAmount);
+
+        // Game thread. Moves argAmount gold from the player to the NPC when the two stacks are still
+        // exactly the confirmed snapshots. argSameParties re-resolves the parties and answers true only
+        // while they are unchanged; it is asked before the stacks are read, again immediately before the
+        // transfer, and once after. One store into the NPC; it is never repeated, reversed or topped up.
+        // COMPLETED requires the plain loss and the same plain gain. REFUSED moved nothing. BLOCKED means
+        // the result was partial or could not be proven.
+        static Result takeGold(RE::PlayerCharacter* argPlayer, RE::Actor* argNpc, RE::TESBoundObject* argGold, const TradeStack& argPlayerGold,
+            const TradeStack& argNpcGold, std::int32_t argAmount, const std::function<bool()>& argSameParties);
 
         // Short text of four stacks for the log.
         static std::string describe(const TradeStacks& argStacks);

@@ -105,21 +105,23 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
   out by the player update.
 - Cancel has the focus when the dialog appears. Enter and Space press the focused button.
 - Escape always cancels. Tab, Shift+Tab and the arrow keys stay inside Cancel, Buy and the
-  header's close control (which also cancels). A click beside the panel keeps the focus.
-- Buy is ignored for the first 400 ms, so a click already on its way cannot buy.
+  header's close control (which also cancels). The gold request uses Give Gold in place of Buy.
+  A click beside the panel keeps the focus.
+- Buy and Give Gold are ignored for the first 400 ms to prevent an earlier click from confirming.
 
 ### One answer
 
-- Each opening has a number; the page echoes it with `{"opening", "answer": "buy" | "cancel"}`.
-- The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "arrest",
+- Each opening has a number. For purchase and payment, the page echoes it with
+  `{"opening", "answer": "buy" | "give" | "cancel"}`.
+- The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest",
   "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
-  without a known kind. Page version `2` (`window.chim4ConfirmationVersion`,
-  `ConfirmationView::PAGE_VERSION`); a page of version 1 is refused and both kinds fall back.
+  without a known kind. Page version `3` (`window.chim4ConfirmationVersion`,
+  `ConfirmationView::PAGE_VERSION`). Earlier pages use the native message-box fallback.
 - The page retires the opening before it sends, and native code retires it before it reports,
   so a double click or a late answer finds no dialog. An answer of an earlier page load, an
   earlier opening or an unknown value is logged and ignored.
 - Native code unfocuses and hides the view first and only then calls `queueAnswer()`.
-- Buy counts only when it was clicked in the dialog's own game and the dialog still owns the
+- Buying or giving gold only counts when the dialog still owns the
   screen (focus held, same page, same ready epoch, no game menu open or opened since `open()`,
   not paused). Otherwise it is reported as Cancel.
 - `ConfirmedTrading::answer()` takes the proposal out before anything else, as before, so even a

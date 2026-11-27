@@ -1,4 +1,4 @@
-// Stack reads and the purchase transfer of confirmed trading. See TradeTransfer.h.
+// Stack reads, the purchase transfer, and the gold-only take of confirmed trading. See TradeTransfer.h.
 
 #include "features/trading/TradeTransfer.h"
 
@@ -281,6 +281,99 @@ namespace chim {
         }
         spdlog::warn("trade_purchase_undone reason=payment_not_applied after=({})", describe(restored));
         return Result::UNDONE;
+    }
+
+    TradeTransfer::Refusal TradeTransfer::checkGold(const TradeStack& argPlayerGold, const TradeStack& argNpcGold, std::int32_t argAmount) {
+        // Funds and the read limit come before shape. Totals are added in 64 bits so a large stack cannot
+        // wrap into range. The player must be able to give plain gold, and the NPC must be able to receive it.
+        if (argAmount <= 0 || std::int64_t{argAmount} > MAX_STACK_TOTAL || std::int64_t{argNpcGold.total} + argAmount > MAX_STACK_TOTAL) {
+            return Refusal::TOO_MUCH;
+        }
+        if (argPlayerGold.readable && argPlayerGold.total < argAmount) {
+            return Refusal::NO_FUNDS;
+        }
+        if (!canGive(argPlayerGold, argAmount) || !canReceiveGold(argNpcGold)) {
+            return Refusal::GOLD_NOT_PLAIN;
+        }
+        return Refusal::NONE;
+    }
+
+    TradeTransfer::Result TradeTransfer::takeGold(RE::PlayerCharacter* argPlayer, RE::Actor* argNpc, RE::TESBoundObject* argGold,
+        const TradeStack& argPlayerGold, const TradeStack& argNpcGold, std::int32_t argAmount, const std::function<bool()>& argSameParties) {
+        // Nothing in this function adds gold, moves it back, or calls the engine transfer twice.
+        if (!argPlayer || !argNpc || argPlayer == argNpc) {
+            spdlog::warn("trade_take_gold_refused reason=parties");
+            return Result::REFUSED;
+        }
+        const auto* expectedGold = goldForm();
+        if (!argGold || argGold != expectedGold) {
+            spdlog::warn("trade_take_gold_refused reason=gold_form");
+            return Result::REFUSED;
+        }
+        const auto refusal = checkGold(argPlayerGold, argNpcGold, argAmount);
+        if (refusal != Refusal::NONE) {
+            const char* refusalText = "unknown";
+            switch (refusal) {
+                case Refusal::NO_FUNDS:
+                    refusalText = "no_funds";
+                    break;
+                case Refusal::GOLD_NOT_PLAIN:
+                    refusalText = "gold_not_plain";
+                    break;
+                case Refusal::TOO_MUCH:
+                    refusalText = "too_much";
+                    break;
+                default:
+                    break;
+            }
+            spdlog::warn("trade_take_gold_refused reason=preflight refusal={}", refusalText);
+            return Result::REFUSED;
+        }
+        if (!argSameParties || !argSameParties()) {
+            spdlog::warn("trade_take_gold_refused reason=parties_changed_before");
+            return Result::REFUSED;
+        }
+        const auto playerNow = captureOne(argPlayer, argGold);
+        const auto npcNow = captureOne(argNpc, argGold);
+        if (playerNow != argPlayerGold || npcNow != argNpcGold) {
+            spdlog::warn("trade_take_gold_refused reason=stacks_changed amount={} confirmed_player=({}) confirmed_npc=({}) player=({}) npc=({})", argAmount,
+                describeStack(argPlayerGold), describeStack(argNpcGold), describeStack(playerNow), describeStack(npcNow));
+            return Result::REFUSED;
+        }
+        if (!argSameParties()) {
+            spdlog::warn("trade_take_gold_refused reason=parties_changed_before");
+            return Result::REFUSED;
+        }
+
+        // The player's gold has no extra data, so passing no list can only take plain units.
+        static_cast<void>(argPlayer->RemoveItem(argGold, argAmount, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, argNpc));
+        if (!argSameParties()) {
+            spdlog::critical("trade_take_gold_blocked reason=parties_changed_after amount={} player=({}) npc=({})", argAmount, describeStack(argPlayerGold),
+                describeStack(argNpcGold));
+            return Result::BLOCKED;
+        }
+        const auto afterPlayer = captureOne(argPlayer, argGold);
+        const auto afterNpc = captureOne(argNpc, argGold);
+        const bool exact = matchesPlainMove(argPlayerGold, afterPlayer, -std::int64_t{argAmount}) && matchesPlainMove(argNpcGold, afterNpc, argAmount);
+        spdlog::info("trade_take_gold_moved exact={} amount={} player=({}) npc=({})", exact, argAmount, describeStack(afterPlayer), describeStack(afterNpc));
+        if (exact) {
+            return Result::COMPLETED;
+        }
+        // A call that left both stacks on an exact plain move of zero is a no-op, so nothing is retried.
+        const bool unchanged = matchesPlainMove(argPlayerGold, afterPlayer, 0) && matchesPlainMove(argNpcGold, afterNpc, 0);
+        if (unchanged) {
+            spdlog::warn("trade_take_gold_refused reason=not_applied amount={} player=({}) npc=({})", argAmount, describeStack(afterPlayer), describeStack(afterNpc));
+            return Result::REFUSED;
+        }
+        const auto removed = std::int64_t{argPlayerGold.total} - std::int64_t{afterPlayer.total};
+        const auto gained = std::int64_t{afterNpc.total} - std::int64_t{argNpcGold.total};
+        const bool partial = removed > 0 && removed < argAmount && removed == gained && matchesPlainMove(argPlayerGold, afterPlayer, -removed) &&
+                             matchesPlainMove(argNpcGold, afterNpc, gained);
+        spdlog::critical(
+            "trade_take_gold_blocked reason={} removed={} gained={} amount={} before_player=({}) before_npc=({}) after_player=({}) after_npc=({})",
+            partial ? "partial" : "uncertain", removed, gained, argAmount, describeStack(argPlayerGold), describeStack(argNpcGold),
+            describeStack(afterPlayer), describeStack(afterNpc));
+        return Result::BLOCKED;
     }
 
     std::string TradeTransfer::describe(const TradeStacks& argStacks) {

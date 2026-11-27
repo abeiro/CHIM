@@ -1,4 +1,4 @@
-# Confirmed trading: the player buys one item
+# Confirmed purchases and gold requests
 
 The player asks the NPC answering a typed or spoken line to sell them something. The NPC
 answers in its own words and may offer one unit of one item it carries for a price. The game
@@ -41,6 +41,29 @@ and session, is segment 0, arrives within two minutes of the line, has `count` 1
 `price` from 1 to 100000 and an `item_name` of 1 to 160 bytes. Rechat follow-up lines, player
 lines, companion comments and journal replies never carry it. The offer is handed to the game
 thread only once `SpeakerManager` accepted the line for playback.
+
+## Take Gold From Player
+
+A compatible server advertises JSON boolean `server.capabilities.take_gold_from_player`.
+A direct player line can carry integer `"take_gold_from_player": 1` when the client creates
+a current confirmation offer. The server action is disabled by default. When enabled, it
+can request one bounded whole amount for the NPC answering the line.
+
+```json
+"gold_request": {"chain_id": "...", "owner_rid": "...", "character_id": 42, "amount": 25}
+```
+
+The first NPC reply segment carries the request in single-step mode. In two-step mode,
+`dialogue.action` carries `result.action = "take_gold_from_player"` and the same bound
+`gold_request`. Confirmation waits for the corresponding reply to be accepted for playback.
+The proposal uses the same cancellation, load, expiry and one-answer checks as purchases.
+
+**Give Gold** displays the recipient and exact amount captured for the proposal. The client
+checks both Gold001 stacks before enabling the transfer, again when the player accepts, and
+after a single engine transfer call. Success requires the exact player decrease and NPC
+increase. Partial or unverifiable movement blocks further confirmed transfers. A declined,
+expired or superseded proposal moves nothing. This operation has no item leg.
+
 
 ## Two-step sale
 

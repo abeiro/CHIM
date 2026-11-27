@@ -1,15 +1,15 @@
-/* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase or Submit/Resist/Cancel for an
-   arrest. Native code pushes the question and its kind in; the page sends back one answer per
+/* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give Gold/Cancel for a payment
+   or Submit/Resist/Cancel for an arrest. Native code pushes the question and its kind in; the page sends back one answer per
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 2;
+    window.chim4ConfirmationVersion = 3;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
     var MAX_MESSAGE_LENGTH = 1024;
-    // A click or key that was already on its way when the dialog appeared must not buy, submit or
-    // resist anything.
+    // A click or key that was already on its way when the dialog appeared must not buy, give, submit
+    // or resist anything.
     var ARM_DELAY_MS = 400;
 
     var root = document.getElementById('chim-confirmation');
@@ -17,6 +17,7 @@
     var message = document.getElementById('confirmation-message');
     var cancelButton = document.getElementById('confirmation-cancel');
     var acceptButton = document.getElementById('confirmation-accept');
+    var giveButton = document.getElementById('confirmation-give');
     var submitButton = document.getElementById('confirmation-submit');
     var resistButton = document.getElementById('confirmation-resist');
     var closeButton = document.getElementById('confirmation-close');
@@ -33,6 +34,14 @@
             controls: [cancelButton, acceptButton, closeButton],
             effectful: {buy: true}
         },
+        payment: {
+            title: 'Give Gold',
+            closeLabel: 'Decline',
+            dismiss: 'cancel',
+            shown: [giveButton],
+            controls: [cancelButton, giveButton, closeButton],
+            effectful: {give: true}
+        },
         arrest: {
             title: 'Arrest',
             closeLabel: 'Cancel',
@@ -42,7 +51,7 @@
             effectful: {submit: true, resist: true}
         }
     };
-    var ANSWER_BUTTONS = [acceptButton, submitButton, resistButton];
+    var ANSWER_BUTTONS = [acceptButton, giveButton, submitButton, resistButton];
 
     var opening = '', active = false, openedAt = 0, kind = KINDS.purchase;
 
@@ -80,7 +89,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "arrest", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;
@@ -92,7 +101,7 @@
             return;
         }
         if (state.status !== 'open' || !newer(state.opening, opening)
-            || (state.kind !== 'purchase' && state.kind !== 'arrest')
+            || (state.kind !== 'purchase' && state.kind !== 'payment' && state.kind !== 'arrest')
             || typeof state.message !== 'string' || state.message.length === 0
             || state.message.length > MAX_MESSAGE_LENGTH) { return; }
         opening = state.opening;
@@ -108,6 +117,7 @@
     cancelButton.addEventListener('click', function () { answer(kind.dismiss); });
     closeButton.addEventListener('click', function () { answer(kind.dismiss); });
     acceptButton.addEventListener('click', function () { answer('buy'); });
+    giveButton.addEventListener('click', function () { answer('give'); });
     submitButton.addEventListener('click', function () { answer('submit'); });
     resistButton.addEventListener('click', function () { answer('resist'); });
 

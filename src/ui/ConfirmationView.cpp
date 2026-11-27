@@ -1,4 +1,4 @@
-// Purchase and arrest confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
+// Purchase, payment and arrest confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
 // SDK header needs <Windows.h> with the Unicode API, so it is only included here.
 
 #include "ui/ConfirmationView.h"
@@ -48,6 +48,15 @@ namespace chim {
                 case ConfirmationView::ArrestAnswer::SUBMIT: return "submit";
                 case ConfirmationView::ArrestAnswer::RESIST: return "resist";
                 default: return "dismiss";
+            }
+        }
+
+        // Kind name shared by the page state and the log.
+        const char* kindName(ConfirmationView::Kind argKind) {
+            switch (argKind) {
+                case ConfirmationView::Kind::PAYMENT: return "payment";
+                case ConfirmationView::Kind::ARREST: return "arrest";
+                default: return "purchase";
             }
         }
     }
@@ -140,6 +149,15 @@ namespace chim {
         return true;
     }
 
+    bool ConfirmationView::openPayment(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
+        if (!show(Kind::PAYMENT, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+            return false;
+        }
+        onAnswered = argOnAnswer;
+        return true;
+    }
+
     bool ConfirmationView::openArrest(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, ArrestAnswerHandler argOnAnswer) {
         // The same checks, focus and lifecycle as a purchase; only the buttons and the handler differ.
         if (!show(Kind::ARREST, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
@@ -151,7 +169,7 @@ namespace chim {
 
     bool ConfirmationView::show(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, bool argHasHandler) {
         // Every refusal happens before anything is shown, so the caller's own fallback (the message
-        // box of a purchase, an unavailable notice of an arrest) is the only question on screen. The
+        // box of a purchase or a payment, an unavailable notice of an arrest) is the only question on screen. The
         // page has no gamepad handling, so an enabled gamepad always refuses.
         // The menu count is read before the screen is checked: a menu that opens during the checks is
         // then either seen by them or counted as an interruption of this opening.
@@ -159,7 +177,7 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         auto* input = RE::BSInputDeviceManager::GetSingleton();
         const char* refusal = nullptr;
-        const char* kindName = argKind == Kind::ARREST ? "arrest" : "purchase";
+        const char* kind = kindName(argKind);
         if (!prisma || !view) {
             refusal = "no_view";
         } else if (!pageCompatible || domGeneration != latestDomGeneration.load()) {
@@ -174,21 +192,21 @@ namespace chim {
             refusal = "screen_in_use";
         }
         if (refusal) {
-            spdlog::info("confirmation_not_opened token={} kind={} reason={}", argToken, kindName, refusal);
+            spdlog::info("confirmation_not_opened token={} kind={} reason={}", argToken, kind, refusal);
             return false;
         }
         // A name the game holds in another encoding is shown with replacement characters. The page
         // gets the question and its kind before it is shown, and shows it as text, never as markup.
         ++openingSequence;
         const auto state =
-            nlohmann::json{{"opening", std::to_string(openingSequence)}, {"status", "open"}, {"kind", kindName}, {"message", argMessage}}
+            nlohmann::json{{"opening", std::to_string(openingSequence)}, {"status", "open"}, {"kind", kind}, {"message", argMessage}}
                 .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
         api(prisma)->Show(view);
         // Not paused: the caller's answer is carried out by the player update, which must keep running.
         if (!api(prisma)->Focus(view, false, false)) {
             retire();
-            spdlog::warn("confirmation_not_opened token={} kind={} reason=focus_refused", argToken, kindName);
+            spdlog::warn("confirmation_not_opened token={} kind={} reason=focus_refused", argToken, kind);
             return false;
         }
         isOpen = true;
@@ -196,7 +214,7 @@ namespace chim {
         token = argToken;
         openEpoch = argEpoch;
         openInterruptions = interruptionsBefore;
-        spdlog::info("confirmation_opened token={} kind={} opening={}", token, kindName, openingSequence);
+        spdlog::info("confirmation_opened token={} kind={} opening={}", token, kind, openingSequence);
         return true;
     }
 
@@ -302,13 +320,17 @@ namespace chim {
         }
         // Only the answers of the open kind are known; any other one leaves the dialog open.
         const auto choice = readText("answer");
-        const bool known = openKind == Kind::ARREST ? (choice == "submit" || choice == "resist" || choice == "dismiss")
-                                                    : (choice == "buy" || choice == "cancel");
+        bool known = false;
+        switch (openKind) {
+            case Kind::ARREST: known = choice == "submit" || choice == "resist" || choice == "dismiss"; break;
+            case Kind::PAYMENT: known = choice == "give" || choice == "cancel"; break;
+            default: known = choice == "buy" || choice == "cancel"; break;
+        }
         if (!known) {
             spdlog::warn("confirmation_answer_ignored reason=unknown_answer");
             return;
         }
-        // Buy, Submit and Resist count only from a dialog that was clicked in its own game and still
+        // Buy, Give Gold, Submit and Resist count only from a dialog that was clicked in its own game and still
         // owns the screen now, with no game menu opened over it since open(); anything else is a
         // Cancel or a Dismiss. The screen is checked before retire() gives the focus back.
         const bool effective = choice != "cancel" && choice != "dismiss" && argOriginEpoch == openEpoch && ownsScreen();
@@ -317,9 +339,11 @@ namespace chim {
         const auto answeredEpoch = openEpoch;
         const auto purchaseHandler = onAnswered;
         const auto arrestHandler = onArrestAnswered;
-        if (answeredKind == Kind::PURCHASE) {
-            const bool accepted = effective && choice == "buy";
-            spdlog::info("confirmation_answered token={} kind=purchase answer={} accepted={}", answeredToken, choice, accepted);
+        if (answeredKind != Kind::ARREST) {
+            // A purchase accepts only Buy and a payment only Give Gold; both report to onAnswered.
+            const bool accepted = effective && choice == (answeredKind == Kind::PAYMENT ? "give" : "buy");
+            spdlog::info("confirmation_answered token={} kind={} answer={} accepted={}", answeredToken, kindName(answeredKind), choice,
+                accepted);
             retire();
             purchaseHandler(answeredToken, answeredEpoch, accepted);
             return;
