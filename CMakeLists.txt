@@ -162,6 +162,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
 		src/features/dialogue/SheatheWeapon.cpp src/features/dialogue/SheatheWeapon.h
 		src/features/dialogue/OpenInventory.cpp src/features/dialogue/OpenInventory.h
+		src/features/dialogue/Training.cpp src/features/dialogue/Training.h
 		src/features/dialogue/ComeCloser.cpp src/features/dialogue/ComeCloser.h
 		src/features/dialogue/EquipGear.cpp src/features/dialogue/EquipGear.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h

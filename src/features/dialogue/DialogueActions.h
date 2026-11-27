@@ -25,7 +25,8 @@
 // elapses, and only when the speech-stop generation is still the one the offer captured. An open_inventory or accept_gift
 // result is handed to OpenInventory,
 // which opens the donor menu only after a one-shot claim and reports applied only from a later menu
-// witness. When the action message carries
+// witness. A training result is handed to Training, which opens Game.ShowTrainingMenu for the
+// captured trainer after its own one-shot claim. When the action message carries
 // action_receipt 1, the outcome is reported once (ActionReceipts), except toast, which does not post
 // one. Inspect and Come Closer do not remove a Background Life or companion package. See
 // docs/design/dialogue-actions.md.

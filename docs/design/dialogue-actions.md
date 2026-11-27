@@ -50,6 +50,15 @@ same lifetime as `open_inventory`. The two health booleans are independent. Rech
 flag. It is an integer `1`. It is removed before the POST if the generation changed
 (`accept_gift_dropped reason=server_capability_changed`).
 
+The same direct line carries `"training": 1` only when that health answer has
+`server.capabilities.training` as the JSON boolean `true`, that answer is still the live
+generation, and the listener's class has `maximumTrainingLevel` greater than 0 and a `teaches`
+value that is one of the eighteen class skills. The flag is an integer `1`. It is removed before
+the POST if the generation changed (`training_dropped reason=server_capability_changed`). Rechat
+removes the flag. No other request carries it. Single-step and two-step resolution use this same
+flag. It does not depend on distance, on the inventory throttle, or on `open_inventory` or
+`accept_gift`.
+
 The same direct line carries `"come_closer": 1` only when that health answer has
 `server.capabilities.come_closer` as the JSON boolean `true`, that answer is still the live
 generation, and the listener is a managed NPC who is awake, loaded and not in combat. Rechat removes
@@ -127,6 +136,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `sheathe_weapon`: see below. It names no target and no closing line. The game sheathes the named actor.
 - `open_inventory`: see below. It names no target. The game opens the donor inventory or barter menu.
 - `accept_gift`: see below. It names no target. The game opens the donor gift menu.
+- `training`: see below. It names no skill and no fee. The game opens the stock training menu.
 - `come_closer`: see below. It names no target. The NPC walks toward the player.
 - `equip_gear`: see below. It names one base from that line's `listener_inventory`. The game equips that stack.
 - `toast`: see below. It names no target. The NPC is asked to play the toast idle, then the release idle.
@@ -433,6 +443,51 @@ path. Nothing is moved by this action.
 
 Not verified in game.
 
+## Training
+
+```json
+"result": {"kind": "npc_action", "action": "training", "owner_rid": "0001A694",
+           "character_id": 42, "training": true}
+```
+
+The result field `training` must be the JSON boolean `true`. The result object has no other field:
+`kind`, `action`, `owner_rid`, `character_id` and `training` are the whole object. An integer `1`,
+a string, `false`, a missing field, a skill, a fee, a target, a rechat object or any extension flag
+is `binding_mismatch` when the message asked for a receipt. There is no closing line.
+
+The action is bound by `origin_request_id`, `chain_id`, `session_id`, `result.owner_rid` and
+`result.character_id`, and those have to be the actor and chain captured when that direct line
+sent `training: 1`. A replay of the same action message is ignored. A second message for that
+captured flag is `binding_mismatch`. A line or capability generation that has moved on is
+`cancelled/superseded`.
+
+The original class rule is CHIM `3764eea9`: the actor trains only when `maximumTrainingLevel` is
+greater than 0 and `teaches` is one of the eighteen class skills. Any other `teaches` value does
+not train, even when the level is positive. The original command `ShowTrainingMenu` binds that
+actor and calls `Game.ShowTrainingMenu`. It does not apply a 1000-unit distance gate or a 2.5
+second stamp. This action does not add either.
+
+Before the helper, the plugin refuses when an item menu, the console, a load or the training menu
+is already open (`refused/menu_busy`), and when any stock-menu witness is already unconfirmed
+(`refused/pending`). That witness is not replaced and a second menu is not opened. Inventory and
+gift use the same slot. Their own reach and throttle checks are unchanged when the slot is free.
+The vanilla dialogue menu does not block the call.
+
+`CHIM_Helpers.ShowTrainingMenu` calls `beginTraining` and only then `Game.ShowTrainingMenu(actor)`.
+`OpenInventoryMenu` is not used. The claim is the last check. Its false result does not open a menu.
+The class, the handle, the load and the current connection are read again there.
+
+`applied` / `menu_opened` is one later open of `Training Menu`. The menu callback may be a UI
+thread, so the trainer is read on the game thread from that live menu's `GetRuntimeData().trainer`.
+The trainer's FormID and handle have to be the captured actor, on the same load. A second open does
+not report again. Closing the menu does not cancel `applied`. Another actor, menu or load does not
+apply. No skill level and no fee are reported; the game owns those. If 15 seconds pass with no
+matching open, the receipt is `expired` / `menu_not_observed`, including when no later menu event
+arrives. The wait is checked from the menu callback, the existing player update and the next direct
+line. A death or bleedout before that witness is `unknown` / `actor_lost`. A load discards the receipt.
+
+Not verified in game. Open inventory, accept gift and the other actions keep their previous handlers.
+
 ## Come closer
 
 ```json
@@ -722,20 +777,21 @@ Reported only for something the plugin actually observed:
 | `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, or a mismatched pool was corrected. |
 | `bounty_paid` | After `PlayerPayCrimeGold(true, false)`, both pools and the total read 0 and the player's Gold001 count fell by the quoted amount | Stolen items were removed, the player was arrested, or a mismatched gold change was corrected. |
 | `menu_opened` | After the one-shot claim, the requested `GiftMenu`, `BarterMenu` or NPC-mode `ContainerMenu` was open on the game thread for the captured handle and FormID | The player moved an item, a later close, or a menu that was already open before the claim. |
+| `menu_opened` | After the training claim, `Training Menu` was open on the game thread and `GetRuntimeData().trainer` resolved to the captured FormID and handle | A skill change, a fee, or a menu that was already open before the claim. |
 
 A release that is still pending is not `applied` yet. A Sit order's later seat retry or stand-up is not another report.
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable, or the add-bounty guard or player was not usable, or the pay-bounty guard, player or Gold001 form was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, `add_bounty` was not exactly the five transported fields with a matching crime row, `pay_bounty` was not exactly `faction_rid`, `faction_plugin` and `amount` for the captured total with the bound last reply as `closing_message_id`, or the sheathe, come-closer, forgive, add-bounty, or pay-bounty actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one, or the add-bounty guard's live faction, known total, or pool sum was no longer the captured one, or the pay-bounty guard's live faction, positive debt, or Gold001 count was no longer the captured quote), `no_free_order_slot`, `in_other_order_slot`. Add bounty can also return `bounty_overflow` (the selected pool or the sum of both pools would not fit in a signed 32-bit value, so no gold was added). Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`. Open inventory and accept gift can also return `out_of_reach` (straight distance above 1000; 1000 remains allowed), `throttled` (the shared 2.5 second stamp was not moved), `pending` (a menu watch is already unconfirmed), and `menu_busy` (an item menu, the console or a load is open). `open_inventory` or `accept_gift` not being the JSON boolean `true` is `binding_mismatch`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable, or the add-bounty guard or player was not usable, or the pay-bounty guard, player or Gold001 form was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, `add_bounty` was not exactly the five transported fields with a matching crime row, `pay_bounty` was not exactly `faction_rid`, `faction_plugin` and `amount` for the captured total with the bound last reply as `closing_message_id`, or the sheathe, come-closer, forgive, add-bounty, or pay-bounty actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one, or the add-bounty guard's live faction, known total, or pool sum was no longer the captured one, or the pay-bounty guard's live faction, positive debt, or Gold001 count was no longer the captured quote), `no_free_order_slot`, `in_other_order_slot`. Add bounty can also return `bounty_overflow` (the selected pool or the sum of both pools would not fit in a signed 32-bit value, so no gold was added). Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`. Open inventory and accept gift can also return `out_of_reach` (straight distance above 1000; 1000 remains allowed), `throttled` (the shared 2.5 second stamp was not moved), `pending` (a menu watch is already unconfirmed), and `menu_busy` (an item menu, the console or a load is open). `open_inventory` or `accept_gift` not being the JSON boolean `true` is `binding_mismatch`. Training uses `actors_unavailable` when the managed trainer is not usable, `binding_mismatch` when `training` is not the JSON boolean `true` or the result carries any other field, and `pending` or `menu_busy` from the shared menu open. It does not use `out_of_reach` or `throttled`.
 
 ### cancelled
 
-The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, a reconnect, or a player cancel moved on before forgive, add bounty, pay bounty, sheathe, open inventory or accept gift changed the game). `cancelled` is also the pay-bounty result when `SpeakerManager`'s stop generation changed after the offer, which is `stopAll()` or a microphone hold. A disconnect or a load uses the drop above instead of `cancelled`.
+The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, a reconnect, or a player cancel moved on before forgive, add bounty, pay bounty, sheathe, open inventory, accept gift or training changed the game). `cancelled` is also the pay-bounty result when `SpeakerManager`'s stop generation changed after the offer, which is `stopAll()` or a microphone hold. A disconnect or a load uses the drop above instead of `cancelled`.
 
 ### expired
 
-`lifetime`: the inspect was still pending when its 90 seconds ran out. `transition_timeout`: a change of order was still waiting for the old release after 5 seconds, so the new order was not bound. `menu_not_observed`: open inventory or accept gift did not witness its menu within 15 seconds.
+`lifetime`: the inspect was still pending when its 90 seconds ran out. `transition_timeout`: a change of order was still waiting for the old release after 5 seconds, so the new order was not bound. `menu_not_observed`: open inventory, accept gift or training did not witness its menu within 15 seconds.
 
 ### failed
 

@@ -29,6 +29,9 @@ function noteEquipGear(Actor npc, Form item, String token) Global Native
 ; npc and kind chim.dll passed. kind 2 is the gift, kind 1 the follower inventory, kind 0 barter.
 ; A false result must not open a menu.
 bool function beginOpenInventory(Actor npc, int kind, String token) Global Native
+; ShowTrainingMenu calls this immediately before Game.ShowTrainingMenu. True only once, for the
+; token and npc chim.dll passed. A false result must not open the training menu.
+bool function beginTraining(Actor npc, String token) Global Native
 
 ; Shared KeepOffset slot. True only when token may call KeepOffsetFromActor on actor toward target.
 bool function beginApproachIssue(Actor actor, Actor target, String token, String actionId) Global Native
