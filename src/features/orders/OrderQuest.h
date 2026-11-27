@@ -3,11 +3,13 @@
 // slot has its own quest, mode global and packages and never reads or writes another slot's. It
 // fills and clears the quest's two aliases, sets the order mode global and creates and deletes the Wait marker and the
 // ground seat. Alias 1 holds the Wait marker, the furniture a Sit order uses, the ground seat
-// CHIM placed when no furniture could be used, or the actor a targeted follow is tracking. The first slot's records come from exactly one
+// CHIM placed when no furniture could be used, the bed a Go To Sleep order binds, the anchor used by
+// the no-local-bed sleep fallback, or the actor a targeted follow is tracking. The first slot's records come from exactly one
 // set: CHIM_CompanionOrders.esp while that earlier plugin is loaded (saves made with it keep
 // working), otherwise the first slot of CHIM.esp; the other slots exist only in CHIM.esp. A set built before the Sit package existed still
 // serves Follow and Wait. A set without the follow-actor package still serves those orders and Sit.
-// Every method except qualify() and disableMode() runs on the canonical
+// Sleep packages stay out until their published local FormIDs and template specs qualify; Follow, Wait
+// and Sit do not depend on them. Every method except qualify() and disableMode() runs on the canonical
 // player update, from CompanionOrders. Nothing here touches another quest, alias, package, faction
 // or an actor's base record, or the record set that was not selected. It keeps a ledger of what it
 // wrote in the current world, and clears or deletes only that.
@@ -35,6 +37,9 @@ namespace chim {
             RE::FormID sitId;
             // 0 when the set has no follow-actor package. CHIM.esp puts these after 0x86A.
             RE::FormID followActorId;
+            // Local FormIDs of the optional exact-bed and nearby sleep packages. Legacy uses zero.
+            RE::FormID sleepExactId = 0;
+            RE::FormID sleepFallbackId = 0;
         };
 
         // The earlier separate plugin. Used whenever it is loaded, so existing saves keep their records.
@@ -48,11 +53,11 @@ namespace chim {
         // the first at 0x802, each further one five IDs later, in the same record order. The follow-actor
         // package of each slot is 0x86B onwards, after the Background Life block, so 0x802 to 0x86A stay.
         static constexpr std::array<RecordSet, SLOTS> CONSOLIDATED_SLOTS{{
-            {"CHIM.esp", 0x802, 0x803, 0x804, 0x805, 0x806, 0x86B},
-            {"CHIM.esp", 0x807, 0x808, 0x809, 0x80A, 0x80B, 0x86C},
-            {"CHIM.esp", 0x80C, 0x80D, 0x80E, 0x80F, 0x810, 0x86D},
-            {"CHIM.esp", 0x811, 0x812, 0x813, 0x814, 0x815, 0x86E},
-            {"CHIM.esp", 0x816, 0x817, 0x818, 0x819, 0x81A, 0x86F},
+            {"CHIM.esp", 0x802, 0x803, 0x804, 0x805, 0x806, 0x86B, 0x870, 0x871},
+            {"CHIM.esp", 0x807, 0x808, 0x809, 0x80A, 0x80B, 0x86C, 0x872, 0x873},
+            {"CHIM.esp", 0x80C, 0x80D, 0x80E, 0x80F, 0x810, 0x86D, 0x874, 0x875},
+            {"CHIM.esp", 0x811, 0x812, 0x813, 0x814, 0x815, 0x86E, 0x876, 0x877},
+            {"CHIM.esp", 0x816, 0x817, 0x818, 0x819, 0x81A, 0x86F, 0x878, 0x879},
         }};
 
         // The record set of slot argIndex (0 for the first): the legacy plugin's for the first slot while
@@ -63,7 +68,8 @@ namespace chim {
 
         // The value of CHIM_OrderMode, which selects the alias package that may run.
         // FOLLOW_ACTOR follows the actor in alias 1. FOLLOW still follows the player.
-        enum class Mode : std::uint8_t { NONE = 0, FOLLOW = 1, WAIT = 2, SIT = 3, FOLLOW_ACTOR = 4 };
+        // SLEEP binds alias 1 to one bed. SLEEP_FALLBACK is the no-local-bed package and is not a Wait.
+        enum class Mode : std::uint8_t { NONE = 0, FOLLOW = 1, WAIT = 2, SIT = 3, FOLLOW_ACTOR = 4, SLEEP = 5, SLEEP_FALLBACK = 6 };
 
         // The outcome of one cleanup step: everything owned is gone, it must wait for the actor or
         // marker to be loaded, or the owned state is no longer what CHIM wrote and is left alone.
@@ -102,6 +108,19 @@ namespace chim {
         // True once qualify() passed with the follow-actor package. An older plugin leaves this false
         // and Follow, Wait, Sit and Release keep working.
         bool hasFollowActor() const { return isQualified() && followActorPackage != nullptr; }
+
+        // True once qualify() passed with the exact-bed sleep package. Follow, Wait and Sit stay available
+        // when this is false. Set once at kDataLoaded and only read afterwards.
+        bool hasExactSleep() const { return isQualified() && sleepPackage != nullptr; }
+
+        // True when the exact-bed package and the no-local-bed fallback package both qualified.
+        bool hasSleepFallback() const { return hasExactSleep() && sleepFallbackPackage != nullptr; }
+
+        // The qualified exact-bed package, or nullptr. CompanionOrders compares the actor's current package to it.
+        const RE::TESPackage* exactSleepPackage() const { return sleepPackage; }
+
+        // The qualified no-local-bed package, or nullptr. A plain Wait package is never returned here.
+        const RE::TESPackage* fallbackSleepPackage() const { return sleepFallbackPackage; }
 
         // Game thread: turns the order mode off, so neither owned package can run. Writes only CHIM's
         // own global and works without qualification, which a saved order on another runtime needs.
@@ -177,8 +196,17 @@ namespace chim {
         // True when the Sit package and the stock ground seat were found, so sitOnGround() can work.
         bool hasGroundSeat() const { return hasSit() && groundSeatBase != nullptr; }
 
+        // Fills alias 1 with argBed, furniture CHIM did not create, and sets the mode to exact sleep.
+        // argActor was just bound. The bed is never disabled or deleted. False without hasExactSleep().
+        bool sleepOnBed(RE::Actor& argActor, RE::TESObjectREFR& argBed);
+
+        // Places an anchor where argActor stands, fills alias 1 with it and sets the no-local-bed mode.
+        // This is not a Wait order. False without hasSleepFallback().
+        bool sleepAtPlace(RE::Actor& argActor);
+
         // The reference alias 1 holds now: the Wait marker, the seat, or nothing.
         RE::ObjectRefHandle point() const { return binding(MARKER_ALIAS); }
+        bool hasMode(Mode argMode) const { return mode && mode->value == static_cast<float>(argMode); }
 
         // Turns the mode off and empties alias 1, deleting the point only when CHIM created it. Alias 0
         // keeps the actor, so another point can follow (a new seat, the Wait fallback, or Follow again).
@@ -205,9 +233,10 @@ namespace chim {
         };
 
         // What one actor's alias list holds: CHIM's entry and others. ownExact: CHIM's entry carries
-        // exactly the selected set's packages (Follow, Wait and, when the set has it, Sit). ownEarlier:
-        // the set has Sit, and CHIM's entry carries exactly Follow and Wait, as a save made with the
-        // same plugin before its Sit package was added may still hold it.
+        // exactly the selected set's packages (Follow, Wait, Sit and follow-actor when the set has them,
+        // plus each qualified sleep package). ownEarlier: a shorter list a save may still hold, including
+        // the list from before a sleep package was added. A set with no qualified sleep package keeps the
+        // same exact and earlier lists as before sleep existed.
         struct AliasEntries {
             bool own = false;
             bool ownExact = false;
@@ -252,6 +281,10 @@ namespace chim {
         // nullptr when the selected set has no follow-actor package. Targeted follow of another actor
         // is then refused; Player following and waiting remain available.
         RE::TESPackage* followActorPackage = nullptr;
+        // nullptr until the exact-bed sleep package is published and qualifies. Sleep is then not offered.
+        RE::TESPackage* sleepPackage = nullptr;
+        // nullptr when the set has no qualified no-local-bed package. Exact sleep can still be offered.
+        RE::TESPackage* sleepFallbackPackage = nullptr;
         // Found by qualify() before the other checks, so disableMode() works on an unqualified runtime.
         RE::TESGlobal* mode = nullptr;
         RE::TESBoundObject* markerBase = nullptr;

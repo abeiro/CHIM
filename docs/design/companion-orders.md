@@ -547,6 +547,25 @@ Release has actually finished, including one whose cleanup was still pending. A 
 load, or a disconnect drops a report that has not been sent and does not send it afterwards.
 Nothing of the order is saved, and a dropped report is not rebuilt from the save.
 
+## Go To Sleep
+
+The game offers `sleep_orders: 1` alongside the companion order, dialogue action and action receipt
+capabilities on an eligible direct player line. It binds that offer to the actor, load and server
+connection. The server sends one receipt-bearing `dialogue.action` for `go_to_sleep` with companion verb
+`sleep` in either action resolution mode. The model supplies no bed or destination.
+
+The companion slot first tries an exact free bed near the player. Mode 5 binds that bed in alias 1.
+After a complete search with no bed, mode 6 uses a temporary actor-location marker as the anchor for
+the nearby sleep package. The fallback takes ownership of the marker only. Cleanup clears the exact
+bed's alias without deleting the bed. Existing companion plugins without sleep records omit the offer.
+
+The receipt waits up to three minutes for the same active order to observe the actor fully asleep.
+It verifies the actor, package and target still belong to the order. Exact sleep also matches the
+selected bed handle and form ID to the occupied bed. Fallback requires a resolved occupied bed.
+Explicit player cancel, supersession, disconnect and load changes use the companion lifecycle.
+Starting another voice turn leaves an already assigned sleep order running.
+Director instructions and multi-actor scenes do not currently offer sleep.
+
 ## Paired protocol
 
 This client needs a chevo server that understands `companion_orders` and returns

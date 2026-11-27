@@ -1,6 +1,7 @@
 // Companion orders. See CompanionOrders.h.
 
 #include "features/orders/CompanionOrders.h"
+#include "features/orders/SleepOrder.h"
 
 #include "features/connection/ServerHandshake.h"
 #include "features/orders/FollowActor.h"
@@ -19,12 +20,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 namespace chim {
     namespace {
-        // The verb of a dialogue.result order, or nothing for any other value or type. "sit" counts only
-        // with argSitSupported, so a Sit order is never taken from a plugin without the Sit package.
-        std::optional<CompanionOrderCommand::Verb> verbOf(const nlohmann::json& argOrder, bool argSitSupported) {
+        // The verb of a dialogue.result order, or nothing for any other value or type. "sit" and "sleep"
+        // count only when that package set is qualified, so neither is taken from a plugin without it.
+        std::optional<CompanionOrderCommand::Verb> verbOf(const nlohmann::json& argOrder, bool argSitSupported, bool argSleepSupported) {
             const auto value = argOrder.find("verb");
             if (value == argOrder.end() || !value->is_string()) {
                 return std::nullopt;
@@ -45,6 +48,13 @@ namespace chim {
                     return std::nullopt;
                 }
                 return CompanionOrderCommand::Verb::SIT;
+            }
+            if (verb == "sleep") {
+                if (!argSleepSupported) {
+                    spdlog::info("companion_order_rejected reason=sleep_unsupported");
+                    return std::nullopt;
+                }
+                return CompanionOrderCommand::Verb::SLEEP;
             }
             return std::nullopt;
         }
@@ -72,6 +82,8 @@ namespace chim {
                     return "sit";
                 case CompanionOrderCommand::Verb::FOLLOW_ACTOR:
                     return "follow_actor";
+                case CompanionOrderCommand::Verb::SLEEP:
+                    return "sleep";
                 default:
                     return "release";
             }
@@ -103,6 +115,7 @@ namespace chim {
         bool silentDrop(const char* argReason) {
             return argReason && (std::strcmp(argReason, "disconnect") == 0 || std::strcmp(argReason, "game_ending") == 0);
         }
+
     }
 
     CompanionOrders& CompanionOrders::get() {
@@ -127,6 +140,28 @@ namespace chim {
         }
         spdlog::info("companion_orders_slots usable={} of={}", usable, slots.size());
         return true;
+    }
+
+    bool CompanionOrders::canOfferSleep(RE::Actor& argActor) const {
+        // The same actor the request is about, and only while the exact-bed records qualified.
+        if (!sleepAvailable.load() || !ActorCondition::onMainThread() || argActor.IsPlayerRef() || argActor.IsDeleted() || argActor.IsDisabled() ||
+            argActor.IsDead() || !argActor.Is3DLoaded()) {
+            return false;
+        }
+        const auto* state = argActor.AsActorState();
+        if (!state || state->IsUnconscious() || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive || argActor.IsInCombat() ||
+            state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) {
+            return false;
+        }
+        switch (state->GetSitSleepState()) {
+            case RE::SIT_SLEEP_STATE::kWantToSleep:
+            case RE::SIT_SLEEP_STATE::kWaitingForSleepAnim:
+            case RE::SIT_SLEEP_STATE::kIsSleeping:
+            case RE::SIT_SLEEP_STATE::kWantToWake:
+                return false;
+            default:
+                return true;
+        }
     }
 
     CompanionOrders::Slot* CompanionOrders::slotOf(const RE::ObjectRefHandle& argActor, RE::FormID argFormId) {
@@ -156,7 +191,8 @@ namespace chim {
         return std::any_of(slots.begin(), slots.end(), [&](const Slot& argSlot) { return &argSlot != argExcept && argSlot.quest.touches(argActor); });
     }
 
-    bool CompanionOrders::offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId) {
+    bool CompanionOrders::offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
+        std::optional<std::uint64_t> argSleepGeneration) {
         // Every new line closes the earlier offer and drops an order not yet applied. The ticket must
         // still be current when the offer is published, so a cancellation in between wins.
         std::optional<ActionReceipt> droppedReceipt;
@@ -221,7 +257,8 @@ namespace chim {
         if (fence.load() != ticket || !LoadEpoch::matches(argSession)) {
             return false;
         }
-        openOffer = Offer{argChainId, argSession, handle, argListener.GetFormID(), rid, agent->characterId, Clock::now() + OFFER_LIFETIME};
+        openOffer = Offer{argChainId, argSession, handle, argListener.GetFormID(), rid, agent->characterId,
+            Clock::now() + OFFER_LIFETIME, argSleepGeneration};
         return true;
     }
 
@@ -249,9 +286,13 @@ namespace chim {
             spdlog::info("companion_order_rejected reason=no_matching_offer chain_id={}", argLine.chainId);
             return std::nullopt;
         }
+        if (hasText(*order, "verb", "sleep")) {
+            spdlog::info("companion_order_rejected reason=receipt_required chain_id={}", argLine.chainId);
+            return std::nullopt;
+        }
         const auto offered = std::move(*openOffer);
         openOffer.reset();
-        const auto verb = verbOf(*order, sitAvailable.load());
+        const auto verb = verbOf(*order, sitAvailable.load(), false);
         // Every NPC reply line carries its segment; the order belongs to the first one only.
         const auto segment = argResult.find("segment");
         const bool firstSegment = segment != argResult.end() && segment->is_object() && hasInteger(*segment, "index", 0);
@@ -274,6 +315,7 @@ namespace chim {
         if (order == argResult.end()) {
             return taken;
         }
+        const auto sleepGeneration = ServerHandshake::get().sleepOrdersGeneration();
         std::lock_guard lock(mutex);
         if (!openOffer || !order->is_object() || argChainId != openOffer->chainId || !hasText(*order, "chain_id", openOffer->chainId)) {
             spdlog::info("companion_order_rejected reason=no_matching_offer chain_id={}", argChainId);
@@ -282,13 +324,18 @@ namespace chim {
         }
         const auto offered = std::move(*openOffer);
         openOffer.reset();
-        const auto verb = verbOf(*order, sitAvailable.load());
+        const bool sleepAction = hasText(argResult, "action", "go_to_sleep");
+        const bool sleepOffered = sleepAction && offered.sleepGeneration && sleepAvailable.load() &&
+            sleepGeneration == offered.sleepGeneration;
+        const auto verb = verbOf(*order, sitAvailable.load(), sleepOffered);
         const bool sitUnsupported = !verb && hasText(*order, "verb", "sit") && !sitAvailable.load();
-        if (!verb || !hasText(*order, "owner_rid", offered.rid) || !hasText(argResult, "owner_rid", offered.rid) ||
+        const bool sleepUnsupported = !verb && hasText(*order, "verb", "sleep") && !sleepOffered;
+        if (!verb || (sleepAction && *verb != CompanionOrderCommand::Verb::SLEEP) ||
+            !hasText(*order, "owner_rid", offered.rid) || !hasText(argResult, "owner_rid", offered.rid) ||
             !hasInteger(*order, "character_id", offered.characterId) || !hasInteger(argResult, "character_id", offered.characterId) ||
             argSessionId != offered.session.sessionId || !LoadEpoch::matches(offered.session) || Clock::now() >= offered.expires) {
             spdlog::info("companion_order_rejected reason=binding_mismatch chain_id={}", argChainId);
-            taken.refusal = sitUnsupported ? "sit_unsupported" : "binding_mismatch";
+            taken.refusal = sleepUnsupported ? "sleep_unsupported" : (sitUnsupported ? "sit_unsupported" : "binding_mismatch");
             return taken;
         }
         taken.command = CompanionOrderCommand{*verb, offered.session, offered.actor, offered.formId, offered.chainId, argRequestId, fence.load()};
@@ -301,6 +348,10 @@ namespace chim {
         if (argCommand.fence != fence.load()) {
             spdlog::info("companion_order_rejected reason=cancelled chain_id={}", argCommand.chainId);
             finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, "cancelled");
+            return;
+        }
+        if (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && !argCommand.receipt) {
+            spdlog::info("companion_order_rejected reason=receipt_required chain_id={}", argCommand.chainId);
             return;
         }
         spdlog::info("companion_order_taken verb={} chain_id={} request_id={}", nameOf(argCommand.verb), argCommand.chainId, argCommand.requestId);
@@ -328,6 +379,9 @@ namespace chim {
             queued.reset();
             commandQueued = false;
             ++fence;
+            if (argReason && std::strcmp(argReason, "player_cancel") == 0) {
+                unprovenSleepCancelThrough = appliedGeneration.load();
+            }
         }
         if (!droppedReceipt) {
             return;
@@ -379,6 +433,9 @@ namespace chim {
                 slot.quest.disableMode();
                 slot.quest.onWorldReplaced();
                 closeSeatReceipt(slot, "load_failed");
+                closeSleepReceipt(slot, "load_failed");
+                slot.sleepProven = false;
+                slot.sleepGeneration = 0;
                 slot.active.reset();
                 dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "cancelled", false);
                 if (slot.releaseReceipt) {
@@ -394,6 +451,9 @@ namespace chim {
             // release that already failed is not tried again.
             for (auto& slot : slots) {
                 closeSeatReceipt(slot, "load_failed");
+                closeSleepReceipt(slot, "load_failed");
+                slot.sleepProven = false;
+                slot.sleepGeneration = 0;
                 dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "cancelled", false);
                 if (slot.releaseReceipt) {
                     ActionReceipts::get().discard(*slot.releaseReceipt);
@@ -410,6 +470,7 @@ namespace chim {
             }
             nextCheck = Clock::now();
         }
+        takeUnprovenSleepCancellation();
         if (resetQueued.load()) {
             std::optional<ResetRequest> request;
             {
@@ -533,6 +594,12 @@ namespace chim {
                 refusal = "sit_unsupported";
             } else if (argCommand.verb == CompanionOrderCommand::Verb::SIT && !SeatOrder::canStart(*actor)) {
                 refusal = "actor_not_eligible";
+            } else if (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && !slot->quest.hasExactSleep()) {
+                refusal = "sleep_unsupported";
+            } else if (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && !argCommand.receipt) {
+                refusal = "receipt_required";
+            } else if (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && !canOfferSleep(*actor)) {
+                refusal = "actor_not_eligible";
             } else if (!slot->quest.isEligible(*actor, owner)) {
                 refusal = "actor_not_eligible";
             } else if (targeted && !argCommand.playerTarget && !slot->quest.hasFollowActor()) {
@@ -610,6 +677,19 @@ namespace chim {
             }
             return;
         }
+        // A sleep that is already proved stays asleep. One still travelling is left running.
+        if (target.active && target.active->sleep && argCommand.verb == CompanionOrderCommand::Verb::SLEEP) {
+            if (target.sleepProven && ownsCurrentSleep(target, *actor) && sleepProofConfirms(target, *actor)) {
+                spdlog::info("companion_order_unchanged verb=sleep reason=already_asleep chain_id={}", argCommand.chainId);
+                finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_asleep");
+                return;
+            }
+            if (target.sleepReceipt) {
+                spdlog::info("companion_order_unchanged verb=sleep reason=pending chain_id={}", argCommand.chainId);
+                finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, "pending");
+                return;
+            }
+        }
         // Sitting down interrupts a Follow order; it resumes when the NPC stands up again.
         target.sitResumesFollow =
             argCommand.verb == CompanionOrderCommand::Verb::SIT && target.active && target.active->mode == OrderQuest::Mode::FOLLOW;
@@ -622,6 +702,9 @@ namespace chim {
         // slot; it is never changed in place. When the release needs more frames the new order waits.
         // A Sit that had not been proven yet is cancelled here; the new order carries its own receipt.
         closeSeatReceipt(target, "replaced");
+        closeSleepReceipt(target, "replaced");
+        target.sleepProven = false;
+        target.sleepGeneration = 0;
         appliedGeneration = generation;
         const auto outcome = target.quest.release();
         target.active.reset();
@@ -718,8 +801,17 @@ namespace chim {
             }
         }
         const bool sit = argCommand.verb == CompanionOrderCommand::Verb::SIT;
+        const bool sleep = argCommand.verb == CompanionOrderCommand::Verb::SLEEP;
+        bool sleepExact = false;
+        RE::ObjectRefHandle sleepBed;
+        RE::FormID sleepBedId = 0;
         if (sit && !SeatOrder::canStart(argActor)) {
             finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, "actor_not_eligible");
+            return;
+        }
+        if (sleep && (!argCommand.receipt || !argSlot.quest.hasExactSleep() || !canOfferSleep(argActor))) {
+            const auto* reason = !argCommand.receipt ? "receipt_required" : (!argSlot.quest.hasExactSleep() ? "sleep_unsupported" : "actor_not_eligible");
+            finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, reason);
             return;
         }
         const bool followActor = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR;
@@ -739,6 +831,18 @@ namespace chim {
             argSlot.seatOrder.begin(argSlot.sitResumesFollow);
             applied = player && seatNext(argSlot, argActor, *player);
             wanted = argSlot.seatOrder.kind() == SeatOrder::Kind::WAIT ? OrderQuest::Mode::WAIT : OrderQuest::Mode::SIT;
+        } else if (applied && sleep) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const char* sleepReason = "apply_failed";
+            OrderQuest::Mode sleepMode = OrderQuest::Mode::SLEEP;
+            applied = player && assignSleep(argSlot, argActor, *player, sleepMode, sleepExact, sleepBed, sleepBedId, sleepReason);
+            wanted = sleepMode;
+            if (!applied) {
+                spdlog::warn("companion_order_failed verb={} slot={} chain_id={} reason={}", verb, argSlot.quest.slot(), argCommand.chainId, sleepReason);
+                quarantine(argSlot, "apply_failed");
+                finishReceipt(argCommand, ActionReceipts::Outcome::FAILED, sleepReason);
+                return;
+            }
         } else if (applied) {
             // Explicit player targets and Follow Player both use the same package when CHIM owns the order.
             applied = wanted == OrderQuest::Mode::FOLLOW ? argSlot.quest.follow(argActor) : argSlot.quest.wait(argActor);
@@ -759,6 +863,17 @@ namespace chim {
             // Binding the package is not seating. The receipt stays with the slot until SeatOrder
             // proves this actor on this target, or the order reaches Wait, cancellation or expiry.
             argSlot.seatReceipt = argCommand.receipt;
+        } else if (sleep) {
+            // Binding the package is not sleep. The receipt stays pending through the walk and the settle.
+            argSlot.active->sleep = true;
+            argSlot.active->sleepExact = sleepExact;
+            argSlot.active->sleepFallback = !sleepExact;
+            argSlot.active->bed = sleepBed;
+            argSlot.active->bedFormId = sleepBedId;
+            argSlot.sleepReceipt = argCommand.receipt;
+            argSlot.sleepGeneration = argGeneration;
+            argSlot.sleepProven = false;
+            argSlot.sleepProofDeadline = Clock::now() + SLEEP_PROOF_LIMIT;
         } else {
             finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "order_bound");
         }
@@ -791,22 +906,29 @@ namespace chim {
 
     void CompanionOrders::endOrder(Slot& argSlot, const char* argReason) {
         // DONE removes everything now; PENDING keeps the mode off and finishes in the cleanup.
-        // The Sit receipt is settled before the order is dropped, so a later slot cannot report it.
+        // The Sit and sleep receipts are settled before the order is dropped, so a later slot cannot report them.
         closeSeatReceipt(argSlot, argReason);
+        closeSleepReceipt(argSlot, argReason);
         const auto outcome = argSlot.quest.release();
         spdlog::info("companion_order_released slot={} reason={} outcome={}", argSlot.quest.slot(), argReason,
             outcome == OrderQuest::Release::DONE ? "done" : (outcome == OrderQuest::Release::PENDING ? "pending" : "failed"));
         argSlot.active.reset();
+        argSlot.sleepProven = false;
+        argSlot.sleepGeneration = 0;
         argSlot.cleanup = outcome == OrderQuest::Release::PENDING;
         argSlot.blocked = outcome == OrderQuest::Release::FAILED;
     }
 
     void CompanionOrders::quarantine(Slot& argSlot, const char* argReason) {
         // The packages stop at once; the ledger is cleaned up once the NPC can be checked again.
+        // The sleep receipt is dropped before the mode goes off, so cleanup cannot complete it later.
         closeSeatReceipt(argSlot, argReason);
+        closeSleepReceipt(argSlot, argReason);
         argSlot.quest.disableMode();
         spdlog::info("companion_order_quarantined slot={} reason={}", argSlot.quest.slot(), argReason);
         argSlot.active.reset();
+        argSlot.sleepProven = false;
+        argSlot.sleepGeneration = 0;
         argSlot.cleanup = true;
     }
 
@@ -899,7 +1021,15 @@ namespace chim {
             }
         }
         quest.keepFirst(*actor);
-        if (argSlot.active->seat) {
+        if (argSlot.active->sleep && !argSlot.sleepProven) {
+            const auto* state = actor->AsActorState();
+            if (state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) {
+                endOrder(argSlot, "actor_taken_over");
+                return;
+            }
+            superviseSleep(argSlot, *actor);
+        }
+        if (argSlot.active && argSlot.active->seat) {
             superviseSeat(argSlot, *actor, argPlayer);
         }
     }
@@ -1068,6 +1198,218 @@ namespace chim {
         } else {
             settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_observed", true);
         }
+    }
+
+    void CompanionOrders::settleSleepReceipt(Slot& argSlot, ActionReceipts::Outcome argOutcome, const char* argReason, bool argPost) {
+        // One report. applied/asleep is posted only while this attempt still owns the actor, package and bed.
+        if (!argSlot.sleepReceipt) {
+            return;
+        }
+        if (argSlot.active && argSlot.sleepGeneration != 0 && argSlot.active->generation != argSlot.sleepGeneration) {
+            const auto stale = std::move(*argSlot.sleepReceipt);
+            argSlot.sleepReceipt.reset();
+            ActionReceipts::get().discard(stale);
+            return;
+        }
+        if (argPost && argOutcome == ActionReceipts::Outcome::APPLIED) {
+            auto* actor = argSlot.active ? resolve(argSlot.active->actor, argSlot.active->formId) : nullptr;
+            if (!actor || !ownsCurrentSleep(argSlot, *actor) || !sleepProofConfirms(argSlot, *actor)) {
+                return;
+            }
+            std::lock_guard lock(mutex);
+            if (argSlot.active->generation <= unprovenSleepCancelThrough || !LoadEpoch::matches(argSlot.sleepReceipt->session)) {
+                return;
+            }
+            argSlot.sleepProven = true;
+        }
+        const auto receipt = std::move(*argSlot.sleepReceipt);
+        argSlot.sleepReceipt.reset();
+        if (!argPost) {
+            ActionReceipts::get().discard(receipt);
+            return;
+        }
+        ActionReceipts::get().report(receipt, argOutcome, argReason);
+    }
+
+    void CompanionOrders::closeSleepReceipt(Slot& argSlot, const char* argReason) {
+        // Maps an ending onto a receipt code. A proved sleep has no receipt left to post.
+        if (!argSlot.sleepReceipt) {
+            return;
+        }
+        if (!argReason || std::strcmp(argReason, "disconnect") == 0 || std::strcmp(argReason, "game_ending") == 0 ||
+            std::strcmp(argReason, "load_failed") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, "cancelled", false);
+            return;
+        }
+        if (std::strcmp(argReason, "player_reset") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, "player_reset", true);
+        } else if (std::strcmp(argReason, "replaced") == 0 || std::strcmp(argReason, "follower_package") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, "replaced", true);
+        } else if (std::strcmp(argReason, "player_cancel") == 0 || std::strcmp(argReason, "push_to_talk") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, argReason, true);
+        } else if (std::strcmp(argReason, "player_release") == 0 || std::strcmp(argReason, "new_line") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, "cancelled", true);
+        } else if (std::strcmp(argReason, "actor_taken_over") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::FAILED, "interrupted", true);
+        } else if (std::strcmp(argReason, "actor_unloaded") == 0 || std::strcmp(argReason, "alias_changed") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::FAILED, "actor_lost", true);
+        } else if (std::strcmp(argReason, "not_observed") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::EXPIRED, "not_observed", true);
+        } else if (std::strcmp(argReason, "bed_lost") == 0 || std::strcmp(argReason, "no_bed") == 0 || std::strcmp(argReason, "apply_failed") == 0) {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::FAILED, "apply_failed", true);
+        } else {
+            settleSleepReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_observed", true);
+        }
+    }
+
+    void CompanionOrders::abandonUnprovenSleep(Slot& argSlot, const char* argReason) {
+        // The receipt is closed before release, and release runs only if this attempt still owns the slot.
+        if (!argSlot.active || !argSlot.active->sleep || argSlot.sleepProven) {
+            return;
+        }
+        const auto generation = argSlot.active->generation;
+        const auto formId = argSlot.active->formId;
+        closeSleepReceipt(argSlot, argReason);
+        if (!argSlot.active || !argSlot.active->sleep || argSlot.sleepProven || argSlot.active->generation != generation ||
+            argSlot.active->formId != formId) {
+            return;
+        }
+        endOrder(argSlot, argReason);
+    }
+
+    void CompanionOrders::takeUnprovenSleepCancellation() {
+        // Explicit player cancel can stop an unproven attempt. Starting a new voice turn cannot.
+        std::uint64_t through;
+        {
+            std::lock_guard lock(mutex);
+            through = std::exchange(unprovenSleepCancelThrough, 0);
+        }
+        if (through == 0) {
+            return;
+        }
+        for (auto& slot : slots) {
+            if (slot.active && slot.active->sleep && !slot.sleepProven && slot.active->generation <= through) {
+                abandonUnprovenSleep(slot, "player_cancel");
+            }
+        }
+    }
+
+    bool CompanionOrders::ownsCurrentSleep(const Slot& argSlot, RE::Actor& argActor) const {
+        // The attempt still owns its actor, mode and package, plus its exact bed or fallback anchor.
+        if (!argSlot.active || !argSlot.active->sleep || argSlot.active->formId != argActor.GetFormID() ||
+            argSlot.active->generation <= disconnectRelease.load() || !argSlot.quest.holdsOrder(argActor) ||
+            !argSlot.quest.hasMode(argSlot.active->mode)) {
+            return false;
+        }
+        const auto* package = argSlot.active->sleepFallback ? argSlot.quest.fallbackSleepPackage() : argSlot.quest.exactSleepPackage();
+        const auto* running = argActor.GetCurrentPackage();
+        if (!package || !running || running->GetFormID() != package->GetFormID() || running->ownerQuest != package->ownerQuest) {
+            return false;
+        }
+        const auto point = argSlot.quest.point();
+        const auto target = point.get();
+        return target && point == argSlot.active->bed && target->GetFormID() == argSlot.active->bedFormId &&
+            !target->IsDisabled() && !target->IsDeleted();
+    }
+
+    bool CompanionOrders::sleepProofConfirms(const Slot& argSlot, RE::Actor& argActor) const {
+        if (!argSlot.active) {
+            return false;
+        }
+        if (argSlot.active->sleepExact) {
+            return SleepOrder::asleepInSelected(argActor, {argSlot.active->bed, argSlot.active->bedFormId});
+        }
+        return argSlot.active->sleepFallback && SleepOrder::occupiedBed(argActor).has_value();
+    }
+
+    bool CompanionOrders::assignSleep(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer, OrderQuest::Mode& argMode, bool& argExact,
+        RE::ObjectRefHandle& argBed, RE::FormID& argBedId, const char*& argReason) {
+        // Exact bed first. The fallback is a different package and is used only when that record qualified.
+        // Wait is never assigned here.
+        argMode = OrderQuest::Mode::SLEEP;
+        argExact = false;
+        argBed = {};
+        argBedId = 0;
+        std::vector<RE::FormID> skip;
+        for (const auto& slot : slots) {
+            if (slot.active && slot.active->bedFormId != 0) {
+                skip.push_back(slot.active->bedFormId);
+            }
+            const auto point = slot.quest.point();
+            const auto reference = point.get();
+            if (reference && reference->GetFormID() != 0) {
+                skip.push_back(reference->GetFormID());
+            }
+        }
+        const auto selection = SleepOrder::select(argPlayer, argActor, skip);
+        const auto& found = selection.bed;
+        if (found) {
+            const auto bed = found->handle.get();
+            if (!bed || bed->GetFormID() != found->formId || !argSlot.quest.sleepOnBed(argActor, *bed)) {
+                argReason = "apply_failed";
+                return false;
+            }
+            argExact = true;
+            argBed = found->handle;
+            argBedId = found->formId;
+            spdlog::info("companion_sleep_assigned slot={} actor={:08X} bed={:08X} fallback=false", argSlot.quest.slot(),
+                argActor.GetFormID(), found->formId);
+            return true;
+        }
+        if (selection.partial) {
+            argReason = "bed_search_incomplete";
+            return false;
+        }
+        if (!argSlot.quest.hasSleepFallback()) {
+            argReason = "no_bed";
+            return false;
+        }
+        if (!argSlot.quest.sleepAtPlace(argActor)) {
+            argReason = "apply_failed";
+            return false;
+        }
+        argMode = OrderQuest::Mode::SLEEP_FALLBACK;
+        const auto point = argSlot.quest.point();
+        const auto anchor = point.get();
+        argBed = point;
+        argBedId = anchor ? anchor->GetFormID() : 0;
+        spdlog::info("companion_sleep_assigned slot={} actor={:08X} bed=0 fallback=true", argSlot.quest.slot(), argActor.GetFormID());
+        return true;
+    }
+
+    void CompanionOrders::superviseSleep(Slot& argSlot, RE::Actor& argActor) {
+        // Travel and settle keep the receipt. Proof completes it. Expiry and a lost bed end only this attempt.
+        if (!argSlot.active || !argSlot.active->sleep || argSlot.sleepProven) {
+            return;
+        }
+        const auto generation = argSlot.active->generation;
+        const auto formId = argSlot.active->formId;
+        const auto stillOwned = [&]() {
+            return argSlot.active && argSlot.active->sleep && !argSlot.sleepProven && argSlot.active->generation == generation &&
+                argSlot.active->formId == formId;
+        };
+        if (Clock::now() >= argSlot.sleepProofDeadline) {
+            closeSleepReceipt(argSlot, "not_observed");
+            if (stillOwned()) {
+                endOrder(argSlot, "not_observed");
+            }
+            return;
+        }
+        if (argSlot.active->sleepExact) {
+            const auto point = argSlot.quest.point();
+            const auto bed = point.get();
+            if (!bed || point != argSlot.active->bed || bed->GetFormID() != argSlot.active->bedFormId || bed->IsDisabled() || bed->IsDeleted()) {
+                closeSleepReceipt(argSlot, "bed_lost");
+                if (stillOwned()) {
+                    endOrder(argSlot, "bed_lost");
+                }
+                return;
+            }
+        }
+        if (!ownsCurrentSleep(argSlot, argActor) || !sleepProofConfirms(argSlot, argActor) || !stillOwned() || !ownsCurrentSleep(argSlot, argActor)) {
+            return;
+        }
+        settleSleepReceipt(argSlot, ActionReceipts::Outcome::APPLIED, "asleep", true);
     }
 
     void CompanionOrders::dropTransition(Slot& argSlot, ActionReceipts::Outcome argOutcome, const char* argReason, bool argPost) {

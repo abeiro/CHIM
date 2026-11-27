@@ -1093,15 +1093,22 @@ namespace chim {
             body[ConsumeItem::CAPABILITY] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
-        // the selected order records include the Sit package.
+        // the selected order records include the Sit package. Sleep is separate: sleep_orders is sent
+        // only when the exact-bed records qualified and this actor can be sent to bed.
         const auto seatOutcomesGeneration = actionReceiptsGeneration ? ServerHandshake::get().seatOutcomesGeneration() : std::nullopt;
-        if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId)) {
+        const auto sleepOrdersGeneration = directPlayerLine && actionReceiptsGeneration && CompanionOrders::get().canOfferSleep(*argListener)
+            ? ServerHandshake::get().sleepOrdersGeneration() : std::nullopt;
+        const auto sleepOffer = sleepOrdersGeneration == actionReceiptsGeneration ? sleepOrdersGeneration : std::nullopt;
+        if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId, sleepOffer)) {
             body[CompanionOrders::CAPABILITY] = 1;
             if (CompanionOrders::get().supportsSit() && SeatOrder::canStart(*argListener)) {
                 body[CompanionOrders::SEAT_CAPABILITY] = 1;
                 if (seatOutcomesGeneration == actionReceiptsGeneration && seatOutcomesGeneration) {
                     body[SEAT_OUTCOME_CAPABILITY] = 1;
                 }
+            }
+            if (sleepOffer) {
+                body[CompanionOrders::SLEEP_CAPABILITY] = 1;
             }
         }
         if (followActorGeneration && !body.contains("rechat_mode") && body.contains(CompanionOrders::CAPABILITY)) {
@@ -1441,13 +1448,18 @@ namespace chim {
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
-                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration](nlohmann::json& argBody) {
+                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration,
+                               sleepOrdersGeneration](nlohmann::json& argBody) {
                 if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
                     argBody.erase("return_back_home");
                 }
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                     argBody.erase(SEAT_OUTCOME_CAPABILITY);
+                    argBody.erase(CompanionOrders::SLEEP_CAPABILITY);
+                }
+                if (sleepOrdersGeneration && ServerHandshake::get().sleepOrdersGeneration() != sleepOrdersGeneration) {
+                    argBody.erase(CompanionOrders::SLEEP_CAPABILITY);
                 }
                 if (seatOutcomesGeneration && ServerHandshake::get().seatOutcomesGeneration() != seatOutcomesGeneration) {
                     argBody.erase(SEAT_OUTCOME_CAPABILITY);

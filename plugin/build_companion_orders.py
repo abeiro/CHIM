@@ -14,21 +14,28 @@ faction, actor or dialogue, and change nothing until chim.dll fills the quest al
   CHIM_OrderMode    GLOB  0x800   0x802   0 = no order, 1 = follow, 2 = wait, 3 = sit. chim.dll sets it.
   CHIM_OrderFollow  PACK  0x801   0x803   Follow the player. Runs only while CHIM_OrderMode is 1.
   CHIM_OrderWait    PACK  0x802   0x804   Stay within 64 units of the Wait point. Runs only while CHIM_OrderMode is 2.
-  CHIM_OrderQuest   QUST  0x803   0x805   Alias 0 "OrderedActor" (optional, actors only) carries the three packages.
-                                          Alias 1 "WaitPoint" (optional) holds the Wait marker or the seat.
+  CHIM_OrderQuest   QUST  0x803   0x805   Alias 0 "OrderedActor" (optional, actors only) carries the order packages.
+                                          Alias 1 "WaitPoint" (optional) holds the Wait marker, the seat or the bed.
   CHIM_OrderSit     PACK  0x804   0x806   Sit on the furniture in alias 1. Runs only while CHIM_OrderMode is 3.
   CHIM_OrderFollowActor PACK 0x805  0x86B  Follow alias 1. Runs only while CHIM_OrderMode is 4.
                                   Slot n of CHIM.esp uses 0x86B + (n - 1), after the Background Life block,
                                   so none of the earlier FormIDs move. A plugin without this record still
                                   runs Follow, Wait, Sit and Release.
+  CHIM_OrderSleep   PACK  (none)  0x870   Sleep in the bed referenced by alias 1. Runs only while the mode is 5.
+                                  Slot n uses 0x870 + 2 * (n - 1), after every follow-actor package.
+  CHIM_OrderSleepNear PACK (none) 0x871   Sleep in a bed the stock Sleep template finds within 2048 units of
+                                  alias 1. Runs only while the mode is 6. Slot n uses the ID after its
+                                  CHIM_OrderSleep. Legacy output has neither Sleep package.
 
-These five records are one order slot: one NPC under one order. CHIM.esp holds SLOTS slots so that
+The mode, Follow, Wait, quest and Sit records are one order slot: one NPC under one order. CHIM.esp holds SLOTS slots so that
 several NPCs can hold orders at once (each sitting on its own seat, for example). Slot 1 is the table
 above; slot n (2 to SLOTS) repeats it with its own quest, global and packages, named with the slot
 number (CHIM_OrderMode2, CHIM_OrderFollow2, ...), at IDs 0x802 + 5 * (n - 1) onwards in the same
 order (mode, follow, wait, quest, sit). Each slot's packages read only its own global and use only
 its own quest's aliases, so the slots never affect each other. CHIM_CompanionOrders.esp keeps its
-single slot; chim.dll then uses it as slot 1 and the extra slots of CHIM.esp next to it.
+single slot and its earlier records; chim.dll then uses it as slot 1 and the extra slots of CHIM.esp
+next to it. The two Sleep packages are appended only in CHIM.esp, after that slot's follow-actor
+package, and are added to alias 0 beside the packages already there.
 
 The Sit package was added after the other four records, so it takes the next free ID in each
 plugin and none of the earlier IDs move. Earlier builds wrote the same four records without it;
@@ -40,14 +47,27 @@ change, the original four-record plugin included, keep the quest at priority 10.
 quest priority (never writes it) and still uses such a plugin for non-teammates, but offers and
 keeps orders for a player teammate in another quest's alias only when the priority is at least 100.
 
-Every package also requires that the actor is not in combat and not in a scene. Their procedure
-trees are copied from three stock Skyrim.esm packages, so the user's own Skyrim.esm is read at
-build time and the generated plugin is not kept in the repository:
+Every package also requires that the actor is not in combat and not in a scene. Follow, Wait and
+Sit are copied from three stock Skyrim.esm packages, and the nearby Sleep package from a fourth,
+so the user's own Skyrim.esm is read at build time and the generated plugin is not kept in the
+repository:
 
   HowlSummonedWolfFollowPlayer    (0010ACD1) for Follow, with follow distances 96 and 192 units.
   DefaultHoldPositionCurrentLoc64 (000A6854) for Wait, with its location changed to alias 1.
   CWFinaleEnemyLeaderSitThrone    (000659E6) for Sit (SitTarget template), with its target changed
                                              to alias 1.
+  HroggarSleep0x7                 (000EAB3E) for CHIM_OrderSleepNear only. Its bed selector stays
+                                  any bed (object type 1A) and its location becomes alias 1 within
+                                  2048 units, the same selector and radius as CHIM_BglSleep.
+
+CHIM_OrderSleep is not that Sleep template. The donor package AIAgentSleepPackage (AIAgent.esp
+0x05027E38 at 3764eea9ecac6b3d98d0173fc80766e33f24608c) has no template form: Travel, then Sleep,
+then Wait, and Travel and Sleep both take parameter 0x1B, the SingleRef named Bed. Its body
+SHA-256 is 21338f6d3bd1a369758d4a952ab8754330a38f4006a19392ea4d64a17308361b. The generated
+package keeps that procedure tree and the Bed parameter, drops the donor script and faction
+condition, and points the Bed SingleRef at alias 1 instead of the donor's linked reference.
+The any-bed selector is never written into this package. The pinned slices are checked while
+building; that check does not show that an actor sleeps.
 
 Each template must have exactly the known payload (SHA-256 below); any other Skyrim.esm stops the
 build. The template's general and interrupt flags are cleared, its schedule becomes "any time",
@@ -103,6 +123,8 @@ class RecordSet(NamedTuple):
     sit: int
     suffix: str = ""
     follow_actor: int = 0
+    sleep: int = 0
+    sleep_near: int = 0
 
 
 LEGACY = RecordSet("CHIM_CompanionOrders.esp", 0x01000800, 0x01000801, 0x01000802, 0x01000803, 0x01000804, "", 0x01000805)
@@ -113,10 +135,12 @@ SLOTS = 5
 
 def slot(number):
     # The record set of CHIM.esp slot number (1 to SLOTS); slot 1 is CONSOLIDATED. The follow-actor
-    # package is appended after the Background Life block so the earlier FormIDs stay put.
+    # package stays at the first ID after the Background Life block. The two Sleep packages follow
+    # the last follow-actor package, two IDs per slot, so every earlier FormID stays put.
     base = CONSOLIDATED.mode + 5 * (number - 1)
+    sleep = CONSOLIDATED.follow_actor + SLOTS + 2 * (number - 1)
     return RecordSet("CHIM.esp", base, base + 1, base + 2, base + 3, base + 4, "" if number == 1 else str(number),
-                     CONSOLIDATED.follow_actor + (number - 1))
+                     CONSOLIDATED.follow_actor + (number - 1), sleep, sleep + 1)
 
 
 CONSOLIDATED_SLOTS = [slot(number) for number in range(1, SLOTS + 1)]
@@ -146,10 +170,12 @@ def bgl_slot(number):
 
 
 BGL_SET = [bgl_slot(number) for number in range(1, BGL_SLOTS + 1)]
-# The next object ID of CHIM.esp: after the follow-actor package of the last order slot. Those
+# The next object ID of CHIM.esp: after the Sleep packages of the last order slot. Follow-actor
 # packages start at the first ID after the Background Life block (0x86B) and take one ID each.
+# Each slot then takes two more IDs, exact Sleep then nearby Sleep.
 FOLLOW_ACTOR_FIRST = CONSOLIDATED.follow_actor
-CONSOLIDATED_NEXT_OBJECT_ID = (FOLLOW_ACTOR_FIRST + SLOTS) & 0xFFFFFF
+SLEEP_FIRST = FOLLOW_ACTOR_FIRST + SLOTS
+CONSOLIDATED_NEXT_OBJECT_ID = (SLEEP_FIRST + 2 * SLOTS) & 0xFFFFFF
 # The Background Life modes each package runs in, and the Stay radius.
 BGL_TRAVEL_MODE, BGL_STAY_MODE, BGL_SLEEP_MODE, BGL_EAT_MODE = 1, 2, 3, 4
 BGL_STAY_RADIUS = 512
@@ -187,7 +213,63 @@ TEMPLATE_SHA256 = {
     EAT_TEMPLATE: "674e3f6314671f203be367ff95f3e8ef61d287ff7815180cff2a5007c73b6f22",
 }
 # The package kinds the generator writes, and the order mode each one runs in.
+# The two Sleep modes are new values of the same order global. They are not Background Life modes.
 FOLLOW_KIND, WAIT_KIND, SIT_KIND, FOLLOW_ACTOR_KIND = 1, 2, 3, 4
+SLEEP_KIND, SLEEP_NEAR_KIND = 5, 6
+# Donor AIAgentSleepPackage inputs and procedure tree, taken from the pinned body above.
+# The SingleRef is a linked reference (PTDA type 3). CHIM_OrderSleep rewrites that one field.
+DONOR_SLEEP_LINKED_PTDA = struct.pack("<III", 3, 0, 0)
+DONOR_SLEEP_LOCATION = bytes.fromhex("0300000000000000f4010000")
+DONOR_SLEEP_INPUTS_SHA256 = "77f996cd2d45918807a9fad41b455d751cbffa9fabd8dd5d1ac88f2abe98ff79"
+DONOR_SLEEP_TREE_SHA256 = "a1738e83ea37d4bc0f50923ad750cca58a766672419d74ae5bb0af8142ffce6f"
+DONOR_SLEEP_INPUTS = bytes.fromhex(
+    "414e414d09004c6f636174696f6e00"
+    "504c44540c000300000000000000f4010000"
+    "414e414d0500426f6f6c00434e414d010000"
+    "414e414d0a0053696e676c6552656600"
+    "505444410c00030000000000000000000000"
+    "414e414d0500426f6f6c00434e414d010001"
+    "414e414d0600466c6f617400434e414d040000001644"
+    "554e414d010000554e414d01000b554e414d01001b554e414d01001d554e414d01001e"
+    "584e414d01001f")
+DONOR_SLEEP_TREE = bytes.fromhex(
+    "414e414d090053657175656e636500434954430400000000005052434208000300000000000000"
+    "414e414d0a0050726f6365647572650043495443040000000000504e414d070054726176656c00"
+    "464e414d040000000000504b433201001b504b433201000b504b433201001d"
+    "414e414d0a0050726f6365647572650043495443040000000000504e414d0600536c65657000"
+    "464e414d040000000000504b433201001b"
+    "414e414d0a0050726f6365647572650043495443040000000000504e414d05005761697400"
+    "464e414d040001000000504b433201001e504b433201001d"
+    "554e414d010000424e414d0f00536c656570204c6f636174696f6e00504e414d040001000000"
+    "554e414d010001424e414d11005365617263682043726974657269613a00504e414d040001000000"
+    "554e414d010002424e414d0a00466f756e642042656400504e414d040000000000"
+    "554e414d010003424e414d0b00576169742054696d657200504e414d040000000000"
+    "554e414d010004424e414d0e0053746f70204d6f76656d656e7400504e414d040000000000"
+    "554e414d010006424e414d1c0057616e646572205072656665727265642050617468204f6e6c793f00"
+    "504e414d040000000000"
+    "554e414d010008424e414d060046616c736500504e414d040000000000"
+    "554e414d010009424e414d07003c6e6f6e653e00504e414d040001000000"
+    "554e414d01000a424e414d0c0044657374696e6174696f6e00504e414d040001000000"
+    "554e414d01000b424e414d140052696465486f7273654966506f737369626c6500504e414d040001000000"
+    "554e414d01000c424e414d09004c6f636174696f6e00504e414d040001000000"
+    "554e414d01000d424e414d15005761726e204265666f7265204c6f636b696e673f00504e414d040001000000"
+    "554e414d01000f424e414d0c004c6f636b20446f6f72733f00504e414d040001000000"
+    "554e414d010010424e414d09004c6f636174696f6e00504e414d040001000000"
+    "554e414d010011424e414d0c00416c6c6f77456174696e6700504e414d040001000000"
+    "554e414d010012424e414d0e00416c6c6f77536c656570696e6700504e414d040001000000"
+    "554e414d010013424e414d1200416c6c6f77436f6e766572736174696f6e00504e414d040001000000"
+    "554e414d010014424e414d1100416c6c6f7749646c654d61726b65727300504e414d040001000000"
+    "554e414d010015424e414d0d00416c6c6f7753697474696e6700504e414d040001000000"
+    "554e414d010016424e414d0f00416c6c6f7757616e646572696e6700504e414d040001000000"
+    "554e414d010018424e414d0700456e6572677900504e414d040001000000"
+    "554e414d010019424e414d1600416c6c6f775370656369616c4675726e697475726500504e414d040001000000"
+    "554e414d01001a424e414d12004d696e57616e64657244697374616e636500504e414d040001000000"
+    "554e414d01001b424e414d040042656400504e414d040001000000"
+    "554e414d01001d424e414d130050726566657250726566657265645061746800504e414d040001000000"
+    "554e414d01001e424e414d0e0041637475616c5365636f6e647300504e414d040001000000"
+    "504f42410000494e414d0400000000005044544f08000000000000000000"
+    "504f45410000494e414d0400000000005044544f08000000000000000000"
+    "504f43410000494e414d0400000000005044544f08000000000000000000")
 # Package target types (PTDA): a specific reference, or a reference alias of the owning quest.
 TARGET_REFERENCE = 0
 TARGET_ALIAS = 4
@@ -212,6 +294,8 @@ ANY_TIME = bytes.fromhex("ffff00ffff00000000000000")
 # The fields a generated package may hold; anything else (scripts, idles, combat style) is refused.
 PACKAGE_FIELDS = {b"EDID", b"PKDT", b"PSDT", b"CTDA", b"QNAM", b"PKCU", b"ANAM", b"PTDA", b"PLDT", b"CNAM",
                   b"UNAM", b"XNAM", b"POBA", b"POEA", b"POCA", b"INAM", b"PDTO"}
+# Fields of the exact Sleep package. The stock packages are not allowed to carry a procedure tree.
+SLEEP_EXACT_FIELDS = PACKAGE_FIELDS | {b"CITC", b"PRCB", b"PNAM", b"FNAM", b"PKC2", b"BNAM"}
 
 
 def field(tag, value):
@@ -319,6 +403,40 @@ def package(stock, ids, name, kind):
     return output
 
 
+def sleep_exact_inputs():
+    # The donor data inputs with the Bed SingleRef moved from the linked reference to alias 1.
+    # Every other input byte, including the unused location, stays as it was in the pinned package.
+    if hashlib.sha256(DONOR_SLEEP_INPUTS).hexdigest() != DONOR_SLEEP_INPUTS_SHA256:
+        raise ValueError("The pinned Sleep inputs differ from the donor package")
+    if DONOR_SLEEP_INPUTS.count(DONOR_SLEEP_LINKED_PTDA) != 1:
+        raise ValueError("The donor Sleep package no longer has one linked bed")
+    alias = struct.pack("<III", TARGET_ALIAS, 1, 0)
+    inputs = DONOR_SLEEP_INPUTS.replace(DONOR_SLEEP_LINKED_PTDA, alias, 1)
+    if DONOR_SLEEP_LINKED_PTDA in inputs or inputs.count(alias) != 1:
+        raise ValueError("The exact Sleep bed input was not retargeted to alias 1")
+    return inputs
+
+
+def sleep_exact_package(ids, name):
+    # A companion package with the donor Travel, Sleep, Wait tree. Both Travel and Sleep take the
+    # Bed parameter, and that parameter is alias 1 of this slot's quest. The stock any-bed selector
+    # is not a field of this package. The donor script, faction condition and interrupt flags are left out.
+    if hashlib.sha256(DONOR_SLEEP_TREE).hexdigest() != DONOR_SLEEP_TREE_SHA256:
+        raise ValueError("The pinned Sleep procedure tree differs from the donor package")
+    neutral = bytearray(bytes.fromhex("040000001200024f00000000"))
+    neutral[0:4] = bytes(4)
+    neutral[8:10] = bytes(2)
+    output = text(b"EDID", name)
+    output += field(b"PKDT", bytes(neutral))
+    output += field(b"PSDT", ANY_TIME)
+    output += b"".join(field(b"CTDA", gate) for gate in gates(ids, SLEEP_KIND))
+    output += field(b"QNAM", struct.pack("<I", ids.quest))
+    output += field(b"PKCU", struct.pack("<III", 5, 0, 6))
+    output += sleep_exact_inputs()
+    output += DONOR_SLEEP_TREE
+    return output
+
+
 def bgl_package(stock, ids, name, mode, radius):
     # A copy of a stock Travel, Sandbox, Sleep or Eat package owned by a Background Life quest, gated on its mode,
     # with its location changed to alias 1 within radius.
@@ -385,21 +503,38 @@ def alias(number, name, flags, *packages):
             + field(b"VTCK", bytes(4)) + field(b"ALED", b""))
 
 
+def order_actor_packages(ids):
+    # Alias 0 carries Follow, Wait, Sit and Follow Actor. Consolidated slots also carry the two
+    # Sleep packages; legacy has neither, so its alias list stays the earlier four.
+    packages = [ids.follow, ids.wait, ids.sit, ids.follow_actor]
+    if ids.sleep or ids.sleep_near:
+        if not ids.sleep or not ids.sleep_near or ids.sleep == ids.sleep_near:
+            raise ValueError("The Sleep packages need two distinct FormIDs")
+        packages.extend((ids.sleep, ids.sleep_near))
+    return packages
+
+
 def order_records(stock, ids):
-    # The five order records with the FormIDs of ids, as whole records keyed by group label. The
-    # packages keep the order Follow, Wait, Sit in their group and in alias 0.
+    # The order records with the FormIDs of ids, as whole records keyed by group label. The
+    # packages keep the order Follow, Wait, Sit, Follow Actor, then the two Sleep packages when
+    # this slot has them. Alias 0 lists that same order.
     name = lambda base: base + ids.suffix
     mode = text(b"EDID", name("CHIM_OrderMode")) + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
     quest = (text(b"EDID", name("CHIM_OrderQuest")) + field(b"DNAM", struct.pack("<HBBII", 8, QUEST_PRIORITY, 0, 0, 0))
              + field(b"NEXT", b"") + field(b"ANAM", struct.pack("<I", 2))
-             + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, ids.follow, ids.wait, ids.sit, ids.follow_actor)
+             + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, *order_actor_packages(ids))
              + alias(1, "WaitPoint", MARKER_ALIAS_FLAGS))
+    packages = (record(b"PACK", ids.follow, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollow"), FOLLOW_KIND))
+                + record(b"PACK", ids.wait, package(stock[WAIT_TEMPLATE], ids, name("CHIM_OrderWait"), WAIT_KIND))
+                + record(b"PACK", ids.sit, package(stock[SIT_TEMPLATE], ids, name("CHIM_OrderSit"), SIT_KIND))
+                + record(b"PACK", ids.follow_actor, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollowActor"), FOLLOW_ACTOR_KIND)))
+    if ids.sleep:
+        # Nearby Sleep uses the stock selector around alias 1. Exact Sleep is the alias itself.
+        packages += record(b"PACK", ids.sleep, sleep_exact_package(ids, name("CHIM_OrderSleep")))
+        packages += record(b"PACK", ids.sleep_near, bgl_package(stock[SLEEP_TEMPLATE], ids, name("CHIM_OrderSleepNear"), SLEEP_NEAR_KIND, BGL_SLEEP_RADIUS))
     return {
         b"GLOB": record(b"GLOB", ids.mode, mode),
-        b"PACK": (record(b"PACK", ids.follow, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollow"), FOLLOW_KIND))
-                  + record(b"PACK", ids.wait, package(stock[WAIT_TEMPLATE], ids, name("CHIM_OrderWait"), WAIT_KIND))
-                  + record(b"PACK", ids.sit, package(stock[SIT_TEMPLATE], ids, name("CHIM_OrderSit"), SIT_KIND))
-                  + record(b"PACK", ids.follow_actor, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollowActor"), FOLLOW_ACTOR_KIND))),
+        b"PACK": packages,
         b"QUST": record(b"QUST", ids.quest, quest),
     }
 
@@ -414,8 +549,12 @@ def slot_records(stock, sets):
 
 
 def owned_ids(sets):
-    # Every order FormID of the slots in sets.
-    return [form_id for ids in sets for form_id in (ids.mode, ids.follow, ids.wait, ids.quest, ids.sit, ids.follow_actor)]
+    # Every order FormID of the slots in sets. Sleep IDs are present only on consolidated slots.
+    found = []
+    for ids in sets:
+        found.extend((ids.mode, ids.follow, ids.wait, ids.quest, ids.sit, ids.follow_actor))
+        found.extend(order_actor_packages(ids)[4:])
+    return found
 
 
 def build_legacy(stock):
@@ -475,6 +614,8 @@ def records(plugin, sets, extra=None):
     for ids in sets:
         expected.update({ids.mode: b"GLOB", ids.follow: b"PACK", ids.wait: b"PACK", ids.quest: b"QUST", ids.sit: b"PACK",
                          ids.follow_actor: b"PACK"})
+        for form_id in order_actor_packages(ids)[4:]:
+            expected[form_id] = b"PACK"
     if {form_id: tag for form_id, (tag, _) in found.items()} != expected:
         raise ValueError(f"{sets[0].plugin} must hold exactly the expected records")
     return found
@@ -501,8 +642,10 @@ def build_consolidated(stock, base):
     if count != len(groups) + len(base_ids):
         raise ValueError("The base CHIM.esp header count does not match its records")
     owned = owned_ids(CONSOLIDATED_SLOTS) + list(bgl_ids())
-    if base_ids & set(owned) or next_id > min(owned) & 0xFFFFFF or CONSOLIDATED_NEXT_OBJECT_ID > LIGHT_ID_LIMIT:
-        raise ValueError("The order and Background Life FormIDs are not free in the base CHIM.esp")
+    local_ids = [form_id & 0xFFFFFF for form_id in owned]
+    if (len(owned) != len(set(owned)) or any(local < 0x800 or local >= LIGHT_ID_LIMIT for local in local_ids)
+            or base_ids & set(owned) or next_id > min(local_ids) or CONSOLIDATED_NEXT_OBJECT_ID > LIGHT_ID_LIMIT):
+        raise ValueError("The order and Background Life FormIDs are not free light IDs in the base CHIM.esp")
     if b"QUST" not in labels or b"GLOB" in labels or b"PACK" in labels:
         raise ValueError("The base CHIM.esp groups differ from the ones this script can extend")
     added = consolidated_records(stock)
@@ -575,8 +718,78 @@ def verify(plugin, sets, extra=None):
         verify_slot(found, ids)
 
 
+def procedure_arguments(values):
+    # Each procedure name and the parameter indexes that follow it, in record order.
+    # Public-parameter flags are four-byte PNAM values, so only a letter name counts here.
+    found = []
+    for tag, value in values:
+        name = value[:-1]
+        if tag == b"PNAM" and value.endswith(b"\0") and name.isascii() and name.isalpha() and b"\0" not in name:
+            found.append((name, []))
+        elif tag == b"PKC2" and found:
+            found[-1][1].append(value)
+    return found
+
+
+def verify_sleep_exact(values, ids):
+    # The exact Sleep package: donor procedures, Bed bound to alias 1, and no any-bed selector.
+    if not {tag for tag, _ in values} <= SLEEP_EXACT_FIELDS:
+        raise ValueError("The exact Sleep package holds an unexpected field")
+    pkdt = only(values, b"PKDT")
+    neutral = bytearray(bytes.fromhex("040000001200024f00000000"))
+    neutral[0:4] = bytes(4)
+    neutral[8:10] = bytes(2)
+    if pkdt != bytes(neutral) or only(values, b"PSDT") != ANY_TIME or only(values, b"QNAM") != struct.pack("<I", ids.quest):
+        raise ValueError("The exact Sleep package flags, schedule or owner differs")
+    if [value for tag, value in values if tag == b"CTDA"] != gates(ids, SLEEP_KIND):
+        raise ValueError("The exact Sleep package conditions differ")
+    if only(values, b"PKCU") != struct.pack("<III", 5, 0, 6):
+        raise ValueError("The exact Sleep package uses a template")
+    if [value for tag, value in values if tag == b"PTDA"] != [struct.pack("<III", TARGET_ALIAS, 1, 0)]:
+        raise ValueError("The exact Sleep bed is not alias 1")
+    if only(values, b"PLDT") != DONOR_SLEEP_LOCATION or SLEEP_TARGETS[0] in [value for tag, value in values if tag == b"PTDA"]:
+        raise ValueError("The exact Sleep package reuses the stock bed selector")
+    names = [value.split(b"\0", 1)[0] for tag, value in values if tag == b"ANAM"]
+    if names[:5] != [b"Location", b"Bool", b"SingleRef", b"Bool", b"Float"]:
+        raise ValueError("The exact Sleep inputs differ")
+    bindings = [value for tag, value in values if tag == b"UNAM"]
+    if bindings[:5] != [bytes([item]) for item in (0x00, 0x0B, 0x1B, 0x1D, 0x1E)]:
+        raise ValueError("The exact Sleep bed parameter is not 0x1B")
+    if procedure_arguments(values) != [(b"Travel", [b"\x1b", b"\x0b", b"\x1d"]), (b"Sleep", [b"\x1b"]), (b"Wait", [b"\x1e", b"\x1d"])]:
+        raise ValueError("The exact Sleep procedures do not both take the bed")
+    bed_names = [next_value for (tag, value), (next_tag, next_value) in zip(values, values[1:])
+                 if tag == b"UNAM" and value == b"\x1b" and next_tag == b"BNAM"]
+    if bed_names != [b"Bed\0"]:
+        raise ValueError("The exact Sleep parameter table does not name the bed")
+    if hashlib.sha256(DONOR_SLEEP_TREE).hexdigest() != DONOR_SLEEP_TREE_SHA256 or not b"".join(
+            field(tag, value) for tag, value in values).endswith(DONOR_SLEEP_TREE):
+        raise ValueError("The exact Sleep procedure tree differs")
+    if any(value != bytes(len(value)) for tag, value in values if tag in (b"INAM", b"PDTO")):
+        raise ValueError("The exact Sleep package runs an idle or a topic")
+
+
+def verify_sleep_near(values, ids):
+    # The fallback Sleep package: the stock template's bed selector, limited to alias 1.
+    # It is the same check Background Life uses, under the companion mode and quest.
+    if not {tag for tag, _ in values} <= PACKAGE_FIELDS:
+        raise ValueError("The nearby Sleep package holds an unexpected field")
+    if [value for tag, value in values if tag == b"PTDA"] != SLEEP_TARGETS:
+        raise ValueError("The nearby Sleep selector differs")
+    pkdt = only(values, b"PKDT")
+    if len(pkdt) != 12 or struct.unpack_from("<I", pkdt)[0] != 0 or pkdt[4] != 0x12 or struct.unpack_from("<H", pkdt, 8)[0] != 0:
+        raise ValueError("The nearby Sleep package flags are not neutral")
+    if only(values, b"PSDT") != ANY_TIME or only(values, b"QNAM") != struct.pack("<I", ids.quest):
+        raise ValueError("The nearby Sleep package schedule or owner differs")
+    if [value for tag, value in values if tag == b"CTDA"] != gates(ids, SLEEP_NEAR_KIND):
+        raise ValueError("The nearby Sleep package conditions differ")
+    if any(value != bytes(len(value)) for tag, value in values if tag in (b"INAM", b"PDTO")):
+        raise ValueError("The nearby Sleep package runs an idle or a topic")
+    if only(values, b"PKCU") != SLEEP_PKCU or only(values, b"PLDT") != struct.pack("<III", 8, 1, BGL_SLEEP_RADIUS):
+        raise ValueError("The nearby Sleep template or location differs")
+
+
 def verify_slot(found, ids):
-    # The five order records of one slot: its global, its three packages and its quest.
+    # One order slot: its global, its packages and its quest. Legacy slots have no Sleep packages.
     mode = found[ids.mode][1]
     if only(mode, b"FNAM") != b"f" or only(mode, b"FLTV") != bytes(4):
         raise ValueError("The mode global differs")
@@ -584,6 +797,9 @@ def verify_slot(found, ids):
     verify_package(found[ids.wait][1], ids, WAIT_KIND)
     verify_package(found[ids.sit][1], ids, SIT_KIND)
     verify_package(found[ids.follow_actor][1], ids, FOLLOW_ACTOR_KIND)
+    if ids.sleep:
+        verify_sleep_exact(found[ids.sleep][1], ids)
+        verify_sleep_near(found[ids.sleep_near][1], ids)
     quest = found[ids.quest][1]
     if only(quest, b"DNAM")[2] != QUEST_PRIORITY:
         raise ValueError("The quest priority differs")
@@ -598,8 +814,7 @@ def verify_slot(found, ids):
         elif aliases and tag == b"ALPC":
             aliases[-1]["ALPC"].append(value)
     expected = [
-        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", ids.follow), struct.pack("<I", ids.wait), struct.pack("<I", ids.sit),
-                                              struct.pack("<I", ids.follow_actor)],
+        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", form_id) for form_id in order_actor_packages(ids)],
          "flags": struct.pack("<I", ACTOR_ALIAS_FLAGS)},
         {"id": struct.pack("<I", 1), "ALPC": [], "flags": struct.pack("<I", MARKER_ALIAS_FLAGS)},
     ]
@@ -677,8 +892,9 @@ def verify_consolidated(plugin, base, stock):
     changed = [index for index in range(len(header[2])) if index >= len(base_header[2]) or header[2][index] != base_header[2][index]]
     if len(header[2]) != len(base_header[2]) or hedr != base_hedr or version != base_version or any(index < hedr + 4 or index >= hedr + 12 for index in changed):
         raise ValueError("The CHIM.esp header differs from the base beyond its counts")
-    # Six order records per order slot, six per Background Life slot and the two new groups (GLOB and PACK).
-    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 6 * SLOTS + 6 * BGL_SLOTS + 2:
+    # Eight order records per order slot (the earlier six plus exact and nearby Sleep), six per
+    # Background Life slot and the two new groups (GLOB and PACK).
+    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 8 * SLOTS + 6 * BGL_SLOTS + 2:
         raise ValueError("The CHIM.esp header count is wrong")
     if next_id != CONSOLIDATED_NEXT_OBJECT_ID:
         raise ValueError("The CHIM.esp next object ID is wrong")
