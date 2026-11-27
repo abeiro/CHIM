@@ -8,7 +8,7 @@
 #include <utility>
 
 namespace chim {
-    InventorySnapshot ActorInventory::read(RE::Actor* argActor, std::size_t argLimit) {
+    InventorySnapshot ActorInventory::read(RE::TESObjectREFR* argActor, std::size_t argLimit) {
         // GetInventory merges the base container with the changes made in game, so the counts are the
         // ones the player would see. Gold is reported apart, and non-playable weapons and armor (such
         // as creature skins) are left out because no one can take or use them, as are unresolved

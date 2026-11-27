@@ -1,0 +1,420 @@
+// Merchant reads and deal transfers of Background Life's real economy. See BglEconomyRpc.h.
+
+#include "features/bgl/BglEconomyRpc.h"
+
+#include "core/Text.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/trading/TradeTransfer.h"
+#include "skyrim/ActorInventory.h"
+
+#include <algorithm>
+#include <deque>
+#include <format>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace chim {
+    namespace {
+        // One object's stack in one inventory, reduced to what a transfer checks.
+        struct Stack {
+            std::int64_t total = 0;
+            // False when the stack holds anything a transfer must not touch: an owner, a quest flag,
+            // worn or enchanted units, or extra data other than a count and a leveled-item tag.
+            bool usable = true;
+        };
+
+        // The four stacks a deal touches: the item and the gold of the NPC and of the other side.
+        // The other side is the merchant container, or nothing for the market (its stacks stay empty).
+        struct DealStacks {
+            Stack npcItem;
+            Stack otherItem;
+            Stack npcGold;
+            Stack otherGold;
+        };
+
+        // A transfer the server already sent, with the answer it got, kept for repeated calls.
+        struct RememberedTransfer {
+            std::string id;
+            RpcOutcome  outcome;
+        };
+
+        // The remembered transfers, oldest first. Touched only on the game thread.
+        std::deque<RememberedTransfer>& remembered() {
+            static std::deque<RememberedTransfer> transfers;
+            return transfers;
+        }
+
+        // Keeps an outcome under its id, dropping the oldest when the list is full.
+        void remember(const std::string& argId, const RpcOutcome& argOutcome) {
+            auto& transfers = remembered();
+            transfers.push_back({argId, argOutcome});
+            while (transfers.size() > BglEconomyRpc::REMEMBERED_TRANSFERS) {
+                transfers.pop_front();
+            }
+        }
+
+        // The actor a reference names ({plugin, refid} or {rid}); nullopt for a malformed reference,
+        // a null pointer for one that names no actor.
+        std::optional<RE::Actor*> actorOf(const nlohmann::json& argReference) {
+            if (!argReference.is_object()) {
+                return std::nullopt;
+            }
+            const auto plugin = argReference.value("plugin", nlohmann::json());
+            const auto refid = argReference.value("refid", nlohmann::json());
+            const auto rid = argReference.value("rid", nlohmann::json());
+            if (plugin.is_string() && refid.is_string()) {
+                const auto local = ReferenceResolver::parseRid(refid.get<std::string>());
+                return local ? std::optional(ReferenceResolver::findActor(plugin.get<std::string>(), *local)) : std::nullopt;
+            }
+            if (rid.is_string()) {
+                const auto formId = ReferenceResolver::parseRid(rid.get<std::string>());
+                return formId ? std::optional(ReferenceResolver::findActor(*formId)) : std::nullopt;
+            }
+            return std::nullopt;
+        }
+
+        // The object an item reference names ({plugin, baseid} or {rid}), or null. Gold and leveled
+        // lists are never items of a deal: gold has its own field and a leveled list is not an object.
+        RE::TESBoundObject* itemOf(const nlohmann::json& argReference) {
+            if (!argReference.is_object()) {
+                return nullptr;
+            }
+            RE::TESForm* form = nullptr;
+            const auto plugin = argReference.value("plugin", nlohmann::json());
+            const auto baseid = argReference.value("baseid", nlohmann::json());
+            const auto rid = argReference.value("rid", nlohmann::json());
+            if (plugin.is_string() && baseid.is_string()) {
+                const auto local = ReferenceResolver::parseRid(baseid.get<std::string>());
+                auto*      data = RE::TESDataHandler::GetSingleton();
+                // Untyped, then As<>: the typed LookupForm<T> accepts only T's exact form type.
+                form = local && data ? data->LookupForm(*local, plugin.get<std::string>()) : nullptr;
+            } else if (rid.is_string()) {
+                const auto formId = ReferenceResolver::parseRid(rid.get<std::string>());
+                form = formId ? RE::TESForm::LookupByID(*formId) : nullptr;
+            }
+            auto* object = form ? form->As<RE::TESBoundObject>() : nullptr;
+            if (!object || object->IsGold() || object->Is(RE::FormType::LeveledItem) || object->IsDeleted()) {
+                return nullptr;
+            }
+            return object;
+        }
+
+        // The vendor faction an actor belongs to now that has a merchant container, or null. A faction
+        // change of the save overrides the base record's rank; a negative rank means not a member.
+        RE::TESFaction* vendorFactionOf(RE::Actor& argActor) {
+            std::unordered_map<RE::TESFaction*, std::int8_t> ranks;
+            std::vector<RE::TESFaction*>                     order;
+            argActor.VisitFactions([&ranks, &order](RE::TESFaction* argFaction, std::int8_t argRank) {
+                if (argFaction && !ranks.contains(argFaction)) {
+                    order.push_back(argFaction);
+                }
+                if (argFaction) {
+                    ranks[argFaction] = argRank;
+                }
+                return false;
+            });
+            for (auto* faction : order) {
+                if (ranks[faction] >= 0 && faction->IsVendor() && faction->vendorData.merchantContainer &&
+                    !faction->vendorData.merchantContainer->IsDeleted()) {
+                    return faction;
+                }
+            }
+            return nullptr;
+        }
+
+        // Reads one object's stack in argOwner's inventory; a null owner (the market) gives an empty stack.
+        // Only a count and a leveled-item tag are accepted as extra data, unowned: that is how generated
+        // goods and gold come out of leveled lists, and neither changes what the units are.
+        Stack stackOf(RE::TESObjectREFR* argOwner, RE::TESBoundObject* argObject) {
+            Stack stack;
+            if (!argOwner || !argObject) {
+                return stack;
+            }
+            auto       inventory = argOwner->GetInventory([argObject](RE::TESBoundObject& argCandidate) { return &argCandidate == argObject; });
+            const auto found = inventory.find(argObject);
+            if (found == inventory.end()) {
+                return stack;
+            }
+            stack.total = found->second.first;
+            auto* entry = found->second.second.get();
+            if (!entry) {
+                return stack;
+            }
+            stack.usable = !entry->GetOwner() && !entry->IsQuestObject() && !entry->IsWorn() && !entry->IsEnchanted();
+            if (entry->extraLists) {
+                std::size_t lists = 0;
+                for (auto* list : *entry->extraLists) {
+                    if (!list) {
+                        continue;
+                    }
+                    if (++lists > TradeTransfer::MAX_EXTRA_LISTS || list->GetOwner()) {
+                        stack.usable = false;
+                        break;
+                    }
+                    for (const auto& extra : *list) {
+                        const auto type = extra.GetType();
+                        if (type != RE::ExtraDataType::kCount && type != RE::ExtraDataType::kLeveledItem) {
+                            stack.usable = false;
+                        }
+                    }
+                }
+            }
+            return stack;
+        }
+
+        // Reads the four stacks of a deal at one moment.
+        DealStacks capture(RE::Actor* argNpc, RE::TESObjectREFR* argOther, RE::TESBoundObject* argItem, RE::TESBoundObject* argGold) {
+            return {stackOf(argNpc, argItem), stackOf(argOther, argItem), stackOf(argNpc, argGold), stackOf(argOther, argGold)};
+        }
+
+        // Short text of a deal's stacks for the log.
+        std::string describe(const DealStacks& argStacks) {
+            return std::format("npc_item={} other_item={} npc_gold={} other_gold={}", argStacks.npcItem.total, argStacks.otherItem.total,
+                argStacks.npcGold.total, argStacks.otherGold.total);
+        }
+
+        // True while the player has a menu open that could show or change these inventories.
+        bool inventoryMenuOpen() {
+            auto* ui = RE::UI::GetSingleton();
+            return ui && (ui->IsMenuOpen(RE::BarterMenu::MENU_NAME) || ui->IsMenuOpen(RE::ContainerMenu::MENU_NAME) ||
+                             ui->IsMenuOpen(RE::GiftMenu::MENU_NAME));
+        }
+
+        // The answer of a transfer that changed nothing, logged with its code.
+        RpcOutcome refused(const std::string& argCode, const std::string& argMessage) {
+            spdlog::info("bgl_transfer_refused code={} reason=\"{}\"", argCode, argMessage);
+            return RpcOutcome::failure(argCode, argMessage);
+        }
+    }
+
+    void BglEconomyRpc::install() {
+        // Both calls read or change engine inventories, so they run on the game thread.
+        RpcDispatcher::get().add(MERCHANT_METHOD, RpcDispatcher::Thread::Game, getMerchant);
+        RpcDispatcher::get().add(TRANSFER_METHOD, RpcDispatcher::Thread::Game, transfer);
+    }
+
+    RpcOutcome BglEconomyRpc::getMerchant(const nlohmann::json& argParams) {
+        // 1. The actor, then its vendor faction and that faction's merchant container.
+        // 2. The container is read like an actor's inventory; leveled lists the game has not rolled
+        //    yet are counted apart, because they are not goods until the container is generated.
+        const auto found = actorOf(argParams.value("actor", nlohmann::json()));
+        if (!found) {
+            return RpcOutcome::failure("bad_params", "actor needs plugin and refid, or rid.");
+        }
+        auto* actor = *found;
+        if (!actor) {
+            return RpcOutcome::failure("actor_not_found", "No actor matches the reference.");
+        }
+        auto* faction = vendorFactionOf(*actor);
+        if (!faction) {
+            return RpcOutcome::failure("not_a_merchant", "The actor belongs to no vendor faction with a merchant container.");
+        }
+        auto*      container = faction->vendorData.merchantContainer;
+        const auto values = faction->vendorData.vendorValues;
+        std::int32_t unrolled = 0;
+        for (const auto& [object, data] : container->GetInventory()) {
+            if (object && object->Is(RE::FormType::LeveledItem) && data.first > 0) {
+                unrolled += data.first;
+            }
+        }
+        auto goods = ActorInventory::toJson(ActorInventory::read(container, MERCHANT_ITEM_LIMIT));
+        spdlog::info("bgl_merchant_read actor={:08X} faction={:08X} container={:08X} items={} gold={} unrolled={}", actor->GetFormID(),
+            faction->GetFormID(), container->GetFormID(), goods["items"].size(), goods["gold"].get<std::int32_t>(), unrolled);
+        return RpcOutcome::success({
+            {"actor", {{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::from(actor->GetDisplayFullName())}}},
+            {"faction", {{"rid", ReferenceResolver::toRid(faction->GetFormID())}, {"name", Text::from(faction->GetName())}}},
+            {"container", {{"rid", ReferenceResolver::toRid(container->GetFormID())}}},
+            {"hours", {{"start", values.startHour}, {"end", values.endHour}}},
+            {"buys_stolen", values.buysStolen},
+            {"buys_non_stolen", values.buysNonStolen},
+            {"unrolled_leveled", unrolled},
+            {"items", std::move(goods["items"])},
+            {"gold", goods["gold"]},
+            {"truncated", goods["truncated"]},
+        });
+    }
+
+    RpcOutcome BglEconomyRpc::transfer(const nlohmann::json& argParams) {
+        // 1. A transfer id already answered gets that answer again: the server may repeat a call whose
+        //    answer it lost, and the deal must not happen twice.
+        // 2. The parties, the item and the shape of the deal are checked; nothing has moved yet.
+        // 3. The four stacks are read and the deal is checked against them.
+        // 4. The item moves, then the gold, each checked by its exact effect; a deal whose gold did not
+        //    move at all gets its item back, anything less clear is reported as uncertain.
+        const auto id = argParams.value("transfer_id", nlohmann::json());
+        if (!id.is_string() || id.get<std::string>().empty() || id.get<std::string>().size() > MAX_TRANSFER_ID) {
+            return RpcOutcome::failure("bad_params", "transfer_id must be a text of 1 to 64 characters.");
+        }
+        const auto transferId = id.get<std::string>();
+        for (const auto& known : remembered()) {
+            if (known.id == transferId) {
+                auto repeated = known.outcome;
+                if (repeated.ok) {
+                    repeated.result["repeat"] = true;
+                }
+                spdlog::info("bgl_transfer_repeated id={} ok={}", transferId, repeated.ok);
+                return repeated;
+            }
+        }
+        const auto outcome = [&]() -> RpcOutcome {
+            const auto foundNpc = actorOf(argParams.value("actor", nlohmann::json()));
+            if (!foundNpc) {
+                return RpcOutcome::failure("bad_params", "actor needs plugin and refid, or rid.");
+            }
+            auto* npc = *foundNpc;
+            if (!npc) {
+                return refused("actor_not_found", "No actor matches the reference.");
+            }
+            if (npc->IsPlayerRef() || npc->IsDeleted() || npc->IsDead()) {
+                return refused("actor_unavailable", "The actor is the player, dead or deleted.");
+            }
+            RE::TESObjectREFR* container = nullptr;
+            RE::Actor*         merchant = nullptr;
+            const auto         merchantParam = argParams.value("merchant", nlohmann::json());
+            if (!merchantParam.is_null()) {
+                const auto foundMerchant = actorOf(merchantParam);
+                if (!foundMerchant) {
+                    return RpcOutcome::failure("bad_params", "merchant needs plugin and refid, or rid.");
+                }
+                merchant = *foundMerchant;
+                if (!merchant) {
+                    return refused("merchant_not_found", "No actor matches the merchant reference.");
+                }
+                auto* faction = vendorFactionOf(*merchant);
+                if (!faction) {
+                    return refused("not_a_merchant", "The merchant belongs to no vendor faction with a merchant container.");
+                }
+                container = faction->vendorData.merchantContainer;
+            }
+
+            const auto give = argParams.value("give", nlohmann::json());
+            const auto take = argParams.value("take", nlohmann::json());
+            const auto goldParam = argParams.value("gold", nlohmann::json());
+            if (!goldParam.is_number_integer() || (!give.is_null() && !take.is_null())) {
+                return RpcOutcome::failure("bad_params", "gold must be a whole number, and a deal gives or takes one item at most.");
+            }
+            const auto gold = goldParam.get<std::int64_t>();
+            const auto& line = give.is_null() ? take : give;
+            RE::TESBoundObject* item = nullptr;
+            std::int32_t        count = 0;
+            if (!line.is_null()) {
+                item = itemOf(line.value("item", nlohmann::json()));
+                const auto countParam = line.value("count", nlohmann::json());
+                if (!item || !countParam.is_number_integer() || countParam.get<std::int64_t>() < 1 || countParam.get<std::int64_t>() > MAX_ITEM_COUNT) {
+                    return RpcOutcome::failure(item ? "bad_params" : "item_not_found", "The item must name an object of this game, with a count of 1 to 100.");
+                }
+                count = countParam.get<std::int32_t>();
+            }
+            // The accepted shapes: a wage (gold only), a sale to the market or a merchant (give, gold
+            // received), and a purchase from a merchant (take, gold paid).
+            const bool wage = line.is_null() && !container && gold > 0;
+            const bool sale = !give.is_null() && gold > 0;
+            const bool purchase = !take.is_null() && container && gold < 0;
+            if ((!wage && !sale && !purchase) || gold == 0 || gold > MAX_GOLD || gold < -MAX_GOLD) {
+                return RpcOutcome::failure("bad_params", "Not a wage, a sale or a purchase, or the gold is out of range.");
+            }
+            auto* goldForm = TradeTransfer::goldForm();
+            if (!goldForm) {
+                return refused("gold_unavailable", "The game's gold form is not the expected one.");
+            }
+            if (inventoryMenuOpen()) {
+                return refused("busy", "An inventory menu is open; try again later.");
+            }
+
+            const auto before = capture(npc, container, item, goldForm);
+            const auto amount = gold > 0 ? gold : -gold;
+            if (sale && (before.npcItem.total < count || !before.npcItem.usable)) {
+                return refused(before.npcItem.total < count ? "no_item" : "item_not_plain", "The NPC cannot give that many plain units of the item.");
+            }
+            if (purchase && (before.otherItem.total < count || !before.otherItem.usable)) {
+                return refused(before.otherItem.total < count ? "merchant_no_item" : "item_not_plain", "The merchant cannot give that many plain units.");
+            }
+            if (item && (!(sale ? before.otherItem : before.npcItem).usable)) {
+                return refused("item_not_plain", "The receiving stack holds units a transfer must not change.");
+            }
+            if (purchase && (before.npcGold.total < amount || !before.npcGold.usable)) {
+                return refused(before.npcGold.total < amount ? "no_funds" : "gold_not_plain", "The NPC cannot pay that much plain gold.");
+            }
+            if (container && sale && (before.otherGold.total < amount || !before.otherGold.usable)) {
+                return refused(before.otherGold.total < amount ? "merchant_no_funds" : "gold_not_plain", "The merchant cannot pay that much gold.");
+            }
+            if (!before.npcGold.usable || (container && !before.otherGold.usable) || before.npcGold.total + amount > TradeTransfer::MAX_STACK_TOTAL) {
+                return refused("gold_not_plain", "A gold stack holds units a transfer must not change.");
+            }
+            spdlog::info("bgl_transfer_started id={} npc={:08X} container={:08X} item={:08X} count={} gold={} before=({})", transferId,
+                npc->GetFormID(), container ? container->GetFormID() : 0, item ? item->GetFormID() : 0, count, gold, describe(before));
+
+            // Step 1, the item. A sale to the market removes it from the game; anything else moves it.
+            if (item) {
+                if (sale && !container) {
+                    static_cast<void>(npc->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr));
+                } else if (sale) {
+                    static_cast<void>(npc->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, container));
+                } else {
+                    static_cast<void>(container->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, npc));
+                }
+                const auto afterItem = capture(npc, container, item, goldForm);
+                const std::int64_t npcDelta = sale ? -count : count;
+                const bool exact = afterItem.npcItem.total == before.npcItem.total + npcDelta &&
+                                   (!container || afterItem.otherItem.total == before.otherItem.total - npcDelta) &&
+                                   afterItem.npcGold.total == before.npcGold.total && afterItem.otherGold.total == before.otherGold.total;
+                if (!exact) {
+                    const bool untouched = afterItem.npcItem.total == before.npcItem.total && afterItem.otherItem.total == before.otherItem.total;
+                    spdlog::warn("bgl_transfer_item_not_exact id={} untouched={} before=({}) after=({})", transferId, untouched, describe(before),
+                        describe(afterItem));
+                    return untouched ? refused("item_not_moved", "The game did not move the item.")
+                                     : RpcOutcome::failure("uncertain", "The item move could not be checked; nothing more was done.");
+                }
+            }
+
+            // Step 2, the gold. A wage or a market sale creates it; otherwise it moves between the sides.
+            const auto amount32 = static_cast<std::int32_t>(amount);
+            if (!container) {
+                npc->AddObjectToContainer(goldForm, nullptr, amount32, nullptr);
+            } else if (sale) {
+                static_cast<void>(container->RemoveItem(goldForm, amount32, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, npc));
+            } else {
+                static_cast<void>(npc->RemoveItem(goldForm, amount32, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, container));
+            }
+            const auto after = capture(npc, container, item, goldForm);
+            const std::int64_t goldDelta = gold;
+            const bool paid = after.npcGold.total == before.npcGold.total + goldDelta && (!container || after.otherGold.total == before.otherGold.total - goldDelta);
+            if (!paid) {
+                const bool noGold = after.npcGold.total == before.npcGold.total && after.otherGold.total == before.otherGold.total;
+                spdlog::warn("bgl_transfer_gold_not_exact id={} no_gold={} before=({}) after=({})", transferId, noGold, describe(before), describe(after));
+                if (!noGold || !item || (sale && !container)) {
+                    // Partial gold, or an item already removed from the game: never repaired by guessing.
+                    return RpcOutcome::failure("uncertain", "The gold move could not be checked; the deal may be half done.");
+                }
+                // No gold moved: the item goes back with the mirror call, and only an exact return counts.
+                if (sale) {
+                    static_cast<void>(container->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, npc));
+                } else {
+                    static_cast<void>(npc->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, container));
+                }
+                const auto restored = capture(npc, container, item, goldForm);
+                const bool back = restored.npcItem.total == before.npcItem.total && restored.otherItem.total == before.otherItem.total &&
+                                  restored.npcGold.total == before.npcGold.total && restored.otherGold.total == before.otherGold.total;
+                return back ? refused("gold_not_moved", "No gold moved, so the item was given back.")
+                            : RpcOutcome::failure("uncertain", "No gold moved and the item could not be given back exactly.");
+            }
+            spdlog::info("bgl_transfer_done id={} after=({})", transferId, describe(after));
+            return RpcOutcome::success({
+                {"transfer_id", transferId},
+                {"item_count", item ? nlohmann::json(after.npcItem.total) : nlohmann::json(nullptr)},
+                {"gold", after.npcGold.total},
+                {"merchant_gold", container ? nlohmann::json(after.otherGold.total) : nlohmann::json(nullptr)},
+                {"merchant_item_count", container && item ? nlohmann::json(after.otherItem.total) : nlohmann::json(nullptr)},
+            });
+        }();
+        // Only outcomes that changed or may have changed inventories are remembered. A refusal moved
+        // nothing, so the same id may safely run again later (after a menu closed, for example).
+        if (outcome.ok || outcome.errorCode == "uncertain") {
+            remember(transferId, outcome);
+        }
+        return outcome;
+    }
+}

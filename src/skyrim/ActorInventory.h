@@ -40,9 +40,10 @@ namespace chim {
         // Enough for any normal NPC; a merchant's chest-sized inventory is cut here.
         static constexpr std::size_t DEFAULT_LIMIT = 500;
 
-        // Reads the actor's inventory, at most argLimit stacks. Call on the game's main thread: it walks
-        // engine containers. A null actor gives an empty snapshot.
-        static InventorySnapshot read(RE::Actor* argActor, std::size_t argLimit = DEFAULT_LIMIT);
+        // Reads the inventory of an actor or a container (such as a merchant's chest), at most argLimit
+        // stacks. Call on the game's main thread: it walks engine containers. A null reference gives an
+        // empty snapshot.
+        static InventorySnapshot read(RE::TESObjectREFR* argActor, std::size_t argLimit = DEFAULT_LIMIT);
 
         // Turns a snapshot into the JSON sent to the server: items, gold and truncated. Safe from any
         // thread, because the snapshot holds no game objects.

@@ -1,0 +1,72 @@
+# Background Life real economy: merchants and transfers
+
+Status: built (game side, server side), 2026-11-27. Not yet tested in game. Background:
+`docs/design/background-life.md`, `docs/design/bgl-drive.md`, and chevo `managers/BglManager/README.md`
+(sections "Economy (simulated)" and "Economy (real) and buying from merchants").
+
+The server decides every deal and its price; the game only reads merchants and moves what the server
+already decided. Both calls live in `src/features/bgl/BglEconomyRpc` and run on the game thread
+(`RpcDispatcher::Thread::Game`).
+
+## `bgl.merchant.get`
+
+- **Params:** `{"actor": {plugin, refid} | {rid}}`.
+- **Merchant:** the first vendor faction of the actor (`TESFaction::IsVendor`) that has a merchant
+  container. Faction changes of the save override the base record; a negative rank is not a membership.
+- **Answer:** `actor {rid, name}`, `faction {rid, name}`, `container {rid}`, `hours {start, end}`,
+  `buys_stolen`, `buys_non_stolen`, `unrolled_leveled` (units of leveled lists the game has not rolled
+  yet, so they are not goods), and the container's `items`, `gold` and `truncated` in the shape of
+  `actor.inventory.get` (at most 200 stacks; `ActorInventory::read` now takes any reference).
+- **Errors:** `bad_params`, `actor_not_found`, `not_a_merchant`.
+
+## `bgl.transfer`
+
+```json
+{"transfer_id": "ledger-42", "actor": {"plugin": "immersive wenches.esp", "refid": "0023FF66"},
+ "merchant": {"plugin": "skyrim.esm", "refid": "0001A67C"},
+ "give": null, "take": {"item": {"rid": "0005ACE4"}, "count": 2}, "gold": -22}
+```
+
+Accepted shapes (anything else is `bad_params`):
+
+| Deal | merchant | give / take | gold |
+| --- | --- | --- | --- |
+| Wage | null | neither | > 0, added to the NPC |
+| Sale to the market | null | give | > 0, added to the NPC; the item is removed from the game |
+| Sale to a merchant | set | give | > 0, from the merchant's container |
+| Purchase | set | take | < 0, the NPC pays the merchant's container |
+
+An item is `{plugin, baseid}` or `{rid}`, never gold or a leveled list; count is 1 to 100 and gold at
+most 100000 either way.
+
+Steps:
+
+1. A `transfer_id` seen before (the last 256 that moved or may have moved something, kept in memory for the
+   session) answers its first outcome again, with `repeat: true` on a success. The server reuses the id
+   when it asks again after a lost answer, so a deal never happens twice in one session.
+2. The parties are resolved; the merchant must still have a vendor faction with a container. While a
+   Barter, Container or Gift menu is open the call answers `busy` and nothing moves.
+3. The four stacks (item and gold of the NPC and of the container) are read with a filtered inventory
+   read. A stack a deal touches must be usable: no owner, quest flag, worn or enchanted units, and extra
+   data only of the count and leveled-item kinds, which is how goods and gold rolled from leveled lists
+   look. Refusals here: `no_item`, `merchant_no_item`, `item_not_plain`, `no_funds`, `merchant_no_funds`,
+   `gold_not_plain`.
+4. The item moves first (`RemoveItem` into the other side, or `kRemove` for the market), and all four
+   totals must change by exactly the count. An item that did not move is `item_not_moved`; anything
+   else is `uncertain`.
+5. Then the gold (`AddObjectToContainer` for wages and market sales, `RemoveItem` between the sides
+   otherwise), checked the same way. When no gold moved at all and the item moved between two inventories,
+   the item goes back with the mirror call and only an exact return answers `gold_not_moved`; a partial
+   move, or an item already removed from the game, answers `uncertain` and is never repaired by guessing.
+
+The answer of a success holds the NPC's new `item_count` and `gold`, and the container's `merchant_gold`
+and `merchant_item_count`. Log lines: `bgl_merchant_read`, `bgl_transfer_started`, `bgl_transfer_done`,
+`bgl_transfer_refused`, `bgl_transfer_item_not_exact`, `bgl_transfer_gold_not_exact`,
+`bgl_transfer_repeated`.
+
+## Not yet
+
+- Leveled lists in a merchant container the game never rolled are counted (`unrolled_leveled`) but not
+  rolled; a container nobody ever opened may show no goods.
+- Vendor hours, the buy/sell form list and stolen-goods flags are reported but not enforced.
+- Sales to a merchant are possible in the game call, but the server still sells at the market.
