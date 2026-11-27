@@ -58,6 +58,7 @@ namespace chim {
         // endConversation is server.capabilities.end_conversation, JSON true on its own.
         // sheatheWeapon is server.capabilities.sheathe_weapon, JSON true on its own.
         // comeCloser is server.capabilities.come_closer, JSON true on its own.
+        // equipGear is server.capabilities.equip_gear, JSON true on its own.
         // toast is server.capabilities.toast, JSON true on its own.
         struct Result {
             State       state = State::Offline;
@@ -77,6 +78,7 @@ namespace chim {
             bool        endConversation = false;
             bool        sheatheWeapon = false;
             bool        comeCloser = false;
+            bool        equipGear = false;
             bool        toast = false;
         };
 
@@ -177,6 +179,9 @@ namespace chim {
         // server.capabilities.come_closer as JSON true, else nothing. A direct line asks before
         // it sets come_closer and again right before the request is written.
         std::optional<std::uint64_t> comeCloserGeneration() const;
+        // server.capabilities.equip_gear as JSON true, else nothing. A direct line asks before it
+        // sets equip_gear and again right before the request is written.
+        std::optional<std::uint64_t> equipGearGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.toast as JSON true, else nothing. A direct line asks before

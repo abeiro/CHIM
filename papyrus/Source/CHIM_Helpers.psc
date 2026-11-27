@@ -58,6 +58,17 @@ function ClearLookAt(Actor npc) global
 	npc.ClearLookAt()
 endFunction
 
+bool function EquipOwnedItem(Actor npc, Form item, String token) global
+	; Equips item on npc only after chim.dll accepts this one-shot token.
+	; EquipItem is the next call: prevent removal true, silent true.
+	if (!CHIM_Functions.beginEquipGear(npc, item, token))
+		return false
+	endIf
+	npc.EquipItem(item, true, true)
+	CHIM_Functions.noteEquipGear(npc, item, token)
+	return true
+endFunction
+
 ; Clears KeepOffsetFromActor only when chim.dll still assigns token to npc on this load and chain.
 ; Does not remove a package. EvaluatePackage runs only after that clear, so the actor's current
 ; package (companion or Background Life) is left in place and simply runs again.
@@ -254,3 +265,88 @@ function Toast(Actor npc, String token) global
 	endIf
 	CHIM_Functions.notifyToast(npc, token, "cancelled")
 endFunction
+
+; Capture the vanilla journal counters and return them with the request that owns the load.
+Function CaptureSkyrimStats(String requestId) Global
+	Int[] values = new Int[79]
+	values[0] = Game.QueryStat("Mauls")
+	values[1] = Game.QueryStat("Werewolf Transformations")
+	values[2] = Game.QueryStat("Days as a Werewolf")
+	values[3] = Game.QueryStat("Necks Bitten")
+	values[4] = Game.QueryStat("Days as a Vampire")
+	values[5] = Game.QueryStat("Locations Discovered")
+	values[6] = Game.QueryStat("Dungeons Cleared")
+	values[7] = Game.QueryStat("Days Passed")
+	values[8] = Game.QueryStat("Hours Slept")
+	values[9] = Game.QueryStat("Hours Waiting")
+	values[10] = Game.QueryStat("Standing Stones Found")
+	values[11] = Game.QueryStat("Gold Found")
+	values[12] = Game.QueryStat("Most Gold Carried")
+	values[13] = Game.QueryStat("Chests Looted")
+	values[14] = Game.QueryStat("Skill Increases")
+	values[15] = Game.QueryStat("Skill Books Read")
+	values[16] = Game.QueryStat("Food Eaten")
+	values[17] = Game.QueryStat("Training Sessions")
+	values[18] = Game.QueryStat("Books Read")
+	values[19] = Game.QueryStat("Horses Owned")
+	values[20] = Game.QueryStat("Houses Owned")
+	values[21] = Game.QueryStat("Stores Invested In")
+	values[22] = Game.QueryStat("Barters")
+	values[23] = Game.QueryStat("Persuasions")
+	values[24] = Game.QueryStat("Bribes")
+	values[25] = Game.QueryStat("Intimidations")
+	values[26] = Game.QueryStat("Diseases Contracted")
+	values[27] = Game.QueryStat("Dragonborn Quests Completed")
+	values[28] = Game.QueryStat("Dawnguard Quests Completed")
+	values[29] = Game.QueryStat("Quests Completed")
+	values[30] = Game.QueryStat("Misc Objectives Completed")
+	values[31] = Game.QueryStat("Main Quests Completed")
+	values[32] = Game.QueryStat("Side Quests Completed")
+	values[33] = Game.QueryStat("The Companions Quests Completed")
+	values[34] = Game.QueryStat("College of Winterhold Quests Completed")
+	values[35] = Game.QueryStat("Thieves' Guild Quests Completed")
+	values[36] = Game.QueryStat("The Dark Brotherhood Quests Completed")
+	values[37] = Game.QueryStat("Civil War Quests Completed")
+	values[38] = Game.QueryStat("Daedric Quests Completed")
+	values[39] = Game.QueryStat("Questlines Completed")
+	values[40] = Game.QueryStat("Spells Learned")
+	values[41] = Game.QueryStat("Favorite Spell")
+	values[42] = Game.QueryStat("Favorite School")
+	values[43] = Game.QueryStat("Dragon Souls Collected")
+	values[44] = Game.QueryStat("Words Of Power Learned")
+	values[45] = Game.QueryStat("Words Of Power Unlocked")
+	values[46] = Game.QueryStat("Shouts Learned")
+	values[47] = Game.QueryStat("Shouts Mastered")
+	values[48] = Game.QueryStat("Times Shouted")
+	values[49] = Game.QueryStat("Favorite Shout")
+	values[50] = Game.QueryStat("Soul Gems Used")
+	values[51] = Game.QueryStat("Souls Trapped")
+	values[52] = Game.QueryStat("Magic Items Made")
+	values[53] = Game.QueryStat("Weapons Improved")
+	values[54] = Game.QueryStat("Weapons Made")
+	values[55] = Game.QueryStat("Armor Improved")
+	values[56] = Game.QueryStat("Armor Made")
+	values[57] = Game.QueryStat("Potions Mixed")
+	values[58] = Game.QueryStat("Potions Used")
+	values[59] = Game.QueryStat("Poisons Mixed")
+	values[60] = Game.QueryStat("Poisons Used")
+	values[61] = Game.QueryStat("Ingredients Harvested")
+	values[62] = Game.QueryStat("Ingredients Eaten")
+	values[63] = Game.QueryStat("Nirnroots Found")
+	values[64] = Game.QueryStat("Wings Plucked")
+	values[65] = Game.QueryStat("Total Lifetime Bounty")
+	values[66] = Game.QueryStat("Largest Bounty")
+	values[67] = Game.QueryStat("Locks Picked")
+	values[68] = Game.QueryStat("Pockets Picked")
+	values[69] = Game.QueryStat("Items Pickpocketed")
+	values[70] = Game.QueryStat("Times Jailed")
+	values[71] = Game.QueryStat("Days Jailed")
+	values[72] = Game.QueryStat("Fines Paid")
+	values[73] = Game.QueryStat("Jail Escapes")
+	values[74] = Game.QueryStat("Items Stolen")
+	values[75] = Game.QueryStat("Assaults")
+	values[76] = Game.QueryStat("Murders")
+	values[77] = Game.QueryStat("Horses Stolen")
+	values[78] = Game.QueryStat("Trespasses")
+	CHIM_Functions.reportSkyrimStats(requestId, values)
+EndFunction

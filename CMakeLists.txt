@@ -149,6 +149,8 @@ add_commonlibsse_plugin(
 		src/features/connection/ServerHandshake.cpp src/features/connection/ServerHandshake.h
 		src/features/speech/LipSync.cpp src/features/speech/LipSync.h
 		src/features/speech/SpeakerManager.cpp src/features/speech/SpeakerManager.h
+		src/features/speech/ResolvedGesture.cpp src/features/speech/ResolvedGesture.h
+		src/features/speech/NamedGesture.cpp src/features/speech/NamedGesture.h
 		src/features/speech/FacialAnimation.cpp src/features/speech/FacialAnimation.h src/features/speech/BFA_API.h
 		src/features/speech/VanillaVoiceMute.cpp src/features/speech/VanillaVoiceMute.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
@@ -157,6 +159,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
 		src/features/dialogue/SheatheWeapon.cpp src/features/dialogue/SheatheWeapon.h
 		src/features/dialogue/ComeCloser.cpp src/features/dialogue/ComeCloser.h
+		src/features/dialogue/EquipGear.cpp src/features/dialogue/EquipGear.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
@@ -195,6 +198,17 @@ target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/featu
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
+
+# Checks resolved_gesture text without the game or chim.dll. Not deployed.
+add_executable(chim_resolved_gesture_accept EXCLUDE_FROM_ALL
+	tools/resolved_gesture_accept.cpp
+	src/features/speech/ResolvedGesture.cpp
+	src/features/speech/ResolvedGesture.h)
+target_compile_features(chim_resolved_gesture_accept PRIVATE cxx_std_23)
+target_include_directories(chim_resolved_gesture_accept PRIVATE src)
+target_link_libraries(chim_resolved_gesture_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_resolved_gesture_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_resolved_gesture_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Build time and commit, written into a generated source before every build of chim.dll so the log
 # names the build that runs. It is also written once now, so the file exists when CMake configures.

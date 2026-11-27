@@ -17,6 +17,7 @@
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
+#include "features/dialogue/EquipGear.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -110,6 +111,8 @@ namespace chim {
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
+            // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
+            EquipGear::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
@@ -511,6 +514,7 @@ namespace chim {
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
+                EquipGear::get().clear();
                 Toast::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
@@ -535,6 +539,7 @@ namespace chim {
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
+                EquipGear::get().clear();
                 Toast::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
@@ -750,6 +755,7 @@ namespace chim {
                     SheatheWeapon::get().onActorLost(dying->GetFormID());
                     Toast::get().onActorLost(dying->GetFormID());
                     releaseOwnedApproach(dying);
+                    EquipGear::get().onActorLost(dying->GetFormID());
                 }
             }
         });
@@ -771,6 +777,7 @@ namespace chim {
                 SheatheWeapon::get().onActorLost(actor->GetFormID());
                 Toast::get().onActorLost(actor->GetFormID());
                 releaseOwnedApproach(actor);
+                EquipGear::get().onActorLost(actor->GetFormID());
             }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
@@ -875,7 +882,25 @@ namespace chim {
             });
         });
         // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
-        listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) { ItemEvents::get().onEquip(argEvent); });
+        listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) {
+            ItemEvents::get().onEquip(argEvent);
+            // Equip gear only settles its own watched base, and only on the main thread.
+            auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
+            if (!argEvent.equipped || !actor || argEvent.baseObject == 0) {
+                return;
+            }
+            // Actor::GetHandle is the handle the offer stored. The refr handle is a different type.
+            const auto actorId = actor->GetFormID();
+            const auto handle = actor->GetHandle().native_handle();
+            const auto baseId = argEvent.baseObject;
+            if (ActorCondition::onMainThread()) {
+                EquipGear::get().onEquipEvent(actorId, handle, baseId);
+                return;
+            }
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
+            }
+        });
 
         spdlog::info("script_events_registered count=20");
 

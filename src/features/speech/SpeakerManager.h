@@ -7,6 +7,7 @@
 #include "audio/AudioManager.h"
 #include "audio/WavData.h"
 #include "features/speech/LipSync.h"
+#include "features/speech/ResolvedGesture.h"
 
 #include <atomic>
 #include <chrono>
@@ -82,6 +83,9 @@ namespace chim {
         std::uint64_t groupReadingEpoch = 0;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
+        // Named idle for an ordinary NPC line. Empty unless the reply carried a gesture that passed
+        // the checks. The speaker plays it only after this line's voice has started.
+        std::optional<ResolvedGesture> gesture;
         std::string utteranceId;
         // Server request and conversation this line answers (dialogue.result origin_request_id, chain_id).
         std::string requestId;

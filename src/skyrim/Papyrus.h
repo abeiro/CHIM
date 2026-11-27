@@ -4,7 +4,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Registers the CHIM_Functions native functions with the Papyrus virtual machine and holds
@@ -57,7 +59,18 @@ namespace chim {
         // only when argToken still owns it.
         static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.EquipOwnedItem(npc, item, token). The helper calls
+        // beginEquipGear and, only when that returns true, Actor.EquipItem(item, true, true) next.
+        // Returns false when the helper could not be queued.
+        static bool equipOwnedItem(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken);
+
+        // Game thread only. Queues a bounded journal sample for the ready load.
+        static void captureSkyrimStats();
+
     private:
+        // Accepts one callback from the most recent capture, only while its load is ready.
+        static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);
+
         // SKSE callback: binds every native function to SCRIPT_NAME. Runs once on the main thread
         // while the game starts. Returns false when the virtual machine is missing.
         static bool registerFunctions(RE::BSScript::IVirtualMachine* argVm);
@@ -119,6 +132,12 @@ namespace chim {
 
         // Checks the pending Inspect action before the helper resumes its walk.
         static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);
+
+        // CHIM_Functions.beginEquipGear: last check before the helper calls EquipItem. True once per token.
+        static bool beginEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
+
+        // CHIM_Functions.noteEquipGear: EquipItem has returned. The worn read that can report this call.
+        static void noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
 
         // CHIM_Functions.getConfigNumber(setting): the value chim.dll uses for one allowlisted numeric
         // chim.ini setting, named "Section.Key" (for example "Chat.ToggleKey"). Logs and returns

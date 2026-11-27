@@ -18,6 +18,7 @@
 // action_receipt 1, the outcome is reported once (ActionReceipts), except toast, which does not post
 // one. Inspect and Come Closer do not remove a Background Life or companion package. See
 // docs/design/dialogue-actions.md.
+// Equip Gear also reports only from a fresh equipped observation.
 
 #pragma once
 
