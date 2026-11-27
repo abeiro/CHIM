@@ -11,6 +11,7 @@
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -241,6 +242,15 @@ namespace chim {
                 if (argPayload.contains("action_receipt")) {
                     spdlog::info("toast_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
                 }
+            }
+            return;
+        }
+        if (action == ForgiveCrime::ACTION) {
+            if (!result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The faction is checked again on the game thread. There is no payment and no arrest.
+                ForgiveCrime::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
             return;
         }

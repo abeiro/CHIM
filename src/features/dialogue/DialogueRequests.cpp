@@ -19,6 +19,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
@@ -991,6 +992,10 @@ namespace chim {
         // and only for a loaded managed listener who is not seated. The same generation is
         // required again immediately before the POST is written.
         const auto toastGeneration = directPlayerLine ? ServerHandshake::get().toastGeneration() : std::nullopt;
+        // Forgiveness is offered only while this connection's health answer still has the capability.
+        // The integer flag is added from the guard bounty read below, and only for a known positive
+        // total. The same generation is required again immediately before the POST is written.
+        const auto forgiveCrimeGeneration = directPlayerLine ? ServerHandshake::get().forgiveCrimeGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
         }
@@ -1150,6 +1155,9 @@ namespace chim {
                 nlohmann::json snapshot = {{"is_guard", true}, {"player_rid", body["dialogue"]["speaker_rid"]},
                     {"owner_rid", body["routing"]["listener_rid"]}, {"session_id", argSession.sessionId},
                     {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm}, {"total", nullptr}};
+                RE::FormID factionId = 0;
+                std::string factionPlugin;
+                std::int32_t knownTotal = 0;
                 if (bounty->factionId != 0) {
                     const auto plugin = ReferenceResolver::owningPlugin(bounty->factionId);
                     if (!plugin.empty() && plugin.size() <= 255) {
@@ -1161,13 +1169,28 @@ namespace chim {
                             if (bounty->total) {
                                 snapshot["total"] = *bounty->total;
                             }
+                            factionId = bounty->factionId;
+                            factionPlugin = plugin;
+                            if (bounty->total && *bounty->total > 0) {
+                                knownTotal = *bounty->total;
+                            }
                         } catch (const nlohmann::json::type_error&) {
                             // Send the explicit unknown reading without faction provenance.
                         }
                     }
                 }
                 body["guard_bounty"] = std::move(snapshot);
+                // The flag uses this same read. Rechat already removed the other direct-line actions.
+                // offer() reads the live faction again and keeps the flag only when it still matches.
+                if (knownTotal > 0 && factionId != 0 && forgiveCrimeGeneration && !body.contains("rechat_mode") &&
+                    ForgiveCrime::get().offer(*argListener, argSession, chainId, *forgiveCrimeGeneration, factionId, factionPlugin, knownTotal,
+                        player->GetHandle().native_handle())) {
+                    body[ForgiveCrime::CAPABILITY] = 1;
+                }
             }
+        }
+        if (directPlayerLine) {
+            ForgiveCrime::get().noteDirectLine(chainId, body.contains(ForgiveCrime::CAPABILITY) ? forgiveCrimeGeneration : std::nullopt);
         }
 
         // The state the listener answers in, read once for this line; older servers ignore the key.
@@ -1234,13 +1257,15 @@ namespace chim {
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
-            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration || toastGeneration) {
+            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
+            toastGeneration || forgiveCrimeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, toastGeneration](nlohmann::json& argBody) {
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, toastGeneration,
+                               forgiveCrimeGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
@@ -1277,6 +1302,11 @@ namespace chim {
                 if (toastGeneration && ServerHandshake::get().toastGeneration() != toastGeneration) {
                     if (argBody.erase(Toast::CAPABILITY) > 0) {
                         spdlog::info("toast_dropped reason=server_capability_changed");
+                    }
+                }
+                if (forgiveCrimeGeneration && ServerHandshake::get().forgiveCrimeGeneration() != forgiveCrimeGeneration) {
+                    if (argBody.erase(ForgiveCrime::CAPABILITY) > 0) {
+                        spdlog::info("forgive_crime_dropped reason=server_capability_changed");
                     }
                 }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
@@ -1324,6 +1354,7 @@ namespace chim {
                 ComeCloser::get().withdrawOffer(chainId);
                 EquipGear::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
+                ForgiveCrime::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -1351,6 +1382,7 @@ namespace chim {
             ComeCloser::get().withdrawOffer(chainId);
             EquipGear::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
+            ForgiveCrime::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -1668,6 +1700,7 @@ namespace chim {
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
+        ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
@@ -1691,6 +1724,7 @@ namespace chim {
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
+        ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();

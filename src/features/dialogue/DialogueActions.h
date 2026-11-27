@@ -14,7 +14,9 @@
 // SheatheWeapon, which asks that actor to sheathe without unequipping or taking a package, and only
 // after the captured chain is checked again. A come_closer result is handed to ComeCloser, which
 // walks that NPC toward the player on the shared approach slot (ActorApproach). A toast result is
-// handed to Toast, which requests the two donor idles on that actor. When the action message carries
+// handed to Toast, which requests the two donor idles on that actor. A forgive_crime result is
+// handed to ForgiveCrime, which clears the captured faction's violent and non-violent bounty after
+// the same line is checked again. When the action message carries
 // action_receipt 1, the outcome is reported once (ActionReceipts), except toast, which does not post
 // one. Inspect and Come Closer do not remove a Background Life or companion package. See
 // docs/design/dialogue-actions.md.

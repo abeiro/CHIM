@@ -18,6 +18,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -516,6 +517,7 @@ namespace chim {
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
                 Toast::get().clear();
+                ForgiveCrime::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -541,6 +543,7 @@ namespace chim {
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
                 Toast::get().clear();
+                ForgiveCrime::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();
