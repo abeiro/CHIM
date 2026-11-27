@@ -15,6 +15,7 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
+#include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
@@ -491,6 +492,7 @@ namespace chim {
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
+                SheatheWeapon::get().clear();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
@@ -512,6 +514,7 @@ namespace chim {
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
+                SheatheWeapon::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 AgentRegistry::get().clear();
@@ -720,7 +723,11 @@ namespace chim {
         listen<RE::TESDeathEvent>([](const RE::TESDeathEvent& argEvent) {
             // dead is false at the moment of death and true when the body is processed later.
             if (!argEvent.dead && argEvent.actorDying) {
-                ActionEvents::onDeath(argEvent.actorDying->As<RE::Actor>(), argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+                auto* dying = argEvent.actorDying->As<RE::Actor>();
+                ActionEvents::onDeath(dying, argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+                if (dying) {
+                    SheatheWeapon::get().onActorLost(dying->GetFormID());
+                }
             }
         });
         listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
@@ -731,7 +738,11 @@ namespace chim {
             }
         });
         listen<RE::TESEnterBleedoutEvent>([](const RE::TESEnterBleedoutEvent& argEvent) {
-            ActionEvents::onBleedout(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr);
+            auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
+            ActionEvents::onBleedout(actor);
+            if (actor) {
+                SheatheWeapon::get().onActorLost(actor->GetFormID());
+            }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
             ActionEvents::onSleep(true, false);
@@ -794,6 +805,7 @@ namespace chim {
                         ActionEvents::onShout(actor.get(), form);
                     } else if (actor) {
                         ActionEvents::onWeapon(actor.get(), form, drawn);
+                        SheatheWeapon::get().onWeaponEvent(actor.get(), drawn);
                     }
                 });
             }));

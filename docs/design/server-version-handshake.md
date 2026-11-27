@@ -164,9 +164,17 @@ connection number under the same conditions. `DialogueRequests` asks before it s
 again on the API worker before the POST; a different answer removes only that flag. The ending
 arrives later as `dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#end-conversation).
 
+`sheathe_weapon` allows that same direct line to send `"sheathe_weapon": 1` when the listener is
+also a drawn, awake, conscious, loaded active follower managed in the current session. It is read
+by the same rule, on its own. `ServerHandshake::sheatheWeaponGeneration()` returns the connection
+number under the same conditions. `DialogueRequests` asks before it sets the flag and again on the
+API worker before the POST; a different answer removes only that flag. Rechat removes it as well.
+The sheathe arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#sheathe-weapon).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
-`check_inventory=true|false` and `end_conversation=true|false`,
+`check_inventory=true|false`, `end_conversation=true|false` and `sheathe_weapon=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

@@ -10,7 +10,9 @@
 // a fresh NPC-relative scan, with no target and no walk. A check of the answering NPC's own inventory
 // (check_inventory) uses that same comment request after one ActorInventory read of that NPC. It does
 // not read another actor and does not change the inventory. An end_conversation result is handed to
-// EndConversation, which waits for that chain's closing line. When the action message carries
+// EndConversation, which waits for that chain's closing line. A sheathe_weapon result is handed to
+// SheatheWeapon, which asks that actor to sheathe without unequipping or taking a package, and only
+// after the captured chain is checked again. When the action message carries
 // action_receipt 1, the outcome is reported once (ActionReceipts). Inspect does not release a
 // Background Life drive; the helper's walk can lose to that package. See docs/design/dialogue-actions.md.
 
