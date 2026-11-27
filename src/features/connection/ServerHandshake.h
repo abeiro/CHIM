@@ -65,6 +65,7 @@ namespace chim {
         // equipGear is server.capabilities.equip_gear, JSON true on its own.
         // toast is server.capabilities.toast, JSON true on its own.
         // forgiveCrime is server.capabilities.forgive_crime, JSON true on its own.
+        // addBounty is server.capabilities.add_bounty, JSON true on its own.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -89,6 +90,7 @@ namespace chim {
             bool        equipGear = false;
             bool        toast = false;
             bool        forgiveCrime = false;
+            bool        addBounty = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -217,6 +219,11 @@ namespace chim {
         // server.capabilities.forgive_crime as JSON true, else nothing. A direct line asks before
         // it sets forgive_crime and again right before the request is written.
         std::optional<std::uint64_t> forgiveCrimeGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.add_bounty as JSON true, else nothing. A direct line asks before
+        // it sets add_bounty and again right before the request is written.
+        std::optional<std::uint64_t> addBountyGeneration() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

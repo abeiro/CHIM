@@ -6,71 +6,15 @@
 
 #include "features/dialogue/ForgiveCrime.h"
 
-#include "core/AgentRegistry.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/dialogue/CrimeGoldBinding.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GuardBounty.h"
 
 #include <spdlog/spdlog.h>
 
-#include <string_view>
-
 namespace chim {
-    namespace {
-        // The text at argObject[argKey], or empty when it is missing or not a string.
-        std::string text(const nlohmann::json& argObject, const char* argKey) {
-            if (!argObject.is_object()) {
-                return {};
-            }
-            const auto found = argObject.find(argKey);
-            return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
-        }
-
-        // The integer at argObject[argKey], or nothing when it is missing or not a JSON integer.
-        std::optional<std::int64_t> integer(const nlohmann::json& argObject, const char* argKey) {
-            if (!argObject.is_object()) {
-                return std::nullopt;
-            }
-            const auto found = argObject.find(argKey);
-            if (found == argObject.end() || !found->is_number_integer()) {
-                return std::nullopt;
-            }
-            return found->get<std::int64_t>();
-        }
-
-        // ASCII case fold. Plugin file names differ only by case on Windows.
-        char lowerAscii(unsigned char argCharacter) {
-            if (argCharacter >= 'A' && argCharacter <= 'Z') {
-                return static_cast<char>(argCharacter - 'A' + 'a');
-            }
-            return static_cast<char>(argCharacter);
-        }
-
-        // True when the two owning-plugin names are the same file, ignoring ASCII case.
-        bool samePlugin(std::string_view argLeft, std::string_view argRight) {
-            if (argLeft.size() != argRight.size() || argLeft.empty() || argLeft.size() > 255) {
-                return false;
-            }
-            for (std::size_t index = 0; index < argLeft.size(); ++index) {
-                if (lowerAscii(static_cast<unsigned char>(argLeft[index])) != lowerAscii(static_cast<unsigned char>(argRight[index]))) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        // The managed character for this load, or nothing when the actor is not that agent.
-        std::optional<std::int64_t> managedCharacter(const RE::Actor& argActor, const LoadSession& argSession, std::uint32_t argHandle) {
-            const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argActor.GetFormID()));
-            if (!agent || agent->state != Agent::State::MANAGED || agent->characterId <= 0 || agent->sessionId != argSession.sessionId ||
-                (agent->actorHandle != 0 && agent->actorHandle != argHandle)) {
-                return std::nullopt;
-            }
-            return agent->characterId;
-        }
-    }
-
     ForgiveCrime& ForgiveCrime::get() {
         // One instance for the process. The offer is not saved.
         static ForgiveCrime instance;
@@ -79,26 +23,19 @@ namespace chim {
 
     bool ForgiveCrime::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
         RE::FormID argFactionId, const std::string& argFactionPlugin, std::int32_t argTotal, std::uint32_t argPlayerHandle) {
-        // The flag is recorded only for the bounty this line is about to send. A later line replaces it.
-        if (argChainId.empty() || argConnection == 0 || argFactionId == 0 || argFactionPlugin.empty() || argFactionPlugin.size() > 255 ||
-            argTotal <= 0 || argPlayerHandle == 0 || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+        // The flag is recorded only for a positive bounty. A known zero is not forgiveness. A later line replaces it.
+        if (argTotal <= 0) {
             return false;
         }
-        const auto reading = GuardBounty::read(&argActor, argActor.GetFormID());
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        const auto handle = argActor.GetHandle().native_handle();
-        if (!reading || reading->factionId != argFactionId || !reading->total || *reading->total != argTotal || !player ||
-            player->GetFormID() != 0x14 || player->GetHandle().native_handle() != argPlayerHandle || handle == 0 ||
-            !samePlugin(ReferenceResolver::owningPlugin(argFactionId), argFactionPlugin)) {
-            return false;
-        }
-        const auto characterId = managedCharacter(argActor, argSession, handle);
-        if (!characterId) {
+        const auto captured = CrimeGoldBinding::capture(argActor, argSession, argChainId, argConnection, argFactionId, argFactionPlugin, argTotal,
+            argPlayerHandle);
+        if (!captured || captured->total != argTotal || captured->total <= 0) {
             return false;
         }
         std::lock_guard lock(mutex);
-        capturedOffer = Offer{argSession, argChainId, ReferenceResolver::toRid(argActor.GetFormID()), argActor.GetFormID(), handle, *characterId,
-            argConnection, player->GetFormID(), argPlayerHandle, argFactionId, argFactionPlugin, argTotal, std::nullopt};
+        capturedOffer = Offer{argSession, argChainId, captured->ownerRid, captured->actorId, captured->nativeHandle, captured->characterId,
+            argConnection, captured->playerFormId, captured->playerHandle, captured->factionId, captured->factionPlugin, captured->total,
+            std::nullopt};
         return true;
     }
 
@@ -129,13 +66,13 @@ namespace chim {
         const auto result = argPayload.value("result", nlohmann::json::object());
         const auto crime = result.find(RESULT_FIELD);
         const bool crimeObject = crime != result.end() && crime->is_object() && crime->size() == 2;
-        const auto requestId = text(argPayload, "origin_request_id");
-        const auto chainId = text(argPayload, "chain_id");
-        const auto owner = text(result, "owner_rid");
-        const auto characterId = integer(result, "character_id");
+        const auto requestId = CrimeGoldBinding::text(argPayload, "origin_request_id");
+        const auto chainId = CrimeGoldBinding::text(argPayload, "chain_id");
+        const auto owner = CrimeGoldBinding::text(result, "owner_rid");
+        const auto characterId = CrimeGoldBinding::integer(result, "character_id");
         const auto actorId = ReferenceResolver::parseRid(owner);
-        const auto factionRid = crimeObject ? text(*crime, "faction_rid") : std::string();
-        const auto factionPlugin = crimeObject ? text(*crime, "faction_plugin") : std::string();
+        const auto factionRid = crimeObject ? CrimeGoldBinding::text(*crime, "faction_rid") : std::string();
+        const auto factionPlugin = crimeObject ? CrimeGoldBinding::text(*crime, "faction_plugin") : std::string();
         const auto factionId = ReferenceResolver::parseRid(factionRid);
         const auto connection = ServerHandshake::get().forgiveCrimeGeneration();
         const bool bound = !requestId.empty() && !chainId.empty() && actorId && characterId && *characterId > 0 && factionId;
@@ -159,7 +96,7 @@ namespace chim {
                 superseded = true;
             } else if (capturedOffer->acceptedMessageId || capturedOffer->ownerRid != owner || capturedOffer->actorId != *actorId ||
                 capturedOffer->characterId != *characterId || capturedOffer->factionId != *factionId ||
-                !samePlugin(capturedOffer->factionPlugin, factionPlugin)) {
+                !CrimeGoldBinding::samePlugin(capturedOffer->factionPlugin, factionPlugin)) {
                 mismatch = true;
             } else {
                 capturedOffer->acceptedMessageId = argMessageId;
@@ -249,11 +186,12 @@ namespace chim {
             }
             return;
         }
-        const auto characterId = managedCharacter(*actor, argPending.session, argPending.nativeHandle);
+        const auto characterId = CrimeGoldBinding::managedCharacter(*actor, argPending.session, argPending.nativeHandle);
         const auto reading = GuardBounty::read(actor, argPending.actorId);
         const auto plugin = reading && reading->factionId != 0 ? ReferenceResolver::owningPlugin(reading->factionId) : std::string();
         const bool stable = characterId && *characterId == argPending.characterId && reading && reading->factionId == argPending.factionId &&
-            reading->total && *reading->total == argPending.total && argPending.total > 0 && samePlugin(plugin, argPending.factionPlugin);
+            reading->total && *reading->total == argPending.total && argPending.total > 0 &&
+            CrimeGoldBinding::samePlugin(plugin, argPending.factionPlugin);
         if (!stable) {
             const char* reason = reading ? "actor_not_eligible" : "actors_unavailable";
             spdlog::info("forgive_crime_rejected message_id={} reason={}", argPending.messageId, reason);
@@ -290,7 +228,7 @@ namespace chim {
         const auto nonViolent = sameFaction ? confirmed->GetCrimeGoldNonViolent() : std::int32_t{-1};
         const auto confirmedPlugin = sameFaction ? ReferenceResolver::owningPlugin(confirmed->GetFormID()) : std::string();
         const bool cleared = sameFaction && after && after->factionId == argPending.factionId && after->total && *after->total == 0 && violent == 0 &&
-            nonViolent == 0 && samePlugin(confirmedPlugin, argPending.factionPlugin);
+            nonViolent == 0 && CrimeGoldBinding::samePlugin(confirmedPlugin, argPending.factionPlugin);
         if (cleared) {
             spdlog::info("forgive_crime_applied message_id={} npc={:08X}", argPending.messageId, argPending.actorId);
             if (argPending.receipt) {
