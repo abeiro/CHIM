@@ -6,6 +6,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
@@ -31,6 +32,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -45,6 +47,11 @@ namespace chim {
             }
             const auto found = argObject.find(argKey);
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
+        }
+
+        // Ids already stored on the turn. Missing or unsafe text is a dash, never the raw field.
+        std::string turnIds(std::string_view argRequestId, std::string_view argChainId, std::string_view argSessionId) {
+            return std::format("request_id={} chain_id={} session_id={}", Log::shown(argRequestId), Log::shown(argChainId), Log::shown(argSessionId));
         }
 
         struct RelationshipOutput {
@@ -634,12 +641,14 @@ namespace chim {
             }
             // A group conversation lets only its captured members answer, whoever else heard.
             if (!exchange->roster.empty() && !exchange->roster.contains(rid)) {
-                spdlog::info("rechat_next_refused reason=not_in_group rid={} ordinal={}", rid, argParent->ordinal + 1);
+                spdlog::info("rechat_next_refused reason=not_in_group rid={} ordinal={} {}", rid, argParent->ordinal + 1,
+                    turnIds(argParent->request, argParent->chain, exchange->session.sessionId));
                 closeServerRechat();
                 clearRechat();
                 return;
             }
-            spdlog::info("rechat_next_received rid={} ordinal={}", rid, argParent->ordinal + 1);
+            spdlog::info("rechat_next_received rid={} ordinal={} {}", rid, argParent->ordinal + 1,
+                turnIds(argParent->request, argParent->chain, exchange->session.sessionId));
             exchange->pendingResponder = rid;
             exchange->pendingParent = argParent;
             requestRechatSample();
@@ -655,9 +664,9 @@ namespace chim {
             const bool fresh = argLine->phase == RechatLine::Phase::Playing && RechatClock::now() - argLine->sampled < RECHAT_WAIT;
             const bool sameTurn = exchange->provenSegments == 0 || argLine->request == exchange->turnRequest;
             if (proof == SpeechOutputProof::NONE || !fresh || !sameTurn || argLine->segmentIndex != exchange->provenSegments) {
-                spdlog::info("rechat_ended reason=output_unproven ordinal={} proof={} fresh={} same_turn={} index={} expected={}", argLine->ordinal,
+                spdlog::info("rechat_ended reason=output_unproven ordinal={} proof={} fresh={} same_turn={} index={} expected={} {}", argLine->ordinal,
                     static_cast<int>(proof), fresh, sameTurn, argLine->segmentIndex ? static_cast<std::int64_t>(*argLine->segmentIndex) : -1,
-                    exchange->provenSegments);
+                    exchange->provenSegments, turnIds(argLine->request, argLine->chain, argLine->session.sessionId));
                 closeServerRechat();
                 clearRechat();
                 return;
@@ -724,7 +733,8 @@ namespace chim {
                 }
             }
             if (failure) {
-                spdlog::info("rechat_ended reason={} ordinal={}", failure, line->ordinal);
+                spdlog::info("rechat_ended reason={} ordinal={} {}", failure, line->ordinal,
+                    turnIds(line->request, line->chain, line->session.sessionId));
                 closeServerRechat();
                 clearRechat();
                 return;
@@ -738,8 +748,8 @@ namespace chim {
                 {"chain_id", line->chain}, {"request_id", line->request}, {"message_id", messageId}, {"status", "spoken"},
                 {"gamets", line->receipt["gamets"]}, {"gametm", line->receipt["gametm"]}, {"rechat_hearers", std::move(sent)},
                 {"rechat_completion", {{"count", line->segmentCount}}}};
-            spdlog::info("rechat_completion_sent message_id={} ordinal={} lines={} hearers={}", messageId, line->ordinal, line->segmentCount,
-                hearers.size());
+            spdlog::info("rechat_completion_sent message_id={} ordinal={} lines={} hearers={} {}", messageId, line->ordinal, line->segmentCount,
+                hearers.size(), turnIds(line->request, line->chain, session.sessionId));
             const auto stillCurrent = [line, epoch = session.localEpoch, sessionId = session.sessionId]() {
                 return exchange && exchange->session.localEpoch == epoch && exchange->session.sessionId == sessionId &&
                     exchange->chain == line->chain && exchange->ordinal == line->ordinal && exchange->turnRequest == line->request &&
@@ -756,7 +766,8 @@ namespace chim {
                     }
                     const auto next = response.withdrawn || response.status != 200 ? response.body.end() : response.body.find("rechat_next");
                     if (next == response.body.end() || !next->is_object()) {
-                        spdlog::info("rechat_ended reason=no_next_speaker status={} ordinal={}", response.status, line->ordinal);
+                        spdlog::info("rechat_ended reason=no_next_speaker status={} ordinal={} {}", response.status, line->ordinal,
+                            turnIds(line->request, line->chain, line->session.sessionId));
                         closeServerRechat();
                         clearRechat();
                         return;
@@ -916,9 +927,9 @@ namespace chim {
             }
             exchange->narratorHold.reset();
             if (settled != Settlement::Resume || !narratorTurnCurrent(session, hold.parent, hold.responder)) {
-                spdlog::info("rechat_ended reason={} ordinal={} sequence={}",
+                spdlog::info("rechat_ended reason={} ordinal={} sequence={} {}",
                     settled == Settlement::Pending ? "narrator_timeout" : settled == Settlement::Drop ? "narrator_invalidated" : "turn_changed",
-                    hold.parent->ordinal, hold.sequence);
+                    hold.parent->ordinal, hold.sequence, turnIds(hold.parent->request, hold.parent->chain, hold.parent->session.sessionId));
                 closeServerRechat();
                 clearRechat();
                 return false;
@@ -995,7 +1006,8 @@ namespace chim {
                 return false;
             }
             if (!narratorTurnCurrent(session, parent, responder)) {
-                spdlog::info("rechat_ended reason=turn_changed ordinal={} sequence={} taken={}", parent->ordinal, sequence, taken);
+                spdlog::info("rechat_ended reason=turn_changed ordinal={} sequence={} taken={} {}", parent->ordinal, sequence, taken,
+                    turnIds(parent->request, parent->chain, parent->session.sessionId));
                 closeServerRechat();
                 clearRechat();
                 return false;
@@ -1172,12 +1184,14 @@ namespace chim {
                 takeRechatNext(*next, argPlayback);
             }, session.localEpoch);
             if (!queued) {
-                spdlog::info("rechat_group_receipt_skipped message_id={} reason=queue_full", argMessageId);
+                spdlog::info("rechat_group_receipt_skipped message_id={} reason=queue_full {}", argMessageId,
+                    turnIds(argPlayback->request, argPlayback->chain, argPlayback->session.sessionId));
                 cancelThisLine();
                 return true;
             }
-            spdlog::info("rechat_group_receipt_sent message_id={} ordinal={} status={} parts={}", argMessageId, argPlayback->ordinal,
-                complete ? "spoken" : "skipped", attachParts ? argResult.partProofs.size() : 0);
+            spdlog::info("rechat_group_receipt_sent message_id={} ordinal={} status={} parts={} {}", argMessageId, argPlayback->ordinal,
+                complete ? "spoken" : "skipped", attachParts ? argResult.partProofs.size() : 0,
+                turnIds(argPlayback->request, argPlayback->chain, argPlayback->session.sessionId));
             if (!complete || !qualified) {
                 cancelThisLine();
                 return true;
@@ -1241,13 +1255,16 @@ namespace chim {
         if (mode == "off") {
             return;
         }
+        const auto chainId = text(argRequest, "chain_id");
+        const auto sessionId = argSession.sessionId;
         if (!argResponder || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
-            spdlog::info("rechat_not_started reason={}", !argResponder ? "no_responder" : !LoadEpoch::matches(argSession) ? "load" : "thread");
+            spdlog::info("rechat_not_started reason={} {}", !argResponder ? "no_responder" : !LoadEpoch::matches(argSession) ? "load" : "thread",
+                turnIds({}, chainId, sessionId));
             return;
         }
         // The root request then carries no Rechat fields, so the server never asks for a follow-up.
         if (rechatHeldBySneaking(RE::PlayerCharacter::GetSingleton())) {
-            spdlog::info("rechat_not_started reason=player_sneaking");
+            spdlog::info("rechat_not_started reason=player_sneaking {}", turnIds({}, chainId, sessionId));
             return;
         }
         RechatExchange fresh;
@@ -1294,8 +1311,8 @@ namespace chim {
             }
         }
         if (!fresh.audience.contains(fresh.responder) || fresh.audience.size() < 2) {
-            spdlog::info("rechat_not_started reason={} audience={}", fresh.audience.contains(fresh.responder) ? "audience_too_small" : "responder_not_managed",
-                fresh.audience.size());
+            spdlog::info("rechat_not_started reason={} audience={} {}", fresh.audience.contains(fresh.responder) ? "audience_too_small" : "responder_not_managed",
+                fresh.audience.size(), turnIds({}, chainId, sessionId));
             return;
         }
         // A group conversation needs its answering member and at least one other member who can hear.
@@ -1307,8 +1324,8 @@ namespace chim {
                 }
             }
             if (!fresh.roster.contains(fresh.responder) || fresh.roster.size() < 2) {
-                spdlog::info("rechat_not_started reason={} members={}", fresh.roster.contains(fresh.responder) ? "group_too_small" : "responder_not_in_group",
-                    fresh.roster.size());
+                spdlog::info("rechat_not_started reason={} members={} {}", fresh.roster.contains(fresh.responder) ? "group_too_small" : "responder_not_in_group",
+                    fresh.roster.size(), turnIds({}, chainId, sessionId));
                 return;
             }
             for (const auto& [rid, joined] : fresh.roster) {
@@ -1396,7 +1413,8 @@ namespace chim {
         const auto member = exchange->roster.find(exchange->pendingResponder);
         if (!exchange->roster.empty() &&
             (member == exchange->roster.end() || !DialogueRequests::isGroupMember(member->first, member->second))) {
-            spdlog::info("rechat_ended reason=group_member_left rid={} ordinal={}", exchange->pendingResponder, parent->ordinal);
+            spdlog::info("rechat_ended reason=group_member_left rid={} ordinal={} {}", exchange->pendingResponder, parent->ordinal,
+                turnIds(parent->request, parent->chain, parent->session.sessionId));
             closeServerRechat();
             clearRechat();
             return;
@@ -1404,7 +1422,8 @@ namespace chim {
         // A player who starts sneaking mid-exchange ends it here: no further dialogue.rechat is sent.
         // The exchange is not cleared, so the line that is playing is not cut; its last segment closes it.
         if (rechatHeldBySneaking(player)) {
-            spdlog::info("rechat_ended reason=player_sneaking ordinal={}", parent->ordinal);
+            spdlog::info("rechat_ended reason=player_sneaking ordinal={} {}", parent->ordinal,
+                turnIds(parent->request, parent->chain, parent->session.sessionId));
             closeServerRechat();
             exchange->stopped = true;
             if (!exchange->line) {
@@ -1522,7 +1541,7 @@ namespace chim {
             return;
         }
         if (argResponse.status != 200 || !argResponse.body.is_object()) {
-            spdlog::warn("dialogue_message_unavailable message_id={} status={} answer={}", argMessageId, argResponse.status, argResponse.body.dump());
+            spdlog::warn("dialogue_message_unavailable message_id={} status={} {}", argMessageId, argResponse.status, Log::answer(argResponse.body));
             return;
         }
         const auto payload = argResponse.body.find("payload");
@@ -1677,8 +1696,8 @@ namespace chim {
                             std::move(proofs));
                     };
                 }
-                spdlog::info("dialogue_result_received message_id={} speaker={:08X} parts={} npc={} rechat={}", argMessageId, canonical.speakerId,
-                    parsed.parts.size(), parsed.hasNpc, rechat.match == RechatMatch::Matched);
+                spdlog::info("dialogue_result_received message_id={} speaker={:08X} parts={} npc={} rechat={} {}", argMessageId, canonical.speakerId,
+                    parsed.parts.size(), parsed.hasNpc, rechat.match == RechatMatch::Matched, turnIds(requestId, chainId, sessionId));
                 // A narration-only group never carries the NPC's action. A Rechat follow-up still may not trade.
                 const bool rechatChild = rechat.match == RechatMatch::Matched && rechat.line && rechat.line->ordinal > 0;
                 auto order = parsed.hasNpc ? CompanionOrders::get().takeReplyOrder(groupResult, canonical, sessionId) : std::nullopt;
@@ -1865,8 +1884,8 @@ namespace chim {
                     auto body = playback->receipt;
                     body.update({{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
                         {"chain_id", playback->chain}, {"request_id", playback->request}, {"message_id", argMessageId}, {"status", "spoken"}});
-                    spdlog::info("rechat_receipt_sent message_id={} ordinal={} hearers={}", argMessageId, playback->ordinal,
-                        body["rechat_hearers"].size());
+                    spdlog::info("rechat_receipt_sent message_id={} ordinal={} hearers={} {}", argMessageId, playback->ordinal,
+                        body["rechat_hearers"].size(), turnIds(playback->request, playback->chain, session.sessionId));
                     if (!ApiClient::get().post(SPOKEN_PATH, std::move(body), [playback](const ApiResponse& response) {
                             std::lock_guard guard(rechatMutex);
                             if (!exchange || exchange->chain != playback->chain || exchange->ordinal != playback->ordinal) {
@@ -1933,7 +1952,8 @@ namespace chim {
             }
             return;
         }
-        spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={}", argMessageId, line->speakerId, line->audioPath);
+        spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={} {}", argMessageId, line->speakerId, !line->audioPath.empty(),
+            turnIds(line->requestId, line->chainId, sessionId));
         // An order is taken here, at most once, and applied only if its line is accepted for playback.
         auto order = !isPlayerLine && kind == "npc_reply" ? CompanionOrders::get().takeReplyOrder(result, *line, sessionId) : std::nullopt;
         // A sale offer the same way, never from a Rechat follow-up line.
@@ -2009,7 +2029,7 @@ namespace chim {
         tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId, argPresentation, argSubtitleDispatched,
                            parts = std::move(parts)]() {
             if (!LoadEpoch::matches(argOriginEpoch, argSessionId)) {
-                spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced", argMessageId);
+                spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced {}", argMessageId, turnIds(argRequestId, argChainId, argSessionId));
                 return;
             }
             nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", SaveState::playthroughId()}, {"session_id", argSessionId}, {"message_id", argMessageId},
@@ -2023,15 +2043,15 @@ namespace chim {
             if (parts) {
                 body["presentation_parts"] = *parts;
             }
-            const auto onAnswer = [argMessageId, status](const ApiResponse& argResponse) {
+            const auto onAnswer = [argMessageId, argRequestId, argChainId, argSessionId, status](const ApiResponse& argResponse) {
                 if (argResponse.withdrawn) {
                     return;
                 }
                 if (argResponse.status == 200) {
-                    spdlog::info("dialogue_spoken_recorded message_id={} status={}", argMessageId, status);
+                    spdlog::info("dialogue_spoken_recorded message_id={} status={} {}", argMessageId, status, turnIds(argRequestId, argChainId, argSessionId));
                 } else {
-                    spdlog::warn("dialogue_spoken_failed message_id={} status={} http_status={} answer={}", argMessageId, status, argResponse.status,
-                        argResponse.body.dump());
+                    spdlog::warn("dialogue_spoken_failed message_id={} status={} http_status={} {} {}", argMessageId, status, argResponse.status,
+                        turnIds(argRequestId, argChainId, argSessionId), Log::answer(argResponse.body));
                 }
             };
             ApiClient::get().post(SPOKEN_PATH, std::move(body), onAnswer, argOriginEpoch);

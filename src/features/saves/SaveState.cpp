@@ -3,6 +3,7 @@
 #include "features/saves/SaveState.h"
 
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 #include "core/Uuid.h"
 #include "features/bgl/BglRoster.h"
 #include "features/narrator/NarratorCheckpoint.h"
@@ -262,9 +263,10 @@ namespace chim {
             // Beside the record, not inside it: an older server checks the record's exact fields.
             body["relationship_retention"] = true;
         }
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad](const ApiResponse& argResponse) {
+        const auto sessionId = argSessionId;
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
-                spdlog::info("save_state_withdrawn path={}", path);
+                spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
                 if (relationshipLoad && argResponse.body.is_object() && argResponse.body.contains("relationship_checkpoint")) {
                     const auto& reply = argResponse.body["relationship_checkpoint"];
@@ -287,20 +289,21 @@ namespace chim {
                         }
                         accepted = RelationshipCheckpoint::acknowledgeLoad(operation, reply["grant"].get<std::string>(), std::move(retained));
                     }
-                    spdlog::info("save_state_synchronized path={} relationship_grant_accepted={} relationship_token_retained={}", path,
-                        accepted, accepted && reply.contains("retained_token"));
+                    spdlog::info("save_state_synchronized path={} session_id={} relationship_grant_accepted={} relationship_token_retained={}", path,
+                        Log::shown(sessionId), accepted, accepted && reply.contains("retained_token"));
                 } else {
-                    spdlog::info("save_state_synchronized path={} answer={}", path, argResponse.body.dump());
+                    spdlog::info("save_state_synchronized path={} session_id={} {}", path, Log::shown(sessionId), Log::answer(argResponse.body));
                 }
             } else {
-                spdlog::error("save_state_failed path={} status={} error={} answer={}", path, argResponse.status, argResponse.error,
-                    argResponse.body.dump());
+                spdlog::error("save_state_failed path={} session_id={} status={} error_code={} {}", path, Log::shown(sessionId), argResponse.status,
+                    Log::shown(argResponse.error), Log::answer(argResponse.body));
             }
         }, argOriginEpoch);
         if (queued) {
-            spdlog::info("save_state_queued path={} playthrough_id={} gamets={} session_id={}", path, currentPlaythroughId, argGamets, argSessionId);
+            spdlog::info("save_state_queued path={} playthrough_id={} gamets={} session_id={}", path, currentPlaythroughId, argGamets, Log::shown(sessionId));
         } else {
-            spdlog::error("save_state_not_queued path={} playthrough_id={} gamets={}", path, currentPlaythroughId, argGamets);
+            spdlog::error("save_state_not_queued path={} playthrough_id={} gamets={} session_id={}", path, currentPlaythroughId, argGamets,
+                Log::shown(sessionId));
         }
     }
 }

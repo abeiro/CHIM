@@ -3,6 +3,8 @@
 
 #include "core/Config.h"
 
+#include "core/Log.h"
+
 #include <spdlog/fmt/ranges.h>
 
 #include <algorithm>
@@ -191,9 +193,10 @@ namespace chim {
             spdlog::warn("config_ignored key=npcs.choicekey value={} reason=key_conflict", choiceKey);
             config.npcChoiceKey = 0.0f;
         }
-        spdlog::info("config_loaded path={} api_url={} socket_url={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
+        spdlog::info("config_loaded path={} api_transport={} socket_transport={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={} nearby_distance={} location_settle_seconds={}",
-            argPath.string(), config.apiUrl, config.socketUrl, fmt::join(config.npcKeywords, ","), fmt::join(config.npcRaces, ","), config.npcAddDistance,
+            argPath.string(), Log::transport(config.apiUrl), Log::transport(config.socketUrl), fmt::join(config.npcKeywords, ","),
+            fmt::join(config.npcRaces, ","), config.npcAddDistance,
             config.npcNameSettleSeconds, config.listenDistance, config.nearbyDistance, config.locationSettleSeconds);
         spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
                      "pre_clip={} post_clip={} vanilla_voice_restore_seconds={} lip_resolution_us={} lip_intensity={}",
