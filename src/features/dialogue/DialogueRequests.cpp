@@ -367,7 +367,18 @@ namespace chim {
         const char* reason = "nearest";
         auto* listener = chooseListener(reason, true);
         const auto chainId = Uuid::random();
-        if (!listener || !CompanionOrders::get().offer(*listener, *argSession, chainId)) {
+        // One listener, read on this thread before the offer. Sleep is stored on that offer only when
+        // action receipts and sleep orders are the same live generation. Otherwise the offer is unchanged.
+        std::optional<std::uint64_t> actionReceiptsGeneration;
+        std::optional<std::uint64_t> sleepOrdersGeneration;
+        if (listener) {
+            actionReceiptsGeneration = ServerHandshake::get().actionReceiptsGeneration();
+            if (actionReceiptsGeneration && CompanionOrders::get().canOfferSleep(*listener)) {
+                sleepOrdersGeneration = ServerHandshake::get().sleepOrdersGeneration();
+            }
+        }
+        const auto sleepOffer = actionReceiptsGeneration && sleepOrdersGeneration == actionReceiptsGeneration ? sleepOrdersGeneration : std::nullopt;
+        if (!listener || !CompanionOrders::get().offer(*listener, *argSession, chainId, sleepOffer)) {
             tellPlayer("Director Mode needs an eligible companion nearby.");
             return false;
         }
@@ -392,6 +403,10 @@ namespace chim {
             {"gametm", ContextEvents::currentGametm()}, {"listener_rid", rid}, {"listener_character_id", agent->characterId}, {"text", argText}};
         if (orders.supportsSit()) {
             body["seat_orders"] = 1;
+        }
+        if (sleepOffer) {
+            body[ActionReceipts::CAPABILITY] = 1;
+            body[CompanionOrders::SLEEP_CAPABILITY] = 1;
         }
         const auto ticket = DialogueResults::olderRepliesTicket();
         const auto onAnswer = [chainId, ticket, session = *argSession](const ApiResponse& argResponse) {
@@ -422,7 +437,19 @@ namespace chim {
                 });
             }
         };
-        if (ApiClient::get().post("/api/v1/dialogue/director", std::move(body), onAnswer, argSession->localEpoch)) {
+        // The worker rechecks the two flags on the body already queued. A changed generation removes
+        // both and leaves seat_orders and the rest of the Director request as they were.
+        ApiClient::PrepareBody recheckSleep;
+        if (sleepOffer) {
+            recheckSleep = [actionReceiptsGeneration, sleepOrdersGeneration](nlohmann::json& argBody) {
+                if (ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration ||
+                    ServerHandshake::get().sleepOrdersGeneration() != sleepOrdersGeneration) {
+                    argBody.erase(ActionReceipts::CAPABILITY);
+                    argBody.erase(CompanionOrders::SLEEP_CAPABILITY);
+                }
+            };
+        }
+        if (ApiClient::get().post("/api/v1/dialogue/director", std::move(body), onAnswer, argSession->localEpoch, {}, std::move(recheckSleep))) {
             return true;
         }
         orders.withdrawOffer(chainId);

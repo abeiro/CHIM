@@ -536,7 +536,8 @@ the NPC's ordinary AI state was restored.
 
 A two-step order (the order on `dialogue.action`, not the order on the spoken line) is reported
 only when that message's top-level `action_receipt` is the integer `1`. The request advertised
-`action_receipts` on the direct line. The speech gate is unchanged: a reply-line order is still
+`action_receipts` on the direct line, or on a Director instruction that also offered sleep.
+The speech gate is unchanged: a reply-line order is still
 queued only after the line is accepted for playback, and it is not reported. A `dialogue.action`
 order is still queued when the message is taken.
 
@@ -564,7 +565,10 @@ It verifies the actor, package and target still belong to the order. Exact sleep
 selected bed handle and form ID to the occupied bed. Fallback requires a resolved occupied bed.
 Explicit player cancel, supersession, disconnect and load changes use the companion lifecycle.
 Starting another voice turn leaves an already assigned sleep order running.
-Director instructions and multi-actor scenes do not currently offer sleep.
+A Director instruction offers sleep for that one eligible listener only, and only while
+`action_receipts` and `sleep_orders` are the same live handshake generation. Both flags are
+removed before the request is written if the generation changed. The receipt and the bed
+execution are the same `dialogue.action` path as a direct line. Multi-actor scenes do not offer sleep.
 
 ## Paired protocol
 

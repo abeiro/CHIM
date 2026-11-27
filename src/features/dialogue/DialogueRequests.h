@@ -137,6 +137,9 @@ namespace chim {
         static bool sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession);
 
         // Sends a typed instruction for the current eligible NPC, without entering dialogue.
+        // Sleep and action receipts are added only for the listener passed to that companion offer,
+        // and only while both are the same live handshake generation. Both leave the queued request
+        // when that generation changes. Follow, Wait, Release and Sit stay as they were.
         static bool sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession);
 
         // POST path, request type and longest text of a Director scene note.

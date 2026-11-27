@@ -1005,8 +1005,11 @@ and can still follow the player. `order_bound` means the slot took the order.
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`
-next to `"dialogue_actions": 1`. No other request carries it. An older server that does not know
-the field is unchanged: it never sends `action_receipt`, so nothing is reported.
+next to `"dialogue_actions": 1`. A Director instruction carries `"action_receipts": 1` only together
+with `"sleep_orders": 1`, for the one eligible listener passed to the companion offer, while both
+capabilities are the same live handshake generation. Those Director flags are removed before the
+POST if that generation is no longer current. No other request carries `action_receipts`. An older
+server that does not know the field is unchanged: it never sends `action_receipt`, so nothing is reported.
 
 A `dialogue.action` payload is reported only when its own top-level `action_receipt` is the JSON
 integer `1`. `true`, `"1"` and any other number are ignored. The plugin posts once to
