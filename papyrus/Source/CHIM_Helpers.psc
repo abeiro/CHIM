@@ -367,3 +367,13 @@ bool function OpenInventoryMenu(Actor npc, int kind, String token) global
 	endIf
 	return true
 endFunction
+
+bool function ShowTrainingMenu(Actor npc, String token) global
+	; Opens the stock training menu only after chim.dll accepts this one-shot token.
+	; Inventory and gift keep OpenInventoryMenu. This call does not take their kind.
+	if (!npc || !CHIM_Functions.beginTraining(npc, token))
+		return false
+	endIf
+	Game.ShowTrainingMenu(npc)
+	return true
+endFunction

@@ -5,9 +5,10 @@
 //           0005C84E rank is at least 0
 //   kind 0: Actor.ShowBarterMenu() for every other open_inventory actor
 // Distance above 1000 returns before that claim and does not move the shared 2.5s stamp. 1000 is
-// still inside reach. A second action does not replace an unconfirmed watch. Applied is one later
-// open of the requested menu, read on the game thread: the menu target handle and FormID match,
-// and ContainerMenu is in NPC mode. A later open is not reported again. Closing the menu does not
+// still inside reach. A second action does not replace an unconfirmed watch. Another stock menu
+// may hold that same open; the hold refuses this request as pending and is ignored when it is free.
+// Applied is one later open of the requested menu, read on the game thread: the menu target handle
+// and FormID match, and ContainerMenu is in NPC mode. A later open is not reported again. Closing the menu does not
 // cancel an applied receipt. ItemEvents still owns follower exchange facts.
 
 #include "features/dialogue/OpenInventory.h"
@@ -375,7 +376,8 @@ namespace chim {
     }
 
     void OpenInventory::request(Pending argPending) {
-        // Game thread. The actor, load, chain, reach, menu and throttle are read again before the helper.
+        // Game thread. The actor, load, chain, reach, menu, throttle and stock-menu slot are read again
+        // before the helper. A free slot leaves the reach and throttle checks as they were.
         const char* action = argPending.action ? argPending.action : OPEN_ACTION;
         if (!LoadEpoch::matches(argPending.session)) {
             Ended ended;
@@ -412,7 +414,7 @@ namespace chim {
                 offer->session == argPending.session && offer->gift == argPending.gift && activeChain == argPending.chainId && connection &&
                 activeConnection && *activeConnection == *connection && *connection == argPending.connection;
             waiting = throttledLocked(argPending.actorId, Clock::now());
-            busy = watch && Clock::now() <= watch->until && LoadEpoch::matches(watch->session);
+            busy = slotHeld || (watch && Clock::now() <= watch->until && LoadEpoch::matches(watch->session));
         }
         finish(std::move(stale));
         if (!current) {
@@ -456,7 +458,8 @@ namespace chim {
             const bool still = LoadEpoch::matches(argPending.session) && offer && offer->chainId == argPending.chainId &&
                 offer->connection == argPending.connection && activeChain == argPending.chainId && activeConnection &&
                 *activeConnection == argPending.connection && stillConnection && *stillConnection == argPending.connection &&
-                !throttledLocked(argPending.actorId, now) && !(watch && now <= watch->until && LoadEpoch::matches(watch->session));
+                !throttledLocked(argPending.actorId, now) && !slotHeld &&
+                !(watch && now <= watch->until && LoadEpoch::matches(watch->session));
             if (still) {
                 Watch created;
                 created.messageId = argPending.messageId;
@@ -480,7 +483,7 @@ namespace chim {
                 why = "load";
             } else if (throttledLocked(argPending.actorId, now)) {
                 why = "throttled";
-            } else if (watch && now <= watch->until && LoadEpoch::matches(watch->session)) {
+            } else if (slotHeld || (watch && now <= watch->until && LoadEpoch::matches(watch->session))) {
                 why = "pending";
             }
         }
@@ -564,6 +567,29 @@ namespace chim {
         }
         finish(std::move(ended));
         return accepted;
+    }
+
+    bool OpenInventory::tryClaimMenuSlot() {
+        // Closes an already expired inventory or gift watch, then takes the slot only when nothing
+        // is waiting. A live watch stays the witness for that action.
+        Ended expired;
+        bool claimed = false;
+        {
+            std::lock_guard lock(mutex);
+            expired = expireLocked(Clock::now());
+            if (!slotHeld && !watch) {
+                slotHeld = true;
+                claimed = true;
+            }
+        }
+        finish(std::move(expired));
+        return claimed;
+    }
+
+    void OpenInventory::releaseMenuSlot() {
+        // The other action has finished its witness or given up. Inventory and gift watches stay.
+        std::lock_guard lock(mutex);
+        slotHeld = false;
     }
 
     void OpenInventory::onMenu(std::string argMenuName, bool argOpening) {
@@ -720,6 +746,7 @@ namespace chim {
 
     void OpenInventory::clear() {
         // Local only. A menu that was not witnessed is not posted after the load. The shared stamp goes too.
+        // The other action's slot is released by that action's own clear, not here.
         Ended ended;
         {
             std::lock_guard lock(mutex);

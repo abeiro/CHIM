@@ -10,6 +10,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/OpenInventory.h"
+#include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/Toast.h"
@@ -286,6 +287,7 @@ namespace chim {
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
+        argVm->RegisterFunction("beginTraining", SCRIPT_NAME, beginTraining, false);
         argVm->RegisterFunction("noteEquipGear", SCRIPT_NAME, noteEquipGear, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
         // state, so they run without waiting for the main thread and a page opens without delay.
@@ -428,6 +430,26 @@ namespace chim {
     bool Papyrus::beginOpenInventory(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argKind, std::string argToken) {
         // Registered on the game thread so the claim is the last check before the donor menu call.
         return OpenInventory::get().begin(argNpc, argKind, argToken);
+    }
+
+    bool Papyrus::showTrainingMenu(RE::Actor* argNpc, const std::string& argToken) {
+        // The helper accepts the token and only then calls Game.ShowTrainingMenu. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ShowTrainingMenu", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=ShowTrainingMenu", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::beginTraining(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken) {
+        // Registered on the game thread so the claim is the last check before Game.ShowTrainingMenu.
+        return Training::get().begin(argNpc, argToken);
     }
 
     void Papyrus::noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {

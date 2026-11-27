@@ -193,6 +193,14 @@ connection number under the same conditions. `DialogueRequests` asks before it s
 again on the API worker before the POST; a different answer removes only that flag. Rechat removes
 it as well. The gift menu arrives later as `dialogue.action` and is described in the same section.
 
+`training` allows that same direct line to send `"training": 1` when the listener's class has a
+positive maximum training level and teaches one of the eighteen class skills. It is read by the
+same rule, on its own. `ServerHandshake::trainingGeneration()` returns the connection number under
+the same conditions. `DialogueRequests` asks before it sets the flag and again on the API worker
+before the POST; a different answer removes only that flag. Rechat removes it as well. The menu
+arrives later as `dialogue.action` for either resolution mode and is described in
+[Dialogue actions](dialogue-actions.md#training).
+
 `come_closer` allows that same direct line to send `"come_closer": 1` when the listener is a
 managed NPC who is awake, loaded and not in combat. It is read by the same rule, on its own.
 `ServerHandshake::comeCloserGeneration()` returns the connection number under the same conditions.
@@ -243,7 +251,7 @@ The compatible log line also shows `actor_power_observation=true|false`, `combat
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `toast=true|false`,
-`forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `open_inventory=true|false` and `accept_gift=true|false`,
+`forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `open_inventory=true|false`, `accept_gift=true|false` and `training=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

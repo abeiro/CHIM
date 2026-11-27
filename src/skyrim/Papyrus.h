@@ -69,6 +69,11 @@ namespace chim {
         // ShowBarterMenu for kind 2, 1 or 0. Returns false when the helper could not be queued.
         static bool openInventoryMenu(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.ShowTrainingMenu(npc, token). The helper calls
+        // beginTraining and, only when that returns true, Game.ShowTrainingMenu(npc).
+        // Returns false when the helper could not be queued.
+        static bool showTrainingMenu(RE::Actor* argNpc, const std::string& argToken);
+
         // Game thread only. Queues a bounded journal sample for the ready load.
         static void captureSkyrimStats();
 
@@ -144,6 +149,10 @@ namespace chim {
         // CHIM_Functions.beginOpenInventory: last check before the helper opens the donor menu.
         // True once per token. A false result must not open a menu.
         static bool beginOpenInventory(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argKind, std::string argToken);
+
+        // CHIM_Functions.beginTraining: last check before the helper calls Game.ShowTrainingMenu.
+        // True once per token. A false result must not open the training menu.
+        static bool beginTraining(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken);
 
         // CHIM_Functions.noteEquipGear: EquipItem has returned. The worn read that can report this call.
         static void noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);

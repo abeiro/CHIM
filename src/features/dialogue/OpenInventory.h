@@ -84,6 +84,18 @@ namespace chim {
         // True only for the token just issued for argNpc and argKind. A false result must not open a menu.
         bool begin(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken);
 
+        // Game thread. True when an item menu, the console or a load already owns the screen.
+        // The training menu is not one of these, so an open gift or inventory check is unchanged.
+        static bool menuBusy();
+
+        // Reserves the single stock-menu open for a caller other than inventory or gift.
+        // False when a watch is recorded or the slot is already held. An expired watch is closed
+        // first, and that closure is reported. The caller releases a true result with releaseMenuSlot.
+        bool tryClaimMenuSlot();
+
+        // Drops a hold from tryClaimMenuSlot. An inventory or gift watch is left as it is.
+        void releaseMenuSlot();
+
     private:
         using Clock = std::chrono::steady_clock;
 
@@ -162,9 +174,6 @@ namespace chim {
         // Game thread. True when the actor is within REACH of the player. A missing player is not in reach.
         static bool withinReach(const RE::Actor& argActor);
 
-        // Game thread. True when an item menu, the console or a load already owns the screen.
-        static bool menuBusy();
-
         // Caller holds mutex. True when argActorId was stamped inside THROTTLE. Does not move the stamp.
         bool throttledLocked(RE::FormID argActorId, Clock::time_point argNow) const;
 
@@ -199,5 +208,7 @@ namespace chim {
         std::unordered_map<RE::FormID, Clock::time_point> stamps;
         // Set while a watch exists, so the player update can return without taking the lock.
         std::atomic_bool observing{false};
+        // Set while another stock menu action holds the open. Inventory and gift do not set it.
+        bool slotHeld = false;
     };
 }

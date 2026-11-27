@@ -17,6 +17,7 @@
 #include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/OpenInventory.h"
+#include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -222,6 +223,17 @@ namespace chim {
                 !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // Gift uses the donor arguments. The menu witness is the only applied result.
                 OpenInventory::get().onAction(argMessageId, *session, argPayload, receipt, true);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == Training::ACTION) {
+            const auto flag = result.find(Training::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // Extra result fields are refused inside Training. The menu witness is the only applied result.
+                Training::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
