@@ -31,6 +31,7 @@
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
+#include "features/vision/UseSoulGaze.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
@@ -967,6 +968,10 @@ namespace chim {
         // and only for a drawn active follower who is awake and conscious. The same generation is
         // required again immediately before the POST is written.
         const auto sheatheWeaponGeneration = directPlayerLine ? ServerHandshake::get().sheatheWeaponGeneration() : std::nullopt;
+        // Soulgaze is offered only on the original direct line, and only while the local permission and
+        // this connection's health answer still allow it. The same generation is required again
+        // immediately before the POST is written.
+        const auto useSoulGazeGeneration = directPlayerLine ? ServerHandshake::get().useSoulGazeGeneration() : std::nullopt;
         // Opening a trade menu is offered only while this connection's health answer still has that
         // capability, and only for a managed living listener within 1000 units. Each flag is its own.
         // The same generation is required again immediately before the POST is written.
@@ -1103,6 +1108,7 @@ namespace chim {
             body.erase(GiveItemTo::STACKS);
             body.erase(ConsumeItem::CAPABILITY);
             body.erase(Toast::CAPABILITY);
+            body.erase(UseSoulGaze::CAPABILITY);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
@@ -1117,6 +1123,11 @@ namespace chim {
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
+            if (useSoulGazeGeneration && !body.contains("rechat_mode") && !body.contains(UseSoulGaze::CAPABILITY) &&
+                UseSoulGaze::get().offer(*argListener, argSession, chainId, *useSoulGazeGeneration)) {
+                body[UseSoulGaze::CAPABILITY] = 1;
+            }
+            UseSoulGaze::get().noteDirectLine(chainId, body.contains(UseSoulGaze::CAPABILITY) ? useSoulGazeGeneration : std::nullopt);
         }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
@@ -1336,7 +1347,7 @@ namespace chim {
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || inventoryDetailGeneration || openInventoryGeneration ||
-            acceptGiftGeneration || trainingGeneration) {
+            acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
@@ -1344,7 +1355,7 @@ namespace chim {
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, inventoryDetailGeneration, openInventoryGeneration,
-                               acceptGiftGeneration, trainingGeneration](nlohmann::json& argBody) {
+                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
                 }
@@ -1382,6 +1393,11 @@ namespace chim {
                 if (acceptGiftGeneration && ServerHandshake::get().acceptGiftGeneration() != acceptGiftGeneration) {
                     if (argBody.erase(OpenInventory::GIFT_CAPABILITY) > 0) {
                         spdlog::info("accept_gift_dropped reason=server_capability_changed");
+                    }
+                }
+                if (useSoulGazeGeneration && ServerHandshake::get().useSoulGazeGeneration() != useSoulGazeGeneration) {
+                    if (argBody.erase(UseSoulGaze::CAPABILITY) > 0) {
+                        spdlog::info("use_soulgaze_dropped reason=server_capability_changed");
                     }
                 }
                 if (trainingGeneration && ServerHandshake::get().trainingGeneration() != trainingGeneration) {
@@ -1485,6 +1501,7 @@ namespace chim {
                 CompanionOrders::get().withdrawOffer(chainId);
                 ConfirmedTrading::get().withdrawOffer(chainId);
                 SheatheWeapon::get().withdrawOffer(chainId);
+                UseSoulGaze::get().withdrawOffer(chainId);
                 OpenInventory::get().withdrawOffer(chainId);
                 Training::get().withdrawOffer(chainId);
                 ComeCloser::get().withdrawOffer(chainId);
@@ -1521,6 +1538,7 @@ namespace chim {
             CompanionOrders::get().withdrawOffer(chainId);
             ConfirmedTrading::get().withdrawOffer(chainId);
             SheatheWeapon::get().withdrawOffer(chainId);
+            UseSoulGaze::get().withdrawOffer(chainId);
             OpenInventory::get().withdrawOffer(chainId);
             Training::get().withdrawOffer(chainId);
             ComeCloser::get().withdrawOffer(chainId);
@@ -1847,6 +1865,8 @@ namespace chim {
     void DialogueRequests::cancelReplies() {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        UseSoulGaze::get().cancel("player_cancel");
+        UseSoulGaze::get().noteDirectLine({}, std::nullopt);
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
         Training::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
@@ -1879,6 +1899,8 @@ namespace chim {
     void DialogueRequests::cancelRepliesForMicrophone() {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        UseSoulGaze::get().cancel("push_to_talk");
+        UseSoulGaze::get().noteDirectLine({}, std::nullopt);
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
         Training::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);

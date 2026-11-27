@@ -23,6 +23,7 @@
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
+#include "features/vision/UseSoulGaze.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/references/ReferenceResolver.h"
@@ -238,6 +239,17 @@ namespace chim {
                 !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // Extra result fields are refused inside Training. The menu witness is the only applied result.
                 Training::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == UseSoulGaze::ACTION) {
+            const auto flag = result.find(UseSoulGaze::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The listener, cells, load, chain and permission are checked again before the frame is taken.
+                UseSoulGaze::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

@@ -120,6 +120,8 @@ namespace chim {
                 "unobservable",
                 "gold_transferred",
                 "item_transferred",
+                "permission",
+                "scene_described",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

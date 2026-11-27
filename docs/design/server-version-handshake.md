@@ -282,11 +282,19 @@ again on the API worker before the POST; a different answer removes the flag, th
 and the stack list. Rechat does not carry them. The gift arrives later as `dialogue.action` and is
 described in [Dialogue actions](dialogue-actions.md#give-item).
 
+`use_soulgaze` allows that same original direct line to send `"use_soulgaze": 1` when local
+`[Vision] UseSoulGaze` is on and the listener handle, listener cell, player cell and load still
+match the line. It is read by the same rule, on its own. `ServerHandshake::useSoulGazeGeneration()`
+returns the connection number under the same conditions. `DialogueRequests` asks before it sets the
+flag and again on the API worker before the POST; a different answer removes only that flag. Rechat
+does not carry it. The capture arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#use-soul-gaze).
+
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `consume=true|false`, `toast=true|false`,
-`forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `give_gold_to=true|false`, `give_item_to=true|false`, `arrest_player=true|false`, `open_inventory=true|false`, `accept_gift=true|false` and `training=true|false`,
+`forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `give_gold_to=true|false`, `give_item_to=true|false`, `arrest_player=true|false`, `open_inventory=true|false`, `accept_gift=true|false`, `training=true|false` and `use_soulgaze=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
 

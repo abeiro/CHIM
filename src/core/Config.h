@@ -96,6 +96,9 @@ namespace chim {
         // while the player stands idle, so it can describe NPCs and places. Off by default; the server
         // must allow it too.
         bool visionBackground = false;
+        // [Vision] UseSoulGaze: lets an original direct line offer use_soulgaze so the action can capture
+        // one Skyrim window frame. Off by default. It does not change the Soulgaze key or Background.
+        bool visionUseSoulGaze = false;
 
         // [Voice]: push-to-talk speech input. Off unless PushToTalkKey is set.
         struct Voice {
