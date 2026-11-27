@@ -24,6 +24,9 @@ namespace chim {
         // How long a seat that could not be reached is skipped by later searches.
         static constexpr auto UNREACHABLE_FOR = std::chrono::minutes(10);
 
+        // A direct Sit may keep a seat, but never interrupts sleep or furniture use.
+        static bool canStart(RE::Actor& argNpc);
+
         // A new Sit order. argResumeFollow: the NPC was following, and follows again when it stands up.
         void begin(bool argResumeFollow);
 
@@ -42,6 +45,10 @@ namespace chim {
         std::vector<RE::FormID> skipped();
 
         Kind kind() const { return current; }
+
+        // Receipt proof is stricter than movement supervision: the actor has completed sitting on this target.
+        bool currentlySeated(RE::Actor& argNpc) const;
+
         std::uint32_t attempts() const { return furnitureAttempts; }
         bool groundTried() const { return triedGround; }
         bool resumesFollow() const { return resumeFollow; }

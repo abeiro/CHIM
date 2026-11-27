@@ -378,6 +378,7 @@ namespace chim {
             for (auto& slot : slots) {
                 slot.quest.disableMode();
                 slot.quest.onWorldReplaced();
+                closeSeatReceipt(slot, "load_failed");
                 slot.active.reset();
                 dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "cancelled", false);
                 if (slot.releaseReceipt) {
@@ -392,6 +393,7 @@ namespace chim {
             // A failed load kept this world: its orders end and the ledgers are cleaned up as usual. A
             // release that already failed is not tried again.
             for (auto& slot : slots) {
+                closeSeatReceipt(slot, "load_failed");
                 dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "cancelled", false);
                 if (slot.releaseReceipt) {
                     ActionReceipts::get().discard(*slot.releaseReceipt);
@@ -529,6 +531,8 @@ namespace chim {
                 refusal = "in_other_order_slot";
             } else if (argCommand.verb == CompanionOrderCommand::Verb::SIT && !slot->quest.hasSit()) {
                 refusal = "sit_unsupported";
+            } else if (argCommand.verb == CompanionOrderCommand::Verb::SIT && !SeatOrder::canStart(*actor)) {
+                refusal = "actor_not_eligible";
             } else if (!slot->quest.isEligible(*actor, owner)) {
                 refusal = "actor_not_eligible";
             } else if (targeted && !argCommand.playerTarget && !slot->quest.hasFollowActor()) {
@@ -593,10 +597,17 @@ namespace chim {
             return;
         }
         // A Sit order that fell back to Wait is not sitting: asking again searches for a seat once more.
+        // Already sitting is only the native proof. A walk that has not sat down yet is left running.
         if (target.active && target.active->seat && target.active->mode == OrderQuest::Mode::SIT &&
             argCommand.verb == CompanionOrderCommand::Verb::SIT) {
-            spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
-            finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_sitting");
+            if (target.seatOrder.currentlySeated(*actor)) {
+                spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
+                finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_sitting");
+            } else {
+                const auto* reason = target.seatReceipt ? "pending" : "not_seated";
+                spdlog::info("companion_order_unchanged verb=sit reason={} chain_id={}", reason, argCommand.chainId);
+                finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, reason);
+            }
             return;
         }
         // Sitting down interrupts a Follow order; it resumes when the NPC stands up again.
@@ -609,6 +620,8 @@ namespace chim {
         }
         // A change of order releases the old one completely, then binds the same NPC again in the same
         // slot; it is never changed in place. When the release needs more frames the new order waits.
+        // A Sit that had not been proven yet is cancelled here; the new order carries its own receipt.
+        closeSeatReceipt(target, "replaced");
         appliedGeneration = generation;
         const auto outcome = target.quest.release();
         target.active.reset();
@@ -705,6 +718,10 @@ namespace chim {
             }
         }
         const bool sit = argCommand.verb == CompanionOrderCommand::Verb::SIT;
+        if (sit && !SeatOrder::canStart(argActor)) {
+            finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, "actor_not_eligible");
+            return;
+        }
         const bool followActor = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR;
         const bool followPlayer = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW || (followActor && argCommand.playerTarget);
         auto wanted = followPlayer ? OrderQuest::Mode::FOLLOW : OrderQuest::Mode::WAIT;
@@ -738,10 +755,19 @@ namespace chim {
             argSlot.active->target = argCommand.target;
             argSlot.active->targetFormId = argCommand.targetFormId;
         }
-        finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "order_bound");
+        if (sit) {
+            // Binding the package is not seating. The receipt stays with the slot until SeatOrder
+            // proves this actor on this target, or the order reaches Wait, cancellation or expiry.
+            argSlot.seatReceipt = argCommand.receipt;
+        } else {
+            finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "order_bound");
+        }
         const auto* package = argActor.GetCurrentPackage();
         spdlog::info("companion_order_applied verb={} slot={} actor={:08X} generation={} chain_id={} selected_package={:08X}", verb, argSlot.quest.slot(),
             argCommand.formId, argGeneration, argCommand.chainId, package ? package->GetFormID() : 0);
+        if (sit && argSlot.seatOrder.kind() == SeatOrder::Kind::WAIT) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_seated", true);
+        }
     }
 
     void CompanionOrders::releaseForRecruitment(RE::Actor& argActor) {
@@ -765,6 +791,8 @@ namespace chim {
 
     void CompanionOrders::endOrder(Slot& argSlot, const char* argReason) {
         // DONE removes everything now; PENDING keeps the mode off and finishes in the cleanup.
+        // The Sit receipt is settled before the order is dropped, so a later slot cannot report it.
+        closeSeatReceipt(argSlot, argReason);
         const auto outcome = argSlot.quest.release();
         spdlog::info("companion_order_released slot={} reason={} outcome={}", argSlot.quest.slot(), argReason,
             outcome == OrderQuest::Release::DONE ? "done" : (outcome == OrderQuest::Release::PENDING ? "pending" : "failed"));
@@ -775,6 +803,7 @@ namespace chim {
 
     void CompanionOrders::quarantine(Slot& argSlot, const char* argReason) {
         // The packages stop at once; the ledger is cleaned up once the NPC can be checked again.
+        closeSeatReceipt(argSlot, argReason);
         argSlot.quest.disableMode();
         spdlog::info("companion_order_quarantined slot={} reason={}", argSlot.quest.slot(), argReason);
         argSlot.active.reset();
@@ -945,9 +974,16 @@ namespace chim {
         const char* reason = "";
         const auto step = seatOrder.check(argActor, argPlayer, reason);
         if (step == SeatOrder::Step::KEEP) {
+            // Wait is the exhausted fallback, never a successful seat. Proof is the occupied target only.
+            if (seatOrder.kind() == SeatOrder::Kind::WAIT) {
+                settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_seated", true);
+            } else if (argSlot.seatReceipt && seatOrder.currentlySeated(argActor)) {
+                settleSeatReceipt(argSlot, ActionReceipts::Outcome::APPLIED, "seated", true);
+            }
             return;
         }
         if (step == SeatOrder::Step::FINISH) {
+            closeSeatReceipt(argSlot, reason);
             spdlog::info("seat_end slot={} npc={:08X} reason={} resume_follow={}", argSlot.quest.slot(), argActor.GetFormID(), reason,
                 seatOrder.resumesFollow());
             if (!seatOrder.resumesFollow()) {
@@ -971,6 +1007,9 @@ namespace chim {
             return;
         }
         argSlot.active->mode = seatOrder.kind() == SeatOrder::Kind::WAIT ? OrderQuest::Mode::WAIT : OrderQuest::Mode::SIT;
+        if (seatOrder.kind() == SeatOrder::Kind::WAIT) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_seated", true);
+        }
     }
 
     void CompanionOrders::finishReceipt(const CompanionOrderCommand& argCommand, ActionReceipts::Outcome argOutcome, const char* argReason) {
@@ -979,6 +1018,56 @@ namespace chim {
             return;
         }
         ActionReceipts::get().report(*argCommand.receipt, argOutcome, argReason);
+    }
+
+    void CompanionOrders::settleSeatReceipt(Slot& argSlot, ActionReceipts::Outcome argOutcome, const char* argReason, bool argPost) {
+        // One report. applied/seated is the only seating success this slot posts; Wait never uses it.
+        if (!argSlot.seatReceipt) {
+            return;
+        }
+        if (argPost && argOutcome == ActionReceipts::Outcome::APPLIED && argSlot.seatOrder.kind() == SeatOrder::Kind::WAIT) {
+            argOutcome = ActionReceipts::Outcome::FAILED;
+            argReason = "not_seated";
+        }
+        const auto receipt = std::move(*argSlot.seatReceipt);
+        argSlot.seatReceipt.reset();
+        if (!argPost) {
+            ActionReceipts::get().discard(receipt);
+            return;
+        }
+        ActionReceipts::get().report(receipt, argOutcome, argReason);
+    }
+
+    void CompanionOrders::closeSeatReceipt(Slot& argSlot, const char* argReason) {
+        // Maps an order ending onto a receipt code. A load or disconnect is not posted.
+        if (!argSlot.seatReceipt) {
+            return;
+        }
+        if (!argReason || std::strcmp(argReason, "disconnect") == 0 || std::strcmp(argReason, "game_ending") == 0 ||
+            std::strcmp(argReason, "load_failed") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, "cancelled", false);
+            return;
+        }
+        if (std::strcmp(argReason, "player_reset") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, "player_reset", true);
+        } else if (std::strcmp(argReason, "replaced") == 0 || std::strcmp(argReason, "follower_package") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, "replaced", true);
+        } else if (std::strcmp(argReason, "player_release") == 0 || std::strcmp(argReason, "player_left") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::CANCELLED, "cancelled", true);
+        } else if (std::strcmp(argReason, "actor_taken_over") == 0 || std::strcmp(argReason, "target_lost") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "interrupted", true);
+        } else if (std::strcmp(argReason, "actor_unloaded") == 0 || std::strcmp(argReason, "alias_changed") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "actor_lost", true);
+        } else if (std::strcmp(argReason, "duration") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::EXPIRED, "lifetime", true);
+        } else if (std::strcmp(argReason, "apply_failed") == 0 || std::strcmp(argReason, "seat_change_failed") == 0 ||
+            std::strcmp(argReason, "seat_resume_follow_failed") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "apply_failed", true);
+        } else if (std::strcmp(argReason, "not_seated") == 0) {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_seated", true);
+        } else {
+            settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_observed", true);
+        }
     }
 
     void CompanionOrders::dropTransition(Slot& argSlot, ActionReceipts::Outcome argOutcome, const char* argReason, bool argPost) {

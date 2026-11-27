@@ -201,6 +201,9 @@ namespace chim {
             bool sitResumesFollow = false;
             // An explicit release that turned the mode off and still has cleanup left. Settled when that cleanup ends.
             std::optional<ActionReceipt> releaseReceipt;
+            // A Sit receipt held until SeatOrder proves this actor on its target, the order falls back to
+            // Wait, or an existing cancellation or expiry ends it. Empty for other verbs and reply lines.
+            std::optional<ActionReceipt> seatReceipt;
 
             // True while the slot holds, changes or cleans up an order, or cannot be used.
             bool busy() const { return active || transition || cleanup || blocked; }
@@ -235,6 +238,13 @@ namespace chim {
 
         // Posts the command's receipt once, when it has one. A load or disconnect makes the post a local drop.
         void finishReceipt(const CompanionOrderCommand& argCommand, ActionReceipts::Outcome argOutcome, const char* argReason);
+
+        // Posts argSlot's held Sit receipt once, or only drops it when argPost is false. A Wait fallback
+        // and a package assignment never use applied for seating.
+        void settleSeatReceipt(Slot& argSlot, ActionReceipts::Outcome argOutcome, const char* argReason, bool argPost);
+
+        // Settles a held Sit receipt from the reason the order ended. Load and disconnect are local drops.
+        void closeSeatReceipt(Slot& argSlot, const char* argReason);
 
         // Drops a transition that will not be bound. argPost reports argOutcome; a load or disconnect passes
         // false and the report is only dropped locally.

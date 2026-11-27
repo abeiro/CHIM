@@ -63,6 +63,8 @@ namespace chim {
                 "no_order",
                 "already_following",
                 "already_sitting",
+                "seated",
+                "not_seated",
                 "new_line",
                 "player_cancel",
                 "push_to_talk",

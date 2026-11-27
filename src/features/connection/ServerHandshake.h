@@ -113,6 +113,7 @@ namespace chim {
             bool        hireFerry = false;
             bool        makeFollower = false;
             bool        returnBackHome = false;
+            bool        seatOutcomes = false;
             bool        training = false;
             bool        useSoulGaze = false;
         };
@@ -289,6 +290,8 @@ namespace chim {
         // The compatible live connection generation that supports explicit recruitment.
         std::optional<std::uint64_t> makeFollowerGeneration() const;
         std::optional<std::uint64_t> returnBackHomeGeneration() const;
+        // Current compatible connection supporting receipt-capable Sit in single-step dialogue.
+        std::optional<std::uint64_t> seatOutcomesGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.arrest_player as JSON true, else nothing. A direct line asks before

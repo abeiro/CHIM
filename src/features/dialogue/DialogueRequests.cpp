@@ -76,6 +76,7 @@
 
 namespace chim {
     namespace {
+        constexpr auto SEAT_OUTCOME_CAPABILITY = "seat_outcomes";
         // One request-time snapshot. The socket thread can redeem it without touching the game.
         struct ObservationTurn {
             LoadSession session;
@@ -1093,10 +1094,14 @@ namespace chim {
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
+        const auto seatOutcomesGeneration = actionReceiptsGeneration ? ServerHandshake::get().seatOutcomesGeneration() : std::nullopt;
         if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId)) {
             body[CompanionOrders::CAPABILITY] = 1;
-            if (CompanionOrders::get().supportsSit()) {
+            if (CompanionOrders::get().supportsSit() && SeatOrder::canStart(*argListener)) {
                 body[CompanionOrders::SEAT_CAPABILITY] = 1;
+                if (seatOutcomesGeneration == actionReceiptsGeneration && seatOutcomesGeneration) {
+                    body[SEAT_OUTCOME_CAPABILITY] = 1;
+                }
             }
         }
         if (followActorGeneration && !body.contains("rechat_mode") && body.contains(CompanionOrders::CAPABILITY)) {
@@ -1181,6 +1186,7 @@ namespace chim {
             body.erase(HireCarriage::FERRY_DESTINATIONS);
             body.erase(MakeFollower::CAPABILITY);
             body.erase("return_back_home");
+            body.erase(SEAT_OUTCOME_CAPABILITY);
             ConfirmedTrading::get().disallowGold(chainId);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
@@ -1435,12 +1441,16 @@ namespace chim {
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
-                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration](nlohmann::json& argBody) {
+                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration](nlohmann::json& argBody) {
                 if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
                     argBody.erase("return_back_home");
                 }
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
+                    argBody.erase(SEAT_OUTCOME_CAPABILITY);
+                }
+                if (seatOutcomesGeneration && ServerHandshake::get().seatOutcomesGeneration() != seatOutcomesGeneration) {
+                    argBody.erase(SEAT_OUTCOME_CAPABILITY);
                 }
                 if (inspectSurroundingsGeneration && ServerHandshake::get().inspectSurroundingsGeneration() != inspectSurroundingsGeneration) {
                     if (argBody.erase(DialogueActions::SURROUNDINGS_ACTION) > 0) {
