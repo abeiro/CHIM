@@ -184,6 +184,7 @@ add_commonlibsse_plugin(
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
 		src/ui/ConfirmationView.cpp src/ui/ConfirmationView.h
+		src/ui/InteractView.cpp src/ui/InteractView.h
 		src/ui/SettingsView.cpp src/ui/SettingsView.h
 		src/ui/ConfigManagerView.cpp src/ui/ConfigManagerView.h
 		src/ui/ViewSupport.h

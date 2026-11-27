@@ -51,6 +51,7 @@
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
+#include "ui/InteractView.h"
 #include "ui/SettingsView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
@@ -172,8 +173,8 @@ namespace chim {
         // press that did nothing can be told apart from one that never arrived.
         RE::Actor* crosshairActorForKey(const char* argKeyName) {
             auto* ui = RE::UI::GetSingleton();
-            if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible()) {
-                spdlog::info("npc_key_ignored key={} reason={}", argKeyName, ConfirmationView::isVisible() ? "confirmation" : "paused");
+            if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible() || InteractView::isVisible()) {
+                spdlog::info("npc_key_ignored key={} reason={}", argKeyName, InteractView::isVisible() ? "interact" : (ConfirmationView::isVisible() ? "confirmation" : "paused"));
                 return nullptr;
             }
             auto*      pick = RE::CrosshairPickData::GetSingleton();
@@ -209,7 +210,7 @@ namespace chim {
             auto* ui = RE::UI::GetSingleton();
             if (actor) {
                 NpcRegistration::activateManually(actor);
-            } else if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible()) {
+            } else if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
                 RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
             }
         }
@@ -221,7 +222,7 @@ namespace chim {
             auto* actor = crosshairActorForKey("reset");
             auto* ui = RE::UI::GetSingleton();
             if (!actor || actor->IsPlayerRef()) {
-                if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible()) {
+                if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
                     RE::DebugNotification("CHIM: look at an NPC to reset it.", nullptr, false);
                 }
                 return;
@@ -239,7 +240,7 @@ namespace chim {
         void chooseForCrosshairActor() {
             auto* actor = crosshairActorForKey("choice");
             auto* ui = RE::UI::GetSingleton();
-            if (actor || (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible())) {
+            if (actor || (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible())) {
                 NpcActivationChoice::open(actor);
             }
         }
@@ -273,7 +274,7 @@ namespace chim {
                     }
                     if (talkKey != 0 && key == talkKey) {
                         const bool down = button->IsDown();
-                        if (down && onActorThread() && ConfirmationView::isVisible()) {
+                        if (down && onActorThread() && (ConfirmationView::isVisible() || InteractView::isVisible())) {
                             continue;
                         }
                         const bool up = button->IsUp();
@@ -462,6 +463,8 @@ namespace chim {
                 BrowserView::init();
                 StatusHudView::init();
                 ConfirmationView::init();
+                InteractView::init();
+                PluginActions::get().setCompletionHandler(InteractView::notifyCompletion);
                 SettingsView::init();
                 ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
@@ -479,6 +482,7 @@ namespace chim {
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
+                            InteractView::onGameEnding();
                             SettingsView::onGameEnding();
                             ConfigManagerView::onGameEnding();
                             ChatView::clearContext();
@@ -735,6 +739,7 @@ namespace chim {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 StatusHudView::onGameMenuChanged();
                 ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
+                InteractView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
                 // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
                 // ItemEvents allows for.

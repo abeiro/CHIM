@@ -1,0 +1,126 @@
+// Player Interact chooser for the PrismaUI page Data/PrismaUI/views/CHIM4/interact.html.
+// The page only shows what this view sends and echoes one choice. This view captures the looked-at
+// reference, asks PluginActions which actions fit, and starts only an action from that list.
+// The Master Menu opens it. GameEvents handles load, menu and completion notifications.
+
+#pragma once
+
+#include "features/interact/PluginActions.h"
+
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace chim {
+    // One chooser. Public methods other than notifyCompletion() and onGameMenuChanged() run on the
+    // game thread. PrismaUI callbacks and a completion recorded off the game thread are moved there
+    // before they change the view.
+    class InteractView {
+    public:
+        static constexpr auto VIEW_PATH = "CHIM4/interact.html";
+        // The page calls this listener. Native code calls window.chimInteract.setModel.
+        static constexpr auto COMMAND_FUNCTION = "chim4InteractCommand";
+        // interact.js sets window.chim4InteractVersion. Only a page with this version is opened.
+        static constexpr auto PAGE_VERSION = "1";
+        // Longest command accepted from the page, and longest model sent to it, in bytes.
+        static constexpr std::size_t MAX_COMMAND_BYTES = 512;
+        static constexpr std::size_t MAX_MODEL_BYTES = 16384;
+        // This slice has no value picker and no selected inventory item. Every started action uses
+        // this value and a null item, and only an offered action whose bounds contain it is listed.
+        static constexpr float FIXED_VALUE = 0.0f;
+
+        // Creates the hidden view. Called once at kDataLoaded.
+        static void init();
+
+        // Game thread, because the player asked. Captures the current crosshair reference and opens
+        // the chooser for it. Returns false, showing nothing, when the view cannot own that target.
+        static bool openFromCurrentCrosshair();
+
+        // Closes the chooser. An action already started is left with the registry.
+        static void close();
+
+        // A load or new game closes the chooser and drops its correlation. The old attempt is not started again.
+        static void onGameEnding();
+
+        // Any thread, from the menu listener. A game menu that takes the screen closes the chooser.
+        // PrismaUI's own focus menu does not. An action already started is left with the registry.
+        static void onGameMenuChanged(std::string_view argMenuName, bool argOpening);
+
+        // The one completion for the attempt this chooser started. The registry calls this when it
+        // records that completion; this view does not poll. A matching call updates the page once.
+        // A call for another attempt, another load, or a chooser that has moved on does nothing.
+        static void notifyCompletion(const PluginActions::Completion& argCompletion);
+
+        // True while the chooser is shown and owns the keyboard.
+        static bool isVisible() { return isOpen; }
+
+    private:
+        // One row the page was allowed to offer. The id is what a later choice must echo.
+        struct Offer {
+            std::string id;
+            std::string label;
+            std::string description;
+        };
+
+        enum class Phase : std::uint8_t { Closed, Choosing, Awaiting, Result };
+
+        // The page was loaded or reloaded: closes an open chooser and checks the new page's version.
+        static void onDomReady(std::uint64_t argGeneration);
+
+        // A command from the page. argOriginEpoch is the ready load when PrismaUI delivered it, and
+        // argGeneration is the newest page load then.
+        static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
+
+        // Applies one queued completion on the game thread.
+        static void deliverCompletion(const PluginActions::Completion& argCompletion);
+
+        // Gives the keyboard back, hides the view and forgets this opening. argReason is the log word.
+        // argTellPage sends state "closed" when the page did not already hide itself.
+        static void retire(const char* argReason, bool argTellPage = true);
+
+        // Sends one model to the current page. False when the page cannot take it.
+        static bool pushModel(const nlohmann::json& argModel);
+
+        // Shows the offered actions for the opening already stored.
+        static bool showChoosing(bool argFilteredEverything);
+
+        // Shows the waiting line for the action the player chose.
+        static void showAwaiting();
+
+        // Shows one finished outcome and remembers that this opening has its one result.
+        static void showOutcome(const char* argStatus, const std::string& argMessage);
+
+        // The captured reference, only while the handle still names the same form.
+        static RE::TESObjectREFR* capturedTarget();
+
+        static inline void*         prisma = nullptr;
+        static inline std::uint64_t view = 0;
+        // Newest page load PrismaUI reported, counted on PrismaUI's thread.
+        static inline std::atomic<std::uint64_t> latestDomGeneration = 0;
+        // Openings of interrupting game menus, counted on the menu listener's thread.
+        static inline std::atomic<std::uint64_t> menuInterruptions = 0;
+        // Page state, game thread only.
+        static inline bool          pageCompatible = false;
+        static inline std::uint64_t domGeneration = 0;
+        static inline std::atomic<bool> isOpen = false;
+        static inline Phase         phase = Phase::Closed;
+        // The id the page echoes. It is not the registry attempt id.
+        static inline std::string   viewRequestId;
+        // The registry attempt started from this opening, once beginPlayerAction has returned one.
+        static inline std::string   attemptId;
+        static inline std::string   selectedActionId;
+        static inline std::string   targetLabel;
+        static inline RE::ObjectRefHandle targetHandle;
+        static inline RE::FormID    targetFormId = 0;
+        static inline std::vector<Offer> offers;
+        static inline std::uint64_t openEpoch = 0;
+        static inline std::uint64_t openInterruptions = 0;
+        // True after this opening has shown its one outcome, so a second completion does not replace it.
+        static inline bool          completionDelivered = false;
+    };
+}

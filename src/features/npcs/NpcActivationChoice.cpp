@@ -6,6 +6,7 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "ui/ConfirmationView.h"
+#include "ui/InteractView.h"
 
 #include <format>
 
@@ -87,7 +88,7 @@ namespace chim {
         // is open, as when the choice key was pressed. Game thread.
         bool boxAllowedNow() {
             auto* ui = RE::UI::GetSingleton();
-            return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) && !ConfirmationView::isVisible();
+            return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) && !ConfirmationView::isVisible() && !InteractView::isVisible();
         }
     }
 

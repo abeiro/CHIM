@@ -1,6 +1,6 @@
 // Load-scoped registry of Papyrus plugin actions, and the player entry that can start one of them.
-// The Papyrus names live on CHIMInteractExtensions.psc. chim.dll does not call beginPlayerAction;
-// the player Interact window is still to be built, and this is not that window.
+// The Papyrus names live on CHIMInteractExtensions.psc. InteractView calls beginPlayerAction
+// after validating the player's choice.
 // See docs/design/plugin-actions.md.
 
 #pragma once
@@ -129,14 +129,18 @@ namespace chim {
         // not on a timer.
         std::vector<Descriptor> eligible(RE::TESObjectREFR* argTarget, bool argHasItem);
 
-        // Game thread. Starts one registered action for a player request. Nothing in chim.dll calls
-        // this. Dialogue actions are not accepted here. argItemBase is read-only context and may be
+        // Game thread. Starts one registered action for a player Interact request.
+        // Dialogue actions are not accepted here. argItemBase is read-only context and may be
         // null; this call does not move inventory. One attempt at a time. The handler gets
         // ACTION_EVENT and has DEADLINE_SECONDS to report one result.
         BeginResult beginPlayerAction(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue);
 
         // The completion recorded for this load, if the open attempt has already finished.
         std::optional<Completion> playerCompletion() const;
+
+        // Registers the player view's observer. Reports reach it on the game thread in their own load.
+        using CompletionHandler = void (*)(const Completion&);
+        void setCompletionHandler(CompletionHandler argHandler);
 
     private:
         struct Entry {
@@ -224,6 +228,7 @@ namespace chim {
         std::map<std::string, Entry> registry;
         std::optional<Pending> pending;
         std::optional<Completion> completion;
+        CompletionHandler completionHandler = nullptr;
         // Declared last so it is destroyed before the mutex and the condition variable it waits on.
         std::jthread timer;
     };
