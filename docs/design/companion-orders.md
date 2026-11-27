@@ -527,6 +527,21 @@ The logged `companion_order_applied` and `companion_orders_cleanup outcome=done`
 alias and mode state CHIM checked, not that the NPC physically follows or waits, and not that
 the NPC's ordinary AI state was restored.
 
+## Action receipts
+
+A two-step order (the order on `dialogue.action`, not the order on the spoken line) is reported
+only when that message's top-level `action_receipt` is the integer `1`. The request advertised
+`action_receipts` on the direct line. The speech gate is unchanged: a reply-line order is still
+queued only after the line is accepted for playback, and it is not reported. A `dialogue.action`
+order is still queued when the message is taken.
+
+The outcome words and the reason codes are in [Dialogue actions](dialogue-actions.md#action-receipts).
+For an order, `applied` is only `order_bound`, `already_following`, `already_sitting`,
+`own_follower_package`, `recruit_follower`, or `released`. `released` waits until an explicit
+Release has actually finished, including one whose cleanup was still pending. A load, a failed
+load, or a disconnect drops a report that has not been sent and does not send it afterwards.
+Nothing of the order is saved, and a dropped report is not rebuilt from the save.
+
 ## Paired protocol
 
 This client needs a chevo server that understands `companion_orders` and returns

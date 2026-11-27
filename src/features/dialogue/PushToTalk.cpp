@@ -19,6 +19,7 @@
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatView.h"
 #include "ui/ConfirmationView.h"
+#include "ui/InteractView.h"
 
 #include <Windows.h>
 
@@ -683,7 +684,7 @@ namespace chim {
     bool PushToTalk::inputBlocked() {
         // Menus that pause the game, the vanilla dialogue, item menus, the console and the chat window.
         auto* ui = RE::UI::GetSingleton();
-        if (ChatView::isVisible() || ConfirmationView::isVisible() || !ui) {
+        if (ChatView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || !ui) {
             return true;
         }
         return ui->GameIsPaused() || ui->IsItemMenuOpen() || ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::Console::MENU_NAME);

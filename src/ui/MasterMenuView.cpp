@@ -7,6 +7,7 @@
 #include "core/Text.h"
 #include "ui/ChatView.h"
 #include "ui/HistoryView.h"
+#include "ui/InteractView.h"
 #include "ui/NpcView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
@@ -224,6 +225,10 @@ namespace chim {
             StatusHudView::toggleStatusFromMenu();
         } else if (action == "actions") {
             SettingsView::openFromMenu();
+        } else if (action == "interact") {
+            if (releaseFocus()) {
+                InteractView::openFromCurrentCrosshair();
+            }
         } else if (action == "settings") {
             ConfigManagerView::openFromMenu();
         } else if (action == "context") {

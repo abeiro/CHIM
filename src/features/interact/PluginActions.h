@@ -1,0 +1,235 @@
+// Load-scoped registry of Papyrus plugin actions, and the player entry that can start one of them.
+// The Papyrus names live on CHIMInteractExtensions.psc. InteractView calls beginPlayerAction
+// after validating the player's choice.
+// See docs/design/plugin-actions.md.
+
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace chim {
+    // One process-wide registry. Registrations belong to the current load and are discarded when
+    // that load ends. A handler form owns each action id until it unregisters or the load ends.
+    class PluginActions {
+    public:
+        static constexpr std::int32_t API_VERSION = 1;
+        static constexpr auto SCRIPT_NAME = "CHIMInteractExtensions";
+        static constexpr auto READY_EVENT = "CHIM_InteractActionsReady";
+        static constexpr auto ACTION_EVENT = "OnCHIMInteractAction";
+
+        static constexpr std::uint32_t TARGET_LIVING_ACTOR = 1;
+        static constexpr std::uint32_t TARGET_DEAD_ACTOR = 2;
+        static constexpr std::uint32_t TARGET_OBJECT = 4;
+
+        static constexpr std::int32_t ITEM_OPTIONAL = 0;
+        static constexpr std::int32_t ITEM_REQUIRED = 1;
+        static constexpr std::int32_t ITEM_FORBIDDEN = 2;
+
+        // RegisterAction results. Positive values are success. The Papyrus script lists the same numbers.
+        static constexpr std::int32_t REGISTERED = 1;
+        static constexpr std::int32_t UPDATED = 2;
+        static constexpr std::int32_t INVALID_HANDLER = -1;
+        static constexpr std::int32_t INVALID_ID = -2;
+        static constexpr std::int32_t INVALID_DESCRIPTION = -3;
+        static constexpr std::int32_t INVALID_TARGETS = -4;
+        static constexpr std::int32_t INVALID_ITEM = -5;
+        static constexpr std::int32_t INVALID_BOUNDS = -6;
+        static constexpr std::int32_t OWNED_BY_ANOTHER = -7;
+        static constexpr std::int32_t REGISTRY_FULL = -8;
+
+        static constexpr std::size_t MAX_REGISTRATIONS = 32;
+        static constexpr std::size_t MAX_PER_HANDLER = 16;
+        static constexpr std::size_t MAX_LISTED = 16;
+        static constexpr std::size_t MAX_DESCRIPTION_BYTES = 240;
+        static constexpr std::size_t MAX_DETAIL_BYTES = 200;
+        static constexpr float VALUE_LIMIT = 1000000.0f;
+        static constexpr int DEADLINE_SECONDS = 15;
+
+        // What a handler declared for this load. The id is the effect name. The value bounds and the
+        // target flags are the limits of that effect. chim.dll does not turn the description into a command.
+        struct Descriptor {
+            std::string id;
+            std::string description;
+            std::uint32_t targets = 0;
+            std::int32_t item = ITEM_OPTIONAL;
+            float minValue = 0.0f;
+            float maxValue = 0.0f;
+            bool wholeNumber = false;
+            RE::FormID owner = 0;
+        };
+
+        // Who wrote the one completion. A plugin report is the handler's own word. A native report
+        // is the registry closing the attempt, and it does not confirm a change in the game.
+        enum class ReportSource : std::uint8_t { PLUGIN_REPORTED, NATIVE };
+
+        // The one completion for the current load, correlated by requestId. Gone when the load ends.
+        struct Completion {
+            std::string requestId;
+            std::int32_t step = 0;
+            std::string actionId;
+            RE::FormID handler = 0;
+            std::string outcome;
+            std::string detail;
+            ReportSource source = ReportSource::NATIVE;
+            std::uint64_t epoch = 0;
+        };
+
+        // Result of beginPlayerAction. A requestId is set when this call opened an attempt, including
+        // an attempt that failed before the handler event. The player window reads Completion for that id.
+        struct BeginResult {
+            enum class Code : std::uint8_t {
+                STARTED,
+                NOT_ON_GAME_THREAD,
+                NOT_READY,
+                BUSY,
+                UNKNOWN_ACTION,
+                HANDLER_UNAVAILABLE,
+                TARGET_INELIGIBLE,
+                ITEM_MISMATCH,
+                VALUE_REJECTED,
+                DISPATCH_FAILED
+            };
+
+            Code code = Code::NOT_READY;
+            std::string requestId;
+        };
+
+        // The registry. The timer thread starts on the first call to start().
+        static PluginActions& get();
+
+        // Called from the plugin entry point, on the game thread. Remembers that thread and starts
+        // the deadline timer. The timer waits; it does not poll frames. Shutdown requests a stop,
+        // wakes that wait and joins the thread without sitting out an open deadline.
+        void start();
+
+        // Binds CHIMInteractExtensions. Called once from Papyrus::registerFunctions when the VM exists.
+        void bind(RE::BSScript::IVirtualMachine* argVm);
+
+        // Game thread, after the load epoch has moved. kPreLoadGame and kNewGame call this directly.
+        // SaveState's ending handler calls it as well, so revert and reactivate take the same path.
+        // Drops the open attempt and registrations from any other epoch. Nothing is replayed and
+        // nothing is posted. A second call for the same epoch finds nothing left to drop.
+        void onGameEnding();
+
+        // Game thread, once the new load is ready. Sends READY_EVENT once for that load.
+        void onLoadReady();
+
+        // Game thread. Up to MAX_LISTED actions from this load that accept argTarget and the item
+        // selection. Empty when the load is not ready. Call this when the player picks a target,
+        // not on a timer.
+        std::vector<Descriptor> eligible(RE::TESObjectREFR* argTarget, bool argHasItem);
+
+        // Game thread. Starts one registered action for a player Interact request.
+        // Dialogue actions are not accepted here. argItemBase is read-only context and may be
+        // null; this call does not move inventory. One attempt at a time. The handler gets
+        // ACTION_EVENT and has DEADLINE_SECONDS to report one result.
+        BeginResult beginPlayerAction(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue);
+
+        // The completion recorded for this load, if the open attempt has already finished.
+        std::optional<Completion> playerCompletion() const;
+
+        // Registers the player view's observer. Reports reach it on the game thread in their own load.
+        using CompletionHandler = void (*)(const Completion&);
+        void setCompletionHandler(CompletionHandler argHandler);
+
+    private:
+        struct Entry {
+            Descriptor descriptor;
+            std::uint64_t generation = 0;
+        };
+
+        struct Pending {
+            std::string requestId;
+            std::int32_t step = 0;
+            std::uint64_t epoch = 0;
+            Descriptor descriptor;
+            RE::ObjectRefHandle target;
+            RE::FormID targetFormId = 0;
+            std::chrono::steady_clock::time_point deadline;
+            bool claimed = false;
+        };
+
+        // True on the thread that called start(), which is the game thread.
+        bool onGameThread() const;
+
+        // Waits until an attempt's real-time deadline, then records unknown if the handler has not
+        // reported. argStop wakes the wait so shutdown can join without waiting out the deadline.
+        void runTimer(std::stop_token argStop);
+
+        // Drops registry entries whose generation is not the current load. The caller holds stateMutex.
+        void purgeLocked();
+
+        // True when this load's registry still names argOwner for argId. The caller holds stateMutex.
+        bool ownsLocked(const std::string& argId, RE::FormID argOwner) const;
+
+        // Writes the one completion and the log line. The caller holds stateMutex.
+        void recordLocked(const Pending& argPending, const std::string& argRawStatus, const std::string& argOutcome, const std::string& argDetail,
+            ReportSource argSource, bool argValid);
+
+        // Claims argRequestId and records a native close, when that attempt is still open.
+        bool failAttempt(const std::string& argRequestId, const char* argOutcome, const char* argDetail);
+
+        // Sends ACTION_EVENT to argOwner. False when that form cannot be reached, before the send.
+        bool dispatch(const std::string& argRequestId, std::int32_t argStep, const std::string& argActionId, RE::FormID argOwner,
+            RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue);
+
+        // Papyrus RegisterAction, bound from bind().
+        static std::int32_t registerActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId, std::string argDescription,
+            std::int32_t argTargets, std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber);
+
+        // Papyrus RegisterAction body.
+        std::int32_t registerAction(RE::TESForm* argHandler, const std::string& argActionId, const std::string& argDescription, std::int32_t argTargets,
+            std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber);
+
+        // Papyrus UnregisterAction, bound from bind().
+        static bool unregisterActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId);
+
+        // Papyrus UnregisterAction body. Removes this form's id. An attempt already dispatched to
+        // that form stays open for CompleteAction; another form still cannot claim it.
+        bool unregisterAction(RE::TESForm* argHandler, const std::string& argActionId);
+
+        // Papyrus IsActionPending, bound from bind().
+        static bool actionPendingNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep);
+
+        // Papyrus IsActionPending body. Live target eligibility and current registration, not the
+        // completion check.
+        bool actionPending(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep);
+
+        // Papyrus CompleteAction, bound from bind().
+        static bool completeActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep, std::string argStatus,
+            std::string argDetail);
+
+        // Papyrus CompleteAction body. True only for the call that claims the captured attempt.
+        // The target and the registration are not read again.
+        bool completeAction(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep, const std::string& argStatus,
+            const std::string& argDetail);
+
+        // One registry. Destruction stops the deadline thread, wakes it and joins it.
+        PluginActions() = default;
+
+        // The timer member is destroyed before the mutex it waits on. Stop wakes that wait, then join returns.
+        ~PluginActions() = default;
+
+        std::thread::id gameThreadId;
+        bool timerStarted = false;
+        std::uint64_t notifiedEpoch = 0;
+        mutable std::mutex stateMutex;
+        std::condition_variable_any timerCv;
+        std::map<std::string, Entry> registry;
+        std::optional<Pending> pending;
+        std::optional<Completion> completion;
+        CompletionHandler completionHandler = nullptr;
+        // Declared last so it is destroyed before the mutex and the condition variable it waits on.
+        std::jthread timer;
+    };
+}

@@ -109,6 +109,27 @@ namespace chim {
             result.inlineNarrationParts = narration != capabilities->end() && narration->is_boolean() && narration->get<bool>();
             const auto receipts = capabilities->find("inline_narration_part_receipts");
             result.inlineNarrationPartReceipts = receipts != capabilities->end() && receipts->is_boolean() && receipts->get<bool>();
+            const auto actionReceipts = capabilities->find("action_receipts");
+            result.actionReceipts = actionReceipts != capabilities->end() && actionReceipts->is_boolean() && actionReceipts->get<bool>();
+            const auto surroundings = capabilities->find("inspect_surroundings");
+            result.inspectSurroundings = surroundings != capabilities->end() && surroundings->is_boolean() && surroundings->get<bool>();
+            const auto inventory = capabilities->find("check_inventory");
+            result.checkInventory = inventory != capabilities->end() && inventory->is_boolean() && inventory->get<bool>();
+            // The structured inventory on an action result is its own boolean. A 1 or a string leaves it off.
+            const auto inventoryDetail = capabilities->find("check_inventory_detail");
+            result.checkInventoryDetail = inventoryDetail != capabilities->end() && inventoryDetail->is_boolean() && inventoryDetail->get<bool>();
+            const auto ending = capabilities->find("end_conversation");
+            result.endConversation = ending != capabilities->end() && ending->is_boolean() && ending->get<bool>();
+            const auto sheathe = capabilities->find("sheathe_weapon");
+            result.sheatheWeapon = sheathe != capabilities->end() && sheathe->is_boolean() && sheathe->get<bool>();
+            const auto closer = capabilities->find("come_closer");
+            result.comeCloser = closer != capabilities->end() && closer->is_boolean() && closer->get<bool>();
+            const auto equipGear = capabilities->find("equip_gear");
+            result.equipGear = equipGear != capabilities->end() && equipGear->is_boolean() && equipGear->get<bool>();
+            const auto toast = capabilities->find("toast");
+            result.toast = toast != capabilities->end() && toast->is_boolean() && toast->get<bool>();
+            const auto forgive = capabilities->find("forgive_crime");
+            result.forgiveCrime = forgive != capabilities->end() && forgive->is_boolean() && forgive->get<bool>();
         }
         return result;
     }
@@ -292,6 +313,95 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::actionReceiptsGeneration() const {
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.actionReceipts) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::inspectSurroundingsGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for inspect_surroundings alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.inspectSurroundings) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::checkInventoryGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for check_inventory alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.checkInventory) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::checkInventoryDetailGeneration() const {
+        // The same connection rule as checkInventoryGeneration(), for check_inventory_detail alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.checkInventoryDetail) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::endConversationGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for end_conversation alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.endConversation) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::sheatheWeaponGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for sheathe_weapon alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.sheatheWeapon) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::equipGearGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for equip_gear alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.equipGear) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::comeCloserGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for come_closer alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.comeCloser) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::toastGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for toast alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.toast) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::forgiveCrimeGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for forgive_crime alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.forgiveCrime) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -319,7 +429,16 @@ namespace chim {
             && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
             && logged.inlineNarrationParts == argResult.inlineNarrationParts
-            && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts) {
+            && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts
+            && logged.inspectSurroundings == argResult.inspectSurroundings
+            && logged.checkInventory == argResult.checkInventory
+            && logged.checkInventoryDetail == argResult.checkInventoryDetail
+            && logged.endConversation == argResult.endConversation
+            && logged.sheatheWeapon == argResult.sheatheWeapon
+            && logged.comeCloser == argResult.comeCloser
+            && logged.equipGear == argResult.equipGear
+            && logged.toast == argResult.toast
+            && logged.forgiveCrime == argResult.forgiveCrime) {
             return;
         }
         anythingLogged = true;
@@ -328,10 +447,13 @@ namespace chim {
             case State::Compatible:
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
-                             "inline_narration_part_receipts={}",
+                             "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
+                             "sheathe_weapon={} come_closer={} equip_gear={} toast={} forgive_crime={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
-                    argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts);
+                    argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
+                    argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
+                    argResult.comeCloser, argResult.equipGear, argResult.toast, argResult.forgiveCrime);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

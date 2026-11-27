@@ -1,0 +1,648 @@
+// Interact chooser. See InteractView.h. The PrismaUI SDK header needs <Windows.h> with the Unicode
+// API, so it is included only here.
+
+#include "ui/InteractView.h"
+
+#include "core/LoadEpoch.h"
+#include "core/Text.h"
+#include "core/Uuid.h"
+#include "skyrim/ActorCondition.h"
+#include "ui/ViewSupport.h"
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <Windows.h>
+
+#include "ui/PrismaUI_API.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+namespace chim {
+    namespace {
+        // The SDK stays in this file. The view stores only its opaque pointer.
+        PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
+            return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
+        }
+
+        // Game menus whose opening takes the screen or pauses the game. Compared by name because the
+        // menu listener's thread may not read the UI. PrismaUI's own focus menu is not one of them.
+        constexpr std::array<std::string_view, 24> INTERRUPTING_MENUS = {
+            RE::MessageBoxMenu::MENU_NAME, RE::Console::MENU_NAME, RE::DialogueMenu::MENU_NAME, RE::LoadingMenu::MENU_NAME,
+            RE::MainMenu::MENU_NAME, RE::InventoryMenu::MENU_NAME, RE::ContainerMenu::MENU_NAME, RE::BarterMenu::MENU_NAME,
+            RE::GiftMenu::MENU_NAME, RE::MagicMenu::MENU_NAME, RE::FavoritesMenu::MENU_NAME, RE::CraftingMenu::MENU_NAME,
+            RE::JournalMenu::MENU_NAME, RE::MapMenu::MENU_NAME, RE::TweenMenu::MENU_NAME, RE::StatsMenu::MENU_NAME,
+            RE::LevelUpMenu::MENU_NAME, RE::SleepWaitMenu::MENU_NAME, RE::LockpickingMenu::MENU_NAME, RE::BookMenu::MENU_NAME,
+            RE::TrainingMenu::MENU_NAME, RE::TutorialMenu::MENU_NAME, RE::RaceSexMenu::MENU_NAME, RE::CreditsMenu::MENU_NAME};
+
+        // Used when the game has no positive activate distance. The distance is still measured from the player.
+        constexpr float FALLBACK_ACTIVATE_REACH = 180.0f;
+        // The descriptor has no separate label, so its description is the row's only text.
+        constexpr std::size_t MAX_DESCRIPTION_BYTES = 280;
+        constexpr std::size_t MAX_TARGET_BYTES = 96;
+        constexpr std::size_t MAX_MESSAGE_BYTES = 600;
+
+        // True when argText is an id the page will accept: 1 to 64 of its allowed characters.
+        bool isToken(std::string_view argText) {
+            if (argText.empty() || argText.size() > 64) {
+                return false;
+            }
+            return std::all_of(argText.begin(), argText.end(), [](unsigned char argCharacter) {
+                return (argCharacter >= 'A' && argCharacter <= 'Z') || (argCharacter >= 'a' && argCharacter <= 'z') ||
+                    (argCharacter >= '0' && argCharacter <= '9') || argCharacter == '_' || argCharacter == '.' || argCharacter == ':' ||
+                    argCharacter == '-';
+            });
+        }
+
+        // Copies argText as plain text the page can show: control bytes are dropped, a broken UTF-8
+        // sequence is skipped, and the result is cut on a character boundary then trimmed.
+        std::string pageText(std::string_view argText, std::size_t argLimit) {
+            std::string result;
+            for (std::size_t index = 0; index < argText.size();) {
+                const auto lead = static_cast<unsigned char>(argText[index]);
+                if (lead < 0x20 || lead == 0x7F) {
+                    ++index;
+                    continue;
+                }
+                std::size_t length = 0;
+                if (lead < 0x80) {
+                    length = 1;
+                } else if (lead >= 0xC2 && lead <= 0xDF) {
+                    length = 2;
+                } else if (lead >= 0xE0 && lead <= 0xEF) {
+                    length = 3;
+                } else if (lead >= 0xF0 && lead <= 0xF4) {
+                    length = 4;
+                }
+                bool valid = length > 0 && index + length <= argText.size();
+                for (std::size_t extra = 1; valid && extra < length; ++extra) {
+                    valid = (static_cast<unsigned char>(argText[index + extra]) & 0xC0) == 0x80;
+                }
+                if (!valid) {
+                    ++index;
+                    continue;
+                }
+                if (result.size() + length > argLimit) {
+                    break;
+                }
+                result.append(argText.substr(index, length));
+                index += length;
+            }
+            std::size_t begin = 0;
+            while (begin < result.size() && (result[begin] == ' ' || result[begin] == '\t')) {
+                ++begin;
+            }
+            std::size_t end = result.size();
+            while (end > begin && (result[end - 1] == ' ' || result[end - 1] == '\t')) {
+                --end;
+            }
+            return result.substr(begin, end - begin);
+        }
+
+        // The activate distance the game uses for the crosshair, measured later from the player.
+        // A missing or unusable setting falls back to the usual pick length.
+        float activateReach() {
+            auto* collection = RE::GameSettingCollection::GetSingleton();
+            auto* setting = collection ? collection->GetSetting("fActivatePickLength") : nullptr;
+            const float value = setting ? setting->GetFloat() : 0.0f;
+            return std::isfinite(value) && value > 0.0f ? value : FALLBACK_ACTIVATE_REACH;
+        }
+
+        // True when argTarget is still the looked-at object: loaded, in the player's cell, and no
+        // farther from the player than the activate distance.
+        bool withinPlayerReach(RE::TESObjectREFR& argTarget) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || player == &argTarget || player->IsDeleted() || argTarget.IsDeleted() || argTarget.IsDisabled() || !argTarget.Is3DLoaded()) {
+                return false;
+            }
+            const auto* playerCell = player->GetParentCell();
+            const auto* targetCell = argTarget.GetParentCell();
+            if (!playerCell || playerCell != targetCell) {
+                return false;
+            }
+            const float distance = player->GetPosition().GetDistance(argTarget.GetPosition());
+            return std::isfinite(distance) && distance >= 0.0f && distance <= activateReach();
+        }
+
+        // True when this slice's fixed value sits inside the bounds the action declared.
+        bool acceptsFixedValue(const PluginActions::Descriptor& argDescriptor) {
+            if (!std::isfinite(argDescriptor.minValue) || !std::isfinite(argDescriptor.maxValue) ||
+                InteractView::FIXED_VALUE < argDescriptor.minValue || InteractView::FIXED_VALUE > argDescriptor.maxValue) {
+                return false;
+            }
+            return !argDescriptor.wholeNumber || std::floor(InteractView::FIXED_VALUE) == InteractView::FIXED_VALUE;
+        }
+
+        // A string field, or empty when the field is missing or not a string. Nothing is converted.
+        std::string readString(const nlohmann::json& argJson, const char* argKey) {
+            const auto found = argJson.find(argKey);
+            return found != argJson.end() && found->is_string() ? found->get<std::string>() : std::string();
+        }
+
+        // The log word for a beginPlayerAction result.
+        const char* beginName(PluginActions::BeginResult::Code argCode) {
+            switch (argCode) {
+            case PluginActions::BeginResult::Code::STARTED:
+                return "started";
+            case PluginActions::BeginResult::Code::NOT_ON_GAME_THREAD:
+                return "not_game_thread";
+            case PluginActions::BeginResult::Code::NOT_READY:
+                return "not_ready";
+            case PluginActions::BeginResult::Code::BUSY:
+                return "busy";
+            case PluginActions::BeginResult::Code::UNKNOWN_ACTION:
+                return "unknown_action";
+            case PluginActions::BeginResult::Code::HANDLER_UNAVAILABLE:
+                return "handler_unavailable";
+            case PluginActions::BeginResult::Code::TARGET_INELIGIBLE:
+                return "target_ineligible";
+            case PluginActions::BeginResult::Code::ITEM_MISMATCH:
+                return "item_mismatch";
+            case PluginActions::BeginResult::Code::VALUE_REJECTED:
+                return "value_rejected";
+            case PluginActions::BeginResult::Code::DISPATCH_FAILED:
+                return "dispatch_failed";
+            }
+            return "refused";
+        }
+
+        // A fixed sentence for a start that stored no completion. It names no target and no value.
+        const char* refusalMessage(PluginActions::BeginResult::Code argCode) {
+            switch (argCode) {
+            case PluginActions::BeginResult::Code::BUSY:
+                return "Another action is already running.";
+            case PluginActions::BeginResult::Code::NOT_READY:
+            case PluginActions::BeginResult::Code::NOT_ON_GAME_THREAD:
+                return "Interact actions are not available right now.";
+            case PluginActions::BeginResult::Code::UNKNOWN_ACTION:
+                return "That action is no longer offered.";
+            case PluginActions::BeginResult::Code::VALUE_REJECTED:
+            case PluginActions::BeginResult::Code::ITEM_MISMATCH:
+                return "That action does not take this choice.";
+            case PluginActions::BeginResult::Code::TARGET_INELIGIBLE:
+                return "That target can no longer take this action.";
+            case PluginActions::BeginResult::Code::HANDLER_UNAVAILABLE:
+            case PluginActions::BeginResult::Code::DISPATCH_FAILED:
+            case PluginActions::BeginResult::Code::STARTED:
+                return "The action could not be started.";
+            }
+            return "The action could not be started.";
+        }
+
+        // The status word the page knows. A native close is not shown as the handler's success.
+        const char* outcomeStatus(const PluginActions::Completion& argCompletion) {
+            if (argCompletion.outcome == "succeeded" && argCompletion.source == PluginActions::ReportSource::PLUGIN_REPORTED) {
+                return "succeeded";
+            }
+            if (argCompletion.outcome == "failed") {
+                return "failed";
+            }
+            if (argCompletion.outcome == "skipped") {
+                return "skipped";
+            }
+            return "unknown";
+        }
+    }
+
+    void InteractView::init() {
+        // Without PrismaUI the chooser is never offered. The listener copies the command before the
+        // page's buffer goes away, and notes the load and page so a late command can be refused.
+        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        if (!prisma) {
+            spdlog::info("interact_view_disabled reason=prisma_missing");
+            return;
+        }
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+            const auto generation = latestDomGeneration.fetch_add(1) + 1;
+            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
+        });
+        if (!view || !api(prisma)->IsValid(view)) {
+            spdlog::error("interact_view_disabled reason=view_create_failed path={}", VIEW_PATH);
+            view = 0;
+            return;
+        }
+        api(prisma)->Hide(view);
+        api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
+            const auto originEpoch = LoadEpoch::ready();
+            const auto generation = latestDomGeneration.load();
+            auto json = Text::from(argJson);
+            if (json.size() > MAX_COMMAND_BYTES) {
+                spdlog::warn("interact_command_ignored reason=too_long");
+                return;
+            }
+            ViewSupport::onGameThread([json = std::move(json), originEpoch, generation]() { onCommand(json, originEpoch, generation); });
+        });
+        spdlog::info("interact_view_created path={}", VIEW_PATH);
+    }
+
+    void InteractView::onDomReady(std::uint64_t argGeneration) {
+        // Only the newest reported load is taken in. A chooser left open over a replaced page is closed
+        // without starting an action, and the new page must answer with its version before it can open.
+        if (!view || argGeneration <= domGeneration || argGeneration != latestDomGeneration.load()) {
+            return;
+        }
+        if (phase != Phase::Closed) {
+            retire("page_reloaded");
+        }
+        pageCompatible = false;
+        domGeneration = argGeneration;
+        const auto script = "String(window.chim4InteractVersion) + '/" + std::to_string(domGeneration) + "'";
+        api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
+            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+                std::string_view answer = result;
+                if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
+                    answer = answer.substr(1, answer.size() - 2);
+                }
+                const auto slash = answer.rfind('/');
+                const auto echoed = slash == std::string_view::npos ? std::string_view() : answer.substr(slash + 1);
+                std::uint64_t echoedGeneration = 0;
+                const auto parsed = std::from_chars(echoed.data(), echoed.data() + echoed.size(), echoedGeneration);
+                if (echoed.empty() || parsed.ec != std::errc() || parsed.ptr != echoed.data() + echoed.size()) {
+                    spdlog::warn("interact_page_check_ignored reason=no_generation");
+                    return;
+                }
+                if (echoedGeneration != domGeneration || domGeneration != latestDomGeneration.load()) {
+                    spdlog::info("interact_page_check_ignored reason=other_page generation={}", echoedGeneration);
+                    return;
+                }
+                pageCompatible = answer.substr(0, slash) == PAGE_VERSION;
+                if (!pageCompatible) {
+                    spdlog::error("interact_view_disabled reason=page_version_mismatch expected={} found={}", PAGE_VERSION, result);
+                }
+            });
+        });
+    }
+
+    bool InteractView::openFromCurrentCrosshair() {
+        // The crosshair and the registry are game-thread data. A call from anywhere else opens nothing.
+        // Every refusal happens before the page is shown. The menu count is read first, so a menu that
+        // opens during the checks is either seen here or counted against this opening.
+        if (!ActorCondition::onMainThread()) {
+            spdlog::warn("interact_not_opened reason=not_game_thread");
+            return false;
+        }
+        const auto interruptionsBefore = menuInterruptions.load();
+        auto* ui = RE::UI::GetSingleton();
+        auto* input = RE::BSInputDeviceManager::GetSingleton();
+        const char* refusal = nullptr;
+        if (!prisma || !view) {
+            refusal = "no_view";
+        } else if (!pageCompatible || domGeneration != latestDomGeneration.load()) {
+            refusal = "page_not_ready";
+        } else if (isOpen || phase != Phase::Closed) {
+            refusal = "busy";
+        } else if (LoadEpoch::ready() == 0 || !LoadEpoch::isReady(LoadEpoch::ready())) {
+            refusal = "no_game";
+        } else if (!input || input->IsGamepadEnabled()) {
+            refusal = "gamepad";
+        } else if (!ui || ui->GameIsPaused() || ViewSupport::isGameMenuBlocking() || api(prisma)->HasAnyActiveFocus()) {
+            refusal = "screen_in_use";
+        }
+        if (refusal) {
+            spdlog::info("interact_not_opened reason={}", refusal);
+            RE::DebugNotification(std::string_view(refusal) == "no_game" ? "Load a game before using Interact." : "Interact is unavailable.", nullptr, false);
+            return false;
+        }
+
+        // The crosshair handle is copied now. Later frames may aim elsewhere; this opening keeps this one.
+        const auto* pick = RE::CrosshairPickData::GetSingleton();
+        const auto lookedAt = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        auto* reference = lookedAt.get();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!reference || reference->GetFormID() == 0 || reference == player) {
+            spdlog::info("interact_not_opened reason=no_target");
+            RE::DebugNotification("Look at something to interact with.", nullptr, false);
+            return false;
+        }
+        if (!withinPlayerReach(*reference)) {
+            spdlog::info("interact_not_opened reason=out_of_reach form={:08X}", reference->GetFormID());
+            RE::DebugNotification("That is out of reach.", nullptr, false);
+            return false;
+        }
+
+        // eligible decides the kind and the item rule. This slice then keeps only actions that accept
+        // the fixed value, and shows at most the page's own limit. The description is shown once, as
+        // the row's text, so a shortened copy of it is never repeated above the full one.
+        const auto registered = PluginActions::get().eligible(reference, false);
+        bool omittedForValue = false;
+        std::vector<Offer> nextOffers;
+        for (const auto& descriptor : registered) {
+            if (!isToken(descriptor.id) || !acceptsFixedValue(descriptor)) {
+                omittedForValue = omittedForValue || !acceptsFixedValue(descriptor);
+                continue;
+            }
+            auto label = pageText(descriptor.description, MAX_DESCRIPTION_BYTES);
+            if (label.empty()) {
+                continue;
+            }
+            Offer offer;
+            offer.id = descriptor.id;
+            offer.label = std::move(label);
+            nextOffers.push_back(std::move(offer));
+            if (nextOffers.size() == PluginActions::MAX_LISTED) {
+                break;
+            }
+        }
+
+        const auto requestId = Uuid::random();
+        if (!isToken(requestId)) {
+            spdlog::warn("interact_not_opened reason=request_id");
+            return false;
+        }
+        viewRequestId = requestId;
+        attemptId.clear();
+        selectedActionId.clear();
+        targetLabel = pageText(Text::from(reference->GetDisplayFullName()), MAX_TARGET_BYTES);
+        targetHandle = pick->target;
+        targetFormId = reference->GetFormID();
+        offers = std::move(nextOffers);
+        openEpoch = LoadEpoch::ready();
+        openInterruptions = interruptionsBefore;
+        completionDelivered = false;
+        phase = Phase::Choosing;
+        isOpen = true;
+        if (!showChoosing(omittedForValue && offers.empty()) || !isOpen) {
+            retire("model_rejected");
+            RE::DebugNotification("Interact is unavailable.", nullptr, false);
+            return false;
+        }
+        api(prisma)->Show(view);
+        // Not paused: a handler the player starts has to be able to run, and the registry's wait is
+        // wall-clock time. The captured handle, not a later crosshair, is what a choice may use.
+        if (!api(prisma)->Focus(view, false, false)) {
+            retire("focus_refused");
+            spdlog::warn("interact_not_opened reason=focus_refused");
+            return false;
+        }
+        spdlog::info("interact_opened form={:08X} actions={} request={}", targetFormId, offers.size(), viewRequestId);
+        return true;
+    }
+
+    bool InteractView::showChoosing(bool argFilteredEverything) {
+        // The page rejects the whole model when one row is wrong, so only rows already checked are added.
+        nlohmann::json actions = nlohmann::json::array();
+        for (const auto& offer : offers) {
+            nlohmann::json entry = {{"id", offer.id}, {"label", offer.label}};
+            if (!offer.description.empty()) {
+                entry["description"] = offer.description;
+            }
+            actions.push_back(std::move(entry));
+        }
+        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "choosing"}, {"actions", std::move(actions)}};
+        if (!targetLabel.empty()) {
+            model["targetLabel"] = targetLabel;
+        }
+        if (argFilteredEverything) {
+            model["message"] = "This target has actions, but none can be used from Interact.";
+        }
+        return pushModel(model);
+    }
+
+    void InteractView::showAwaiting() {
+        // The page already drew its own waiting line. This replaces it with the same choice.
+        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "awaiting"}, {"selectedActionId", selectedActionId}};
+        if (!targetLabel.empty()) {
+            model["targetLabel"] = targetLabel;
+        }
+        pushModel(model);
+    }
+
+    void InteractView::showOutcome(const char* argStatus, const std::string& argMessage) {
+        // One outcome for this opening. The status is one of the page's words and the message is the
+        // text already chosen for it, cut to what the page will show.
+        completionDelivered = true;
+        phase = Phase::Result;
+        const auto message = pageText(argMessage, MAX_MESSAGE_BYTES);
+        nlohmann::json result = {{"status", argStatus}};
+        if (!message.empty()) {
+            result["message"] = message;
+        }
+        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "result"}, {"result", std::move(result)}};
+        if (!targetLabel.empty()) {
+            model["targetLabel"] = targetLabel;
+        }
+        if (isToken(selectedActionId)) {
+            model["selectedActionId"] = selectedActionId;
+        }
+        pushModel(model);
+    }
+
+    bool InteractView::pushModel(const nlohmann::json& argModel) {
+        // The payload is ASCII JSON, so it is one JavaScript expression. A model the page would
+        // reject for size is not sent, and a replaced page is not written.
+        if (!prisma || !view || !pageCompatible || domGeneration != latestDomGeneration.load()) {
+            return false;
+        }
+        const auto payload = argModel.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
+        if (payload.empty() || payload.size() > MAX_MODEL_BYTES) {
+            spdlog::warn("interact_model_rejected reason=size");
+            return false;
+        }
+        // PrismaUI uses a function pointer callback. Echo the opening only on refusal so a
+        // callback from an older model cannot retire a newer opening.
+        const auto stamp = std::to_string(domGeneration) + "/" + std::to_string(openEpoch) + "/" + viewRequestId;
+        const auto script = "(() => { try { if (window.chimInteract.setModel(" + payload + ")) return ''; } catch (_) {} return "
+            + nlohmann::json(stamp).dump() + "; })()";
+        api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
+            auto refused = Text::from(argResult);
+            if (refused.size() >= 2 && refused.front() == '"' && refused.back() == '"') {
+                refused = refused.substr(1, refused.size() - 2);
+            }
+            if (refused.empty()) {
+                return;
+            }
+            ViewSupport::onGameThread([refused = std::move(refused)]() {
+                const auto current = std::to_string(domGeneration) + "/" + std::to_string(openEpoch) + "/" + viewRequestId;
+                if (isOpen && domGeneration == latestDomGeneration.load() && refused == current) {
+                    retire("model_rejected", false);
+                }
+            });
+        });
+        return true;
+    }
+
+    RE::TESObjectREFR* InteractView::capturedTarget() {
+        // The handle is the copy taken at open. A reused handle index for another form does not match.
+        const auto pointer = targetHandle.get();
+        auto* reference = pointer.get();
+        if (!reference || reference->GetFormID() != targetFormId) {
+            return nullptr;
+        }
+        return reference;
+    }
+
+    void InteractView::onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration) {
+        // Commands are data from the page. A command needs this opening's id, and it may name only
+        // the fields the page sends for a choice or a cancel. A target or a value in the command is ignored
+        // by rejecting the whole command.
+        if (!isOpen || phase == Phase::Closed || argGeneration != domGeneration || argGeneration != latestDomGeneration.load()) {
+            return;
+        }
+        const auto command = nlohmann::json::parse(argJson, nullptr, false);
+        if (!command.is_object()) {
+            spdlog::warn("interact_command_ignored reason=not_json");
+            return;
+        }
+        const auto kind = readString(command, "kind");
+        const bool cancel = kind == "cancel";
+        const bool select = kind == "select";
+        const std::size_t expectedFields = select ? 4 : 3;
+        if ((!cancel && !select) || command.size() != expectedFields || !command.contains("v") || !command.contains("requestId") || !command.contains("kind") ||
+            (select && !command.contains("actionId"))) {
+            spdlog::warn("interact_command_ignored reason=shape");
+            return;
+        }
+        const auto version = command.find("v");
+        if (version == command.end() || !version->is_number_integer() || version->get<std::int64_t>() != 1 || readString(command, "requestId") != viewRequestId) {
+            spdlog::info("interact_command_ignored reason=other_request");
+            return;
+        }
+        if (cancel) {
+            // The page already hid itself. Closing here does not cancel an attempt the registry accepted.
+            retire("player", false);
+            return;
+        }
+        if (phase != Phase::Choosing || completionDelivered) {
+            spdlog::info("interact_command_ignored reason=not_choosing");
+            return;
+        }
+        const auto actionId = readString(command, "actionId");
+        const Offer* chosen = nullptr;
+        if (isToken(actionId)) {
+            for (const auto& offer : offers) {
+                if (offer.id == actionId) {
+                    chosen = &offer;
+                    break;
+                }
+            }
+        }
+        if (!chosen) {
+            spdlog::info("interact_command_ignored reason=unoffered");
+            selectedActionId.clear();
+            showOutcome("failed", "That action is not one of the choices shown.");
+            return;
+        }
+
+        // The choice still has to be in this same game, on this page, with the keyboard, and the
+        // captured reference has to be in the player's cell and within reach. The item is null and
+        // the value is the fixed one; neither is read from the command.
+        auto* reference = capturedTarget();
+        const bool owned = argOriginEpoch == openEpoch && LoadEpoch::isReady(openEpoch) && menuInterruptions.load() == openInterruptions &&
+            api(prisma)->HasFocus(view) && !ViewSupport::isGameMenuBlocking();
+        if (!owned || !reference || !withinPlayerReach(*reference)) {
+            spdlog::info("interact_refused action={} reason={}", chosen->id, !owned ? "not_owned" : "target");
+            selectedActionId = chosen->id;
+            showOutcome("failed", !reference || !withinPlayerReach(*reference) ? "That target is no longer in reach." : "The chooser lost the keyboard.");
+            return;
+        }
+
+        selectedActionId = chosen->id;
+        const auto begun = PluginActions::get().beginPlayerAction(chosen->id, reference, nullptr, FIXED_VALUE);
+        if (begun.requestId.empty()) {
+            spdlog::info("interact_refused action={} reason={}", chosen->id, beginName(begun.code));
+            showOutcome("failed", refusalMessage(begun.code));
+            return;
+        }
+        attemptId = begun.requestId;
+        phase = Phase::Awaiting;
+        spdlog::info("interact_started action={} request={} begin={}", chosen->id, attemptId, beginName(begun.code));
+        showAwaiting();
+    }
+
+    void InteractView::notifyCompletion(const PluginActions::Completion& argCompletion) {
+        // The registry's timer thread can record a result. The page is updated only on the game thread.
+        if (!ActorCondition::onMainThread()) {
+            ViewSupport::onGameThread([completion = argCompletion]() { deliverCompletion(completion); });
+            return;
+        }
+        deliverCompletion(argCompletion);
+    }
+
+    void InteractView::deliverCompletion(const PluginActions::Completion& argCompletion) {
+        // The registry queues completions after beginPlayerAction returns.
+        if (!isOpen || completionDelivered || phase != Phase::Awaiting || argCompletion.requestId != attemptId || argCompletion.actionId != selectedActionId ||
+            argCompletion.step != 0 || argCompletion.epoch != openEpoch || !LoadEpoch::isReady(openEpoch) || domGeneration != latestDomGeneration.load()) {
+            return;
+        }
+        spdlog::info("interact_completed request={} outcome={} source={}", attemptId, argCompletion.outcome,
+            argCompletion.source == PluginActions::ReportSource::PLUGIN_REPORTED ? "plugin_reported" : "native");
+        const bool reported = argCompletion.source == PluginActions::ReportSource::PLUGIN_REPORTED;
+        const std::string detail = reported ? "Reported by the mod. " + argCompletion.detail : argCompletion.detail;
+        showOutcome(outcomeStatus(argCompletion), detail);
+    }
+
+    void InteractView::close() {
+        // The caller's request. An attempt already handed to the registry keeps running. A call from
+        // another thread waits for the game thread, which is the only place the view is changed.
+        if (!ActorCondition::onMainThread()) {
+            ViewSupport::onGameThread([]() { close(); });
+            return;
+        }
+        if (phase != Phase::Closed) {
+            retire("closed");
+        }
+    }
+
+    void InteractView::onGameEnding() {
+        // The old request id is dropped here. Nothing is started again for it.
+        if (!ActorCondition::onMainThread()) {
+            ViewSupport::onGameThread([]() { onGameEnding(); });
+            return;
+        }
+        if (phase != Phase::Closed || !attemptId.empty()) {
+            retire("game_ending");
+        }
+    }
+
+    void InteractView::onGameMenuChanged(std::string_view argMenuName, bool argOpening) {
+        // Only the event and the atomic count are used on this thread. The task then closes a chooser
+        // that was already open when the menu opened, including while the game is paused.
+        if (!argOpening || std::find(INTERRUPTING_MENUS.begin(), INTERRUPTING_MENUS.end(), argMenuName) == INTERRUPTING_MENUS.end()) {
+            return;
+        }
+        const auto interruption = menuInterruptions.fetch_add(1) + 1;
+        ViewSupport::onGameThread([interruption]() {
+            if (phase != Phase::Closed && openInterruptions < interruption) {
+                retire("menu");
+            }
+        });
+    }
+
+    void InteractView::retire(const char* argReason, bool argTellPage) {
+        // Also used when focus was refused or the page reloaded, so it does not assume the chooser is
+        // open. The page is told to close on this same request, then every id from the opening is dropped.
+        if (argTellPage && prisma && view && phase != Phase::Closed && !viewRequestId.empty() && pageCompatible &&
+            domGeneration == latestDomGeneration.load()) {
+            const auto state = nlohmann::json{{"v", 1}, {"requestId", viewRequestId}, {"state", "closed"}}.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
+            if (state.size() <= MAX_MODEL_BYTES) {
+                const auto script = "window.chimInteract.setModel(" + state + ")";
+                api(prisma)->Invoke(view, script.c_str(), nullptr);
+            }
+        }
+        if (prisma && view) {
+            api(prisma)->Unfocus(view);
+            api(prisma)->Hide(view);
+        }
+        if (phase != Phase::Closed) {
+            spdlog::info("interact_closed reason={} request={} attempt={}", argReason, viewRequestId, attemptId);
+        }
+        isOpen = false;
+        phase = Phase::Closed;
+        viewRequestId.clear();
+        attemptId.clear();
+        selectedActionId.clear();
+        targetLabel.clear();
+        targetHandle.reset();
+        targetFormId = 0;
+        offers.clear();
+        openEpoch = 0;
+        openInterruptions = 0;
+        completionDelivered = false;
+    }
+}

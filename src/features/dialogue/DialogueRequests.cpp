@@ -4,15 +4,25 @@
 
 #include "features/dialogue/DialogueRequests.h"
 
+#include "features/dialogue/InventoryDetail.h"
+
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
+#include "features/dialogue/ActionReceipts.h"
+#include "features/dialogue/ComeCloser.h"
+#include "features/dialogue/Toast.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/EndConversation.h"
+#include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
@@ -186,7 +196,8 @@ namespace chim {
         // True for a living, loaded NPC the plugin manages (not the player) whose saved activation choice
         // lets it answer; see NpcRegistration::allowsListener.
         bool canListen(RE::Actor* argActor) {
-            return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::allowsListener(argActor);
+            return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::allowsListener(argActor) &&
+                !EndConversation::get().unavailable(argActor);
         }
 
         // Recheck the exact registered actor on the game thread and retain the original cell.
@@ -303,62 +314,10 @@ namespace chim {
             return argJson.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).size();
         }
 
-        // An item name as the server accepts it. Invalid UTF-8 bytes become U+FFFD, control characters
-        // (C0, DEL and C1) are removed, spaces around the name are trimmed, and the rest is cut to
-        // INVENTORY_NAME_BYTES without splitting a character. A name left empty becomes "Unnamed item".
+        // An item name as the server accepts it. Invalid UTF-8, control characters and the length cut
+        // are InventoryDetail::cleanName. A name left empty becomes "Unnamed item".
         std::string inventoryName(const std::string& argName) {
-            std::string clean;
-            clean.reserve(argName.size());
-            std::size_t index = 0;
-            while (index < argName.size()) {
-                const auto     lead = static_cast<unsigned char>(argName[index]);
-                std::size_t    length = 0;
-                std::uint32_t  codePoint = 0;
-                if (lead < 0x80) {
-                    length = 1;
-                    codePoint = lead;
-                } else if (lead >= 0xC2 && lead <= 0xDF) {
-                    length = 2;
-                    codePoint = lead & 0x1Fu;
-                } else if (lead >= 0xE0 && lead <= 0xEF) {
-                    length = 3;
-                    codePoint = lead & 0x0Fu;
-                } else if (lead >= 0xF0 && lead <= 0xF4) {
-                    length = 4;
-                    codePoint = lead & 0x07u;
-                }
-                bool valid = length > 0 && index + length <= argName.size();
-                for (std::size_t offset = 1; valid && offset < length; ++offset) {
-                    const auto next = static_cast<unsigned char>(argName[index + offset]);
-                    valid = (next & 0xC0u) == 0x80u;
-                    codePoint = (codePoint << 6) | (next & 0x3Fu);
-                }
-                // Overlong forms, UTF-16 surrogates and values past U+10FFFF are not valid UTF-8 either.
-                if (valid && ((length == 3 && codePoint < 0x800) || (length == 4 && (codePoint < 0x10000 || codePoint > 0x10FFFF)) ||
-                                 (codePoint >= 0xD800 && codePoint <= 0xDFFF))) {
-                    valid = false;
-                }
-                if (!valid) {
-                    clean += "\xEF\xBF\xBD";
-                    ++index;
-                    continue;
-                }
-                const bool control = codePoint < 0x20 || codePoint == 0x7F || (codePoint >= 0x80 && codePoint <= 0x9F);
-                if (!control) {
-                    clean.append(argName, index, length);
-                }
-                index += length;
-            }
-
-            // Trimmed before the cut so leading spaces cost nothing, and again after it in case the cut ends on one.
-            const auto trim = [](std::string argText) {
-                const auto first = argText.find_first_not_of(' ');
-                if (first == std::string::npos) {
-                    return std::string();
-                }
-                return argText.substr(first, argText.find_last_not_of(' ') - first + 1);
-            };
-            clean = trim(Text::limit(trim(std::move(clean)), DialogueRequests::INVENTORY_NAME_BYTES));
+            auto clean = InventoryDetail::cleanName(argName, DialogueRequests::INVENTORY_NAME_BYTES);
             return clean.empty() ? std::string("Unnamed item") : clean;
         }
     }
@@ -746,7 +705,8 @@ namespace chim {
     }
 
     bool DialogueRequests::sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
-        const LoadSession& argSession) {
+        const LoadSession& argSession, std::string_view argActionChain, bool argReadInventory,
+        std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration) {
         if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
             return false;
         }
@@ -754,11 +714,28 @@ namespace chim {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
-        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId);
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain,
+            argReadInventory, std::move(argInventoryObservation), argInventoryDetailGeneration);
+    }
+
+    nlohmann::json DialogueRequests::checkInventoryDetail(const InventorySnapshot& argSnapshot, bool argGoldKnown) {
+        // The named-stack reader already ordered these. This only applies the wire limits.
+        std::vector<InventoryDetail::Stack> stacks;
+        stacks.reserve(argSnapshot.items.size());
+        for (const auto& item : argSnapshot.items) {
+            stacks.push_back(InventoryDetail::Stack{item.name, item.formId, item.count, item.equipped});
+        }
+        const auto gold = argGoldKnown && argSnapshot.gold >= 0 ? std::optional<std::int32_t>(argSnapshot.gold) : std::nullopt;
+        auto       observation = InventoryDetail::build(stacks, gold, argSnapshot.truncated);
+        const bool goldKnown = observation["gold"].is_number_integer();
+        spdlog::info("check_inventory_detail_built items={} truncated={} gold_known={} bytes={}", observation["items"].size(),
+            observation["truncated"].get<bool>(), goldKnown, compactSize(observation));
+        return observation;
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId) {
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
+        std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration) {
         const auto observationTicket = invalidateObservation();
         invalidateCompanionComment();
         // The request is queued after the npc.add for the listener, so the server knows them both.
@@ -770,8 +747,8 @@ namespace chim {
         const auto listenerRef = argListener->GetFormID();
         NpcRegistration::registerActor(argListener);
         // Every player line starts a new chain: the NPC replies, and later rechat lines between NPCs
-        // (player -> NPC1 -> NPC2 -> NPC1...), share it.
-        const auto chainId = Uuid::random();
+        // (player -> NPC1 -> NPC2 -> NPC1...), share it. A bound surroundings result answers that chain.
+        const auto chainId = argActionChain.empty() ? Uuid::random() : std::string(argActionChain);
         // Read once, so the condition snapshot carries exactly the request's game times.
         const auto gamets = SaveState::currentGamets();
         const auto gametm = ContextEvents::currentGametm();
@@ -802,8 +779,10 @@ namespace chim {
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
-                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}},
-            {"listener_inventory", listenerInventory(argListener)}};
+                    {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}}};
+        if (argReadInventory) {
+            body["listener_inventory"] = listenerInventory(argListener);
+        }
         if (narrationPartsGeneration) {
             body["inline_narration_parts"] = true;
         }
@@ -825,6 +804,17 @@ namespace chim {
             body[BOOK_SUMMARY_FIELD] = {{"rid", argText}};
         } else if (scene) {
             body["dialogue"]["observation"] = argText;
+        }
+        // The structured inventory belongs only to the check that captured this generation. Any other
+        // observe request leaves the argument empty, so it cannot attach the field.
+        const bool detailCurrent = argInventoryObservation && argInventoryObservation->is_object() && argInventoryDetailGeneration &&
+            ServerHandshake::get().checkInventoryDetailGeneration() == argInventoryDetailGeneration;
+        std::optional<std::uint64_t> inventoryDetailGeneration;
+        if (detailCurrent) {
+            body["dialogue"]["inventory_observation"] = *argInventoryObservation;
+            inventoryDetailGeneration = argInventoryDetailGeneration;
+        } else if (argInventoryObservation) {
+            spdlog::info("inventory_observation_dropped reason=server_capability_changed");
         }
         if (argActionMessageId > 0) {
             body[DialogueActions::MESSAGE_FIELD] = argActionMessageId;
@@ -955,8 +945,67 @@ namespace chim {
             }
         }
         // The plugin reads dialogue.action messages, so the server may resolve this line's action in two steps.
+        const auto actionReceiptsGeneration = directPlayerLine ? ServerHandshake::get().actionReceiptsGeneration() : std::nullopt;
+        // Look-around is offered only while this connection's health answer still has the capability.
+        // The same generation is required again immediately before the POST is written.
+        const auto inspectSurroundingsGeneration = directPlayerLine ? ServerHandshake::get().inspectSurroundingsGeneration() : std::nullopt;
+        // Own-inventory check is offered only while this connection's health answer still has the capability.
+        // The same generation is required again immediately before the POST is written.
+        const auto checkInventoryGeneration = directPlayerLine ? ServerHandshake::get().checkInventoryGeneration() : std::nullopt;
+        // Ending the exchange is offered only while this connection's health answer still has the capability.
+        // The same generation is required again immediately before the POST is written.
+        const auto endConversationGeneration = directPlayerLine ? ServerHandshake::get().endConversationGeneration() : std::nullopt;
+        // Sheathing is offered only while this connection's health answer still has the capability,
+        // and only for a drawn active follower who is awake and conscious. The same generation is
+        // required again immediately before the POST is written.
+        const auto sheatheWeaponGeneration = directPlayerLine ? ServerHandshake::get().sheatheWeaponGeneration() : std::nullopt;
+        // Come closer is offered only while this connection's health answer still has the capability,
+        // and only for a loaded, awake, managed listener who is not in combat. The same generation is
+        // required again immediately before the POST is written.
+        const auto comeCloserGeneration = directPlayerLine ? ServerHandshake::get().comeCloserGeneration() : std::nullopt;
+        // Equipping is offered only while this connection's health answer still has the capability,
+        // and only on a direct line that already carries the listener inventory. The same generation
+        // is required again immediately before the POST is written.
+        const auto equipGearGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().equipGearGeneration() : std::nullopt;
+        // Toast is offered only while this connection's health answer still has the capability,
+        // and only for a loaded managed listener who is not seated. The same generation is
+        // required again immediately before the POST is written.
+        const auto toastGeneration = directPlayerLine ? ServerHandshake::get().toastGeneration() : std::nullopt;
+        // Forgiveness is offered only while this connection's health answer still has the capability.
+        // The integer flag is added from the guard bounty read below, and only for a known positive
+        // total. The same generation is required again immediately before the POST is written.
+        const auto forgiveCrimeGeneration = directPlayerLine ? ServerHandshake::get().forgiveCrimeGeneration() : std::nullopt;
         if (directPlayerLine) {
             body[DialogueActions::CAPABILITY] = 1;
+        }
+        if (actionReceiptsGeneration) {
+            body[ActionReceipts::CAPABILITY] = 1;
+        }
+        if (inspectSurroundingsGeneration) {
+            body[DialogueActions::SURROUNDINGS_ACTION] = 1;
+        }
+        if (checkInventoryGeneration) {
+            body[DialogueActions::CHECK_INVENTORY_ACTION] = 1;
+        }
+        if (endConversationGeneration) {
+            body[EndConversation::CAPABILITY] = 1;
+        }
+        if (sheatheWeaponGeneration && SheatheWeapon::get().offer(*argListener, argSession, chainId, *sheatheWeaponGeneration)) {
+            body[SheatheWeapon::CAPABILITY] = 1;
+        }
+        if (comeCloserGeneration && ComeCloser::get().offer(*argListener, argSession, chainId, *comeCloserGeneration)) {
+            body[ComeCloser::CAPABILITY] = 1;
+        }
+        if (toastGeneration && Toast::get().offer(*argListener, argSession, chainId, *toastGeneration)) {
+            body[Toast::CAPABILITY] = 1;
+        }
+        // A direct typed or spoken line is the only request that may receive one named gesture.
+        // The flag is the JSON boolean true. Book, scene and action requests do not send it.
+        if (directPlayerLine) {
+            body["supports_resolved_gesture"] = true;
+        }
+        if (equipGearGeneration && EquipGear::get().offer(*argListener, argSession, chainId, *equipGearGeneration, body["listener_inventory"])) {
+            body[EquipGear::CAPABILITY] = 1;
         }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
@@ -977,6 +1026,19 @@ namespace chim {
             DialogueResults::beginRechat(body, argSession, argListener, groupRids, narrationV2 ? narrationPartsGeneration : std::nullopt);
         } else {
             DialogueResults::resetRechat();
+        }
+        if (body.contains("rechat_mode")) {
+            body.erase(EndConversation::CAPABILITY);
+            body.erase(SheatheWeapon::CAPABILITY);
+            body.erase(ComeCloser::CAPABILITY);
+            body.erase(Toast::CAPABILITY);
+        }
+        EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
+        if (directPlayerLine) {
+            SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
+            ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
+            EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
+            Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
         }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (const auto reading = ActorSkills::read(argListener, listenerRef)) {
@@ -1072,6 +1134,9 @@ namespace chim {
                 nlohmann::json snapshot = {{"is_guard", true}, {"player_rid", body["dialogue"]["speaker_rid"]},
                     {"owner_rid", body["routing"]["listener_rid"]}, {"session_id", argSession.sessionId},
                     {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm}, {"total", nullptr}};
+                RE::FormID factionId = 0;
+                std::string factionPlugin;
+                std::int32_t knownTotal = 0;
                 if (bounty->factionId != 0) {
                     const auto plugin = ReferenceResolver::owningPlugin(bounty->factionId);
                     if (!plugin.empty() && plugin.size() <= 255) {
@@ -1083,13 +1148,28 @@ namespace chim {
                             if (bounty->total) {
                                 snapshot["total"] = *bounty->total;
                             }
+                            factionId = bounty->factionId;
+                            factionPlugin = plugin;
+                            if (bounty->total && *bounty->total > 0) {
+                                knownTotal = *bounty->total;
+                            }
                         } catch (const nlohmann::json::type_error&) {
                             // Send the explicit unknown reading without faction provenance.
                         }
                     }
                 }
                 body["guard_bounty"] = std::move(snapshot);
+                // The flag uses this same read. Rechat already removed the other direct-line actions.
+                // offer() reads the live faction again and keeps the flag only when it still matches.
+                if (knownTotal > 0 && factionId != 0 && forgiveCrimeGeneration && !body.contains("rechat_mode") &&
+                    ForgiveCrime::get().offer(*argListener, argSession, chainId, *forgiveCrimeGeneration, factionId, factionPlugin, knownTotal,
+                        player->GetHandle().native_handle())) {
+                    body[ForgiveCrime::CAPABILITY] = 1;
+                }
             }
+        }
+        if (directPlayerLine) {
+            ForgiveCrime::get().noteDirectLine(chainId, body.contains(ForgiveCrime::CAPABILITY) ? forgiveCrimeGeneration : std::nullopt);
         }
 
         // The state the listener answers in, read once for this line; older servers ignore the key.
@@ -1121,7 +1201,7 @@ namespace chim {
         // The server cancels older undelivered player replies before it answers 202, so acceptance also
         // confirms any push-to-talk cancel queued before this request.
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
-        const auto onAnswer = [listenerName, repliesTicket, session = argSession](const ApiResponse& argResponse) {
+        const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId](const ApiResponse& argResponse) {
             // 202 means accepted; the reply comes later over the WebSocket. Only a 202 of the session
             // still being played releases the older-replies ticket; a superseded answer has no effect,
             // and a refusal never resends the line.
@@ -1130,11 +1210,13 @@ namespace chim {
             }
             if (argResponse.status == 202) {
                 if (!LoadEpoch::matches(session)) {
-                    spdlog::info("dialogue_request_accepted_superseded listener={} epoch={}", listenerName, session.localEpoch);
+                    spdlog::info("dialogue_request_accepted_superseded listener={} epoch={} chain_id={} session_id={} {}", listenerName, session.localEpoch,
+                        Log::shown(chainId), Log::shown(session.sessionId), Log::correlation(argResponse.body).format());
                     return;
                 }
                 DialogueResults::releaseOlderReplies(repliesTicket);
-                spdlog::info("dialogue_request_accepted listener={}", listenerName);
+                spdlog::info("dialogue_request_accepted listener={} chain_id={} session_id={} {}", listenerName, Log::shown(chainId),
+                    Log::shown(session.sessionId), Log::correlation(argResponse.body).format());
                 return;
             }
             onRefused(argResponse, listenerName, session);
@@ -1153,11 +1235,65 @@ namespace chim {
         const bool sendsPower = body.contains("actor_power_observation");
         const bool sendsEquipment = body.contains("nearby_equipped_items");
         const bool sendsNarration = narrationPartsGeneration.has_value();
-        if (sendsPower || sendsEquipment || sendsNarration) {
+        if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
+            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
+            toastGeneration || forgiveCrimeGeneration || inventoryDetailGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
-                               narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt](nlohmann::json& argBody) {
+                               narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
+                               actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, toastGeneration,
+                               forgiveCrimeGeneration, inventoryDetailGeneration](nlohmann::json& argBody) {
+                if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
+                    argBody.erase(ActionReceipts::CAPABILITY);
+                }
+                if (inspectSurroundingsGeneration && ServerHandshake::get().inspectSurroundingsGeneration() != inspectSurroundingsGeneration) {
+                    if (argBody.erase(DialogueActions::SURROUNDINGS_ACTION) > 0) {
+                        spdlog::info("inspect_surroundings_dropped reason=server_capability_changed");
+                    }
+                }
+                if (checkInventoryGeneration && ServerHandshake::get().checkInventoryGeneration() != checkInventoryGeneration) {
+                    if (argBody.erase(DialogueActions::CHECK_INVENTORY_ACTION) > 0) {
+                        spdlog::info("check_inventory_dropped reason=server_capability_changed");
+                    }
+                }
+                if (inventoryDetailGeneration && ServerHandshake::get().checkInventoryDetailGeneration() != inventoryDetailGeneration) {
+                    auto dialogue = argBody.find("dialogue");
+                    if (dialogue != argBody.end() && dialogue->is_object() && dialogue->erase("inventory_observation") > 0) {
+                        spdlog::info("inventory_observation_dropped reason=server_capability_changed");
+                    }
+                }
+                if (endConversationGeneration && ServerHandshake::get().endConversationGeneration() != endConversationGeneration) {
+                    if (argBody.erase(EndConversation::CAPABILITY) > 0) {
+                        spdlog::info("end_conversation_dropped reason=server_capability_changed");
+                    }
+                }
+                if (sheatheWeaponGeneration && ServerHandshake::get().sheatheWeaponGeneration() != sheatheWeaponGeneration) {
+                    if (argBody.erase(SheatheWeapon::CAPABILITY) > 0) {
+                        spdlog::info("sheathe_weapon_dropped reason=server_capability_changed");
+                    }
+                }
+                if (equipGearGeneration && ServerHandshake::get().equipGearGeneration() != equipGearGeneration) {
+                    if (argBody.erase(EquipGear::CAPABILITY) > 0) {
+                        spdlog::info("equip_gear_dropped reason=server_capability_changed");
+                    }
+                }
+                if (comeCloserGeneration && ServerHandshake::get().comeCloserGeneration() != comeCloserGeneration) {
+                    if (argBody.erase(ComeCloser::CAPABILITY) > 0) {
+                        spdlog::info("come_closer_dropped reason=server_capability_changed");
+                    }
+                }
+                if (toastGeneration && ServerHandshake::get().toastGeneration() != toastGeneration) {
+                    if (argBody.erase(Toast::CAPABILITY) > 0) {
+                        spdlog::info("toast_dropped reason=server_capability_changed");
+                    }
+                }
+                if (forgiveCrimeGeneration && ServerHandshake::get().forgiveCrimeGeneration() != forgiveCrimeGeneration) {
+                    if (argBody.erase(ForgiveCrime::CAPABILITY) > 0) {
+                        spdlog::info("forgive_crime_dropped reason=server_capability_changed");
+                    }
+                }
                 if (powerGeneration && ServerHandshake::get().actorPowerObservationGeneration() != powerGeneration) {
                     argBody.erase("actor_power_observation");
                     spdlog::info("actor_power_observation_dropped reason=server_capability_changed");
@@ -1199,6 +1335,11 @@ namespace chim {
             if (!queued) {
                 CompanionOrders::get().withdrawOffer(chainId);
                 ConfirmedTrading::get().withdrawOffer(chainId);
+                SheatheWeapon::get().withdrawOffer(chainId);
+                ComeCloser::get().withdrawOffer(chainId);
+                EquipGear::get().withdrawOffer(chainId);
+                Toast::get().withdrawOffer(chainId);
+                ForgiveCrime::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -1212,8 +1353,9 @@ namespace chim {
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (*queued) {
-            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} group={}", argListener->GetFormID(),
-                chainId, conversationId, argSession.sessionId, groupRids.size());
+            spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} message_id={} group={}",
+                argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
+                argActionMessageId > 0 ? std::to_string(argActionMessageId) : std::string("-"), groupRids.size());
             if (!scene) {
                 ChatView::addLine(playerName, argText, "player");
             }
@@ -1221,6 +1363,11 @@ namespace chim {
         } else {
             CompanionOrders::get().withdrawOffer(chainId);
             ConfirmedTrading::get().withdrawOffer(chainId);
+            SheatheWeapon::get().withdrawOffer(chainId);
+            ComeCloser::get().withdrawOffer(chainId);
+            EquipGear::get().withdrawOffer(chainId);
+            Toast::get().withdrawOffer(chainId);
+            ForgiveCrime::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -1509,9 +1656,9 @@ namespace chim {
         // origin_required comes from a server older than this client (it wants the old load identity),
         // so the player is told to update both together. Nothing is resent.
         const auto& body = argResponse.body;
-        const auto  error = body.is_object() && body.contains("error") ? body["error"].dump() : argResponse.error;
         const bool  serverTooOld = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "origin_required";
-        spdlog::warn("dialogue_request_failed status={} error={} epoch={} session_id={}", argResponse.status, error, argSession.localEpoch, argSession.sessionId);
+        spdlog::warn("dialogue_request_failed status={} server_too_old={} epoch={} session_id={} {}", argResponse.status, serverTooOld, argSession.localEpoch,
+            Log::shown(argSession.sessionId), Log::correlation(body).format());
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("dialogue_refusal_undelivered epoch={} error=no_task_interface", argSession.localEpoch);
@@ -1533,6 +1680,12 @@ namespace chim {
     }
 
     void DialogueRequests::cancelReplies() {
+        EndConversation::get().trackTurn({}, std::nullopt);
+        SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        ComeCloser::get().noteDirectLine({}, std::nullopt);
+        EquipGear::get().noteDirectLine({}, std::nullopt);
+        Toast::get().noteDirectLine({}, std::nullopt);
+        ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
@@ -1551,6 +1704,12 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
+        EndConversation::get().trackTurn({}, std::nullopt);
+        SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        ComeCloser::get().noteDirectLine({}, std::nullopt);
+        EquipGear::get().noteDirectLine({}, std::nullopt);
+        Toast::get().noteDirectLine({}, std::nullopt);
+        ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();
@@ -1576,18 +1735,19 @@ namespace chim {
         SpeakerManager::get().setReadingChain({});
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
             {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
-        const auto onAnswer = [argReason, argTicket](const ApiResponse& argResponse) {
+        const auto sessionId = session->sessionId;
+        const auto onAnswer = [argReason, argTicket, sessionId](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {
                 DialogueResults::releaseOlderReplies(argTicket);
-                spdlog::info("dialogue_cancelled reason={} answer={}", argReason, argResponse.body.dump());
+                spdlog::info("dialogue_cancelled reason={} session_id={} {}", argReason, Log::shown(sessionId), Log::answer(argResponse.body));
             } else {
-                spdlog::warn("dialogue_cancel_failed reason={} status={} error={} answer={}", argReason, argResponse.status, argResponse.error,
-                    argResponse.body.dump());
+                spdlog::warn("dialogue_cancel_failed reason={} status={} error_code={} session_id={} {}", argReason, argResponse.status,
+                    Log::shown(argResponse.error), Log::shown(sessionId), Log::answer(argResponse.body));
             }
         };
         const bool queued = ApiClient::get().post(CANCEL_PATH, std::move(body), onAnswer, argOriginEpoch);
         if (!queued) {
-            spdlog::warn("dialogue_cancel_failed reason={} status=0 error=not_queued", argReason);
+            spdlog::warn("dialogue_cancel_failed reason={} status=0 error=not_queued session_id={}", argReason, Log::shown(sessionId));
         }
     }
 

@@ -21,5 +21,8 @@ namespace chim {
         // actors) or {"rid"} for a runtime FF reference. Answers bad_params or actor_not_found, or
         // the actor with its items, gold and truncated.
         static RpcOutcome getInventory(const nlohmann::json& argParams);
+
+        // Read only the loaded player whose playthrough and session match the call.
+        static RpcOutcome getPlayerSummary(const nlohmann::json& argParams);
     };
 }

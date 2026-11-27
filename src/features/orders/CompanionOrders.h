@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/LoadEpoch.h"
+#include "features/dialogue/ActionReceipts.h"
 #include "features/orders/OrderQuest.h"
 #include "features/orders/SeatOrder.h"
 
@@ -38,6 +39,15 @@ namespace chim {
         std::string requestId;
         // The cancellation count when it was taken; any later cancellation drops it.
         std::uint64_t fence = 0;
+        // Set only for a dialogue.action the server marked with action_receipt 1. Reply lines leave it empty.
+        std::optional<ActionReceipt> receipt;
+    };
+
+    // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
+    // and did not match. Both empty when the result has no companion_order.
+    struct ActionOrderResult {
+        std::optional<CompanionOrderCommand> command;
+        const char* refusal = nullptr;
     };
 
     // Offers, takes and applies companion orders, and ends the active orders, one per slot.
@@ -86,7 +96,7 @@ namespace chim {
         // order leaves after the reply's lines instead of with the first one). Every field must name the
         // open offer's line, NPC, character and session, as takeReplyOrder() checks; the offer is closed
         // either way. argResult is the message's result object.
-        std::optional<CompanionOrderCommand> takeActionOrder(const nlohmann::json& argResult, const std::string& argChainId,
+        ActionOrderResult takeActionOrder(const nlohmann::json& argResult, const std::string& argChainId,
             const std::string& argRequestId, const std::string& argSessionId);
 
         // API worker: hands a taken order to the game thread, once its reply line was accepted for playback.
@@ -167,6 +177,8 @@ namespace chim {
             bool blocked = false;
             // The Sit order being applied replaces a Follow order, so the NPC follows again when it stands up.
             bool sitResumesFollow = false;
+            // An explicit release that turned the mode off and still has cleanup left. Settled when that cleanup ends.
+            std::optional<ActionReceipt> releaseReceipt;
 
             // True while the slot holds, changes or cleans up an order, or cannot be used.
             bool busy() const { return active || transition || cleanup || blocked; }
@@ -193,7 +205,17 @@ namespace chim {
 
         // Carries out a Follow order on a follower: releases CHIM's order on argActor (argSlot, which
         // may be nullptr), then recruits it or lets its own follow package run again.
-        void followAsFollower(Slot* argSlot, RE::Actor& argActor, FollowRoute argRoute, const std::string& argChainId);
+        void followAsFollower(Slot* argSlot, RE::Actor& argActor, FollowRoute argRoute, const CompanionOrderCommand& argCommand);
+
+        // Posts the command's receipt once, when it has one. A load or disconnect makes the post a local drop.
+        void finishReceipt(const CompanionOrderCommand& argCommand, ActionReceipts::Outcome argOutcome, const char* argReason);
+
+        // Drops a transition that will not be bound. argPost reports argOutcome; a load or disconnect passes
+        // false and the report is only dropped locally.
+        void dropTransition(Slot& argSlot, ActionReceipts::Outcome argOutcome, const char* argReason, bool argPost);
+
+        // Posts the explicit release held on argSlot, applied when the cleanup finished and failed when it did not.
+        void finishReleaseReceipt(Slot& argSlot);
 
         // Ends every order, pending change and alias CHIM holds on the NPC argActor (argFormId) names,
         // and lets its AI choose its own package again; the reset key's work on the player update.

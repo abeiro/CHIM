@@ -20,6 +20,8 @@
  *                                       is shown or hidden
  *   {"action": "actions", "opening"}    the CHIM Actions button: the menu closes and CHIM Actions
  *                                       opens
+ *   {"action": "interact", "opening"}   the Interact button: the menu closes and the plugin opens the
+ *                                       chooser for the reference under the crosshair
  *   {"action": "settings", "opening"}   the Settings button: the menu closes and Settings opens
  *   {"action": "context", "opening"}   the Context Window switch: shows or hides the passive Recent
  *                                       Context viewer; the menu stays open
@@ -183,6 +185,8 @@
     document.getElementById('status-hud-button').addEventListener('click', function () { handOver('statusHud'); });
     // CHIM Actions and Settings are child windows, handed over once per opening like the panels above.
     document.getElementById('actions-button').addEventListener('click', function () { handOver('actions'); });
+    // Interact hands over once per opening; the plugin reads the crosshair reference and opens the chooser.
+    document.getElementById('interact-button').addEventListener('click', function () { handOver('interact'); });
     document.getElementById('settings-button').addEventListener('click', function () { handOver('settings'); });
 
     // The switch waits for the plugin's answer before it shows the new state.

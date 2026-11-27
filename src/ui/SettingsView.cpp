@@ -17,6 +17,7 @@
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
+#include "ui/InteractView.h"
 #include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/UtilitiesView.h"
@@ -132,7 +133,7 @@ namespace chim {
         // True while another CHIM window is open, focused or not: the windows Soulgaze stays out of.
         bool isOtherWindowOpen() {
             return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() ||
-                BrowserView::isVisible() || ConfirmationView::isVisible() || ConfigManagerView::isVisible();
+                BrowserView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
         }
 
         // True when argCurrent, the NPC who would answer now, is the very actor pinned in argPinned:
