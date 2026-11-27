@@ -18,6 +18,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ConsumeItem.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/AddBounty.h"
@@ -539,6 +540,7 @@ namespace chim {
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
+                ConsumeItem::get().clear();
                 Toast::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -571,6 +573,7 @@ namespace chim {
                 SheatheWeapon::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
+                ConsumeItem::get().clear();
                 Toast::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -800,6 +803,7 @@ namespace chim {
                     Toast::get().onActorLost(dying->GetFormID());
                     releaseOwnedApproach(dying);
                     EquipGear::get().onActorLost(dying->GetFormID());
+                    ConsumeItem::get().onActorLost(dying->GetFormID());
                 }
             }
         });
@@ -824,6 +828,7 @@ namespace chim {
                 Toast::get().onActorLost(actor->GetFormID());
                 releaseOwnedApproach(actor);
                 EquipGear::get().onActorLost(actor->GetFormID());
+                ConsumeItem::get().onActorLost(actor->GetFormID());
             }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {

@@ -21,6 +21,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ConsumeItem.h"
 #include "features/dialogue/AddBounty.h"
 #include "features/dialogue/ForgiveCrime.h"
 #include "features/dialogue/ArrestPlayer.h"
@@ -981,6 +982,10 @@ namespace chim {
         // and only on a direct line that already carries the listener inventory. The same generation
         // is required again immediately before the POST is written.
         const auto equipGearGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().equipGearGeneration() : std::nullopt;
+        // Consuming is offered only while this connection's health answer still has the capability,
+        // and only on a direct line that already carries the listener inventory. The same generation
+        // is required again immediately before the POST is written.
+        const auto consumeGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().consumeGeneration() : std::nullopt;
         // Toast is offered only while this connection's health answer still has the capability,
         // and only for a loaded managed listener who is not seated. The same generation is
         // required again immediately before the POST is written.
@@ -1039,6 +1044,9 @@ namespace chim {
         if (equipGearGeneration && EquipGear::get().offer(*argListener, argSession, chainId, *equipGearGeneration, body["listener_inventory"])) {
             body[EquipGear::CAPABILITY] = 1;
         }
+        if (consumeGeneration && ConsumeItem::get().offer(*argListener, argSession, chainId, *consumeGeneration, body["listener_inventory"])) {
+            body[ConsumeItem::CAPABILITY] = 1;
+        }
         // Follow, Wait and Release are offered only while this NPC may take one now; Sit too, only when
         // the selected order records include the Sit package.
         if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId)) {
@@ -1066,6 +1074,7 @@ namespace chim {
             body.erase(OpenInventory::GIFT_CAPABILITY);
             body.erase(Training::CAPABILITY);
             body.erase(ComeCloser::CAPABILITY);
+            body.erase(ConsumeItem::CAPABILITY);
             body.erase(Toast::CAPABILITY);
         }
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
@@ -1077,6 +1086,7 @@ namespace chim {
             Training::get().noteDirectLine(chainId, body.contains(Training::CAPABILITY) ? trainingGeneration : std::nullopt);
             ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
+            ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
         }
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
@@ -1295,6 +1305,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
+            consumeGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1302,7 +1313,7 @@ namespace chim {
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, toastGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration](nlohmann::json& argBody) {
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
@@ -1352,6 +1363,11 @@ namespace chim {
                 if (equipGearGeneration && ServerHandshake::get().equipGearGeneration() != equipGearGeneration) {
                     if (argBody.erase(EquipGear::CAPABILITY) > 0) {
                         spdlog::info("equip_gear_dropped reason=server_capability_changed");
+                    }
+                }
+                if (consumeGeneration && ServerHandshake::get().consumeGeneration() != consumeGeneration) {
+                    if (argBody.erase(ConsumeItem::CAPABILITY) > 0) {
+                        spdlog::info("consume_dropped reason=server_capability_changed");
                     }
                 }
                 if (comeCloserGeneration && ServerHandshake::get().comeCloserGeneration() != comeCloserGeneration) {
@@ -1430,6 +1446,7 @@ namespace chim {
                 Training::get().withdrawOffer(chainId);
                 ComeCloser::get().withdrawOffer(chainId);
                 EquipGear::get().withdrawOffer(chainId);
+                ConsumeItem::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
                 ForgiveCrime::get().withdrawOffer(chainId);
                 AddBounty::get().withdrawOffer(chainId);
@@ -1463,6 +1480,7 @@ namespace chim {
             Training::get().withdrawOffer(chainId);
             ComeCloser::get().withdrawOffer(chainId);
             EquipGear::get().withdrawOffer(chainId);
+            ConsumeItem::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
             ForgiveCrime::get().withdrawOffer(chainId);
             AddBounty::get().withdrawOffer(chainId);
@@ -1786,6 +1804,7 @@ namespace chim {
         Training::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
+        ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
@@ -1815,6 +1834,7 @@ namespace chim {
         Training::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
+        ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
@@ -2118,6 +2138,7 @@ namespace chim {
         // the game thread, while the bytes left allow. Identity never costs a listed item its place.
         // An object with no FormID, one created while the game runs (FF), or one whose owner is unknown
         // or not valid text goes without it; an item is never matched to a form by its name.
+        const bool consumeSupported = ServerHandshake::get().consumeGeneration().has_value();
         std::size_t identified = 0;
         for (std::size_t index = 0; index < items.size(); ++index) {
             const auto formId = snapshot.items[index].formId;
@@ -2142,6 +2163,30 @@ namespace chim {
                 ++identified;
             } catch (const nlohmann::json::type_error&) {
                 // Send the item as before, without a base form.
+            }
+        }
+        // Preserve the full base identity budget for existing inventory consumers.
+        if (consumeSupported) {
+            for (std::size_t index = 0; index < items.size(); ++index) {
+                auto& item = items[index];
+                if (!item.contains("base_rid")) {
+                    continue;
+                }
+                const auto* alchemy = RE::TESForm::LookupByID<RE::AlchemyItem>(snapshot.items[index].formId);
+                if (!alchemy || alchemy->IsPoison()) {
+                    continue;
+                }
+                const auto* kind = alchemy->IsFood() ? "food" : alchemy->IsMedicine() ? "potion" : nullptr;
+                if (!kind) {
+                    continue;
+                }
+                auto withKind = item;
+                withKind["consume_kind"] = kind;
+                const auto markerBytes = compactSize(withKind) - compactSize(item);
+                if (bytes + markerBytes <= INVENTORY_JSON_BYTES) {
+                    bytes += markerBytes;
+                    item = std::move(withKind);
+                }
             }
         }
         inventory["truncated"] = truncated;

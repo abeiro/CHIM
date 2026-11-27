@@ -72,6 +72,14 @@ generation changed (`equip_gear_dropped reason=server_capability_changed`). No o
 it. Rechat does not remove it. It is independent of the inspect flags, `end_conversation` and
 `sheathe_weapon`.
 
+The same direct line carries `"consume": 1` only when that health answer has
+`server.capabilities.consume` as the JSON boolean `true`, that answer is still the live
+generation, and the line already carries `listener_inventory`. The listener is the same managed,
+loaded, living answering actor. It is an integer `1`. It is removed before the POST if the
+generation changed (`consume_dropped reason=server_capability_changed`). Director, Rechat, books
+and action results do not carry it. A server that omits the capability, or sends it as anything
+other than JSON `true`, leaves the flag off. It is independent of `equip_gear`.
+
 The same direct line carries `"toast": 1` only when that health answer has `server.capabilities.toast`
 as the JSON boolean `true`, that answer is still the live generation, and the listener is a managed
 NPC who is loaded and not seated. Rechat removes the flag. It is an integer `1`. It is removed before
@@ -149,6 +157,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `training`: see below. It names no skill and no fee. The game opens the stock training menu.
 - `come_closer`: see below. It names no target. The NPC walks toward the player.
 - `equip_gear`: see below. It names one base from that line's `listener_inventory`. The game equips that stack.
+- `consume`: see below. It names one base from that line's `listener_inventory`. The game drinks that stack.
 - `toast`: see below. It names no target. The NPC is asked to play the toast idle, then the release idle.
 - `forgive_crime`: see below. It names the captured crime faction. The game clears that faction's bounty.
 - `add_bounty`: see below. It names the captured crime faction and one crime. The game adds that crime's gold.
@@ -574,6 +583,45 @@ discards the receipt. A player cancel before the call does not equip.
 
 Not verified in game. Orders, sales, inspect, look-around, inventory, end conversation and sheathe
 keep their previous handlers. Acquisition and trading are not changed.
+
+## Consume
+
+```json
+"result": {"kind": "npc_action", "action": "consume", "owner_rid": "0001A694",
+           "character_id": 42,
+           "consume": {"base_rid": "00034C5E", "base_plugin": "skyrim.esm"}}
+```
+
+`result.consume` must be an object with exactly `base_rid` and `base_plugin`. `base_rid` is eight
+uppercase hex digits, the same text `listener_inventory` attached. `base_plugin` is that item's
+plugin name in canonical lowercase. A count, a display name, a `target`, an engine command or a
+stack pointer is `binding_mismatch` when the message asked for a receipt. Single-step and two-step
+resolution both publish `dialogue.action`. The plugin does not read consume off the spoken line.
+Both modes use the same selection check.
+
+The action is bound by the message's `origin_request_id`, `chain_id` and `session_id`, and by
+`result.owner_rid` and `result.character_id`, and those have to be the actor and chain captured when
+the direct line sent `consume: 1`. The base has to be one identity that line's `listener_inventory`
+attached with an eligible `consume_kind` marker. The optional marker is a food, drink, or potion hint for the server. The game rechecks the actual item and stack before execution. A duplicated base ID is ambiguous. Distinct exact IDs can identify items that share a name. A replay of the same action message is ignored. A second action
+for that captured line is `binding_mismatch`. A line, a player cancel, or a capability generation
+that has moved on is `cancelled/superseded`. A load discards a receipt that has not been posted.
+
+The donor is CHIM `3764eea9` `Plugin/Commands.cpp` Consume, which calls `Actor::DrinkPotion` once
+and rejects poison and anything that is not food or medicine. Drinks in that check are food items.
+The plugin resolves the live stack on the game thread, keeps the one extra-data list when the stack
+has exactly one, and calls `DrinkPotion` once for the bound actor. More than one extra list, a decorated list with a plain remainder, a quest item, a deleted or leveled record, or a count that is no longer the captured count does not
+call it. A missing stack is `item_absent`.
+
+`applied` / `item_consumed` is posted only when `DrinkPotion` returns true and a fresh read shows
+that same stack has dropped by exactly one, including the last item leaving the inventory. A false
+return with the count unchanged is `refused` / `engine_refused`. Any other pair is `unknown` /
+`not_observed`. Nothing is retried and nothing is put back. Health, magicka, stamina, actor values,
+magic effects, duration and addiction are not read; the log names them as unobserved. The donor
+notification `[CHIM] <name> consumes <item>.` is shown only for `applied`. The donor `IdlePickup`
+is not requested, because that feedback skips it while a scene is open. The donor inventory push
+is not added: the next direct line's `listener_inventory` read is the fresh inventory.
+
+Not verified in game. Equip gear and the other actions keep their previous handlers.
 
 ## Toast
 

@@ -215,6 +215,15 @@ under the same conditions. `DialogueRequests` asks before it sets the flag and a
 worker before the POST; a different answer removes only that flag. The equip arrives later as
 `dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#equip-gear).
 
+`consume` allows that same direct line to send `"consume": 1` when the line also carries
+`listener_inventory` and the listener is the managed, loaded, living answering actor. It is read by
+the same rule, on its own. `ServerHandshake::consumeGeneration()` returns the connection number
+under the same conditions. `DialogueRequests` asks before it sets the flag and again on the API
+worker before the POST; a different answer removes only that flag. An older server that does not
+advertise `consume` leaves the flag off, and an older plugin ignores the new health field. The
+drink arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#consume).
+
 `toast` allows that same direct line to send `"toast": 1` when the listener is a managed NPC who
   is loaded, awake, out of a seat and outside combat. It is read by the same rule, on its own. `ServerHandshake::toastGeneration()`
 returns the connection number under the same conditions. `DialogueRequests` asks before it sets the
@@ -258,7 +267,7 @@ and Director do not carry it. The arrest arrives later as `dialogue.action` and 
 The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
-`come_closer=true|false`, `equip_gear=true|false`, `toast=true|false`,
+`come_closer=true|false`, `equip_gear=true|false`, `consume=true|false`, `toast=true|false`,
 `forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `arrest_player=true|false`, `open_inventory=true|false`, `accept_gift=true|false` and `training=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.

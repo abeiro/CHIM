@@ -34,6 +34,7 @@
 // one. Inspect and Come Closer do not remove a Background Life or companion package. See
 // docs/design/dialogue-actions.md.
 // Equip Gear also reports only from a fresh equipped observation.
+// Consume reports only after one DrinkPotion and a drop of exactly one from that stack.
 
 #pragma once
 
