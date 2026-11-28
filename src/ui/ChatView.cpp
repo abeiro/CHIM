@@ -14,6 +14,7 @@
 #include "features/narrator/NarratorObject.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
+#include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
 #include "ui/ViewSupport.h"
@@ -623,6 +624,11 @@ namespace chim {
         callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
                                         {"context", std::to_string(LoadEpoch::current())}}
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        // A spoken line may be in the public history now; an open Conversation History reads it again.
+        // Callers are not all on the game thread, so the view is told there.
+        if (std::string_view(argKind) == "player" || std::string_view(argKind) == "npc") {
+            ViewSupport::onGameThread([]() { HistoryView::onLineAdded(); });
+        }
     }
 
     void ChatView::clearContext() {

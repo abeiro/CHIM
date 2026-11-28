@@ -179,3 +179,11 @@ body {
     color: #f1948a;
     border: 1px solid rgba(231, 76, 60, 0.4);
 }
+
+/* CHIM 4: the LLM mode and the targeted NPC's profile, one line each, cut with an ellipsis. */
+.server-value {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

@@ -18,6 +18,10 @@ namespace chim {
         static void onGameEnding();
         // Used by existing gameplay admission guards on the game thread.
         static bool isVisible() { return isOpen; }
+        // Game thread, from the chat's Recent Context: a line was added. While the window is open the
+        // history is read again without clearing the rows first. One read runs at a time; lines that
+        // arrive meanwhile ask for one more read when it answers, so a burst costs at most two.
+        static void onLineAdded();
 
     private:
         // DOM callbacks can arrive on another thread; generations invalidate the old page immediately.
@@ -25,7 +29,8 @@ namespace chim {
         // Only current opening/page/load commands can refresh or close this view.
         static void onCommand(std::string argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
         // Uses the existing ordered HTTP queue; results return to the game thread before touching the view.
-        static void refresh(std::uint64_t argRequest = 0);
+        // argQuiet keeps the rows shown until the answer replaces them (a live update, not a Refresh).
+        static void refresh(std::uint64_t argRequest = 0, bool argQuiet = false);
         // Releases input and retires the current opening without reopening a parent.
         static void close();
         // Sends only a constructed public DTO, never an HTTP body or error text.
@@ -39,5 +44,8 @@ namespace chim {
         static inline bool compatible = false;
         static inline bool isOpen = false;
         static inline LoadSession session;
+        // A read of this opening is waiting for its answer, and a line arrived while it did.
+        static inline bool reading = false;
+        static inline bool readAgain = false;
     };
 }

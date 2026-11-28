@@ -5,6 +5,8 @@
     var opening = '', request = '', active = false, retired = false;
     var number = /^[1-9][0-9]{0,19}$/;
     var list = document.getElementById('history-list');
+    // The scrolling part of the window, holding the list.
+    var body = list.parentNode;
     var refresh = document.getElementById('history-refresh');
     var close = document.getElementById('history-close');
 
@@ -40,6 +42,11 @@
         } else if (data.opening !== opening || !active || (retired && data.status !== 'closed')) { return; }
         if (newer(request, data.request)) { return; }
         request = data.request;
+        // A live update replaces rows that are still shown: the reader keeps their place, and one who
+        // was at the end stays at the end, where the new line appears.
+        var hadRows = list.childElementCount > 0;
+        var scrollTop = body.scrollTop;
+        var atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 4;
         list.textContent = '';
         document.getElementById('loading-indicator').hidden = data.status !== 'loading';
         document.getElementById('empty-message').hidden = true;
@@ -74,6 +81,9 @@
             list.appendChild(row);
         });
         document.getElementById('empty-message').hidden = data.items.length !== 0;
+        if (hadRows) {
+            body.scrollTop = atEnd ? body.scrollHeight : scrollTop;
+        }
     };
     // Refresh never reads a URL in the page; native code captures the ready session for each read.
     refresh.addEventListener('click', function () {
