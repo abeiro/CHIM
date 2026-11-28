@@ -789,6 +789,32 @@ namespace chim {
         return !argQueued && argPublishedGeneration != argLiveGeneration;
     }
 
+    InteractRun::MissedRecovery InteractRun::missedRecovery(const MissedRecoveryFacts& argFacts) {
+        // A probe already in flight owns the next delay. Another load, or a deadline that has passed, is not this wait.
+        if (!argFacts.loadMatches || !argFacts.deadlineOpen || argFacts.probeInFlight) {
+            return MissedRecovery::Leave;
+        }
+        // The body is already stored, so the existing receipt wait can take this failure now.
+        if (argFacts.sealed) {
+            return MissedRecovery::ArmNow;
+        }
+        // Recorded steps, or a restore still on the game thread, become one receipt. Keep this wake until that store.
+        if (argFacts.partialWork) {
+            return MissedRecovery::Remember;
+        }
+        return MissedRecovery::Leave;
+    }
+
+    InteractRun::DeferredRecovery InteractRun::deferredRecovery(const DeferredRecoveryFacts& argFacts) {
+        // One remembered failure arms one recheck. The same sealed body is posted when the connection can take it.
+        // A second call finds the wake already consumed, already armed, past the cap, or landing on the deadline.
+        if (!argFacts.remembered || !argFacts.sealed || argFacts.compatible || argFacts.alreadyArmed || !argFacts.capOpen ||
+            !argFacts.delayFits) {
+            return DeferredRecovery::None;
+        }
+        return DeferredRecovery::Arm;
+    }
+
     InteractRun::ReceiptDisposition InteractRun::classifyReceipt(const ReceiptReport& argReport) {
         // The server already recorded this receipt for the load that owns it. A newer send does not erase that.
         if (argReport.proven && argReport.sameLoad) {
