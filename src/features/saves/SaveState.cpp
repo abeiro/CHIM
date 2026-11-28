@@ -7,6 +7,7 @@
 #include "core/Uuid.h"
 #include "features/bgl/BglRoster.h"
 #include "features/narrator/NarratorCheckpoint.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/quests/QuestProgress.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -261,6 +262,7 @@ namespace chim {
             body["session_id"] = argSessionId;
         }
         const std::string path = argPath;
+        const LoadSession postedSession{argOriginEpoch, argSessionId, currentPlaythroughId};
         const auto relationshipLoad = path == LOADED_PATH ?
             RelationshipCheckpoint::captureLoad({argOriginEpoch, argSessionId, currentPlaythroughId}) : std::nullopt;
         if (relationshipLoad) {
@@ -277,10 +279,15 @@ namespace chim {
             body["relationship_retention"] = true;
         }
         const auto sessionId = argSessionId;
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId](const ApiResponse& argResponse) {
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
+                // The activating save/created or save/loaded is the one narrator sync waits on. A later
+                // save/created uses epoch 0 and does not open another sync.
+                if (postedSession.localEpoch != 0) {
+                    NarratorDialogue::onSaveServerReady(postedSession);
+                }
                 if (relationshipLoad && argResponse.body.is_object() && argResponse.body.contains("relationship_checkpoint")) {
                     const auto& reply = argResponse.body["relationship_checkpoint"];
                     const auto& operation = relationshipLoad->operation;

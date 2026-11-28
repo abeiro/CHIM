@@ -55,8 +55,9 @@ namespace chim {
         // review, so a version 21 page that would hide them is never opened either. Version 23 adds the
         // books-only narrator switch to the same review, so a version 22 page that would hide it is never opened.
         // Version 24 adds the seven narrator prompt texts to the same review, so a version 23 page that would hide
-        // them is never opened either.
-        static constexpr auto PAGE_VERSION = "24";
+        // them is never opened either. Version 25 adds the read-all-history switch to the same review, so a
+        // version 24 page that would hide it is never opened.
+        static constexpr auto PAGE_VERSION = "25";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
