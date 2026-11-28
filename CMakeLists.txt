@@ -192,6 +192,7 @@ add_commonlibsse_plugin(
 		src/features/interact/PluginActions.cpp src/features/interact/PluginActions.h
 		src/features/interact/InteractRun.cpp src/features/interact/InteractRun.h
 		src/features/interact/InteractEffects.cpp src/features/interact/InteractEffects.h
+		src/features/interact/InteractCompositions.cpp src/features/interact/InteractCompositions.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
