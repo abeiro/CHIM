@@ -4,7 +4,12 @@
 // and violent. One main-thread attempt calls TESFaction::ModCrimeGold on the faction the guard
 // actually has. It does not pay gold, remove stolen items, arrest the player, or clear a bounty.
 // Applied is reported only when the selected pool rose by the amount and the other pool did not
-// change. A mismatch is not corrected and is not tried again. Nothing is saved.
+// change. A mismatch is not corrected and is not tried again. An accepted message stays accepted for
+// that chain and session after a fresh offer replaces the capture and after the offer is withdrawn,
+// including after a later message on that chain is accepted. A different chain or a new load forgets
+// those ids. The game thread still requires the current offer, the same session and the current load
+// before it changes crime gold. The offer also records the speech-stop generation used later to allow
+// or skip one comment. The gold call does not read that generation. Nothing is saved.
 // See docs/design/dialogue-actions.md.
 
 #pragma once
@@ -18,6 +23,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Offers the direct-line flag and adds one captured jurisdiction's crime gold once.
@@ -70,6 +76,8 @@ namespace chim {
             RE::FormID factionId = 0;
             std::string factionPlugin;
             std::int32_t total = 0;
+            // SpeakerManager stop generation when this line was offered. A later explicit stop skips the comment.
+            std::uint64_t stopGeneration = 0;
             std::optional<std::int64_t> acceptedMessageId;
         };
 
@@ -91,6 +99,8 @@ namespace chim {
             std::string crimeType;
             std::int32_t amount = 0;
             bool violent = false;
+            // The offer's stop generation, copied before the game-thread attempt. The gold call does not read it.
+            std::uint64_t stopGeneration = 0;
             std::optional<ActionReceipt> receipt;
         };
 
@@ -100,11 +110,24 @@ namespace chim {
         void schedule(Pending argPending);
 
         // Game thread: rechecks the captured guard, player, jurisdiction and total, then adds once.
+        // A remembered message does not skip the current offer, the session, or the load.
         void request(const Pending& argPending);
+
+        // Caller holds mutex. True when this chain and session already accepted argMessageId.
+        bool alreadyAccepted(const LoadSession& argSession, const std::string& argChainId, std::int64_t argMessageId) const;
+
+        // Caller holds mutex. Keeps every accepted id for this chain and session. Any other chain or
+        // session drops them before the next offer can accept.
+        void useAcceptedChain(const LoadSession& argSession, const std::string& argChainId);
 
         std::mutex mutex;
         std::string activeChain;
         std::optional<std::uint64_t> activeConnection;
         std::optional<Offer> capturedOffer;
+        // Message ids already accepted for acceptedChain and acceptedSession. Not cleared by a fresh
+        // offer or by withdrawOffer. clear() and a different chain do clear them.
+        LoadSession acceptedSession;
+        std::string acceptedChain;
+        std::vector<std::int64_t> acceptedMessageIds;
     };
 }

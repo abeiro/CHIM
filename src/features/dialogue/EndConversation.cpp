@@ -2,6 +2,7 @@
 // decides whether that line was spoken. The hold only changes who can be chosen to listen.
 
 #include "features/dialogue/EndConversation.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "features/connection/ServerHandshake.h"
@@ -235,7 +236,7 @@ namespace chim {
             report(argPending.receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending), argSpoken]() { apply(pending, argSpoken); });
+        GameTask::add(tasks, [this, pending = std::move(argPending), argSpoken]() { apply(pending, argSpoken); });
     }
 
     void EndConversation::apply(const Pending& argPending, bool argSpoken) {

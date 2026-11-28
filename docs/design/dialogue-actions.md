@@ -764,10 +764,13 @@ turned into a bounty. The amount and `violent` have to match that row exactly.
 The action is bound by the message's `origin_request_id`, `chain_id` and `session_id`, and by
 `result.owner_rid`, `result.character_id`, and the faction pair captured when the direct line sent
 `add_bounty: 1`. That pair is the faction on the same line's `guard_bounty` read. The model does
-not choose a different faction. A replay of the same action message is ignored. A second action
-message for that captured line is `binding_mismatch`. A line, a player cancel, a reconnect, or a
-capability generation that has moved on is `cancelled/superseded`. A new load discards a receipt
-that has not been posted.
+not choose a different faction. A replay of the same action message is ignored. That remains true
+after a fresh offer replaces the capture on the same chain and session, after that offer is
+withdrawn, and after a later message on that chain and session has been accepted. A different chain
+or a new load forgets those ids. The game thread still requires the current offer, the same session
+and the current load before it adds gold. A second action message for that captured line is
+`binding_mismatch`. A line, a player cancel, a reconnect, or a capability generation that has moved
+on is `cancelled/superseded`. A new load discards a receipt that has not been posted.
 
 The donor command at CHIM `3764eea9` parses the crime, then asks Papyrus `AIAgentAIMind.AddBounty`
 to call `ModCrimeGold`. The plugin calls `TESFaction::ModCrimeGold` on the game thread for the
@@ -785,7 +788,9 @@ amount as int32 values. If either would overflow, the outcome is `refused` / `bo
 pool changed by the amount and the non-violent pool unchanged, or the reverse for a non-violent
 crime, and the total changed by the same amount. A mismatch is `unknown` / `not_observed`. The
 plugin does not write a compensating value and does not retry. A faction that cannot be read again
-is `unknown` / `unobservable`.
+is `unknown` / `unobservable`. The offer records the speech-stop generation. That generation does
+not decide whether the gold is added. It decides whether the optional comment in
+[Bounty follow-up](#bounty-follow-up) may be sent.
 
 Not verified in game.
 
@@ -818,10 +823,64 @@ Before that call the game thread requires the same guard, live faction, load, co
 handle, the same positive debt, and current Gold001 at least equal to the quoted amount with the
 subtraction still inside a signed 32-bit count. `applied` / `bounty_paid` requires both debt pools
 to read zero and the player's gold to have fallen by exactly the quoted amount. Stolen-item removal
-is requested by the call and is not read back. A partial or unreadable result is `unknown` and is
-not retried or compensated.
+is requested by the call and is not read back, and the optional comment in
+[Bounty follow-up](#bounty-follow-up) does not claim that it happened. A partial or unreadable
+result is `unknown` and is not retried or compensated. A speech stop after the payment suppresses
+that comment.
 
 Not verified in game.
+
+## Bounty follow-up
+
+Add Bounty and Pay Bounty can each ask for one later guard comment. The plugin posts the receipt
+as before. It reads the answer only when that post returns HTTP 2xx and the JSON body has
+`status` `"recorded"` and `follow_up` as the JSON integer `1`. A missing field, a boolean, a
+string, or any other integer does not start a comment. An older server that never sends
+`follow_up` gets no comment and no error. The plugin does not retry the receipt, and it schedules
+the comment task once.
+
+The comment is one existing `POST /api/v1/dialogue/observe`. It is queued only after that recorded
+answer, from the game thread, and only while all of these still match the applied action:
+
+- the receipt's message id and chain
+- the guard's form and native handle
+- that action's connection generation (`add_bounty` or `pay_bounty`)
+- the load epoch and the receipt drop generation
+- `SpeakerManager`'s stop generation from the offer that accepted the action
+
+`stopAll()` and a microphone hold change that generation. A line that finishes, is skipped, or
+fails without one of those stops does not. The observe does not call `setReadingChain`, so it does
+not cut a guard line already queued on this chain. The action message is fetched after that line,
+and a later reply is appended behind it. If this chain is no longer the chain being read, the
+comment is not sent. That check happens before the observe invalidates a stored observation,
+retires a companion comment, or records an offer. A rejected comment leaves those as they were.
+
+The observation text is the receipt reason and nothing else: `bounty_added` or `bounty_paid`.
+It is not a sentence. Pay does not send a claim that stolen items were removed. The body is the
+ordinary action-result observe: `type` `dialogue.request`, `input_mode` `action_result`,
+`dialogue.observation`, `action_message_id`, the receipt's `chain_id`, `session_id` and
+`playthrough_id`, and `routing.listener_rid` for that guard. `routing.reason` is `action`.
+No inventory snapshot is attached.
+
+Add's observe may also carry a fresh `guard_bounty` read of that guard, `dialogue_actions` as the
+integer `1`, `action_receipts` as the integer `1` while that capability is still current, and
+`forgive_crime`, `add_bounty`, `pay_bounty` and `arrest_player` as the integer `1` only when each
+existing offer accepts the new read. Rechat fields are not sent. Pay's observe sends none of those
+fields, so it stays a single comment.
+
+The server has to accept that observe and bind it to the stored receipt for the same message, chain,
+session, playthrough, owner and character. It should send `follow_up` integer `1` only on the first
+`recorded` receipt whose outcome and reason are `applied` / `bounty_added` or `applied` /
+`bounty_paid`, and only when that action came from an original direct line rather than from
+`action_result`. Duplicate, late, mismatch and every other outcome stay without the field. The
+spoken line is the server's, built from the stored action result. Pay's line is one short
+confirmation and does not mention stolen items or confiscation. Pay offers no actions and no
+Rechat. Add may offer only forgive, add, pay and arrest from the fresh `guard_bounty` and those
+capability integers. A second observe for the same `action_message_id` is a replay. An action
+created by Add's comment does not receive `follow_up`. No handshake field is added.
+
+Not verified in game. The comment can still be dropped after the receipt is recorded
+(`bounty_follow_up_dropped`).
 
 ## Arrest player
 
@@ -1030,6 +1089,11 @@ The post is not retried. If the HTTP queue is full, or the answer is not a 2xx, 
 that and stops. `action_receipt_sent` means the post was queued. `action_receipt_answered` means
 the HTTP answer was 2xx. Neither line means the NPC arrived, started walking, or spoke.
 
+For `add_bounty` / `bounty_added` and `pay_bounty` / `bounty_paid` only, a 2xx body can also carry
+`follow_up`. The plugin continues only when `status` is the string `recorded` and `follow_up` is
+the JSON integer `1`. That continuation is the one comment in
+[Bounty follow-up](#bounty-follow-up). It is not part of `applied`.
+
 `outcome` is one of `applied`, `refused`, `cancelled`, `expired`, `failed` or
 `unknown`. An unobserved sheathe or equip can report `unknown` while its load is current. A
 load, a new game or a dropped server link discards any report that has yet to be
@@ -1060,8 +1124,8 @@ Reported only for something the plugin actually observed:
 | `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that a package changed. A gap of 384 or less can arrive without issuing movement. |
 | `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
 | `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
-| `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, or a mismatched pool was corrected. |
-| `bounty_paid` | After `PlayerPayCrimeGold(true, false)`, both pools and the total read 0 and the player's Gold001 count fell by the quoted amount | Stolen items were removed, the player was arrested, or a mismatched gold change was corrected. |
+| `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, a mismatched pool was corrected, or the optional comment was sent or spoken. |
+| `bounty_paid` | After `PlayerPayCrimeGold(true, false)`, both pools and the total read 0 and the player's Gold001 count fell by the quoted amount | Stolen items were removed, the player was arrested, a mismatched gold change was corrected, or the optional comment was sent or spoken. |
 | `gold_transferred` | After one Gold001 move, the giver's inventory gold fell by the captured amount and the recipient's rose by that same amount | A message box, a walk, or a partial stack that was repaired |
 | `item_transferred` | After one plain-item move, the giver's stack fell by the captured amount and the recipient's rose by that same amount, with lists, flags and owner unchanged | A walk, a gold move, a second move, or a partial stack that was repaired |
 | `jailed` | After `SendPlayerToJail(true, true)`, the player moved into the cell of the captured faction's exact jail marker | Inventory was confiscated, the bounty was cleared, or a queued jail flag by itself. |

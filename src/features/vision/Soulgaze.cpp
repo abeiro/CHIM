@@ -1,5 +1,6 @@
 // One capture and one description request per Soulgaze press.
 #include "features/vision/Soulgaze.h"
+#include "skyrim/GameTask.h"
 
 #include "features/references/ReferenceResolver.h"
 #include "features/vision/UseSoulGaze.h"
@@ -117,7 +118,7 @@ namespace chim {
                         }
                     }
 
-                    tasks->AddTask([this, target, cellId, token, deliver, description = std::move(description)] {
+                    GameTask::add(tasks, [this, target, cellId, token, deliver, description = std::move(description)] {
                         busy.store(false);
                         if (token.stop_requested() || !LoadEpoch::matches(target.session) || inputBlocked()) {
                             return;

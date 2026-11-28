@@ -1,6 +1,7 @@
 // Game event routing. See GameEvents.h.
 
 #include "skyrim/GameEvents.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -32,6 +33,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
+#include "features/interact/InteractCompositions.h"
 #include "features/interact/PluginActions.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
@@ -39,6 +41,8 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
+#include "features/actions/CastSpellCapture.h"
+#include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -142,6 +146,8 @@ namespace chim {
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
+            // A known-spell cast waiting for its witness expires here. The call returns at once when none is waiting.
+            CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
@@ -152,6 +158,8 @@ namespace chim {
             Training::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
+            // A due web-authored narrator sync is sent from here; it returns at once when none is waiting.
+            NarratorDialogue::pollAuthoredSync();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
             NarratorDialogue::pollBook();
             // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
@@ -233,7 +241,7 @@ namespace chim {
                         spdlog::warn("npc_key_ignored key={} reason=no_task_interface", argKeyName);
                         continue;
                     }
-                    tasks->AddTask(argAction);
+                    GameTask::add(tasks, argAction);
                 }
             }));
         }
@@ -375,11 +383,12 @@ namespace chim {
             spdlog::error("plugin_manifest_skipped reason=no_task_interface");
             return;
         }
-        tasks->AddTask([]() {
+        GameTask::add(tasks, []() {
             ReferenceResolver::sendPluginManifestIfDataLoaded();
             NpcRegistration::sendUnfinished();
             // A restarted server may hold a roster changed meanwhile.
             BglRoster::synchronize();
+            NarratorDialogue::onServerConnected();
         });
     }
 
@@ -390,6 +399,8 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            CastSpellCapture::get().clear();
+            CastSpellExecute::get().clear();
             ConfirmedTrading::get().onDisconnected();
             RoomRental::get().onDisconnected();
             HireCarriage::get().cancel("cancelled");
@@ -517,6 +528,7 @@ namespace chim {
                     // pass the pre-load or new-game action cleanup. Drop the open plugin attempt on
                     // this thread. The view cleanup stays deferred and is unchanged.
                     PluginActions::get().onGameEnding();
+                    InteractCompositions::get().onGameEnding();
                     RoomRental::get().onGameEnding();
                     HireCarriage::get().clear();
                     MakeFollower::get().clear();
@@ -568,10 +580,13 @@ namespace chim {
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
                 PluginActions::get().onGameEnding();
+                InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CastSpellCapture::get().clear();
+                CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
@@ -606,10 +621,13 @@ namespace chim {
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
                 PluginActions::get().onGameEnding();
+                InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CastSpellCapture::get().clear();
+                CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
@@ -712,7 +730,7 @@ namespace chim {
             if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
                 return;
             }
-            tasks->AddTask([formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
+            GameTask::add(tasks, [formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
         });
 
         // Cell transitions can happen within one named location. Use the event payload as
@@ -748,7 +766,7 @@ namespace chim {
             if (originEpoch == 0 || !tasks) {
                 return;
             }
-            tasks->AddTask([locationId, originEpoch, gametm]() { ContextEvents::onPlayerLocationChanged(locationId, originEpoch, gametm); });
+            GameTask::add(tasks, [locationId, originEpoch, gametm]() { ContextEvents::onPlayerLocationChanged(locationId, originEpoch, gametm); });
         });
 
         // An actor began or finished a dialogue line: the moment to read dialogue menu lines and
@@ -864,6 +882,7 @@ namespace chim {
                     releaseOwnedApproach(dying);
                     EquipGear::get().onActorLost(dying->GetFormID());
                     ConsumeItem::get().onActorLost(dying->GetFormID());
+                    CastSpellExecute::get().onActorLost(dying->GetFormID());
                 }
             }
         });
@@ -889,6 +908,7 @@ namespace chim {
                 releaseOwnedApproach(actor);
                 EquipGear::get().onActorLost(actor->GetFormID());
                 ConsumeItem::get().onActorLost(actor->GetFormID());
+                CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
@@ -916,13 +936,14 @@ namespace chim {
             }
         });
         listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
-            ActionEvents::onSpellCast(argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr, argEvent.spell);
+            auto* caster = argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr;
+            CastSpellExecute::get().onSpellCast(caster, argEvent.spell);
+            ActionEvents::onSpellCast(caster, argEvent.spell);
         });
         listen<RE::TESFurnitureEvent>([](const RE::TESFurnitureEvent& argEvent) {
             ActionEvents::onFurniture(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr, argEvent.targetFurniture.get(),
                 argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
         });
-        listen<RE::TESLockChangedEvent>([](const RE::TESLockChangedEvent& argEvent) { ActionEvents::onLockChanged(argEvent.lockedObject.get()); });
         listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
         });
@@ -948,7 +969,7 @@ namespace chim {
                 const auto actorHandle = argEvent.actor->GetHandle();
                 const auto formId = argEvent.sourceForm ? argEvent.sourceForm->GetFormID() : 0;
                 const bool drawn = type == SKSE::ActionEvent::Type::kEndDraw;
-                tasks->AddTask([actorHandle, formId, isShout, drawn]() {
+                GameTask::add(tasks, [actorHandle, formId, isShout, drawn]() {
                     const auto actor = actorHandle.get();
                     auto*      form = formId ? RE::TESForm::LookupByID(formId) : nullptr;
                     if (actor && isShout) {
@@ -988,7 +1009,7 @@ namespace chim {
                 spdlog::warn("item_pickup_dropped reason=no_task_interface base={:08X}", argEvent.baseObj);
                 return;
             }
-            tasks->AddTask([itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
+            GameTask::add(tasks, [itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
                 if (!LoadEpoch::isReady(originEpoch)) {
                     return;
                 }
@@ -1012,7 +1033,7 @@ namespace chim {
                 return;
             }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
+                GameTask::add(tasks, [actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
             }
         });
 

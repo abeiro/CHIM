@@ -2,6 +2,7 @@
 // in the previous CHIM plugin; it is only included here.
 
 #include "ui/ChatView.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -670,7 +671,7 @@ namespace chim {
         if (!tasks) {
             return;
         }
-        tasks->AddTask([epoch = argEpoch, checkpoint = std::move(argCheckpoint), object = std::move(argObject)]() {
+        GameTask::add(tasks, [epoch = argEpoch, checkpoint = std::move(argCheckpoint), object = std::move(argObject)]() {
             const auto session = LoadEpoch::sessionOf(epoch);
             const auto current = session ? NarratorCheckpoint::view(*session) : nullptr;
             if (!isOpen || !isCurrentPage(domGeneration) || !current || current->token != checkpoint ||
@@ -1329,11 +1330,11 @@ namespace chim {
             copyTrigger("random_cooldown", false, 0, 10);
             copyTrigger("bored_enabled", true, 0, 0);
             copyTrigger("bored_chance", false, 1, 100);
-            // The quest comment settings and the books-only switch keep their absence: a key the staged edit lacks
-            // is left out, so the page says it is not set and names the default rather than inventing a value. A
-            // present one goes only as a JSON boolean, a whole percent from 0 to 100 or a whole minute count from 1
-            // to 60; any other present value, null included, goes as null and the page then refuses to show the
-            // edit at all.
+            // The quest comment settings, the books-only switch and the read-all-history switch keep their absence:
+            // a key the staged edit lacks is left out, so the page says it is not set and names the default rather
+            // than inventing a value. A present one goes only as a JSON boolean, a whole percent from 0 to 100 or a
+            // whole minute count from 1 to 60; any other present value, null included, goes as null and the page
+            // then refuses to show the edit at all.
             const auto copyUndefaulted = [&](const char* argKey, bool argSwitch, std::int64_t argMin, std::int64_t argMax) {
                 const auto value = staged->settings.find(argKey);
                 if (value == staged->settings.end()) {
@@ -1347,6 +1348,7 @@ namespace chim {
             copyUndefaulted("quest_comment_chance", false, 0, 100);
             copyUndefaulted("quest_comment_cooldown", false, 1, 60);
             copyUndefaulted("books_only_narrator", true, 0, 0);
+            copyUndefaulted("read_all_history", true, 0, 0);
             // The prompt texts keep their absence the same way, and "" goes as "" so the page can say it clears. A
             // present one goes whole, never shortened, only as a string within its UTF-8 byte limit without a NUL;
             // anything else goes as null and the page then refuses to show the edit, so no text is approved unseen.

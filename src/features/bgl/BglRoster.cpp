@@ -1,6 +1,7 @@
 // Background Life roster, package watcher and time skip reports. See BglRoster.h.
 
 #include "features/bgl/BglRoster.h"
+#include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "features/references/ReferenceResolver.h"
@@ -44,7 +45,7 @@ namespace chim {
                     spdlog::info("bgl_roster_synchronized attempt={} differences={}", argAttempt, argResponse.body["differences"].dump());
                 }
                 if (tasks) {
-                    tasks->AddTask([argOriginEpoch, npcs = argResponse.body["npcs"]]() {
+                    GameTask::add(tasks, [argOriginEpoch, npcs = argResponse.body["npcs"]]() {
                         if (LoadEpoch::isReady(argOriginEpoch)) {
                             applyServerRoster(npcs);
                         }
@@ -57,7 +58,7 @@ namespace chim {
                 try {
                     std::thread([argOriginEpoch, argAttempt, tasks]() {
                         std::this_thread::sleep_for(SYNC_RETRY_DELAY);
-                        tasks->AddTask([argOriginEpoch, argAttempt]() {
+                        GameTask::add(tasks, [argOriginEpoch, argAttempt]() {
                             if (LoadEpoch::isReady(argOriginEpoch)) {
                                 sendRoster(argOriginEpoch, argAttempt + 1);
                             }
@@ -148,7 +149,7 @@ namespace chim {
         if (epoch == 0 || !tasks) {
             return;
         }
-        tasks->AddTask([argActorId, epoch]() {
+        GameTask::add(tasks, [argActorId, epoch]() {
             if (LoadEpoch::isReady(epoch)) {
                 reportPositions({argActorId}, "package", epoch);
             }
@@ -179,7 +180,7 @@ namespace chim {
             lastReports.clear();
         }
         std::vector<RE::FormID> actorIds(roster->begin(), roster->end());
-        tasks->AddTask([actorIds = std::move(actorIds), epoch]() {
+        GameTask::add(tasks, [actorIds = std::move(actorIds), epoch]() {
             if (LoadEpoch::isReady(epoch)) {
                 reportPositions(actorIds, "request", epoch);
             }

@@ -72,9 +72,10 @@ namespace chim {
         return enqueue({argPath, std::move(argBody), std::move(argCallback), Method::PATCH, argOriginEpoch, std::move(argCanSend)});
     }
 
-    bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch) {
+    bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, LinkHandler argLink) {
         // Same queue as the POSTs, so a GET never overtakes an earlier request.
-        return enqueue({argPath, nullptr, std::move(argCallback), Method::GET, argOriginEpoch, {}});
+        // argLink replaces the process handler for this request only.
+        return enqueue({argPath, nullptr, std::move(argCallback), Method::GET, argOriginEpoch, {}, {}, std::move(argLink)});
     }
 
     void ApiClient::withdrawStale() {
@@ -175,12 +176,15 @@ namespace chim {
                 continue;
             }
             const auto response = send(request, client);
-            if (onLink) {
-                try {
+            // A request that brings its own handler does not also call the process handler.
+            try {
+                if (request.linkHandler) {
+                    request.linkHandler(response.connected);
+                } else if (onLink) {
                     onLink(response.connected);
-                } catch (const std::exception& argError) {
-                    spdlog::error("api_link_handler_failed error={}", argError.what());
                 }
+            } catch (const std::exception& argError) {
+                spdlog::error("api_link_handler_failed error={}", argError.what());
             }
             if (request.callback) {
                 try {

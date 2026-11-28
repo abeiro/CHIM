@@ -3,6 +3,7 @@
 // numbers, and nothing the game owns is kept after either returns. The armed comment holds only copies.
 
 #include "features/quests/QuestObjectiveComments.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Uuid.h"
 #include "features/context/ContextEvents.h"
@@ -186,7 +187,7 @@ namespace chim {
             spdlog::warn("quest_comment_dropped reason=no_task_interface dropped={}", queue.cancel());
             return;
         }
-        tasks->AddTask([]() { drain(); });
+        GameTask::add(tasks, []() { drain(); });
     }
 
     void QuestObjectiveComments::cancel(const char* argReason) {

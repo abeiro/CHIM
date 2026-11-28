@@ -1,0 +1,1429 @@
+// Interact composition runs. See InteractCompositions.h.
+
+#include "features/interact/InteractCompositions.h"
+#include "skyrim/GameTask.h"
+
+#include "core/Log.h"
+#include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
+#include "features/interact/InteractEffects.h"
+#include "features/interact/PluginActions.h"
+#include "features/references/ReferenceResolver.h"
+#include "ui/InteractView.h"
+#include "skyrim/ActorCondition.h"
+
+#include <spdlog/spdlog.h>
+
+#include <functional>
+#include <system_error>
+#include <utility>
+
+namespace chim {
+    namespace {
+        constexpr std::size_t MAX_NARRATION_BYTES = 600;
+
+        // Moves argWork onto the game thread. A missing task interface leaves the caller to log the drop.
+        bool onGameThread(std::function<void()> argWork) {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                return false;
+            }
+            GameTask::add(tasks, std::move(argWork));
+            return true;
+        }
+
+        std::string narrationText(const nlohmann::json& argBody) {
+            if (!argBody.is_object() || !argBody.contains("narration") || !argBody["narration"].is_object()) {
+                return {};
+            }
+            const auto& narration = argBody["narration"];
+            if (!narration.contains("text") || !narration["text"].is_string()) {
+                return {};
+            }
+            auto text = narration["text"].get<std::string>();
+            if (text.size() > MAX_NARRATION_BYTES) {
+                text.resize(MAX_NARRATION_BYTES);
+            }
+            return text;
+        }
+
+        // The stored steady deadline. A deadline that has already passed wakes immediately.
+        // This does not read the wall clock, so a wall-clock jump cannot move the wake later.
+        std::chrono::steady_clock::time_point receiptWake(const std::optional<std::chrono::steady_clock::time_point>& argDeadline) {
+            const auto now = std::chrono::steady_clock::now();
+            if (!argDeadline || *argDeadline <= now) {
+                return now;
+            }
+            return *argDeadline;
+        }
+
+        bool receiptStatusOk(const nlohmann::json& argBody) {
+            if (!argBody.is_object() || !argBody.contains("status") || !argBody["status"].is_string()) {
+                return false;
+            }
+            const auto status = argBody["status"].get<std::string>();
+            return status == "recorded" || status == "duplicate";
+        }
+    }
+
+    InteractCompositions::InteractCompositions() {
+        // One thread for every admission and sealed receipt. It waits; it does not poll frames or start a thread per attempt.
+        try {
+            timer = std::jthread([this](std::stop_token argStop) { runTimer(std::move(argStop)); });
+        } catch (const std::system_error& argError) {
+            spdlog::error("interact_run_timer_failed code={}", argError.code().value());
+        }
+    }
+
+    InteractCompositions& InteractCompositions::get() {
+        // One run for the process. Teardown stops the deadline thread and joins it.
+        static InteractCompositions instance;
+        return instance;
+    }
+
+    void InteractCompositions::onGameEnding() {
+        // The load is over. A waiting receipt belongs to the old load and is not posted.
+        const auto stale = runGate.fetch_add(1);
+        releaseStale(stale, "load", false);
+    }
+
+    void InteractCompositions::onConnectionLost() {
+        // The gate moves immediately, so a worker about to send sees the old run as stale.
+        // A receipt for steps already recorded is sealed on the game thread and kept for this load.
+        const auto stale = runGate.fetch_add(1);
+        catalogFetch.store(0);
+        if (ActorCondition::onMainThread()) {
+            releaseStale(stale, "disconnect", true);
+            return;
+        }
+        if (!onGameThread([this, stale]() { releaseStale(stale, "disconnect", true); })) {
+            spdlog::warn("interact_run_dropped reason=no_task");
+        }
+    }
+
+    void InteractCompositions::releaseStale(std::uint64_t argStaleGate, const char* argReason, bool argClearCatalog) {
+        // Only the run captured under the old gate is cleared. A newer run is left alone.
+        bool review = false;
+        {
+            std::lock_guard lock(stateMutex);
+            // A list fetch that started after this loss owns the cache. Only a fetch still at zero is cleared.
+            if (argClearCatalog && catalogFetch.load() == 0) {
+                catalogReady = false;
+                catalog.clear();
+                catalogRevSet.clear();
+                catalogGeneration = 0;
+                catalogOutstanding = false;
+                // An answer already in flight belongs to the cleared list and must not restore it.
+                catalogSerial.store(catalogSerial.load() + 1);
+            }
+            if (run && run->gate == argStaleGate) {
+                if (std::string_view(argReason) == "load" || !loadStillLocked()) {
+                    dropLocked(argReason);
+                } else {
+                    run->gate = runGate.load();
+                    if (run->receiptSealed) {
+                        run->actor = {};
+                        run->restoreInFlight = false;
+                        review = true;
+                    } else if (run->restoreInFlight) {
+                        run->sealAfterRestore = true;
+                    } else if (run->sequence && !run->sequence->records().empty()) {
+                        if (!closePartialLocked(std::chrono::steady_clock::now())) {
+                            dropLocked("interrupt");
+                        } else {
+                            spdlog::info("interact_receipt_held request_id={} reason=disconnect", Log::shown(run->binding.requestId));
+                            review = true;
+                        }
+                    } else {
+                        dropLocked(argReason);
+                    }
+                }
+            }
+        }
+        if (review) {
+            finishSealed();
+        }
+    }
+
+    void InteractCompositions::dropLocked(const char* argReason) {
+        // The handle is released with the run. Call this on the game thread. The chooser hears this once.
+        if (!run) {
+            return;
+        }
+        clearWatchLocked();
+        rememberLocked();
+        active = false;
+        latest.phase = "dropped";
+        latest.receiptAccepted = false;
+        latest.narration.clear();
+        haveObservation = true;
+        const auto requestId = latest.requestId;
+        spdlog::info("interact_run_dropped request_id={} reason={}", Log::shown(requestId), argReason);
+        run.reset();
+        if (!viewNotified && !requestId.empty()) {
+            viewNotified = true;
+            InteractView::notifyCompositionSettled(requestId);
+        }
+    }
+
+    bool InteractCompositions::loadStillLocked() const {
+        // The connection may already be gone. The playthrough and load session are what keep a receipt.
+        if (!run || !LoadEpoch::matches(run->session)) {
+            return false;
+        }
+        const auto live = LoadEpoch::sessionOf(run->session.localEpoch);
+        return live && live->playthroughId == run->session.playthroughId && live->sessionId == run->session.sessionId;
+    }
+
+    bool InteractCompositions::boundLocked() const {
+        // The target handle is not compared here. A changed actor is a step result, not a dropped receipt.
+        if (!run || run->gate != runGate.load()) {
+            return false;
+        }
+        const auto connection = ServerHandshake::get().interactCompositionsGeneration();
+        if (!connection || *connection != run->binding.connection) {
+            return false;
+        }
+        return loadStillLocked();
+    }
+
+    bool InteractCompositions::sealLocked() {
+        // The JSON is stored once. Later sends copy it and do not build another body.
+        if (!run || !run->sequence || !run->sequence->complete()) {
+            return false;
+        }
+        if (run->receiptSealed) {
+            return true;
+        }
+        auto receipt = InteractRun::receiptObject(run->binding, run->runId, run->sequence->steps(), run->sequence->records());
+        if (!receipt) {
+            return false;
+        }
+        run->receiptBody = std::move(*receipt);
+        run->receiptSealed = true;
+        run->restoreInFlight = false;
+        run->sealAfterRestore = false;
+        run->actor = {};
+        armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
+        rememberLocked();
+        latest.phase = "running";
+        latest.receiptAccepted = false;
+        active = true;
+        haveObservation = true;
+        return true;
+    }
+
+    bool InteractCompositions::closePartialLocked(std::chrono::steady_clock::time_point argNow) {
+        // Unrecorded steps are closed in order. Recorded witnesses are left untouched, and nothing is restored here.
+        if (!run || !run->sequence) {
+            return false;
+        }
+        if (run->receiptSealed) {
+            return true;
+        }
+        if (!run->sequence->complete() && !run->sequence->interrupt(argNow)) {
+            return false;
+        }
+        return sealLocked();
+    }
+
+    void InteractCompositions::reviewReceipt(bool argCompatible, std::uint64_t argGeneration) {
+        // Sends the stored body, or forgets it when this load or its deadline no longer matches.
+        nlohmann::json body;
+        LoadSession session;
+        std::string requestId;
+        std::string expiresAt;
+        std::optional<std::chrono::steady_clock::time_point> storedDeadline;
+        std::uint64_t gate = 0;
+        std::uint64_t sendId = 0;
+        bool send = false;
+        bool clear = false;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !run->receiptSealed || run->receiptSending) {
+                return;
+            }
+            const auto steadyNow = std::chrono::steady_clock::now();
+            const bool pastReceipt = run->receiptDeadline && steadyNow > *run->receiptDeadline;
+            const auto live = LoadEpoch::sessionOf(run->session.localEpoch);
+            InteractRun::RecoveryTicket ticket;
+            ticket.body = run->receiptBody;
+            ticket.expiresAt = run->expiresAt;
+            ticket.loadEpoch = run->session.localEpoch;
+            ticket.playthroughId = run->session.playthroughId;
+            ticket.sessionId = run->session.sessionId;
+            InteractRun::RecoveryNow now;
+            now.loadEpoch = live ? live->localEpoch : 0;
+            now.playthroughId = live ? live->playthroughId : std::string();
+            now.sessionId = live ? live->sessionId : std::string();
+            now.compatible = argCompatible && argGeneration != 0;
+            now.now = std::chrono::system_clock::now();
+            const auto decision = InteractRun::recoveryDecision(ticket, now);
+            // The steady bound is the attempt. A wall clock set back does not keep a receipt the bound has already passed.
+            if (pastReceipt || decision == InteractRun::RecoveryDecision::Clear) {
+                clear = true;
+                requestId = run->binding.requestId;
+            } else if (decision == InteractRun::RecoveryDecision::Resend) {
+                if (run->receiptGeneration == argGeneration && run->receiptAttempts >= InteractRun::MAX_RECEIPT_ATTEMPTS) {
+                    // The two same-load attempts are spent. The deadline wait still releases the slot if no handshake arrives.
+                    if (watchKind != WatchKind::Receipt) {
+                        armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
+                    }
+                    return;
+                }
+                if (run->receiptGeneration != argGeneration) {
+                    // The two sends belong to this connection. The health-probe cap stays with the sealed receipt.
+                    run->receiptAttempts = 0;
+                    run->receiptGeneration = argGeneration;
+                }
+                ++run->receiptAttempts;
+                ++run->receiptSendId;
+                run->receiptSending = true;
+                body = run->receiptBody;
+                session = run->session;
+                expiresAt = run->expiresAt;
+                storedDeadline = run->receiptDeadline;
+                gate = run->gate;
+                requestId = run->binding.requestId;
+                sendId = run->receiptSendId;
+                send = true;
+                spdlog::info("interact_receipt_replay request_id={} attempt={}", Log::shown(requestId), run->receiptAttempts);
+            }
+        }
+        if (clear) {
+            if (!onGameThread([this, requestId]() {
+                    std::lock_guard lock(stateMutex);
+                    if (run && run->binding.requestId == requestId) {
+                        dropLocked("expired");
+                    }
+                })) {
+                spdlog::warn("interact_receipt_not_cleared request_id={}", Log::shown(requestId));
+            }
+            return;
+        }
+        if (!send) {
+            return;
+        }
+        if (!sendReceipt(gate, requestId, session, argGeneration, sendId, std::move(expiresAt), storedDeadline, std::move(body))) {
+            std::lock_guard lock(stateMutex);
+            if (run && run->binding.requestId == requestId && run->receiptSendId == sendId) {
+                run->receiptSending = false;
+            }
+            spdlog::warn("interact_receipt_not_queued request_id={}", Log::shown(requestId));
+        }
+    }
+
+    void InteractCompositions::armWatchLocked(WatchKind argKind, std::uint64_t argGate, const std::string& argRequestId,
+        std::chrono::steady_clock::time_point argDeadline) {
+        // One wait covers the open admission or the sealed receipt. A newer deadline replaces the old one.
+        // A health wake stays only while this same receipt is still the wait.
+        const bool keepRecheck = healthRecheckArmed && argKind == WatchKind::Receipt && argRequestId == watchRequestId;
+        watchKind = argKind;
+        watchGate = argGate;
+        watchRequestId = argRequestId;
+        watchDeadline = argDeadline;
+        if (!keepRecheck) {
+            healthRecheckArmed = false;
+        }
+        timerCv.notify_all();
+    }
+
+    bool InteractCompositions::armHealthRecheckLocked() {
+        // The receipt deadline remains the cap. A delay that would land on it, or a receipt that already
+        // queued its three probes, is not given another wake.
+        if (healthRecheckArmed || !run || watchKind != WatchKind::Receipt || watchRequestId != run->binding.requestId) {
+            return false;
+        }
+        const auto delay = InteractRun::healthRecheckDelay(run->healthRechecks);
+        if (!delay) {
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!InteractRun::healthRecheckFits(now, *delay, watchDeadline)) {
+            return false;
+        }
+        healthRecheckArmed = true;
+        healthRecheckAt = now + *delay;
+        timerCv.notify_all();
+        spdlog::info("interact_receipt_recheck request_id={} delay_s={} probe={}", Log::shown(run->binding.requestId), delay->count(),
+            run->healthRechecks + 1);
+        return true;
+    }
+
+    void InteractCompositions::clearWatchLocked() {
+        // The run that owned this wait is gone. Waking the timer keeps it from expiring the next one.
+        if (watchKind == WatchKind::None && !healthRecheckArmed) {
+            return;
+        }
+        watchKind = WatchKind::None;
+        watchGate = 0;
+        watchRequestId.clear();
+        healthRecheckArmed = false;
+        timerCv.notify_all();
+    }
+
+    void InteractCompositions::runTimer(std::stop_token argStop) {
+        // Steady time, including while the game is paused. Recording the expiry does not read the actor.
+        // The health wake is the same wait. Each probe is counted on the sealed receipt, then the deadline remains.
+        std::unique_lock lock(stateMutex);
+        while (!argStop.stop_requested()) {
+            if (watchKind == WatchKind::None) {
+                // A recheck has nothing to wake once the receipt wait is gone. Leaving it armed would spin.
+                healthRecheckArmed = false;
+                timerCv.wait(lock, argStop, [&]() { return argStop.stop_requested() || watchKind != WatchKind::None; });
+                continue;
+            }
+            const auto deadline = watchDeadline;
+            const auto requestId = watchRequestId;
+            const auto gate = watchGate;
+            const auto kind = watchKind;
+            const bool recheckArmed = healthRecheckArmed;
+            const auto recheckAt = healthRecheckAt;
+            const auto wake = recheckArmed && recheckAt < deadline ? recheckAt : deadline;
+            if (timerCv.wait_until(lock, argStop, wake, [&]() {
+                    return argStop.stop_requested() || watchKind != kind || watchRequestId != requestId || watchDeadline != deadline ||
+                        healthRecheckArmed != recheckArmed || (healthRecheckArmed && healthRecheckAt != recheckAt);
+                })) {
+                continue;
+            }
+            if (argStop.stop_requested() || watchKind != kind || watchRequestId != requestId) {
+                continue;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (healthRecheckArmed && now >= healthRecheckAt && healthRecheckAt < watchDeadline && now < watchDeadline) {
+                healthRecheckArmed = false;
+                if (run && run->receiptSealed && run->binding.requestId == requestId && InteractRun::healthRecheckDelay(run->healthRechecks)) {
+                    // Read the generation and queue the probe with this lock released, so the handshake lock is not nested.
+                    // Roll the count back when the queue refuses. A moved generation arms the next delay without spending the cap.
+                    const int armed = run->healthRechecks;
+                    lock.unlock();
+                    const auto expected = ServerHandshake::get().connectionGeneration();
+                    lock.lock();
+                    if (run && run->receiptSealed && run->binding.requestId == requestId && run->healthRechecks == armed &&
+                        InteractRun::healthRecheckDelay(run->healthRechecks)) {
+                        run->healthProbeGeneration = expected;
+                        ++run->healthRechecks;
+                        lock.unlock();
+                        const bool queued = ServerHandshake::get().recheckApiDown(expected);
+                        const auto liveGeneration = queued ? expected : ServerHandshake::get().connectionGeneration();
+                        lock.lock();
+                        if (!queued && run && run->binding.requestId == requestId && run->healthProbeGeneration == expected &&
+                            run->healthRechecks == armed + 1) {
+                            --run->healthRechecks;
+                            run->healthProbeGeneration = 0;
+                            if (loadStillLocked() && InteractRun::recheckRefusalRearms(queued, expected, liveGeneration)) {
+                                armHealthRecheckLocked();
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            watchKind = WatchKind::None;
+            watchRequestId.clear();
+            healthRecheckArmed = false;
+            lock.unlock();
+            if (!onGameThread([this, kind, gate, requestId]() { onWatch(kind, gate, requestId); })) {
+                spdlog::warn("interact_run_not_expired request_id={} reason=no_task", Log::shown(requestId));
+            }
+            lock.lock();
+        }
+    }
+
+    void InteractCompositions::onWatch(WatchKind argKind, std::uint64_t argGate, const std::string& argRequestId) {
+        // The slot is released once. A step already recorded is left as it was, and nothing is restored here.
+        std::lock_guard lock(stateMutex);
+        if (!run || run->binding.requestId != argRequestId || viewNotified) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (argKind == WatchKind::Admission) {
+            if (run->gate != argGate || run->sequence || run->receiptSealed) {
+                return;
+            }
+            if (InteractRun::admissionCurrent(run->admissionDeadline, now)) {
+                auto wake = run->admissionDeadline;
+                if (wake <= now) {
+                    wake = now + std::chrono::milliseconds(1);
+                }
+                armWatchLocked(WatchKind::Admission, argGate, argRequestId, wake);
+                return;
+            }
+            dropLocked("deadline");
+            return;
+        }
+        if (!run->receiptSealed || !run->sequence) {
+            return;
+        }
+        if (!loadStillLocked()) {
+            dropLocked("invalidated");
+            return;
+        }
+        const auto expires = InteractRun::expiresAt(run->expiresAt);
+        const auto wall = std::chrono::system_clock::now();
+        const bool wallOpen = expires && wall <= *expires;
+        const bool steadyOpen = run->receiptDeadline && now < *run->receiptDeadline;
+        // The stored steady instant is not replaced. A wall clock set back cannot push this wake later.
+        if (wallOpen && steadyOpen) {
+            armWatchLocked(WatchKind::Receipt, run->gate, argRequestId, *run->receiptDeadline);
+            return;
+        }
+        // An answer already on the wire settles or clears this receipt. Dropping it here would hide a recorded ack.
+        if (run->receiptSending) {
+            return;
+        }
+        dropLocked("expired");
+    }
+
+    void InteractCompositions::finishSealed() {
+        // The second call is the one retry when the first post never entered the queue.
+        // A failure that arrived before this seal is applied after those reviews, so a queued send stays first.
+        const auto live = ServerHandshake::get().interactCompositionsGeneration();
+        const auto generation = live.value_or(0);
+        reviewReceipt(live.has_value(), generation);
+        reviewReceipt(live.has_value(), generation);
+        applyMissedRecovery(live.has_value());
+    }
+
+    void InteractCompositions::applyMissedRecovery(bool argCompatible) {
+        // The failure callback can run before the game thread stores the body. This consumes that one wake.
+        // A compatible connection has already been asked to post the stored body. Nothing here rebuilds it.
+        // A probe already in flight owns the next delay. Its timer has cleared the armed mark by then.
+        std::lock_guard lock(stateMutex);
+        if (!run || !run->missedRecoveryProbe || !run->receiptSealed) {
+            return;
+        }
+        run->missedRecoveryProbe = false;
+        if (argCompatible || healthRecheckArmed || run->healthProbeGeneration != 0) {
+            return;
+        }
+        if (watchKind != WatchKind::Receipt || watchRequestId != run->binding.requestId) {
+            if (!run->receiptDeadline) {
+                return;
+            }
+            armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
+        }
+        const auto delay = InteractRun::healthRecheckDelay(run->healthRechecks);
+        const auto now = std::chrono::steady_clock::now();
+        InteractRun::DeferredRecoveryFacts facts;
+        facts.remembered = true;
+        facts.sealed = true;
+        facts.compatible = false;
+        facts.alreadyArmed = false;
+        facts.capOpen = delay.has_value();
+        facts.delayFits = delay && InteractRun::healthRecheckFits(now, *delay, watchDeadline);
+        if (InteractRun::deferredRecovery(facts) == InteractRun::DeferredRecovery::Arm) {
+            armHealthRecheckLocked();
+        }
+    }
+
+    void InteractCompositions::rememberLocked() {
+        // The observation keeps every recorded step, including ones that were skipped.
+        if (!run || !run->sequence) {
+            return;
+        }
+        latest.steps.clear();
+        for (const auto& record : run->sequence->records()) {
+            StepView view;
+            view.index = record.index;
+            view.effect = record.effect;
+            view.outcome = InteractRun::outcomeWire(record.outcome);
+            view.reason = record.reason ? record.reason : "";
+            latest.steps.push_back(std::move(view));
+        }
+    }
+
+    void InteractCompositions::onHandshake(std::uint64_t argGeneration, bool argForce) {
+        // One list request for this connection. A sealed receipt is posted again before the list is considered.
+        const auto live = ServerHandshake::get().interactCompositionsGeneration();
+        if (!live || *live != argGeneration) {
+            return;
+        }
+        finishSealed();
+        queueCatalog(argGeneration, argForce, true);
+    }
+
+    void InteractCompositions::queueCatalog(std::uint64_t argGeneration, bool argForce, bool argReportStatus) {
+        // The service lock is not held by the caller. A newer serial makes an older answer leave the token alone.
+        const auto live = ServerHandshake::get().interactCompositionsGeneration();
+        if (!live || *live != argGeneration || argGeneration == 0) {
+            return;
+        }
+        std::uint64_t serial = 0;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!argForce && catalogReady && catalogGeneration == argGeneration) {
+                return;
+            }
+            // A handshake that arrives while its own list request is in flight must not replace that request.
+            if (!argForce && catalogOutstanding && catalogFetch.load() == argGeneration) {
+                return;
+            }
+            serial = catalogSerial.load() + 1;
+            catalogSerial.store(serial);
+            catalogOutstanding = true;
+            catalogFetch.store(argGeneration);
+        }
+        ApiClient::LinkHandler link;
+        if (!argReportStatus) {
+            // This GET must not be read as a connection-status probe. The handshake's own list request still reports.
+            link = [](bool) {};
+        }
+        const bool queued = ApiClient::get().get(
+            LIST_PATH,
+            [argGeneration, serial](const ApiResponse& argResponse) { InteractCompositions::get().onCatalog(argGeneration, serial, argResponse); }, 0,
+            std::move(link));
+        if (!queued) {
+            std::lock_guard lock(stateMutex);
+            if (catalogSerial.load() == serial) {
+                catalogOutstanding = false;
+                std::uint64_t expected = argGeneration;
+                catalogFetch.compare_exchange_strong(expected, 0);
+            }
+            spdlog::warn("interact_catalog_not_queued generation={}", argGeneration);
+        }
+    }
+
+    void InteractCompositions::onReceiptHealthProbe(std::uint64_t argGeneration, bool argReached) {
+        // The probe was asked for one sealed body. A newer receipt, or a probe that this body no longer
+        // names, must not spend another delay or post anything. Reaching the server leaves the resend
+        // to the compatible handshake, which copies the stored body and does not run the steps again.
+        // An invalid load does not arm another delay.
+        std::lock_guard lock(stateMutex);
+        if (!run || !run->receiptSealed || run->healthProbeGeneration != argGeneration) {
+            return;
+        }
+        run->healthProbeGeneration = 0;
+        if (argReached || !loadStillLocked()) {
+            return;
+        }
+        armHealthRecheckLocked();
+    }
+
+    void InteractCompositions::onRecoveryProbeFailed() {
+        // The recovery probe left the handshake offline and cleared its own down mark. While that probe
+        // was pending, a same-generation refusal did not arm another delay. This uses the delay that remains.
+        // When the game thread has not sealed yet, the wake is kept for that seal instead of being dropped.
+        std::lock_guard lock(stateMutex);
+        if (!run) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        InteractRun::MissedRecoveryFacts facts;
+        facts.sealed = run->receiptSealed;
+        facts.partialWork = run->sequence && (run->restoreInFlight || run->sealAfterRestore || !run->sequence->records().empty());
+        facts.loadMatches = loadStillLocked();
+        facts.deadlineOpen = run->receiptDeadline && now < *run->receiptDeadline;
+        facts.probeInFlight = run->healthProbeGeneration != 0;
+        const auto decision = InteractRun::missedRecovery(facts);
+        if (decision == InteractRun::MissedRecovery::Remember) {
+            run->missedRecoveryProbe = true;
+            return;
+        }
+        if (decision != InteractRun::MissedRecovery::ArmNow) {
+            return;
+        }
+        if (watchKind != WatchKind::Receipt || watchRequestId != run->binding.requestId) {
+            armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
+        }
+        // The cap and the deadline are checked here. The handshake still refuses a closed socket when the delay fires.
+        // A delay that is armed, or already armed, consumes a wake remembered before the seal. The timer
+        // clears that armed mark once the probe is in flight, and the seal would otherwise arm a second one.
+        armHealthRecheckLocked();
+        if (healthRecheckArmed) {
+            run->missedRecoveryProbe = false;
+        }
+    }
+
+    void InteractCompositions::clearOffers() {
+        // The list belonged to a connection that does not offer compositions. A stored receipt stays until its load ends.
+        {
+            std::lock_guard lock(stateMutex);
+            catalogReady = false;
+            catalog.clear();
+            catalogRevSet.clear();
+            catalogGeneration = 0;
+            catalogFetch.store(0);
+            catalogOutstanding = false;
+            // The connection no longer offers this list. An answer already in flight must not restore it.
+            catalogSerial.store(catalogSerial.load() + 1);
+        }
+        reviewReceipt(false, 0);
+    }
+
+    void InteractCompositions::onCatalog(std::uint64_t argGeneration, std::uint64_t argSerial, const ApiResponse& argResponse) {
+        // A stale answer is ignored. It does not clear a newer fetch, and its refusal is not reported for that generation.
+        if (argSerial == 0 || catalogSerial.load() != argSerial) {
+            return;
+        }
+        const auto live = ServerHandshake::get().interactCompositionsGeneration();
+        InteractRun::CatalogReport report;
+        report.callbackGeneration = argGeneration;
+        report.fetchGeneration = catalogFetch.load();
+        report.liveGeneration = live.value_or(0);
+        report.success = !argResponse.withdrawn && argResponse.status == 200;
+        const auto disposition = InteractRun::classifyCatalog(report);
+        auto finishOutstanding = [this, argSerial]() {
+            std::lock_guard lock(stateMutex);
+            if (catalogSerial.load() == argSerial) {
+                catalogOutstanding = false;
+            }
+        };
+        if (disposition == InteractRun::CatalogDisposition::Ignore) {
+            finishOutstanding();
+            return;
+        }
+        if (disposition == InteractRun::CatalogDisposition::Refuse) {
+            {
+                std::lock_guard lock(stateMutex);
+                if (catalogSerial.load() != argSerial) {
+                    return;
+                }
+                catalogOutstanding = false;
+                std::uint64_t expected = argGeneration;
+                if (catalogFetch.compare_exchange_strong(expected, 0)) {
+                    spdlog::info("interact_catalog_refused generation={} status={}", argGeneration, argResponse.status);
+                }
+            }
+            return;
+        }
+        const auto parsed = InteractRun::parseCatalog(argResponse.body);
+        if (!parsed) {
+            std::lock_guard lock(stateMutex);
+            if (catalogSerial.load() != argSerial) {
+                return;
+            }
+            catalogOutstanding = false;
+            std::uint64_t expected = argGeneration;
+            if (catalogFetch.compare_exchange_strong(expected, 0)) {
+                spdlog::info("interact_catalog_refused generation={} reason=rejected", argGeneration);
+            }
+            return;
+        }
+        std::lock_guard lock(stateMutex);
+        if (catalogSerial.load() != argSerial) {
+            return;
+        }
+        catalogOutstanding = false;
+        const auto stillLive = ServerHandshake::get().interactCompositionsGeneration();
+        std::uint64_t expected = catalogFetch.load();
+        if (stillLive != argGeneration || (expected != argGeneration && expected != 0) ||
+            !catalogFetch.compare_exchange_strong(expected, argGeneration)) {
+            return;
+        }
+        catalog = parsed->compositions;
+        catalogRevSet = parsed->revSet;
+        catalogGeneration = argGeneration;
+        catalogReady = true;
+        spdlog::info("interact_catalog_ready generation={} rev_set={} compositions={}", argGeneration, catalogRevSet, catalog.size());
+    }
+
+    std::vector<InteractRun::ListedComposition> InteractCompositions::listed() {
+        // The copy is taken under the lock. Any refetch is queued after the lock is released.
+        std::vector<InteractRun::ListedComposition> rows;
+        std::optional<std::uint64_t> refresh;
+        const auto live = ServerHandshake::get().interactCompositionsGeneration();
+        const auto liveGeneration = live.value_or(0);
+        {
+            std::lock_guard lock(stateMutex);
+            if (InteractRun::catalogIsCurrent(catalogGeneration, liveGeneration, catalogReady)) {
+                rows = catalog;
+            }
+            InteractRun::CatalogOpen open;
+            open.offered = live.has_value();
+            open.fetchOutstanding = catalogOutstanding && catalogFetch.load() == liveGeneration;
+            open.liveGeneration = liveGeneration;
+            if (live && InteractRun::refreshOnOpen(open) == InteractRun::CatalogOpenRefresh::Refetch) {
+                refresh = *live;
+            }
+        }
+        if (refresh) {
+            queueCatalog(*refresh, true, false);
+        }
+        return rows;
+    }
+
+    InteractCompositions::BeginResult InteractCompositions::begin(std::string_view argId, std::uint64_t argRevision, RE::Actor* argActor) {
+        // The plugin registry is consulted before this run is marked busy, and not while this mutex is held.
+        // A deadline thread that never started would leave this slot busy for the rest of the process.
+        auto refuse = [](BeginResult::Code argCode, const char* argDetail) {
+            spdlog::info("interact_run_refused detail={}", argDetail);
+            BeginResult result;
+            result.code = argCode;
+            result.detail = argDetail;
+            return result;
+        };
+        if (!ActorCondition::onMainThread()) {
+            return refuse(BeginResult::Code::NotOnGameThread, "not_game_thread");
+        }
+        if (!timer.joinable()) {
+            return refuse(BeginResult::Code::Unavailable, "timer");
+        }
+        if (PluginActions::get().attemptOpen() || busy()) {
+            return refuse(BeginResult::Code::Busy, "busy");
+        }
+        const auto connection = ServerHandshake::get().interactCompositionsGeneration();
+        if (!connection) {
+            return refuse(BeginResult::Code::Unavailable, "no_capability");
+        }
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session || !Uuid::isValid(session->playthroughId) || !Uuid::isValid(session->sessionId)) {
+            return refuse(BeginResult::Code::Unavailable, "no_session");
+        }
+        if (const char* rejection = InteractEffects::rejection(argActor)) {
+            return refuse(BeginResult::Code::Rejected, rejection);
+        }
+        if (!LoadEpoch::matches(*session)) {
+            return refuse(BeginResult::Code::Unavailable, "no_session");
+        }
+        const auto formId = argActor->GetFormID();
+        const RE::ActorHandle actorHandle = argActor->GetHandle();
+        const auto resolved = actorHandle.get();
+        auto* current = resolved.get();
+        // The handle has to name this form in the current load. A recycled form id is not the captured actor.
+        if (!current || current->IsDeleted() || formId == 0 || current->GetFormID() != formId ||
+            RE::TESForm::LookupByID<RE::Actor>(formId) != current) {
+            return refuse(BeginResult::Code::Rejected, "target_changed");
+        }
+        const auto nativeHandle = current->GetHandle().native_handle();
+        if (nativeHandle == 0) {
+            return refuse(BeginResult::Code::Rejected, "target_changed");
+        }
+        const auto targetRid = ReferenceResolver::toRid(formId);
+        InteractRun::ListedComposition chosen;
+        bool found = false;
+        {
+            std::lock_guard lock(stateMutex);
+            if (active) {
+                return refuse(BeginResult::Code::Busy, "busy");
+            }
+            if (!catalogReady || catalogGeneration != *connection) {
+                return refuse(BeginResult::Code::Unavailable, "catalog");
+            }
+            for (const auto& composition : catalog) {
+                if (composition.id != argId) {
+                    continue;
+                }
+                found = true;
+                if (composition.revision != argRevision) {
+                    break;
+                }
+                chosen = composition;
+                break;
+            }
+        }
+        if (!found) {
+            return refuse(BeginResult::Code::Rejected, "unknown_composition");
+        }
+        if (chosen.id.empty() || chosen.revision != argRevision) {
+            onHandshake(*connection, true);
+            return refuse(BeginResult::Code::Stale, "stale_rev");
+        }
+        const auto requestId = Uuid::random();
+        if (!Uuid::isValid(requestId)) {
+            return refuse(BeginResult::Code::Unavailable, "request_id");
+        }
+        State next;
+        next.gate = runGate.load();
+        next.session = *session;
+        next.binding.connection = *connection;
+        next.binding.loadEpoch = session->localEpoch;
+        next.binding.playthroughId = session->playthroughId;
+        next.binding.sessionId = session->sessionId;
+        next.binding.requestId = requestId;
+        next.actor = actorHandle;
+        next.binding.targetRid = targetRid;
+        next.binding.targetFormId = formId;
+        next.binding.targetHandle = nativeHandle;
+        next.binding.compositionId = chosen.id;
+        next.binding.compositionRev = chosen.revision;
+        next.listedSteps = chosen.steps;
+        if (!InteractRun::sameBinding(next.binding, next.binding)) {
+            return refuse(BeginResult::Code::Rejected, "binding");
+        }
+        const auto gate = next.gate;
+        const auto admissionDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(InteractRun::DEADLINE_SECONDS);
+        next.admissionDeadline = admissionDeadline;
+        const auto body = InteractRun::runRequest(next.binding);
+        {
+            std::lock_guard lock(stateMutex);
+            if (active || runGate.load() != gate) {
+                return refuse(BeginResult::Code::Busy, "busy");
+            }
+            run = std::move(next);
+            // The server TTL starts when it accepts the request. This sample is the earliest local start.
+            run->requestStarted = std::chrono::steady_clock::now();
+            armWatchLocked(WatchKind::Admission, gate, requestId, admissionDeadline);
+            active = true;
+            haveObservation = true;
+            viewNotified = false;
+            latest = Observation{};
+            latest.requestId = requestId;
+            latest.compositionId = chosen.id;
+            latest.revision = chosen.revision;
+            latest.phase = "running";
+        }
+        const bool queued = ApiClient::get().post(
+            RUN_PATH, body,
+            [gate, requestId](const ApiResponse& argResponse) { InteractCompositions::get().onRunAnswer(gate, requestId, argResponse); },
+            session->localEpoch,
+            [gate, session = *session, connection = *connection]() {
+                if (InteractCompositions::get().runGate.load() != gate) {
+                    return false;
+                }
+                if (ServerHandshake::get().interactCompositionsGeneration() != connection) {
+                    return false;
+                }
+                if (!LoadEpoch::matches(session)) {
+                    return false;
+                }
+                const auto live = LoadEpoch::sessionOf(session.localEpoch);
+                return live && live->playthroughId == session.playthroughId && live->sessionId == session.sessionId;
+            });
+        if (!queued) {
+            std::lock_guard lock(stateMutex);
+            if (run && run->binding.requestId == requestId) {
+                dropLocked("not_queued");
+            }
+            return refuse(BeginResult::Code::Unavailable, "not_queued");
+        }
+        BeginResult result;
+        result.code = BeginResult::Code::Started;
+        result.detail = "started";
+        result.requestId = requestId;
+        spdlog::info("interact_run_started request_id={} composition={} rev={} target={}", Log::shown(requestId), chosen.id, chosen.revision, targetRid);
+        return result;
+    }
+
+    void InteractCompositions::onRunAnswer(std::uint64_t argGate, const std::string& argRequestId, const ApiResponse& argResponse) {
+        // Parsing stays off the game thread. The actor is not read here.
+        if (runGate.load() != argGate) {
+            return;
+        }
+        if (argResponse.withdrawn || argResponse.status != 200) {
+            // The attempt is still the one that was posted, and no effect has been admitted from it.
+            const auto connection = ServerHandshake::get().interactCompositionsGeneration();
+            bool ownsLoad = false;
+            bool ownsConnection = false;
+            {
+                std::lock_guard lock(stateMutex);
+                if (run && run->gate == argGate && run->binding.requestId == argRequestId && !run->sequence && !run->receiptSealed) {
+                    ownsLoad = loadStillLocked();
+                    ownsConnection = connection.has_value() && *connection == run->binding.connection && run->binding.connection != 0;
+                }
+            }
+            const bool refresh = InteractRun::catalogRepair(argResponse.status, argResponse.withdrawn, ownsLoad, ownsConnection, argResponse.body) ==
+                InteractRun::CatalogRepair::Refetch;
+            if (!onGameThread([this, argGate, argRequestId]() { abandon(argGate, argRequestId, "run_refused"); })) {
+                spdlog::warn("interact_run_dropped request_id={} reason=no_task", Log::shown(argRequestId));
+            }
+            // The service lock is not held. This does not retry the run or review a receipt.
+            if (refresh && connection) {
+                spdlog::info("interact_catalog_refresh request_id={} generation={} reason=run_refused", Log::shown(argRequestId), *connection);
+                queueCatalog(*connection, true, false);
+            }
+            return;
+        }
+        const auto admission = InteractRun::parseAdmission(argResponse.body);
+        if (!admission) {
+            if (!onGameThread([this, argGate, argRequestId]() { abandon(argGate, argRequestId, "run_rejected"); })) {
+                spdlog::warn("interact_run_dropped request_id={} reason=no_task", Log::shown(argRequestId));
+            }
+            return;
+        }
+        if (!onGameThread([this, argGate, argRequestId, admission = *admission]() mutable { admit(argGate, argRequestId, std::move(admission)); })) {
+            spdlog::warn("interact_run_dropped request_id={} reason=no_task", Log::shown(argRequestId));
+        }
+    }
+
+    void InteractCompositions::admit(std::uint64_t argGate, const std::string& argRequestId, InteractRun::Admission argAdmission) {
+        // Admit only the captured recipe while its admission is still current.
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !active || run->gate != argGate || run->binding.requestId != argRequestId) {
+                return;
+            }
+            if (!InteractRun::admissionCurrent(run->admissionDeadline, std::chrono::steady_clock::now())) {
+                dropLocked("deadline");
+                return;
+            }
+            if (!boundLocked()) {
+                dropLocked("invalidated");
+                return;
+            }
+            if (watchKind == WatchKind::Admission && watchRequestId == argRequestId) {
+                clearWatchLocked();
+            }
+            if (!InteractRun::sameOffer(run->listedSteps, argAdmission.steps)) {
+                dropLocked("plan");
+                return;
+            }
+            const auto expires = InteractRun::expiresAt(argAdmission.expiresAt);
+            const auto wall = std::chrono::system_clock::now();
+            const auto steady = std::chrono::steady_clock::now();
+            const auto stepCount = static_cast<int>(argAdmission.steps.size());
+            const auto receiptAt = expires ? InteractRun::receiptDeadline(*expires, wall, steady, stepCount, run->requestStarted)
+                                            : std::nullopt;
+            const auto cutoff = expires ? InteractRun::executionCutoff(*expires, wall, steady, stepCount, run->requestStarted)
+                                         : std::nullopt;
+            // A stale admission is dropped. Both instants are stored once and are not moved later.
+            if (!receiptAt || !cutoff) {
+                dropLocked("deadline");
+                return;
+            }
+            run->runId = argAdmission.runId;
+            run->expiresAt = argAdmission.expiresAt;
+            run->receiptDeadline = *receiptAt;
+            run->executionCutoff = *cutoff;
+            run->sequence = InteractRun::Sequence(std::move(argAdmission.steps));
+            latest.runId = run->runId;
+            if (!run->sequence || run->sequence->steps().empty()) {
+                dropLocked("plan");
+                return;
+            }
+            if (!run->sequence->cap(*cutoff)) {
+                dropLocked("deadline");
+                return;
+            }
+        }
+        scheduleNext(argGate, argRequestId);
+    }
+
+    void InteractCompositions::abandon(std::uint64_t argGate, const std::string& argRequestId, const char* argReason) {
+        // No receipt. A body that was already sealed is left for the load that owns it.
+        std::lock_guard lock(stateMutex);
+        if (!run || run->gate != argGate || run->binding.requestId != argRequestId || run->receiptSealed) {
+            return;
+        }
+        dropLocked(argReason);
+    }
+
+    void InteractCompositions::scheduleNext(std::uint64_t argGate, const std::string& argRequestId) {
+        // Arms the next step once. The task is queued after the lock so it cannot re-enter this mutex.
+        bool post = false;
+        bool dispatch = false;
+        bool review = false;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !active || run->gate != argGate || run->binding.requestId != argRequestId || !run->sequence || run->receiptSealed) {
+                return;
+            }
+            if (!loadStillLocked()) {
+                dropLocked("invalidated");
+                return;
+            }
+            if (!boundLocked()) {
+                if (!run->sequence->records().empty() && closePartialLocked(std::chrono::steady_clock::now())) {
+                    spdlog::info("interact_receipt_held request_id={} reason=disconnect", Log::shown(argRequestId));
+                    review = true;
+                } else {
+                    dropLocked(run->sequence && !run->sequence->records().empty() ? "interrupt" : "disconnect");
+                }
+            } else if (run->sequence->complete()) {
+                post = true;
+            } else if (!run->executionCutoff) {
+                dropLocked("deadline");
+            } else {
+                const auto now = std::chrono::steady_clock::now();
+                const auto index = static_cast<int>(run->sequence->records().size());
+                // Every step shares the admission cutoff. A fresh 15 seconds is not added when less time remains.
+                run->sequence->arm(*run->executionCutoff);
+                if (now > *run->executionCutoff) {
+                    // Past the one cutoff, skipped and deadline rows are sealed together while the server expiry can still accept the receipt.
+                    if (closePartialLocked(now)) {
+                        spdlog::info("interact_receipt_held request_id={} reason=deadline", Log::shown(argRequestId));
+                        review = true;
+                    } else {
+                        dropLocked("deadline");
+                    }
+                } else if (run->scheduled >= index) {
+                    return;
+                } else {
+                    run->scheduled = index;
+                    dispatch = true;
+                }
+            }
+        }
+        if (review) {
+            finishSealed();
+            return;
+        }
+        if (post) {
+            postReceipt(argGate, argRequestId);
+            return;
+        }
+        if (dispatch && !onGameThread([this, argGate, argRequestId]() { onStep(argGate, argRequestId); })) {
+            bool reviewAfter = false;
+            {
+                std::lock_guard lock(stateMutex);
+                if (run && run->gate == argGate && run->binding.requestId == argRequestId && !run->receiptSealed) {
+                    if (run->sequence && !run->sequence->records().empty() && closePartialLocked(std::chrono::steady_clock::now())) {
+                        spdlog::info("interact_receipt_held request_id={} reason=no_task", Log::shown(argRequestId));
+                        reviewAfter = true;
+                    } else {
+                        dropLocked("no_task");
+                    }
+                }
+            }
+            if (reviewAfter) {
+                finishSealed();
+            }
+        }
+    }
+
+    void InteractCompositions::onStep(std::uint64_t argGate, const std::string& argRequestId) {
+        // One step. A disconnect during the restore still records that restore, then seals the remaining steps.
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        enum class After : std::uint8_t { Stop, Post, Schedule, Restore };
+        After after = After::Stop;
+        InteractRun::Sequence::Next decision;
+        InteractRun::Step step;
+        RE::ActorHandle actor;
+        RE::FormID formId = 0;
+        std::optional<std::chrono::steady_clock::time_point> executionCutoff;
+        const auto now = std::chrono::steady_clock::now();
+        bool review = false;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !active || run->binding.requestId != argRequestId || !run->sequence || run->receiptSealed) {
+                return;
+            }
+            if (!loadStillLocked()) {
+                dropLocked("invalidated");
+                return;
+            }
+            if (run->gate != argGate || !boundLocked()) {
+                if (!run->sequence->records().empty() && closePartialLocked(now)) {
+                    spdlog::info("interact_receipt_held request_id={} reason=disconnect", Log::shown(argRequestId));
+                    review = true;
+                } else if (!run->restoreInFlight) {
+                    dropLocked(run->sequence->records().empty() ? "disconnect" : "interrupt");
+                }
+                after = After::Stop;
+            } else {
+                decision = run->sequence->next(now);
+                if (decision.action == InteractRun::Sequence::Next::Action::Finished) {
+                    after = After::Post;
+                } else if (run->claimed >= decision.index) {
+                    return;
+                } else if (decision.action == InteractRun::Sequence::Next::Action::Execute) {
+                    run->claimed = decision.index;
+                    run->restoreInFlight = true;
+                    step = run->sequence->steps()[static_cast<std::size_t>(decision.index)];
+                    actor = run->actor;
+                    formId = run->binding.targetFormId;
+                    executionCutoff = run->executionCutoff;
+                    after = After::Restore;
+                } else if (decision.action == InteractRun::Sequence::Next::Action::Expire) {
+                    run->claimed = decision.index;
+                    // The cutoff has passed. Seal this deadline row and every later skip before posting.
+                    if (!closePartialLocked(now)) {
+                        dropLocked("deadline");
+                        return;
+                    }
+                    spdlog::info("interact_receipt_held request_id={} reason=deadline", Log::shown(argRequestId));
+                    review = true;
+                } else {
+                    run->claimed = decision.index;
+                    if (!run->sequence->settle(now, decision, InteractRun::Outcome::Skipped, decision.reason, std::nullopt)) {
+                        dropLocked("sequence");
+                        return;
+                    }
+                    rememberLocked();
+                    after = run->sequence->complete() ? After::Post : After::Schedule;
+                }
+            }
+        }
+        if (review) {
+            finishSealed();
+            return;
+        }
+        if (after == After::Restore) {
+            const auto atEffect = std::chrono::steady_clock::now();
+            // The cutoff was derived once. A step that has reached it is sealed instead of restored.
+            if (executionCutoff && atEffect > *executionCutoff) {
+                bool reviewAfter = false;
+                {
+                    std::lock_guard lock(stateMutex);
+                    if (!run || !active || run->binding.requestId != argRequestId || !run->sequence || run->receiptSealed) {
+                        return;
+                    }
+                    run->restoreInFlight = false;
+                    if (!loadStillLocked()) {
+                        dropLocked("invalidated");
+                        return;
+                    }
+                    if (!closePartialLocked(atEffect)) {
+                        dropLocked("deadline");
+                        return;
+                    }
+                    spdlog::info("interact_receipt_held request_id={} reason=deadline", Log::shown(argRequestId));
+                    reviewAfter = true;
+                }
+                if (reviewAfter) {
+                    finishSealed();
+                }
+                return;
+            }
+            InteractEffects::Request request;
+            request.actor = actor;
+            request.formId = formId;
+            request.step = step;
+            // restore resolves the captured handle and refuses a different form or a form that is not in this load.
+            const auto restored = InteractEffects::restore(request);
+            bool reviewAfter = false;
+            {
+                std::lock_guard lock(stateMutex);
+                if (!run || !active || run->binding.requestId != argRequestId || !run->sequence) {
+                    return;
+                }
+                run->restoreInFlight = false;
+                if (run->receiptSealed) {
+                    return;
+                }
+                if (!loadStillLocked()) {
+                    dropLocked("invalidated");
+                    return;
+                }
+                if (!run->sequence->settle(now, decision, restored.outcome, restored.reason, restored.observed)) {
+                    dropLocked("sequence");
+                    return;
+                }
+                rememberLocked();
+                const auto connection = ServerHandshake::get().interactCompositionsGeneration();
+                const bool interrupted = run->sealAfterRestore || runGate.load() != argGate || !connection || *connection != run->binding.connection;
+                if (interrupted) {
+                    if ((!run->sequence->complete() && !run->sequence->interrupt(now)) || !sealLocked()) {
+                        dropLocked("interrupt");
+                        return;
+                    }
+                    spdlog::info("interact_receipt_held request_id={} reason=disconnect", Log::shown(argRequestId));
+                    reviewAfter = true;
+                } else {
+                    after = run->sequence->complete() ? After::Post : After::Schedule;
+                }
+            }
+            if (reviewAfter) {
+                finishSealed();
+                return;
+            }
+        }
+        if (after == After::Post) {
+            postReceipt(argGate, argRequestId);
+        } else if (after == After::Schedule) {
+            scheduleNext(argGate, argRequestId);
+        }
+    }
+
+    void InteractCompositions::postReceipt(std::uint64_t argGate, const std::string& argRequestId) {
+        // Stores one body, then queues it. A lost answer posts that same body again and does not restore.
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !active || run->gate != argGate || run->binding.requestId != argRequestId || !run->sequence) {
+                return;
+            }
+            if (!loadStillLocked()) {
+                dropLocked("invalidated");
+                return;
+            }
+            if (!run->receiptSealed) {
+                if (!run->sequence->complete() || !sealLocked()) {
+                    dropLocked("receipt");
+                    return;
+                }
+            }
+        }
+        finishSealed();
+    }
+
+    bool InteractCompositions::sendReceipt(std::uint64_t argGate, const std::string& argRequestId, const LoadSession& argSession,
+        std::uint64_t argConnection, std::uint64_t argSendId, std::string argExpiresAt,
+        std::optional<std::chrono::steady_clock::time_point> argReceiptDeadline, nlohmann::json argBody) {
+        // The callback keeps argRequestId so a later answer is applied only to that run.
+        // The steady bound is the one stored at admission. A wall clock set back does not let the write proceed.
+        return ApiClient::get().post(
+            RECEIPT_PATH, std::move(argBody),
+            [argGate, argRequestId, argConnection, argSendId](const ApiResponse& argResponse) {
+                InteractCompositions::get().finishReceipt(argGate, argRequestId, argConnection, argSendId, argResponse);
+            },
+            argSession.localEpoch,
+            [argGate, argSession, argConnection, expiresAt = std::move(argExpiresAt), argReceiptDeadline]() {
+                if (InteractCompositions::get().runGate.load() != argGate) {
+                    return false;
+                }
+                if (ServerHandshake::get().interactCompositionsGeneration() != argConnection) {
+                    return false;
+                }
+                if (!LoadEpoch::matches(argSession)) {
+                    return false;
+                }
+                if (argReceiptDeadline && std::chrono::steady_clock::now() > *argReceiptDeadline) {
+                    return false;
+                }
+                const auto deadline = InteractRun::expiresAt(expiresAt);
+                if (!deadline || std::chrono::system_clock::now() > *deadline) {
+                    return false;
+                }
+                const auto live = LoadEpoch::sessionOf(argSession.localEpoch);
+                return live && live->playthroughId == argSession.playthroughId && live->sessionId == argSession.sessionId;
+            });
+    }
+
+    void InteractCompositions::finishReceipt(std::uint64_t argGate, const std::string& argRequestId, std::uint64_t argConnection,
+        std::uint64_t argSendId, const ApiResponse& argResponse) {
+        // Transport loss and proxy 502, 503 and 504 stay on this load. A same-link failure retries once.
+        // A down API waits, then asks for the next health recheck. A late refusal does not clear a newer send.
+        // An answer that is already past the server expiry is terminal and is not posted again.
+        bool retry = false;
+        bool hold = false;
+        bool settle = false;
+        bool accepted = false;
+        bool replay = false;
+        bool recovered = false;
+        std::uint64_t replayGeneration = 0;
+        std::uint64_t recoveredGeneration = 0;
+        std::string narration;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || run->binding.requestId != argRequestId || !run->receiptSealed) {
+                return;
+            }
+            const bool sameLoad = loadStillLocked();
+            const auto live = ServerHandshake::get().interactCompositionsGeneration();
+            const bool sameLink = runGate.load() == argGate && live && *live == argConnection && sameLoad;
+            const bool currentSend = run->receiptSendId == argSendId;
+            replay = sameLink;
+            replayGeneration = live.value_or(0);
+            InteractRun::ReceiptReport report;
+            report.status = argResponse.status;
+            report.withdrawn = argResponse.withdrawn;
+            report.proven = !argResponse.withdrawn && argResponse.status == 200 && receiptStatusOk(argResponse.body);
+            report.sameLoad = sameLoad;
+            report.currentSend = currentSend;
+            report.attempts = run->receiptAttempts;
+            const auto expiry = InteractRun::expiresAt(run->expiresAt);
+            const bool pastSteady = run->receiptDeadline && std::chrono::steady_clock::now() > *run->receiptDeadline;
+            report.late = !expiry || std::chrono::system_clock::now() > *expiry || pastSteady;
+            const auto disposition = InteractRun::classifyReceipt(report);
+            if (disposition == InteractRun::ReceiptDisposition::Ignore) {
+                // A withdrawn stale send must not refund the live generation or clear the newer post.
+                if (argResponse.withdrawn) {
+                    spdlog::info("interact_receipt_withdrawn request_id={} send={} stale=1", Log::shown(argRequestId), argSendId);
+                }
+                return;
+            }
+            if (disposition == InteractRun::ReceiptDisposition::Accept || disposition == InteractRun::ReceiptDisposition::Terminal) {
+                accepted = disposition == InteractRun::ReceiptDisposition::Accept;
+                narration = accepted ? narrationText(argResponse.body) : std::string();
+                settle = true;
+                if (argResponse.status == 409) {
+                    spdlog::info("interact_receipt_rejected request_id={} status=409", Log::shown(argRequestId));
+                } else {
+                    spdlog::info("interact_receipt_answered request_id={} status={} accepted={}", Log::shown(argRequestId), argResponse.status, accepted);
+                }
+            } else if (currentSend) {
+                // A transport retry needs the same connection. After it is gone, the deadline wait still owns the receipt.
+                run->receiptSending = false;
+                if (argResponse.withdrawn) {
+                    if (InteractRun::refundWithdrawnAttempt(report) && run->receiptGeneration == argConnection && run->receiptAttempts > 0) {
+                        --run->receiptAttempts;
+                    }
+                    spdlog::info("interact_receipt_withdrawn request_id={} send={} stale=0 attempts={}", Log::shown(argRequestId), argSendId,
+                        run->receiptAttempts);
+                    // The sealed body can be posted when the generation moved, or when releaseStale already stored
+                    // the live gate. The same gate and generation are not posted from here, or this withdrawal
+                    // would queue itself. The steps are not run again.
+                    InteractRun::WithdrawnReceipt withdrawn;
+                    withdrawn.sameLoad = sameLoad;
+                    withdrawn.currentSend = currentSend;
+                    withdrawn.generationMoved = live && *live != argConnection;
+                    withdrawn.gateMoved = run->gate != argGate;
+                    withdrawn.gateIsLive = run->gate == runGate.load();
+                    if (live && *live != 0 && InteractRun::replayWithdrawnReceipt(withdrawn) == InteractRun::WithdrawnReceiptAction::Resend) {
+                        recovered = true;
+                        recoveredGeneration = *live;
+                    }
+                } else {
+                    retry = disposition == InteractRun::ReceiptDisposition::Retry && sameLink;
+                    hold = disposition == InteractRun::ReceiptDisposition::Hold || (disposition == InteractRun::ReceiptDisposition::Retry && !sameLink);
+                    // connected is false for a refused connection and for proxy 502, 503 and 504. A withdrawn post is not this case.
+                    if (!argResponse.connected && sameLoad) {
+                        armHealthRecheckLocked();
+                    }
+                }
+            }
+        }
+        if (settle) {
+            if (!onGameThread([this, argSendId, argRequestId, accepted, narration = std::move(narration)]() {
+                    noteSettlement(argSendId, argRequestId, accepted, narration);
+                })) {
+                spdlog::warn("interact_receipt_not_reported request_id={}", Log::shown(argRequestId));
+            }
+            return;
+        }
+        if (recovered) {
+            spdlog::info("interact_receipt_retry request_id={} reason=recovered generation={}", Log::shown(argRequestId), recoveredGeneration);
+            reviewReceipt(true, recoveredGeneration);
+            return;
+        }
+        if (retry) {
+            spdlog::info("interact_receipt_retry request_id={}", Log::shown(argRequestId));
+            reviewReceipt(true, argConnection);
+            return;
+        }
+        if (!hold) {
+            return;
+        }
+        spdlog::info("interact_receipt_held request_id={} reason=transport", Log::shown(argRequestId));
+        reviewReceipt(replay, replay ? replayGeneration : 0);
+    }
+
+    void InteractCompositions::noteSettlement(std::uint64_t argSendId, const std::string& argRequestId, bool argAccepted, std::string argNarration) {
+        // The steps stay visible. One answer tells the chooser, including when a duplicate replay returns the narration.
+        std::lock_guard lock(stateMutex);
+        if (!run || run->binding.requestId != argRequestId || viewNotified) {
+            return;
+        }
+        const bool currentSend = run->receiptSendId == argSendId;
+        if (!loadStillLocked()) {
+            if (currentSend) {
+                dropLocked("invalidated");
+            }
+            return;
+        }
+        // A refusal from an older send must not finish the run a newer send is still posting.
+        if (!argAccepted && !currentSend) {
+            return;
+        }
+        clearWatchLocked();
+        rememberLocked();
+        active = false;
+        latest.phase = "settled";
+        latest.narration = argAccepted ? std::move(argNarration) : std::string();
+        latest.receiptAccepted = argAccepted;
+        haveObservation = true;
+        const auto requestId = latest.requestId;
+        run.reset();
+        viewNotified = true;
+        if (!requestId.empty()) {
+            InteractView::notifyCompositionSettled(requestId);
+        }
+    }
+
+    std::optional<InteractCompositions::Observation> InteractCompositions::observe() const {
+        // Empty until the first begin, including a begin that was refused before it became a run.
+        std::lock_guard lock(stateMutex);
+        if (!haveObservation) {
+            return std::nullopt;
+        }
+        return latest;
+    }
+
+    bool InteractCompositions::busy() const {
+        // The plugin registry calls this outside its own lock.
+        std::lock_guard lock(stateMutex);
+        return active;
+    }
+}

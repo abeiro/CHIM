@@ -200,6 +200,10 @@ namespace chim {
         // ones still downloading. Plain lines already queued are left to finish.
         void setReadingChain(const std::string& argChain);
 
+        // Any thread. True when argChain is already the chain being read. The chain and its epoch stay
+        // as they are, so a guard line already queued on it is not cut. A different chain is not changed.
+        bool retainReadingChain(const std::string& argChain);
+
         // Any thread. Publishes argChain when argStill returns true under the speaker lock. The same
         // chain is left in place without a new epoch. A false argStill changes nothing.
         bool adoptReadingChain(const std::string& argChain, const std::function<bool()>& argStill);

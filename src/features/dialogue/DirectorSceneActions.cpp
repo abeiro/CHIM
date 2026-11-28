@@ -2,6 +2,7 @@
 // capability keep that generation. Direct-line offers stay untouched.
 
 #include "features/dialogue/DirectorSceneActions.h"
+#include "skyrim/GameTask.h"
 
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ActionReceipts.h"
@@ -48,7 +49,7 @@ namespace chim {
             auto claimed = std::make_shared<std::atomic_bool>(false);
             auto future = done->get_future();
             try {
-                tasks->AddTask([done, claimed, argWork]() {
+                GameTask::add(tasks, [done, claimed, argWork]() {
                     if (claimed->exchange(true)) {
                         return;
                     }

@@ -1,6 +1,7 @@
 // Book reads. See BookReads.h.
 
 #include "features/books/BookReads.h"
+#include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
@@ -50,7 +51,7 @@ namespace chim {
             spdlog::error("book_read_skipped reason=no_task_interface");
             return;
         }
-        tasks->AddTask([capture]() { reportOpenBook(capture); });
+        GameTask::add(tasks, [capture]() { reportOpenBook(capture); });
     }
 
     bool BookReads::onChatKey() {

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "core/LoadEpoch.h"
+#include "features/dialogue/ActionReceipts.h"
 
 #include <nlohmann/json.hpp>
 
@@ -266,7 +267,15 @@ namespace chim {
         static bool sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
             const LoadSession& argSession, std::string_view argActionChain = {}, bool argReadInventory = true,
             std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
-            std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt);
+            std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt, bool argFreshGuardOffer = false,
+            bool argKeepSpeechOrder = false);
+
+        // Game thread. Posts the applied bounty receipt and, only if that answer is recorded with integer
+        // follow_up 1, queues one action_result comment for the same message, guard and chain. Add may
+        // attach a fresh guard offer. Pay does not. An explicit speech stop, a replaced guard, a new
+        // connection or a load skips the comment. The receipt itself is still posted once.
+        static void armBountyFollowUp(const ActionReceipt& argReceipt, RE::FormID argActorId, std::uint32_t argNativeHandle,
+            std::uint64_t argConnection, std::uint64_t argStopGeneration, bool argPay, const char* argReason);
 
         // The check_inventory detail object from one snapshot. InventoryDetail applies the name, count
         // and size limits. Gold is null when argGoldKnown is false, and then truncated is true.
@@ -312,12 +321,16 @@ namespace chim {
         // playthrough_id go in the body, and its epoch withdraws the queued request after a new load.
         // A typed or spoken line also carries the conversation_id of the current player conversation,
         // kept on the game thread for the same session, server connection and player cell.
-        // Returns whether the request was queued.
+        // argFreshGuardOffer reads the guard bounty again for an add-bounty comment. argKeepSpeechOrder
+        // leaves the current reading chain in place so that comment stays behind the guard line.
+        // When that chain has already moved on, the comment returns before any observation is
+        // invalidated or any offer is recorded. Returns whether the request was queued.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
             const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0, std::int64_t argActionMessageId = 0,
             std::string_view argActionChain = {}, bool argReadInventory = true,
             std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
-            std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt);
+            std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt, bool argFreshGuardOffer = false,
+            bool argKeepSpeechOrder = false);
 
         // The server's answer to a request of argSession that was not accepted (API worker): logs it and
         // tells the player in the chat from the game thread, only while argSession is still the ready

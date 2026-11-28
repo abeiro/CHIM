@@ -39,6 +39,14 @@ namespace chim {
 
         // Resolves the exact co-save token after the ordinary save synchronization is queued.
         static void onLoad(const LoadSession& argSession, LoadOrigin argOrigin = LoadOrigin::ChatRetry);
+        // API worker: this session's save/created or save/loaded returned 200. Authored sync waits for it.
+        static void onSaveServerReady(const LoadSession& argSession);
+        // Game thread, from the socket connection observer: asks for authored edits once this link's health
+        // answer and the restored parent both allow it. A failed attempt is retried later, not held on the queue.
+        static void onServerConnected();
+        // Game thread, from the player update: sends an authored sync that has become due. It returns at once
+        // when none is waiting, and never blocks the shared request queue.
+        static void pollAuthoredSync();
         // Game thread, from the player update: begins the armed welcome once the closed game world is safe
         // and no other narrator or speech work is running; retires it when expired or superseded.
         static void pollWelcome();
@@ -174,7 +182,7 @@ namespace chim {
     // While paired, the server sends these frames over that socket only; each carries id (1 to 64 of
     // A-Z a-z 0-9 . _ : -) and nonce (32 lowercase hex), and the answer, type + ".response", repeats both:
     //   narration.probe                                   -> {} (answered only while the pairing is current)
-    //   narration.snapshot                                -> {"ok":true,"snapshot":{"guard","selected","narrators":[...], optional "prompt_texts":true}}
+    //   narration.snapshot                                -> {"ok":true,"snapshot":{"guard","selected","narrators":[...], optional "prompt_texts":true, optional "read_all_history_supported":true}}
     //   narration.stage {"guard","narrator_id","settings"} -> {"ok":true,"operation","state":"awaiting_consent","expires_ms"}
     //   narration.status {"operation"}                    -> {"ok":true,"operation","state"[,"receipt"]}
     // Refusals are {"ok":false,"error":code}: session_changed, not_ready, stale_snapshot, unknown_entry,
@@ -187,7 +195,14 @@ namespace chim {
     // ten. Snapshot and staged settings may also hold quest_comment_enabled (boolean), quest_comment_chance (a whole
     // percent from 0 to 100) and quest_comment_cooldown (whole minutes 1 to 60); these are never defaulted, and one
     // left out of an edit keeps its stored value, or stays absent. books_only_narrator (boolean) follows the same rule and
-    // reads as false while absent. So do the prompt texts prompt_head (at most 2000 bytes), goals (1000),
+    // reads as false while absent. read_all_history (boolean) does too: absent reads as off, and one left out of an edit
+    // keeps the stored value or stays absent. The server sends it apart from the settings, as read_all_history_supported
+    // exactly true plus narrator_history_access {entry: boolean} for ordinary entries only. The plugin merges each boolean
+    // into that entry's settings. A flag that is not exactly true, a sidecar that is not an object, an unknown or object
+    // entry, a non-boolean, or a key the settings already hold refuses the manifest. Both fields absent is an older server:
+    // nothing is merged, the snapshot keeps its earlier shape and staging read_all_history is refused as bad_request. Only
+    // a manifest with the flag exactly true and a valid sidecar, an empty one included, gives the snapshot the top-level
+    // "read_all_history_supported": true. The prompt texts prompt_head (at most 2000 bytes), goals (1000),
     // oghma_knowledge_tags (500), welcome_prompt, random_prompt, bored_prompt and quest_comment_prompt (600 each): strings
     // without a NUL byte, trimmed when staged, where an empty one is kept and clears the stored text. The server sends
     // them in the manifest's top-level narrator_context {entry: {key: text}}, apart from the settings an older plugin

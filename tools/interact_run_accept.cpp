@@ -59,6 +59,69 @@ namespace {
         return true;
     }
 
+    // The failure callback, then the game-thread seal. The receipt JSON is not an argument, so this cannot rewrite it.
+    struct RecoveryOrder {
+        bool sealed = false;
+        bool partialWork = false;
+        bool loadMatches = true;
+        bool deadlineOpen = true;
+        bool probeInFlight = false;
+        bool compatible = false;
+        bool remembered = false;
+        bool armed = false;
+        bool delayFits = true;
+        int probes = 0;
+    };
+
+    // Records the failure callback. A sealed receipt arms now and consumes a wake remembered earlier.
+    // Partial work only remembers the wake.
+    void recoveryFailure(RecoveryOrder& argOrder) {
+        chim::InteractRun::MissedRecoveryFacts facts;
+        facts.sealed = argOrder.sealed;
+        facts.partialWork = argOrder.partialWork;
+        facts.loadMatches = argOrder.loadMatches;
+        facts.deadlineOpen = argOrder.deadlineOpen;
+        facts.probeInFlight = argOrder.probeInFlight;
+        const auto decision = chim::InteractRun::missedRecovery(facts);
+        if (decision == chim::InteractRun::MissedRecovery::Remember) {
+            argOrder.remembered = true;
+            return;
+        }
+        if (decision != chim::InteractRun::MissedRecovery::ArmNow) {
+            return;
+        }
+        // Arming now consumes a wake remembered before the seal, including when that delay was already armed.
+        const bool canArm = !argOrder.armed && argOrder.delayFits && argOrder.probes < chim::InteractRun::MAX_RECEIPT_HEALTH_RECHECKS;
+        if (canArm) {
+            argOrder.armed = true;
+            ++argOrder.probes;
+        }
+        if (argOrder.armed) {
+            argOrder.remembered = false;
+        }
+    }
+
+    // The game thread stores the body, then consumes one remembered wake.
+    // A probe already in flight counts as armed, so this does not start another.
+    void recoverySeal(RecoveryOrder& argOrder) {
+        argOrder.sealed = true;
+        if (!argOrder.remembered) {
+            return;
+        }
+        chim::InteractRun::DeferredRecoveryFacts facts;
+        facts.remembered = true;
+        facts.sealed = true;
+        facts.compatible = argOrder.compatible;
+        facts.alreadyArmed = argOrder.armed || argOrder.probeInFlight;
+        facts.capOpen = argOrder.probes < chim::InteractRun::MAX_RECEIPT_HEALTH_RECHECKS;
+        facts.delayFits = argOrder.delayFits;
+        argOrder.remembered = false;
+        if (chim::InteractRun::deferredRecovery(facts) == chim::InteractRun::DeferredRecovery::Arm) {
+            argOrder.armed = true;
+            ++argOrder.probes;
+        }
+    }
+
     chim::InteractRun::Sequence sequenceOf(const nlohmann::json& argSteps) {
         const auto parsed = chim::InteractRun::parseSteps(argSteps);
         expect(parsed.has_value(), "plan parsed");
@@ -209,6 +272,14 @@ int main() {
     const auto leap = InteractRun::expiresAt("2024-02-29T00:00:00Z");
     const auto dayBeforeLeap = InteractRun::expiresAt("2024-02-28T00:00:00Z");
     expect(leap && dayBeforeLeap && *leap - *dayBeforeLeap == std::chrono::hours(24), "a leap day is one day later");
+    constexpr auto latestUtc = std::chrono::seconds{253402300799};
+    const auto latestExpiry = InteractRun::expiresAt("9999-12-31T23:59:59Z");
+    const auto latestNative = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::duration::max());
+    if (latestUtc <= latestNative) {
+        expect(latestExpiry && latestExpiry->time_since_epoch() == latestUtc, "a UTC second inside the system clock range is kept");
+    } else {
+        expect(!latestExpiry, "a UTC second past the system clock range is rejected");
+    }
 
     auto interrupted = sequenceOf(nlohmann::json::array({step(0, "heal", 25, {}), step(1, "restore_stamina", 25, {0}), step(2, "restore_magicka", 10, {1})}));
     interrupted.arm(now + std::chrono::seconds(15));
@@ -323,8 +394,17 @@ int main() {
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first transport failure retries on this load");
     receiptReport.status = 503;
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first 503 retries on this load");
+    receiptReport.status = 502;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first 502 retries on this load");
+    receiptReport.status = 504;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first 504 retries on this load");
     receiptReport.attempts = InteractRun::MAX_RECEIPT_ATTEMPTS;
+    receiptReport.status = 503;
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second 503 does not start a third send");
+    receiptReport.status = 502;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second 502 does not start a third send");
+    receiptReport.status = 504;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second 504 does not start a third send");
     receiptReport.status = 0;
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second transport failure waits for the deadline");
     live.loadEpoch = same.loadEpoch;
@@ -354,8 +434,198 @@ int main() {
     receiptReport.withdrawn = true;
     receiptReport.status = 503;
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a withdrawn send is not a new attempt");
+    expect(InteractRun::refundWithdrawnAttempt(receiptReport), "a withdrawn current send gives that attempt back");
+    receiptReport.currentSend = false;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a withdrawn stale send does not clear the newer send");
+    expect(!InteractRun::refundWithdrawnAttempt(receiptReport), "a withdrawn stale send does not refund the live generation");
+    receiptReport.sameLoad = false;
+    receiptReport.currentSend = true;
+    expect(!InteractRun::refundWithdrawnAttempt(receiptReport), "a withdrawn send from another load does not refund this generation");
+    receiptReport.sameLoad = true;
+    receiptReport.withdrawn = false;
+    receiptReport.currentSend = false;
+    receiptReport.status = 502;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a stale 502 does not retry or clear the newer send");
+    receiptReport.status = 504;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a stale 504 does not retry or clear the newer send");
     expect(ticket.body["target_rid"] == "0001A694" && same.targetFormId == 0x00014ABC && same.targetHandle == 17 && ticket.loadEpoch == same.loadEpoch,
         "the local target and original load stay on the held receipt");
+
+    const auto steady = std::chrono::steady_clock::time_point{std::chrono::seconds{50}};
+    const auto wall = std::chrono::system_clock::time_point{std::chrono::seconds{1'700'000'000}};
+    const auto reserve = InteractRun::RECEIPT_SUBMISSION_RESERVE;
+    const auto fractionalExpires = wall + reserve + std::chrono::milliseconds(400);
+    const auto fractionalCutoff = InteractRun::executionCutoff(fractionalExpires, wall, steady);
+    expect(fractionalCutoff && *fractionalCutoff - steady == std::chrono::milliseconds(400),
+        "offline, a fractional remainder is the whole execution budget");
+    expect(!InteractRun::executionCutoff(wall - std::chrono::seconds(1), wall, steady), "a past server expiry is a stale admission");
+    const auto atExpiry = InteractRun::executionCutoff(wall, wall, steady);
+    expect(atExpiry && *atExpiry < steady, "the expiry instant itself does not start an effect");
+    const auto atReserve = InteractRun::executionCutoff(wall + reserve, wall, steady);
+    expect(atReserve && *atReserve < steady, "a remaining time equal to the reserve does not start an effect");
+    const auto aboveReserve = InteractRun::executionCutoff(wall + reserve + std::chrono::milliseconds(1), wall, steady);
+    expect(aboveReserve && *aboveReserve - steady == std::chrono::milliseconds(1), "one millisecond above the reserve is still execution time");
+
+    const auto protocol = std::chrono::seconds{InteractRun::MAX_STEPS * InteractRun::DEADLINE_SECONDS};
+    const auto horizon = protocol + InteractRun::EXPIRY_CLOCK_MARGIN;
+    const auto atHorizon = InteractRun::executionCutoff(wall + horizon, wall, steady);
+    expect(atHorizon && *atHorizon - steady == protocol - reserve, "a lagging wall clock does not extend effects past the protocol TTL");
+    expect(!InteractRun::executionCutoff(wall + horizon + std::chrono::seconds(1), wall, steady), "one second past the admission horizon is not converted");
+    const auto fractionalWall = wall + std::chrono::milliseconds(250);
+    const auto fractionalHorizon = fractionalWall + horizon;
+    const auto fractionalHorizonCutoff = InteractRun::executionCutoff(fractionalHorizon, fractionalWall, steady);
+    expect(fractionalHorizonCutoff && *fractionalHorizonCutoff - steady == protocol - reserve,
+        "a fractional wall clock keeps the protocol effect cap");
+    expect(!InteractRun::executionCutoff(fractionalHorizon + std::chrono::system_clock::duration(1), fractionalWall, steady),
+        "one tick past a fractional horizon is not converted");
+    const auto underHorizon = InteractRun::executionCutoff(wall + horizon - std::chrono::milliseconds(1), wall, steady);
+    expect(underHorizon && *underHorizon - steady == protocol - reserve,
+        "a fractional second under the admission horizon stays inside the protocol effect cap");
+    const auto atProtocol = InteractRun::executionCutoff(wall + protocol, wall, steady);
+    const auto receiptProtocol = InteractRun::receiptDeadline(wall + protocol, wall, steady);
+    expect(receiptProtocol && *receiptProtocol - steady == protocol, "the receipt deadline is the protocol TTL");
+    expect(atProtocol && receiptProtocol && *atProtocol == *receiptProtocol - reserve,
+        "effects stop one reserve before that receipt deadline");
+    const auto receiptHorizon = InteractRun::receiptDeadline(wall + horizon, wall, steady);
+    expect(receiptHorizon && receiptProtocol && *receiptHorizon == *receiptProtocol,
+        "the clock margin does not extend the receipt wait");
+    expect(!InteractRun::receiptDeadline(wall + horizon + std::chrono::seconds(1), wall, steady),
+        "a receipt past the admission horizon is not kept");
+    const auto underProtocol = InteractRun::receiptDeadline(wall + protocol - std::chrono::milliseconds(1), wall, steady);
+    expect(underProtocol && *underProtocol - steady == protocol - std::chrono::milliseconds(1),
+        "a fractional second under the protocol TTL stays on the receipt deadline");
+    const auto skewedWall = wall - std::chrono::minutes(1);
+    const auto skewedReceipt = InteractRun::receiptDeadline(wall + protocol, skewedWall, steady);
+    const auto skewedCutoff = InteractRun::executionCutoff(wall + protocol, skewedWall, steady);
+    expect(skewedReceipt && *skewedReceipt - steady == protocol, "one minute of wall lag does not extend the receipt past the protocol TTL");
+    expect(skewedCutoff && *skewedCutoff - steady == protocol - reserve, "one minute of wall lag does not extend effects past the protocol TTL");
+    expect(!InteractRun::receiptDeadline(wall + protocol, wall - std::chrono::hours(1), steady),
+        "a wall clock set back by an hour is not admitted");
+    const auto oneBudget = std::chrono::seconds(InteractRun::DEADLINE_SECONDS);
+    const auto laggedOne = wall + std::chrono::seconds(74);
+    const auto oneFromStart = InteractRun::receiptDeadline(laggedOne, wall, steady, 1, steady);
+    const auto oneCutoff = InteractRun::executionCutoff(laggedOne, wall, steady, 1, steady);
+    expect(oneFromStart && *oneFromStart - steady == oneBudget, "a lagging one-step expiry does not keep a 74 second receipt");
+    expect(oneCutoff && oneFromStart && *oneCutoff == *oneFromStart - reserve, "a lagging one-step expiry stops effects one reserve earlier");
+    const auto fromSample = InteractRun::receiptDeadline(laggedOne, wall, steady, 1, std::nullopt);
+    expect(fromSample && *fromSample - steady == oneBudget, "without a request start one step is one TTL from the sample");
+    const auto startedEarly = steady - std::chrono::milliseconds(10400);
+    const auto measured = InteractRun::receiptDeadline(laggedOne, wall, steady, 1, startedEarly);
+    expect(measured && *measured == startedEarly + oneBudget, "one step is measured from the request start");
+    const auto measuredCutoff = InteractRun::executionCutoff(laggedOne, wall, steady, 1, startedEarly);
+    expect(measuredCutoff && measured && *measuredCutoff == *measured - reserve, "effects use the same request-start receipt bound");
+    expect(!InteractRun::receiptDeadline(laggedOne, wall, steady, 1, steady - oneBudget),
+        "a request start one TTL ago does not keep a one-step receipt");
+    expect(!InteractRun::executionCutoff(laggedOne, wall, steady, 1, steady - oneBudget),
+        "a closed one-step window does not start an effect");
+    const auto justOpen = steady - oneBudget + std::chrono::steady_clock::duration{1};
+    const auto sliver = InteractRun::receiptDeadline(laggedOne, wall, steady, 1, justOpen);
+    expect(sliver && *sliver == justOpen + oneBudget, "one tick of a one-step TTL is still a receipt window");
+    const auto sliverCutoff = InteractRun::executionCutoff(laggedOne, wall, steady, 1, justOpen);
+    expect(sliverCutoff && *sliverCutoff < steady, "one tick of receipt time does not start an effect");
+    const auto sooner = InteractRun::receiptDeadline(wall + std::chrono::seconds(3), wall, steady, 4, steady - std::chrono::seconds(1));
+    expect(sooner && *sooner - steady == std::chrono::seconds(3), "a sooner server expiry stays inside the step budget");
+    const auto three = InteractRun::receiptDeadline(wall + horizon, wall, steady, 3, steady);
+    const auto threeCutoff = InteractRun::executionCutoff(wall + horizon, wall, steady, 3, steady);
+    expect(three && *three - steady == std::chrono::seconds(45), "three steps are three protocol TTLs from the request start");
+    expect(threeCutoff && three && *threeCutoff == *three - reserve, "effects stop one reserve before the three-step receipt");
+    const auto fiveStart = steady - std::chrono::seconds(10);
+    const auto five = InteractRun::receiptDeadline(wall + horizon, wall, steady, InteractRun::MAX_STEPS, fiveStart);
+    expect(five && *five == fiveStart + protocol, "five steps stay inside the protocol TTL measured from the request start");
+    const auto futureStart = InteractRun::receiptDeadline(wall + std::chrono::seconds(40), wall, steady, 1, steady + std::chrono::seconds(2));
+    expect(futureStart && *futureStart - steady == oneBudget, "a request start after the sample is not a measurement");
+    expect(!InteractRun::receiptDeadline(wall - std::chrono::seconds(1), wall, steady, 1, steady),
+        "a past server expiry is not given the step budget");
+    expect(!InteractRun::receiptDeadline(wall + oneBudget, wall, steady, 0, std::nullopt), "zero steps are not a receipt window");
+    expect(!InteractRun::executionCutoff(wall + oneBudget, wall, steady, 0, std::nullopt), "zero steps are not an effect window");
+    expect(!InteractRun::receiptDeadline(wall + oneBudget, wall, steady, InteractRun::MAX_STEPS + 1, std::nullopt),
+        "six steps are not a receipt window");
+    expect(!InteractRun::receiptDeadline(wall + horizon + std::chrono::seconds(1), wall, steady, 1, steady),
+        "one step past the admission horizon is still not converted");
+    if (latestUtc <= latestNative) {
+        const auto distant = InteractRun::expiresAt("9999-12-31T23:59:59Z");
+        expect(distant && !InteractRun::executionCutoff(*distant, wall, steady), "a year-9999 expiry is beyond the protocol horizon");
+    }
+
+    const auto tightExpires = wall + std::chrono::milliseconds(250);
+    const auto tightCutoff = InteractRun::executionCutoff(tightExpires, wall, steady);
+    expect(tightCutoff && *tightCutoff < steady, "inside the reserve a one-step plan is not given a fresh 15 seconds");
+    auto oneStep = sequenceOf(nlohmann::json::array({step(0, "heal", 25, {})}));
+    expect(oneStep.cap(*tightCutoff), "the one-step cutoff is bound once");
+    expect(!oneStep.cap(*tightCutoff + std::chrono::seconds(InteractRun::DEADLINE_SECONDS)), "the one-step cutoff is not extended");
+    oneStep.arm(steady + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    expect(oneStep.next(steady).action == InteractRun::Sequence::Next::Action::Expire, "a one-step plan past the cutoff expires before a restore");
+    expect(oneStep.interrupt(steady), "a one-step deadline seals without a restore");
+    expect(oneStep.complete() && oneStep.records().size() == 1 && oneStep.records()[0].outcome == InteractRun::Outcome::Expired &&
+            std::string_view(oneStep.records()[0].reason) == InteractRun::REASON_DEADLINE,
+        "the only step is a deadline row");
+    expect(InteractRun::receiptObject(same, RUN, oneStep.steps(), oneStep.records()).has_value(), "a one-step deadline still has a receipt");
+
+    auto partial = sequenceOf(nlohmann::json::array(
+        {step(0, "heal", 25, {}), step(1, "restore_stamina", 25, {0}), step(2, "restore_magicka", 10, {1})}));
+    expect(partial.cap(*fractionalCutoff), "the multi-step cutoff is bound once");
+    expect(!partial.cap(*fractionalCutoff + std::chrono::seconds(InteractRun::DEADLINE_SECONDS)), "the multi-step cutoff is not extended to 15 seconds");
+    partial.arm(steady + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    auto partialFirst = partial.next(steady);
+    expect(partialFirst.action == InteractRun::Sequence::Next::Action::Execute && partialFirst.index == 0, "the first step still runs inside a fractional budget");
+    expect(partial.settle(steady, partialFirst, InteractRun::Outcome::Applied, nullptr, witness("health", 40.0, 65.0)), "the partial heal is applied once");
+    const auto partialWitness = partial.records()[0].observed;
+    partial.arm(steady + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    const auto afterBudget = steady + std::chrono::milliseconds(401);
+    expect(partial.next(afterBudget).action == InteractRun::Sequence::Next::Action::Expire,
+        "the next step does not receive another 15 seconds after the fractional budget");
+    expect(partial.interrupt(afterBudget), "the partial plan seals the steps that did not run");
+    expect(partial.complete() && partial.records().size() == 3, "the partial plan has one record per step");
+    expect(partial.records()[0].outcome == InteractRun::Outcome::Applied && partialWitness && partial.records()[0].observed &&
+            partial.records()[0].observed->before == partialWitness->before && partial.records()[0].observed->after == partialWitness->after,
+        "the applied witness stays on the partial receipt");
+    expect(partial.records()[1].outcome == InteractRun::Outcome::Expired && std::string_view(partial.records()[1].reason) == InteractRun::REASON_DEADLINE,
+        "the step after the budget is a deadline row");
+    expect(partial.records()[2].outcome == InteractRun::Outcome::Skipped &&
+            std::string_view(partial.records()[2].reason) == InteractRun::REASON_FOLLOWS_UNCERTAIN,
+        "a later step stays skipped");
+    const auto partialReceipt = InteractRun::receiptObject(same, RUN, partial.steps(), partial.records());
+    expect(partialReceipt && (*partialReceipt)["steps"].size() == 3 && (*partialReceipt)["steps"][0]["outcome"] == "applied" &&
+            (*partialReceipt)["steps"][1]["outcome"] == "expired" && (*partialReceipt)["steps"][2]["outcome"] == "skipped",
+        "a multi-step partial completion still has one receipt");
+
+    auto dependencyPastCutoff = sequenceOf(mend);
+    const auto dependencyCutoff = steady + std::chrono::seconds(5);
+    expect(dependencyPastCutoff.cap(dependencyCutoff), "a dependency plan can take the same cutoff");
+    dependencyPastCutoff.arm(dependencyCutoff);
+    auto dependencyFirst = dependencyPastCutoff.next(steady);
+    expect(dependencyPastCutoff.settle(steady, dependencyFirst, InteractRun::Outcome::Failed, InteractRun::REASON_NO_CHANGE, std::nullopt),
+        "a failed step is recorded before the cutoff");
+    dependencyPastCutoff.arm(steady + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    auto dependencySecond = dependencyPastCutoff.next(dependencyCutoff + std::chrono::seconds(1));
+    expect(dependencySecond.action == InteractRun::Sequence::Next::Action::Skip &&
+            std::string_view(dependencySecond.reason) == InteractRun::REASON_DEPENDENCY,
+        "an unmet dependency stays skipped after the cutoff");
+
+    receiptReport.late = true;
+    receiptReport.proven = false;
+    receiptReport.withdrawn = false;
+    receiptReport.currentSend = true;
+    receiptReport.sameLoad = true;
+    receiptReport.attempts = 1;
+    receiptReport.status = 503;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "a late 503 is not retried");
+    receiptReport.status = 0;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "a late transport failure is not retried");
+    receiptReport.withdrawn = true;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "a late withdrawal is not sent again");
+    receiptReport.withdrawn = false;
+    receiptReport.status = 409;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "a late 409 stays terminal");
+    receiptReport.proven = true;
+    receiptReport.status = 200;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Accept, "a recorded late receipt on this load is still accepted");
+    receiptReport.proven = false;
+    receiptReport.currentSend = false;
+    receiptReport.status = 503;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a late stale send does not settle the newer send");
+    receiptReport.late = false;
+    receiptReport.currentSend = true;
 
     InteractRun::CatalogReport catalogReport;
     catalogReport.callbackGeneration = 4;
@@ -370,6 +640,233 @@ int main() {
     expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Keep, "a proven list is kept when a stale callback cleared the token");
     catalogReport.liveGeneration = 5;
     expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Ignore, "a list from the previous generation is not reported for the new one");
+    expect(InteractRun::catalogIsCurrent(4, 4, true), "the list stored for this connection may be shown");
+    expect(!InteractRun::catalogIsCurrent(4, 5, true), "a list from the previous connection is not shown");
+    expect(!InteractRun::catalogIsCurrent(4, 4, false), "a list that is not ready is not shown");
+    expect(!InteractRun::catalogIsCurrent(0, 4, true), "a list with no stored generation is not shown");
+
+    const auto staleRev = nlohmann::json{{"error", "stale_rev"}};
+    const auto unknownComposition = nlohmann::json{{"error", "unknown_composition"}};
+    const auto targetKind = nlohmann::json{{"error", "target_kind_mismatch"}};
+    expect(InteractRun::catalogRepair(409, false, true, true, staleRev) == InteractRun::CatalogRepair::Refetch,
+        "an owned stale_rev 409 refetches the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, unknownComposition) == InteractRun::CatalogRepair::Refetch,
+        "an owned unknown_composition 409 refetches the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, targetKind) == InteractRun::CatalogRepair::Refetch,
+        "an owned target_kind_mismatch 409 refetches the list");
+    expect(InteractRun::catalogRepair(409, false, false, true, staleRev) == InteractRun::CatalogRepair::None,
+        "a stale_rev 409 from another load does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, false, staleRev) == InteractRun::CatalogRepair::None,
+        "a stale_rev 409 from another connection does not refetch");
+    expect(InteractRun::catalogRepair(409, true, true, true, staleRev) == InteractRun::CatalogRepair::None,
+        "a withdrawn stale_rev 409 is not authoritative");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "effect_undeclared"}}) == InteractRun::CatalogRepair::None,
+        "effect_undeclared does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "interact_session_mismatch"}}) == InteractRun::CatalogRepair::None,
+        "a session mismatch does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "interact_run_mismatch"}}) == InteractRun::CatalogRepair::None,
+        "a run mismatch does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "inactive_playthrough"}}) == InteractRun::CatalogRepair::None,
+        "an inactive playthrough does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "interact_receipt_mismatch"}}) == InteractRun::CatalogRepair::None,
+        "a receipt 409 is not a catalog repair");
+    expect(InteractRun::catalogRepair(400, false, true, true, staleRev) == InteractRun::CatalogRepair::None, "HTTP 400 does not refetch the list");
+    expect(InteractRun::catalogRepair(200, false, true, true, staleRev) == InteractRun::CatalogRepair::None, "HTTP 200 does not refetch the list");
+    expect(InteractRun::catalogRepair(0, false, true, true, staleRev) == InteractRun::CatalogRepair::None, "a missing HTTP status does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "stale_rev "}}) == InteractRun::CatalogRepair::None,
+        "a padded stale_rev code does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "STALE_REV"}}) == InteractRun::CatalogRepair::None,
+        "a differently cased code does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "stale_rev"}, {"rev", 2}}) == InteractRun::CatalogRepair::None,
+        "an extra field is not the exact catalog refusal");
+    expect(InteractRun::catalogRepair(409, false, true, true, nlohmann::json::object()) == InteractRun::CatalogRepair::None,
+        "a 409 without an error does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", 1}}) == InteractRun::CatalogRepair::None,
+        "a non-string error does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, true, nlohmann::json::array()) == InteractRun::CatalogRepair::None,
+        "a 409 array does not refetch");
+
+    InteractRun::CatalogOpen catalogOpen;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::None, "a connection without compositions does not refetch on open");
+    catalogOpen.offered = true;
+    catalogOpen.liveGeneration = 4;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::Refetch,
+        "a list read refreshes when no fetch is outstanding");
+    catalogOpen.fetchOutstanding = true;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::None,
+        "a list read does not queue a second fetch");
+    catalogOpen.fetchOutstanding = false;
+    catalogOpen.liveGeneration = 0;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::None, "generation zero is not a list to refresh");
+    catalogOpen.liveGeneration = 7;
+    catalogOpen.offered = false;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::None,
+        "an older capability does not refresh the list on open");
+
+    const auto oneSecond = InteractRun::healthRecheckDelay(0);
+    const auto twoSeconds = InteractRun::healthRecheckDelay(1);
+    const auto fourSeconds = InteractRun::healthRecheckDelay(2);
+    expect(oneSecond == std::chrono::seconds(1) && twoSeconds == std::chrono::seconds(2) && fourSeconds == std::chrono::seconds(4),
+        "a sealed receipt probes after one, two and four seconds");
+    expect(!InteractRun::healthRecheckDelay(InteractRun::MAX_RECEIPT_HEALTH_RECHECKS).has_value(), "the fourth probe is not armed");
+    expect(!InteractRun::healthRecheckDelay(InteractRun::MAX_RECEIPT_HEALTH_RECHECKS + 8).has_value(), "a count past three probes is not armed");
+    const auto wakeAt = std::chrono::steady_clock::time_point{};
+    expect(InteractRun::healthRecheckFits(wakeAt, std::chrono::seconds(4), wakeAt + std::chrono::seconds(5)), "four seconds still lands before the deadline");
+    expect(!InteractRun::healthRecheckFits(wakeAt, std::chrono::seconds(4), wakeAt + std::chrono::seconds(4)), "a wake on the deadline is not scheduled");
+    expect(!InteractRun::healthRecheckFits(wakeAt + std::chrono::seconds(4), std::chrono::seconds(1), wakeAt + std::chrono::seconds(4)),
+        "a wake after the deadline is not scheduled");
+    const auto reachable = InteractRun::HealthProbeRole::Reachable;
+    const auto receiptProbe = InteractRun::HealthProbeRole::Receipt;
+    expect(InteractRun::healthProbeMayReport(receiptProbe, false, 5, 5, true), "the current receipt probe may report the open socket");
+    expect(!InteractRun::healthProbeMayReport(receiptProbe, true, 5, 6, true), "a receipt probe does not report over the new generation");
+    expect(!InteractRun::healthProbeMayReport(receiptProbe, false, 5, 5, false), "a closed socket does not take the receipt probe's report");
+    expect(InteractRun::healthProbeMayReport(reachable, true, 5, 6, true), "a reachable success still reports after another failure moved the generation");
+    expect(!InteractRun::healthProbeMayReport(reachable, false, 5, 6, true), "a stale reachable failure does not report over the new generation");
+    expect(InteractRun::healthProbeMayReport(reachable, false, 5, 5, true), "the current reachable failure may report the open socket");
+    expect(!InteractRun::healthProbeMayReport(reachable, true, 5, 5, false), "a closed socket does not take the reachable probe's success");
+    expect(InteractRun::healthProbeMayDisarm(reachable, 5, 6, true, reachable, 5), "a reachable probe may clear the down mark it just raised");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 6, true, reachable, 0), "an ordinary request's failure keeps its down mark");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 5, true, reachable, 5), "a probe that did not raise the generation does not clear it");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 7, true, reachable, 5), "a newer failure keeps its down mark");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 6, false, reachable, 5), "a closed socket keeps the disconnect mark");
+    expect(!InteractRun::healthProbeMayDisarm(receiptProbe, 5, 6, true, receiptProbe, 5), "a failed receipt probe leaves the down mark armed");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 6, true, receiptProbe, 5), "a reachable callback does not clear a receipt-owned down mark");
+    expect(InteractRun::healthProbeMayReleaseReceipt(receiptProbe, 5, 5, true), "the receipt probe may clear its own queue mark");
+    expect(!InteractRun::healthProbeMayReleaseReceipt(receiptProbe, 5, 6, true), "a receipt probe does not clear a newer queue mark");
+    expect(!InteractRun::healthProbeMayReleaseReceipt(reachable, 5, 5, true), "a reachable callback does not clear the receipt queue mark");
+    expect(!InteractRun::healthProbeMayReleaseReceipt(receiptProbe, 5, 5, false), "a receipt probe does not clear a queue mark that is already gone");
+    expect(!InteractRun::receiptProbeArmsRetry(true, false, false, true), "a withdrawn receipt probe does not arm another delay");
+    expect(InteractRun::receiptProbeArmsRetry(false, false, false, false), "a receipt probe that failed still asks for the next delay");
+    expect(!InteractRun::receiptProbeArmsRetry(false, true, true, true), "a receipt success the handshake accepted does not arm another delay");
+    expect(InteractRun::receiptProbeArmsRetry(false, true, false, true), "an ignored receipt success arms again while the open socket is down");
+    expect(!InteractRun::receiptProbeArmsRetry(false, true, false, false), "an ignored receipt success does not arm when the socket is closed");
+    expect(!InteractRun::recheckRefusalRearms(true, 5, 6), "a queued probe does not arm from the refusal path");
+    expect(!InteractRun::recheckRefusalRearms(false, 5, 5), "a refusal on the same generation does not arm another delay");
+    expect(InteractRun::recheckRefusalRearms(false, 5, 6), "a refusal after the generation moved arms the next delay");
+
+    InteractRun::WithdrawnReceipt withdrawnReceipt;
+    withdrawnReceipt.sameLoad = true;
+    withdrawnReceipt.currentSend = true;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
+        "the same gate and generation are not posted again");
+    withdrawnReceipt.generationMoved = true;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Resend,
+        "a withdrawn send follows the generation that recovered");
+    withdrawnReceipt.generationMoved = false;
+    withdrawnReceipt.gateMoved = true;
+    withdrawnReceipt.gateIsLive = true;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Resend,
+        "a withdrawn send follows the live gate after reconnect");
+    withdrawnReceipt.gateIsLive = false;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
+        "a gate that is not live yet is left for the disconnect task");
+    withdrawnReceipt.gateIsLive = true;
+    withdrawnReceipt.currentSend = false;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
+        "a withdrawn stale send does not post the newer body");
+    withdrawnReceipt.currentSend = true;
+    withdrawnReceipt.sameLoad = false;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
+        "a withdrawn send from another load is not posted here");
+
+    RecoveryOrder beforeSeal;
+    beforeSeal.partialWork = true;
+    recoveryFailure(beforeSeal);
+    expect(!beforeSeal.armed && beforeSeal.remembered, "a failed recovery before the seal does not probe yet");
+    recoverySeal(beforeSeal);
+    expect(beforeSeal.armed && beforeSeal.probes == 1 && !beforeSeal.remembered, "the seal arms the one probe the failure callback could not");
+    recoverySeal(beforeSeal);
+    expect(beforeSeal.probes == 1, "sealing again does not arm a second probe");
+
+    RecoveryOrder twice;
+    twice.partialWork = true;
+    recoveryFailure(twice);
+    recoveryFailure(twice);
+    recoverySeal(twice);
+    expect(twice.probes == 1 && twice.armed && !twice.remembered, "two failures before the seal still arm one probe");
+
+    RecoveryOrder alreadySealed;
+    alreadySealed.sealed = true;
+    alreadySealed.partialWork = true;
+    recoveryFailure(alreadySealed);
+    expect(alreadySealed.armed && alreadySealed.probes == 1 && !alreadySealed.remembered, "a sealed receipt arms from the failure itself");
+    recoverySeal(alreadySealed);
+    expect(alreadySealed.probes == 1, "the later seal does not add a probe to a receipt that already armed");
+
+    RecoveryOrder compatible;
+    compatible.partialWork = true;
+    recoveryFailure(compatible);
+    compatible.compatible = true;
+    recoverySeal(compatible);
+    expect(!compatible.armed && compatible.probes == 0 && !compatible.remembered,
+        "a compatible seal posts the stored body and does not probe");
+
+    RecoveryOrder nothingRecorded;
+    recoveryFailure(nothingRecorded);
+    expect(!nothingRecorded.remembered && !nothingRecorded.armed, "a run with nothing recorded keeps no wake");
+    recoverySeal(nothingRecorded);
+    expect(nothingRecorded.probes == 0, "an empty wake is not armed at the seal");
+
+    RecoveryOrder otherLoadRecovery;
+    otherLoadRecovery.partialWork = true;
+    otherLoadRecovery.loadMatches = false;
+    recoveryFailure(otherLoadRecovery);
+    expect(!otherLoadRecovery.remembered && !otherLoadRecovery.armed, "another load is not remembered");
+
+    RecoveryOrder passed;
+    passed.partialWork = true;
+    passed.deadlineOpen = false;
+    recoveryFailure(passed);
+    expect(!passed.remembered && !passed.armed, "a passed deadline is not a recovery wake");
+
+    RecoveryOrder inFlight;
+    inFlight.sealed = true;
+    inFlight.partialWork = true;
+    inFlight.probeInFlight = true;
+    recoveryFailure(inFlight);
+    expect(!inFlight.armed && !inFlight.remembered, "a probe already in flight is left to its own callback");
+
+    RecoveryOrder capped;
+    capped.partialWork = true;
+    capped.probes = InteractRun::MAX_RECEIPT_HEALTH_RECHECKS;
+    recoveryFailure(capped);
+    recoverySeal(capped);
+    expect(!capped.armed && capped.probes == InteractRun::MAX_RECEIPT_HEALTH_RECHECKS, "a remembered wake does not pass the three probe cap");
+
+    RecoveryOrder tight;
+    tight.partialWork = true;
+    tight.delayFits = false;
+    recoveryFailure(tight);
+    recoverySeal(tight);
+    expect(!tight.armed && !tight.remembered, "a wake that would land on the deadline is not armed");
+
+    RecoveryOrder held;
+    held.partialWork = true;
+    held.armed = true;
+    held.probes = 1;
+    recoveryFailure(held);
+    recoverySeal(held);
+    expect(held.probes == 1 && !held.remembered, "a wake that is already armed is not replaced");
+
+    RecoveryOrder lateSecond;
+    lateSecond.partialWork = true;
+    recoveryFailure(lateSecond);
+    lateSecond.sealed = true;
+    recoveryFailure(lateSecond);
+    expect(lateSecond.armed && lateSecond.probes == 1 && !lateSecond.remembered,
+        "a second failure after the seal arms once and consumes the remembered wake");
+    lateSecond.armed = false;
+    recoverySeal(lateSecond);
+    expect(lateSecond.probes == 1 && !lateSecond.armed, "the seal does not arm a second probe after that failure");
+
+    RecoveryOrder sealedInFlight;
+    sealedInFlight.partialWork = true;
+    recoveryFailure(sealedInFlight);
+    sealedInFlight.sealed = true;
+    sealedInFlight.probeInFlight = true;
+    recoverySeal(sealedInFlight);
+    expect(!sealedInFlight.armed && sealedInFlight.probes == 0 && !sealedInFlight.remembered,
+        "a probe already in flight is not armed again when the seal applies the wake");
 
     if (failures != 0) {
         std::cerr << failures << " failed\n";

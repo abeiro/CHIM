@@ -69,6 +69,18 @@ bool function EquipOwnedItem(Actor npc, Form item, String token) global
 	return true
 endFunction
 
+bool function CastOwnedSpell(Actor caster, Spell knownSpell, Actor target, String token) global
+	; Casts knownSpell from caster at target only after chim.dll accepts this one-shot token.
+	; Spell.Cast is the next call. target is the captured actor. Self, and a location anchored
+	; at the caster, pass the caster. No coordinates are passed, and a missing target is not cast.
+	if (!caster || !knownSpell || !target || !CHIM_Functions.beginCastSpell(caster, knownSpell, target, token))
+		return false
+	endIf
+	knownSpell.Cast(caster, target)
+	CHIM_Functions.noteCastSpell(caster, knownSpell, target, token)
+	return true
+endFunction
+
 ; Clears KeepOffsetFromActor only when chim.dll still assigns token to npc on this load and chain.
 ; Does not remove a package. EvaluatePackage runs only after that clear, so the actor's current
 ; package (companion or Background Life) is left in place and simply runs again.

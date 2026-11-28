@@ -4,15 +4,19 @@
 // guard, checks both pools before and after the call, and does not pay gold or send the player to jail.
 
 #include "features/dialogue/AddBounty.h"
+#include "skyrim/GameTask.h"
 
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/CrimeGoldBinding.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GuardBounty.h"
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <limits>
 #include <string_view>
 #include <utility>
@@ -123,20 +127,25 @@ namespace chim {
     bool AddBounty::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
         RE::FormID argFactionId, const std::string& argFactionPlugin, std::int32_t argTotal, std::uint32_t argPlayerHandle) {
         // The flag is recorded only for the bounty this line is about to send. A known zero may be offered.
+        // The stop generation is the one a later comment must still see. The gold call does not use it.
         const auto captured = CrimeGoldBinding::capture(argActor, argSession, argChainId, argConnection, argFactionId, argFactionPlugin, argTotal,
             argPlayerHandle);
         if (!captured || captured->total != argTotal) {
             return false;
         }
+        const auto stopGeneration = SpeakerManager::get().currentStopGeneration();
         std::lock_guard lock(mutex);
+        // The new capture has no accepted id of its own. Ids already accepted on this chain and session stay.
+        useAcceptedChain(argSession, argChainId);
         capturedOffer = Offer{argSession, argChainId, captured->ownerRid, captured->actorId, captured->nativeHandle, captured->characterId,
             argConnection, captured->playerFormId, captured->playerHandle, captured->factionId, captured->factionPlugin, captured->total,
-            std::nullopt};
+            stopGeneration, std::nullopt};
         return true;
     }
 
     void AddBounty::noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection) {
         // The captured chain stays only while this direct line still carries the same capability generation.
+        // A different chain forgets accepted ids. The same chain keeps them when this line drops the offer.
         std::lock_guard lock(mutex);
         activeChain = argChainId;
         activeConnection = argConnection;
@@ -144,10 +153,16 @@ namespace chim {
         if (!same) {
             capturedOffer.reset();
         }
+        if (acceptedChain != argChainId) {
+            acceptedMessageIds.clear();
+            acceptedChain.clear();
+            acceptedSession = {};
+        }
     }
 
     void AddBounty::withdrawOffer(const std::string& argChainId) {
         // The line never left the plugin, so an action for it is not one we offered.
+        // Accepted ids for this chain stay, so a later offer cannot apply the same message again.
         std::lock_guard lock(mutex);
         if (capturedOffer && capturedOffer->chainId == argChainId) {
             capturedOffer.reset();
@@ -187,7 +202,10 @@ namespace chim {
         bool mismatch = false;
         {
             std::lock_guard lock(mutex);
-            if (capturedOffer && capturedOffer->acceptedMessageId && *capturedOffer->acceptedMessageId == argMessageId) {
+            // The current offer's id, then every id this chain and session already accepted. A fresh
+            // offer and a withdrawal leave those earlier ids in place, including the one before the latest.
+            if ((capturedOffer && capturedOffer->acceptedMessageId && *capturedOffer->acceptedMessageId == argMessageId) ||
+                alreadyAccepted(argSession, chainId, argMessageId)) {
                 replay = true;
             } else if (!connection || activeChain != chainId || !activeConnection || *activeConnection != *connection || !capturedOffer ||
                 capturedOffer->chainId != chainId || capturedOffer->connection != *connection || capturedOffer->session != argSession) {
@@ -198,10 +216,12 @@ namespace chim {
                 mismatch = true;
             } else {
                 capturedOffer->acceptedMessageId = argMessageId;
+                useAcceptedChain(argSession, chainId);
+                acceptedMessageIds.push_back(argMessageId);
                 ready = Pending{argMessageId, argSession, chainId, owner, capturedOffer->actorId, capturedOffer->nativeHandle,
                     capturedOffer->characterId, capturedOffer->connection, capturedOffer->playerFormId, capturedOffer->playerHandle,
                     capturedOffer->factionId, capturedOffer->factionPlugin, capturedOffer->total, crimeType, resolved->first, resolved->second,
-                    std::move(argReceipt)};
+                    capturedOffer->stopGeneration, std::move(argReceipt)};
             }
         }
         if (replay) {
@@ -235,7 +255,7 @@ namespace chim {
             }
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     void AddBounty::request(const Pending& argPending) {
@@ -380,7 +400,8 @@ namespace chim {
         if (added) {
             spdlog::info("add_bounty_applied message_id={} npc={:08X}", argPending.messageId, argPending.actorId);
             if (argPending.receipt) {
-                ActionReceipts::get().report(*argPending.receipt, ActionReceipts::Outcome::APPLIED, "bounty_added");
+                DialogueRequests::armBountyFollowUp(*argPending.receipt, argPending.actorId, argPending.nativeHandle, argPending.connection,
+                    argPending.stopGeneration, false, "bounty_added");
             }
             return;
         }
@@ -391,10 +412,30 @@ namespace chim {
     }
 
     void AddBounty::clear() {
-        // Local only. Crime gold is not changed from a load.
+        // Local only. Crime gold is not changed from a load. Accepted ids belong to the load that ended.
         std::lock_guard lock(mutex);
         capturedOffer.reset();
         activeChain.clear();
         activeConnection.reset();
+        acceptedMessageIds.clear();
+        acceptedChain.clear();
+        acceptedSession = {};
+    }
+
+    bool AddBounty::alreadyAccepted(const LoadSession& argSession, const std::string& argChainId, std::int64_t argMessageId) const {
+        // Another chain or session is not this message's one use. The caller holds mutex.
+        if (acceptedChain != argChainId || acceptedSession != argSession) {
+            return false;
+        }
+        return std::find(acceptedMessageIds.begin(), acceptedMessageIds.end(), argMessageId) != acceptedMessageIds.end();
+    }
+
+    void AddBounty::useAcceptedChain(const LoadSession& argSession, const std::string& argChainId) {
+        // The caller holds mutex. The same chain and session keep every id. Anything else starts empty.
+        if (acceptedChain != argChainId || acceptedSession != argSession) {
+            acceptedMessageIds.clear();
+            acceptedChain = argChainId;
+            acceptedSession = argSession;
+        }
     }
 }

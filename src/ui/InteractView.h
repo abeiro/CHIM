@@ -1,6 +1,7 @@
 // Player Interact chooser for the PrismaUI page Data/PrismaUI/views/CHIM4/interact.html.
 // The page only shows what this view sends and echoes one choice. This view captures the looked-at
-// reference, asks PluginActions which actions fit, and starts only an action from that list.
+// reference, asks PluginActions which actions fit, adds the server's Interact compositions when the
+// target is a living actor, and starts only an action from that list.
 // The Master Menu opens it. GameEvents handles load, menu and completion notifications.
 
 #pragma once
@@ -17,7 +18,7 @@
 #include <vector>
 
 namespace chim {
-    // One chooser. Public methods other than notifyCompletion() and onGameMenuChanged() run on the
+    // One chooser. Public methods other than notifyCompletion(), notifyCompositionSettled() and onGameMenuChanged() run on the
     // game thread. PrismaUI callbacks and a completion recorded off the game thread are moved there
     // before they change the view.
     class InteractView {
@@ -56,18 +57,29 @@ namespace chim {
         // A call for another attempt, another load, or a chooser that has moved on does nothing.
         static void notifyCompletion(const PluginActions::Completion& argCompletion);
 
+        // Any thread, including while InteractCompositions holds its own lock: the work is always queued
+        // to the game thread. InteractCompositions calls this when the run argRequestId settles or is
+        // dropped; this view does not poll. The queued task reads the observation once, and only the
+        // composition this chooser started, still awaiting, gets its one result.
+        static void notifyCompositionSettled(std::string argRequestId);
+
         // True while the chooser is shown and owns the keyboard.
         static bool isVisible() { return isOpen; }
 
     private:
-        // One row the page was allowed to offer. The id is what a later choice must echo.
+        // One row the page was allowed to offer. The id is what a later choice must echo. A composition
+        // row also keeps the server id and revision listed at open; the page never sends either.
         struct Offer {
             std::string id;
             std::string label;
             std::string description;
+            std::string compositionId;
+            std::uint64_t compositionRevision = 0;
         };
 
         enum class Phase : std::uint8_t { Closed, Choosing, Awaiting, Result };
+        // Which service owns the attempt this opening started.
+        enum class AttemptKind : std::uint8_t { None, PluginAction, Composition };
 
         // The page was loaded or reloaded: closes an open chooser and checks the new page's version.
         static void onDomReady(std::uint64_t argGeneration);
@@ -78,6 +90,17 @@ namespace chim {
 
         // Applies one queued completion on the game thread.
         static void deliverCompletion(const PluginActions::Completion& argCompletion);
+
+        // Game thread. Shows the finished composition argRequestId once, from the service's observation.
+        static void deliverComposition(const std::string& argRequestId);
+
+        // Game thread. Adds up to the page's remaining rows from the server's composition list, when the
+        // target is a living actor the composition service would accept now.
+        static void addCompositionOffers(RE::TESObjectREFR& argReference, std::vector<Offer>& argOffers);
+
+        // Game thread. Starts the chosen composition on the captured actor and shows the waiting line or
+        // the refusal.
+        static void beginComposition(const Offer& argOffer, RE::TESObjectREFR& argReference);
 
         // Gives the keyboard back, hides the view and forgets this opening. argReason is the log word.
         // argTellPage sends state "closed" when the page did not already hide itself.
@@ -111,8 +134,10 @@ namespace chim {
         static inline Phase         phase = Phase::Closed;
         // The id the page echoes. It is not the registry attempt id.
         static inline std::string   viewRequestId;
-        // The registry attempt started from this opening, once beginPlayerAction has returned one.
+        // The attempt started from this opening, once beginPlayerAction or InteractCompositions::begin
+        // has returned one. attemptKind says which of the two owns it.
         static inline std::string   attemptId;
+        static inline AttemptKind   attemptKind = AttemptKind::None;
         static inline std::string   selectedActionId;
         static inline std::string   targetLabel;
         static inline RE::ObjectRefHandle targetHandle;

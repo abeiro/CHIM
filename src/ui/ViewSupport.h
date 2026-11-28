@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "skyrim/GameTask.h"
+
 #include <cstdint>
 #include <functional>
 #include <utility>
@@ -22,7 +24,7 @@ namespace chim {
         // Runs argWork on the game thread; PrismaUI calls back on its own thread.
         static void onGameThread(std::function<void()> argWork) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask(std::move(argWork));
+                GameTask::add(tasks, std::move(argWork));
             }
         }
 

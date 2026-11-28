@@ -2,6 +2,7 @@
 // DownloadAndPlay: download, begin on the game thread, play, then tick until the line ends.
 
 #include "features/speech/SpeakerManager.h"
+#include "skyrim/GameTask.h"
 
 #include "features/speech/FacialAnimation.h"
 #include "features/speech/NamedGesture.h"
@@ -327,6 +328,12 @@ namespace chim {
         std::lock_guard lock(mutex);
         readingChain = argChain;
         ++readingEpoch;
+    }
+
+    bool SpeakerManager::retainReadingChain(const std::string& argChain) {
+        // A matching chain is left untouched, including the epoch a line already queued was bound to.
+        std::lock_guard lock(mutex);
+        return !argChain.empty() && readingChain == argChain;
     }
 
     bool SpeakerManager::adoptReadingChain(const std::string& argChain, const std::function<bool()>& argStill) {
@@ -690,7 +697,7 @@ namespace chim {
                 const auto speakerId = argLine.speakerId;
                 const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
-                tasks->AddTask([began, speakerId, listenerId, originEpoch, handle = argLine.commentSpeaker]() {
+                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, handle = argLine.commentSpeaker]() {
                     releaseVanillaVoices(speakerId, listenerId);
                     if (*began && ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
                         clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
@@ -874,7 +881,7 @@ namespace chim {
                 // BFA follows the audio only, so it is not synced once the line fell back to text.
                 const bool syncFacial = writeMouth && !textFallback;
                 const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
-                tasks->AddTask([state, speakerId, writeMouth, syncFacial, frame, facial, audioSeconds, originEpoch,
+                GameTask::add(tasks, [state, speakerId, writeMouth, syncFacial, frame, facial, audioSeconds, originEpoch,
                                    groupActorId = argLine.groupActorId, handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
                     // A line of a replaced game reads as a gone speaker, so the same FormID in the new
                     // game is never touched. The actor lookup waits until that load check has passed.
@@ -1323,7 +1330,7 @@ namespace chim {
         }
         auto done = std::make_shared<std::promise<void>>();
         auto future = done->get_future();
-        tasks->AddTask([done, work = std::move(argWork)]() {
+        GameTask::add(tasks, [done, work = std::move(argWork)]() {
             work();
             done->set_value();
         });

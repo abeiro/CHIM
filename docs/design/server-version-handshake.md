@@ -15,7 +15,7 @@ is described in chevo `api/v1/HEALTH.md`.
 - with the existing connection check when the chat opens (`ConnectionNotice::checkNow`), which
   already sends this request; its answer is now also given to the handshake.
 
-There is no timer, polling or extra route. The request goes through the shared `ApiClient` queue, in order
+The handshake does not run its own timer, poll, or extra route. The request goes through the shared `ApiClient` queue, in order
 with the other requests, and is not withdrawn by a game load: the server build does not belong to a
 save.
 
@@ -70,23 +70,56 @@ notice logic:
   wire, is ignored when it arrives.
 - The next request that reaches the server (`connected` true) clears the mark and queues one
   health request with the new number (`server_handshake_recheck reason=api_reachable`).
+  If another failure moves the generation before that request is sent, a failure from it is
+  ignored. A success is still taken while the socket is open, and that success clears the mark
+  and asks again.
+
+A sealed Interact receipt whose answer marks the API down may call `ServerHandshake::recheckApiDown()`
+from that receipt's existing stop-aware wait. The waits are one second, then two, then four, and a
+wake that would land on the receipt deadline is not scheduled. Three probes is the cap for that one
+sealed receipt, across connection generations. The call queues this same health route only while the
+socket is open, the generation is still the one the receipt published, no such probe is already
+queued, and the handshake is marked down or left offline
+(`server_handshake_recheck reason=interact_receipt`). It does not start its own timer. That probe is
+separate from the recovery probe above. A receipt probe whose generation is no longer current does
+not change the handshake or the link notice (`server_handshake_recheck_ignored`). A failure that
+still owns its generation leaves the API marked down (`server_handshake_recheck_held`). It does not
+clear the mark, so the next ordinary request that reaches the server still asks for health and can
+recover every feature. The receipt callback does not clear a reachable probe's mark, and a reachable
+probe's callback does not clear the receipt's queued probe. The receipt wait may arm the next delay
+until the cap. A success the handshake ignores because the generation moved does not count as
+reached while the socket is still open and the API is still down, so that wait may arm the next
+delay. A closed socket does not. If the generation changes before the delay's probe is queued, the
+count is given back and the next delay is armed. A refusal on the same generation is not armed
+again, including while the handshake is pending, so that wait does not repeat. When the ordinary
+recovery probe then fails and the handshake goes from pending to offline, the sealed receipt's
+existing wait is told once. That call happens after the handshake lock is released. It keeps the
+probe cap and the original load, and the probe itself still requires the open socket and the live
+generation. No new wait is armed while the handshake stays pending. A request that is not an
+Interact receipt does not get a probe from that notice. A compatible answer uses the existing
+handshake path to resend that sealed receipt, and the effects are not applied again.
 
 The `ApiClient` worker calls the link handler before the request's own callback, so the failed
-request's callback, if it was a health request, already sees the raised number and is ignored. A
-recheck that itself fails clears the mark again from its own callback, which runs right after the
-link handler on the same worker (`server_handshake_recheck_failed`). The version then stays
-`"unknown"` until the next socket connect or chat check, or until another request fails and a later
-one reaches the server, so the plugin never loops on its own probes. When
-the request that brings the API back is itself the chat check's health request, its answer and the
-recheck's answer both count and give the same state. With the socket down the API result is
-ignored, because the next connect asks anyway. The socket connect and disconnect handling is
-unchanged.
+request's callback, if it was a health request, already sees the raised number. A reachable probe's
+callback may clear the down mark, and only when that probe is still the failure it just raised
+(`server_handshake_recheck_failed`). A receipt-owned mark is left set. When the cleared failure is
+the one that moved pending to offline, the sealed receipt wait is told after the lock, as above.
+The receipt wait may arm one of the remaining capped delays. It does not leave a probe queued by
+itself. The receipt deadline used by that wait is the step-count bound in
+[Plugin actions](plugin-actions.md#server-compositions). Both the wall-clock expiry and that steady
+deadline have to be open. When the request that
+brings the API back is itself the chat check's health request, its answer and the recheck's answer
+both count and give the same state. With the socket down the API result is ignored, because the
+next connect asks anyway. A connect, a disconnect and an API failure each call
+`InteractCompositions::onConnectionLost()` after the handshake lock is released. That stops steps
+for the old connection and keeps a sealed receipt with its load.
 
 ## Server capabilities
 
-A compatible answer may also carry `server.capabilities`. Two capabilities are read today:
-`actor_power_observation`, which allows the `actor_power_observation` field of a direct
-`dialogue.request` (actor levels), and `combat_bark` (see below). An older server stores unknown
+A compatible answer may also carry `server.capabilities`. The handshake reads the gameplay
+capabilities below. `actor_power_observation` allows the `actor_power_observation` field of a direct
+`dialogue.request` (actor levels), and `combat_bark` (see below).
+`interact_compositions` is read by the same boolean rule further down. An older server stores unknown
 dialogue fields, so the levels are sent only to a server that has confirmed it understands them:
 
 - The capability counts only when the state is `compatible`, `capabilities` is a JSON object and
@@ -178,6 +211,12 @@ the connection number under the same conditions. `DialogueRequests` asks before 
 array and again on the API worker before the POST; a different answer removes only that array.
 Rechat removes it as well. The choice arrives later as `dialogue.action` with `action`
 `plugin_action` and is described in [Papyrus plugin actions](plugin-actions.md#dialogue-plugin-actions).
+
+`interact_compositions` is separate. Only the JSON boolean `true` turns it on. An older server
+that omits it leaves the Interact chooser as it is. `ServerHandshake::interactCompositionsGeneration()`
+returns the connection number under the same conditions. The plugin then asks
+`GET /api/v1/interact/compositions` for that connection. The run and its receipt are described in
+[Papyrus plugin actions](plugin-actions.md#server-compositions).
 
 `sheathe_weapon` allows that same direct line to send `"sheathe_weapon": 1` when the listener is
 also a drawn, awake, conscious, loaded active follower managed in the current session. It is read
@@ -311,7 +350,7 @@ The compatible log line also shows `actor_power_observation=true|false`, `combat
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `consume=true|false`, `toast=true|false`,
-`dialogue_plugin_actions=true|false`,
+`dialogue_plugin_actions=true|false`, `interact_compositions=true|false`,
 `forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `give_gold_to=true|false`, `give_item_to=true|false`, `arrest_player=true|false`, `open_inventory=true|false`, `accept_gift=true|false`, `training=true|false` and `use_soulgaze=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
@@ -322,6 +361,11 @@ proof and send multipart Rechat replies. A direct request and each eligible Rech
 can include the loaded save's selected narrator checkpoint with the new flag. The client strips
 the new flag and checkpoint if the capabilities change while the request waits in the queue. A
 multipart result that echoes the receipt flag owns its own terminal playback receipt.
+
+Narrator authoring sync requires a compatible health response whose capabilities object contains
+JSON true for narrator_sync_authored. False, an absent key, a non-boolean value, or malformed
+capabilities leave it disabled. A pending or offline connection waits for a compatible health
+answer. Older servers can still serve the ordinary native narrator flows.
 
 ## Scope
 

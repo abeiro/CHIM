@@ -3,7 +3,10 @@
 #include "features/connection/ServerHandshake.h"
 
 #include "features/connection/ConnectionNotice.h"
+#include "features/actions/CastSpellRequest.h"
 #include "features/dialogue/DialoguePluginAction.h"
+#include "features/interact/InteractCompositions.h"
+#include "features/interact/InteractRun.h"
 
 #include <spdlog/spdlog.h>
 
@@ -153,6 +156,7 @@ namespace chim {
             result.giveItemTo = giveItem != capabilities->end() && giveItem->is_boolean() && giveItem->get<bool>();
             const auto followActor = capabilities->find("follow_actor");
             result.followActor = followActor != capabilities->end() && followActor->is_boolean() && followActor->get<bool>();
+            result.castSpell = CastSpellRequest::capabilityOn(*capabilities);
             const auto takeGoldFromPlayer = capabilities->find("take_gold_from_player");
             result.takeGoldFromPlayer = takeGoldFromPlayer != capabilities->end() && takeGoldFromPlayer->is_boolean() &&
                 takeGoldFromPlayer->get<bool>();
@@ -177,6 +181,10 @@ namespace chim {
             const auto soulGaze = capabilities->find("use_soulgaze");
             result.useSoulGaze = soulGaze != capabilities->end() && soulGaze->is_boolean() && soulGaze->get<bool>();
             result.dialoguePluginActions = DialoguePluginAction::capabilityOn(*capabilities);
+            result.interactCompositions = InteractRun::capabilityOn(*capabilities);
+            const auto authored = capabilities->find("narrator_sync_authored");
+            result.narratorSyncAuthored = authored != capabilities->end() &&
+                authored->is_boolean() && authored->get<bool>();
         }
         return result;
     }
@@ -190,77 +198,219 @@ namespace chim {
             ++generation;
             socketOpen = true;
             apiDown = false;
+            apiRecheckQueued = false;
+            apiRecheckGeneration = 0;
+            apiDownProbe = 0;
+            apiDownFromReceipt = false;
+            pendingRecoveryProbe = 0;
             current = Result{};
             current.state = State::Pending;
             requestGeneration = generation;
         }
-        requestHealth(requestGeneration, false);
+        InteractCompositions::get().onConnectionLost();
+        requestHealth(requestGeneration, HealthRequest::Connect);
     }
 
-    void ServerHandshake::onApiResult(bool argReachable) {
+    bool ServerHandshake::onApiResult(bool argReachable, std::optional<std::uint64_t> argProbeGeneration, bool argReceiptProbe) {
         // A failure on the open socket may mean the server process restarted with another build, so
         // the version is forgotten and the generation raised. That also fences the failed request's
         // own callback, which ApiClient runs right after this. Only a request that reached the
-        // server again asks once more; a failed recheck does not arm another (onRecheckFailed). With
-        // the socket down there is nothing to do: the next connect asks anyway.
+        // server again asks once more. A failed recheck does not ask from here. With the socket down
+        // there is nothing to do: the next connect asks anyway. A receipt probe, and a reachable
+        // probe's failure, return before any of that when the generation has moved. A reachable
+        // probe's success does not: the server answered, so the down mark can still clear.
+        std::uint64_t probeGeneration = 0;
+        bool lost = false;
+        bool ignored = false;
+        {
+            std::lock_guard lock(stateMutex);
+            const auto previous = current.state;
+            if (argProbeGeneration) {
+                const auto role = argReceiptProbe ? InteractRun::HealthProbeRole::Receipt : InteractRun::HealthProbeRole::Reachable;
+                if (!InteractRun::healthProbeMayReport(role, argReachable, *argProbeGeneration, generation, socketOpen)) {
+                    ignored = true;
+                }
+            }
+            // An ignored probe must not change this generation. Its callback clears only its own mark.
+            // A closed socket was already handled by the disconnect path.
+            if (!ignored && socketOpen && !argReachable) {
+                // Only the ordinary recovery probe moves Pending to Offline. onRecheckFailed tells the receipt
+                // after the handshake lock is released. Any other failure leaves that notice clear.
+                pendingRecoveryProbe = 0;
+                if (previous == State::Pending && argProbeGeneration && !argReceiptProbe) {
+                    pendingRecoveryProbe = *argProbeGeneration;
+                }
+                ++generation;
+                apiDown = true;
+                apiDownProbe = argProbeGeneration.value_or(0);
+                apiDownFromReceipt = argProbeGeneration.has_value() && argReceiptProbe;
+                current = Result{};
+                logChangeLocked(current);
+                lost = true;
+            } else if (!ignored && socketOpen && apiDown) {
+                apiDown = false;
+                apiDownProbe = 0;
+                apiDownFromReceipt = false;
+                pendingRecoveryProbe = 0;
+                current = Result{};
+                current.state = State::Pending;
+                probeGeneration = generation;
+            }
+        }
+        if (ignored) {
+            spdlog::info("server_handshake_recheck_ignored reason=stale_probe generation={}", argProbeGeneration.value_or(0));
+            return false;
+        }
+        if (lost) {
+            InteractCompositions::get().onConnectionLost();
+            return true;
+        }
+        if (probeGeneration == 0) {
+            return true;
+        }
+        spdlog::info("server_handshake_recheck reason=api_reachable");
+        requestHealth(probeGeneration, HealthRequest::Reachable);
+        return true;
+    }
+
+    bool ServerHandshake::recheckApiDown(std::uint64_t argGeneration) {
+        // One probe for the generation the receipt wait published. The socket has to be open, and the
+        // handshake has to be down or already offline. A failed receipt probe leaves the down mark
+        // set, so this call can still run. Pending is the connect's own health request and is not
+        // asked again from here.
         std::uint64_t probeGeneration = 0;
         {
             std::lock_guard lock(stateMutex);
-            if (!socketOpen) {
-                return;
+            const bool needsProbe = apiDown || current.state == State::Offline;
+            if (!socketOpen || apiRecheckQueued || generation != argGeneration || !needsProbe) {
+                const char* reason = "already_queued";
+                if (!socketOpen) {
+                    reason = "socket_down";
+                } else if (generation != argGeneration) {
+                    reason = "generation";
+                } else if (!needsProbe) {
+                    reason = "api_up";
+                }
+                spdlog::info("server_handshake_recheck_skipped reason={}", reason);
+                return false;
             }
-            if (!argReachable) {
-                ++generation;
-                apiDown = true;
-                current = Result{};
-                logChangeLocked(current);
-                return;
-            }
-            if (!apiDown) {
-                return;
-            }
-            apiDown = false;
-            current = Result{};
-            current.state = State::Pending;
-            probeGeneration = generation;
+            apiRecheckQueued = true;
+            apiRecheckGeneration = argGeneration;
+            probeGeneration = argGeneration;
         }
-        spdlog::info("server_handshake_recheck reason=api_reachable");
-        requestHealth(probeGeneration, true);
+        spdlog::info("server_handshake_recheck reason=interact_receipt generation={}", probeGeneration);
+        if (!requestHealth(probeGeneration, HealthRequest::Receipt)) {
+            std::lock_guard lock(stateMutex);
+            if (InteractRun::healthProbeMayReleaseReceipt(InteractRun::HealthProbeRole::Receipt, probeGeneration, apiRecheckGeneration,
+                    apiRecheckQueued)) {
+                apiRecheckQueued = false;
+                apiRecheckGeneration = 0;
+            }
+            return false;
+        }
+        return true;
     }
 
-    void ServerHandshake::requestHealth(std::uint64_t argGeneration, bool argRecheck) {
+    bool ServerHandshake::requestHealth(std::uint64_t argGeneration, HealthRequest argRequest) {
         // Goes through the shared API queue in order with the other requests. It is never withdrawn
-        // by a game load, because the server build does not belong to a save.
-        const bool queued = ApiClient::get().get(ConnectionNotice::HEALTH_PATH, [argGeneration, argRecheck](const ApiResponse& argResponse) {
-            auto& handshake = ServerHandshake::get();
-            if (argRecheck && !argResponse.withdrawn && !argResponse.connected) {
-                handshake.onRecheckFailed();
-            }
-            handshake.onHealthAnswer(argGeneration, argResponse);
-        });
+        // by a game load, because the server build does not belong to a save. A receipt probe and a
+        // reachable probe each bring their own link report. Their callbacks clear different marks.
+        ApiClient::LinkHandler link;
+        if (argRequest != HealthRequest::Connect) {
+            const bool receipt = argRequest == HealthRequest::Receipt;
+            link = [argGeneration, receipt](bool argReachable) {
+                ConnectionNotice::get().onApiResult(argReachable, argGeneration, receipt);
+            };
+        }
+        const bool queued = ApiClient::get().get(
+            ConnectionNotice::HEALTH_PATH,
+            [argGeneration, argRequest](const ApiResponse& argResponse) {
+                auto& handshake = ServerHandshake::get();
+                bool receiptOwned = false;
+                if (argRequest == HealthRequest::Receipt) {
+                    std::lock_guard lock(handshake.stateMutex);
+                    if (InteractRun::healthProbeMayReleaseReceipt(InteractRun::HealthProbeRole::Receipt, argGeneration,
+                            handshake.apiRecheckGeneration, handshake.apiRecheckQueued)) {
+                        handshake.apiRecheckQueued = false;
+                        handshake.apiRecheckGeneration = 0;
+                        receiptOwned = true;
+                    }
+                } else if (argRequest == HealthRequest::Reachable && !argResponse.withdrawn && !argResponse.connected) {
+                    // This callback does not touch the receipt queue. A receipt-owned down mark stays set.
+                    handshake.onRecheckFailed(argGeneration);
+                }
+                handshake.onHealthAnswer(argGeneration, argResponse);
+                if (receiptOwned) {
+                    // A failed receipt probe leaves apiDown set. A withdrawn probe was not sent.
+                    // A success counts only when this handshake accepted it. An ignored success on an
+                    // open socket that is still down asks the receipt wait for its next delay.
+                    bool retry = false;
+                    {
+                        std::lock_guard lock(handshake.stateMutex);
+                        const bool reported = InteractRun::healthProbeMayReport(InteractRun::HealthProbeRole::Receipt,
+                            !argResponse.withdrawn && argResponse.connected, argGeneration, handshake.generation, handshake.socketOpen);
+                        const bool openAndDown = handshake.socketOpen &&
+                            (handshake.apiDown || handshake.current.state == ServerHandshake::State::Offline);
+                        retry = InteractRun::receiptProbeArmsRetry(argResponse.withdrawn, argResponse.connected, reported, openAndDown);
+                    }
+                    if (!argResponse.withdrawn && !argResponse.connected) {
+                        spdlog::info("server_handshake_recheck_held reason=receipt generation={}", argGeneration);
+                    }
+                    InteractCompositions::get().onReceiptHealthProbe(argGeneration, !retry);
+                }
+            },
+            0, std::move(link));
         if (!queued) {
             spdlog::warn("server_handshake_skipped reason=request_refused");
         }
+        return queued;
     }
 
-    void ServerHandshake::onRecheckFailed() {
+    void ServerHandshake::onRecheckFailed(std::uint64_t argGeneration) {
         // ApiClient told onApiResult() about this same failure just before this callback, on the same
-        // worker, so the mark it set is this request's own. Clearing it means the next reached
-        // request does not ask again; a socket connect, the chat check or a later failure of another
-        // request still do.
-        std::lock_guard lock(stateMutex);
-        apiDown = false;
-        spdlog::info("server_handshake_recheck_failed next=connect_or_chat_check");
+        // worker, so the generation is one past the probe when this reachable probe still owns it.
+        // A receipt-owned mark is not cleared here. The next ordinary success still asks for health.
+        // A pending recovery that this probe moved to offline tells the sealed receipt only after the lock.
+        bool wakeReceipt = false;
+        {
+            std::lock_guard lock(stateMutex);
+            const auto owner = apiDownFromReceipt ? InteractRun::HealthProbeRole::Receipt : InteractRun::HealthProbeRole::Reachable;
+            if (!InteractRun::healthProbeMayDisarm(InteractRun::HealthProbeRole::Reachable, argGeneration, generation, socketOpen, owner,
+                    apiDownProbe)) {
+                spdlog::info("server_handshake_recheck_failed ignored=stale generation={}", argGeneration);
+                return;
+            }
+            wakeReceipt = pendingRecoveryProbe == argGeneration && socketOpen && current.state == State::Offline;
+            if (pendingRecoveryProbe == argGeneration) {
+                pendingRecoveryProbe = 0;
+            }
+            apiDown = false;
+            apiDownProbe = 0;
+            apiDownFromReceipt = false;
+            spdlog::info("server_handshake_recheck_failed");
+        }
+        if (wakeReceipt) {
+            InteractCompositions::get().onRecoveryProbeFailed();
+        }
     }
 
     void ServerHandshake::onSocketDisconnected() {
         // Every failed retry lands here too; only the first one after a connection changes the log.
-        std::lock_guard lock(stateMutex);
-        ++generation;
-        socketOpen = false;
-        apiDown = false;
-        current = Result{};
-        logChangeLocked(current);
+        {
+            std::lock_guard lock(stateMutex);
+            ++generation;
+            socketOpen = false;
+            apiDown = false;
+            apiRecheckQueued = false;
+            apiRecheckGeneration = 0;
+            apiDownProbe = 0;
+            apiDownFromReceipt = false;
+            pendingRecoveryProbe = 0;
+            current = Result{};
+            logChangeLocked(current);
+        }
+        // The lock is released first. A dropped connection does not post an Interact receipt.
+        InteractCompositions::get().onConnectionLost();
     }
 
     std::uint64_t ServerHandshake::connectionGeneration() const {
@@ -278,13 +428,24 @@ namespace chim {
             return;
         }
         const auto result = classify(argResponse);
-        std::lock_guard lock(stateMutex);
-        if (argGeneration != generation || !socketOpen) {
-            spdlog::debug("server_handshake_answer_ignored reason=stale_answer");
-            return;
+        bool offerCompositions = false;
+        std::uint64_t toldGeneration = 0;
+        {
+            std::lock_guard lock(stateMutex);
+            if (argGeneration != generation || !socketOpen) {
+                spdlog::debug("server_handshake_answer_ignored reason=stale_answer");
+                return;
+            }
+            current = result;
+            logChangeLocked(current);
+            offerCompositions = current.state == State::Compatible && current.interactCompositions;
+            toldGeneration = generation;
         }
-        current = result;
-        logChangeLocked(current);
+        if (offerCompositions) {
+            InteractCompositions::get().onHandshake(toldGeneration);
+        } else {
+            InteractCompositions::get().clearOffers();
+        }
     }
 
     std::string ServerHandshake::serverVersion() const {
@@ -440,6 +601,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::interactCompositionsGeneration() const {
+        // JSON true on this connection only. A number or a missing field leaves compositions off.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.interactCompositions) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::openInventoryGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for open_inventory alone.
         std::lock_guard lock(stateMutex);
@@ -548,6 +718,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::castSpellGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for cast_spell alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.castSpell) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::takeGoldFromPlayerGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for take_gold_from_player alone.
         std::lock_guard lock(stateMutex);
@@ -643,6 +822,21 @@ namespace chim {
         return generation;
     }
 
+    ServerHandshake::NarratorAuthoredSync ServerHandshake::narratorAuthoredSync() const {
+        // Pending and Offline wait. An explicit compatible capability enables sync.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state == State::Offline) {
+            return NarratorAuthoredSync::Offline;
+        }
+        if (current.state == State::Pending) {
+            return NarratorAuthoredSync::Pending;
+        }
+        if (current.state != State::Compatible) {
+            return NarratorAuthoredSync::Disabled;
+        }
+        return current.narratorSyncAuthored ? NarratorAuthoredSync::Enabled : NarratorAuthoredSync::Disabled;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -689,6 +883,7 @@ namespace chim {
             && logged.giveGoldTo == argResult.giveGoldTo
             && logged.giveItemTo == argResult.giveItemTo
             && logged.followActor == argResult.followActor
+            && logged.castSpell == argResult.castSpell
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
             && logged.rentRoom == argResult.rentRoom
             && logged.hireCarriage == argResult.hireCarriage
@@ -700,7 +895,9 @@ namespace chim {
             && logged.arrestPlayer == argResult.arrestPlayer
             && logged.training == argResult.training
             && logged.useSoulGaze == argResult.useSoulGaze
-            && logged.dialoguePluginActions == argResult.dialoguePluginActions) {
+            && logged.dialoguePluginActions == argResult.dialoguePluginActions
+            && logged.interactCompositions == argResult.interactCompositions
+            && logged.narratorSyncAuthored == argResult.narratorSyncAuthored) {
             return;
         }
         anythingLogged = true;
@@ -710,16 +907,16 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
                     argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
-                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.takeGoldFromPlayer, argResult.rentRoom,
+                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
-                    argResult.useSoulGaze, argResult.dialoguePluginActions);
+                    argResult.useSoulGaze, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.narratorSyncAuthored);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

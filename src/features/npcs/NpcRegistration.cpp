@@ -1,6 +1,7 @@
 // NPC registration. See NpcRegistration.h.
 
 #include "features/npcs/NpcRegistration.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -130,7 +131,7 @@ namespace chim {
                 if (!tasks || checkQueued.exchange(true)) {
                     continue;
                 }
-                tasks->AddTask([]() {
+                GameTask::add(tasks, []() {
                     periodicCheck();
                     checkQueued = false;
                 });
@@ -361,7 +362,7 @@ namespace chim {
         if (!agent || agent->activation != MANUAL_ACTIVATION || !tasks) {
             return;
         }
-        tasks->AddTask([argRid, argSession, argRequestId, active, reason]() {
+        GameTask::add(tasks, [argRid, argSession, argRequestId, active, reason]() {
             const auto current = AgentRegistry::get().findRequest(argRid, argSession.sessionId, argRequestId);
             if (!LoadEpoch::matches(argSession) || !current || current->activation != MANUAL_ACTIVATION) {
                 spdlog::info("npc_activation_notice_dropped rid={} request_id={}", argRid, argRequestId);

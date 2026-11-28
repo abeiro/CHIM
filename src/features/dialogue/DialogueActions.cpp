@@ -1,6 +1,10 @@
 // Two-step dialogue actions. See DialogueActions.h and docs/design/dialogue-actions.md.
 
 #include "features/dialogue/DialogueActions.h"
+#include "skyrim/GameTask.h"
+
+#include "features/actions/CastSpellExecute.h"
+#include "features/actions/CastSpellReceipt.h"
 
 #include "core/AgentRegistry.h"
 #include "features/dialogue/DirectorSceneActions.h"
@@ -192,7 +196,7 @@ namespace chim {
             }
             if (!chainId.empty() && CompanionOrders::get().withdrawOffer(chainId)) {
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
-                    tasks->AddTask([session = *session]() {
+                    GameTask::add(tasks, [session = *session]() {
                         if (LoadEpoch::matches(session)) {
                             ChatView::addLine({}, "Director Mode found no supported order.", "system");
                         }
@@ -437,6 +441,12 @@ namespace chim {
             }
             return;
         }
+        if (action == CastSpellReceipt::ACTION) {
+            // The published selection is the target. onAction checks that owner, that target, this load
+            // and the cast_spell connection again before Spell.Cast. Rechat is refused inside onAction.
+            CastSpellExecute::get().onAction(argMessageId, *session, argPayload, receipt);
+            return;
+        }
         const bool reportOrder = receipt && action != "inspect" && action != SURROUNDINGS_ACTION && action != CHECK_INVENTORY_ACTION;
         if (result.contains(CompanionOrders::RESULT_FIELD)) {
             auto taken = CompanionOrders::get().takeActionOrder(result, chainId, requestId, sessionId);
@@ -468,7 +478,7 @@ namespace chim {
                 return;
             }
             const auto inspectReceipt = receipt;
-            tasks->AddTask([this, argMessageId, session = *session, owner = text(result, "owner_rid"), characterId = integer(result, "character_id"),
+            GameTask::add(tasks, [this, argMessageId, session = *session, owner = text(result, "owner_rid"), characterId = integer(result, "character_id"),
                                targetRid = text(*inspect, "target_rid"), targetName = text(*inspect, "target_name"), chainId, inspectReceipt]() {
                 startInspect(argMessageId, session, owner, characterId, targetRid, targetName, chainId, inspectReceipt);
             });
@@ -486,7 +496,7 @@ namespace chim {
                 return;
             }
             const auto surroundingsReceipt = receipt;
-            tasks->AddTask([this, argMessageId, session = *session, owner = text(result, "owner_rid"),
+            GameTask::add(tasks, [this, argMessageId, session = *session, owner = text(result, "owner_rid"),
                                characterId = integer(result, "character_id"), chainId, surroundingsReceipt]() {
                 startSurroundings(argMessageId, session, owner, characterId, chainId, surroundingsReceipt);
             });
@@ -504,7 +514,7 @@ namespace chim {
                 return;
             }
             const auto inventoryReceipt = receipt;
-            tasks->AddTask([this, argMessageId, session = *session, owner = text(result, "owner_rid"),
+            GameTask::add(tasks, [this, argMessageId, session = *session, owner = text(result, "owner_rid"),
                                characterId = integer(result, "character_id"), chainId, inventoryReceipt]() {
                 startCheckInventory(argMessageId, session, owner, characterId, chainId, inventoryReceipt);
             });
