@@ -71,6 +71,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <memory>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -791,9 +792,75 @@ namespace chim {
         return true;
     }
 
+    // Reads the listener's live bounty and offers forgive, add, pay and arrest from that read.
+    // The same helper serves a direct player line and a fresh add-bounty comment. Pay comments do not call it.
+    static void attachGuardOffer(nlohmann::json& body, RE::Actor* argListener, RE::FormID argListenerId, const LoadSession& argSession,
+        const std::string& argChainId, std::int64_t argGamets, std::int64_t argGametm, RE::Actor* argPlayer,
+        std::optional<std::uint64_t> argForgive, std::optional<std::uint64_t> argAdd, std::optional<std::uint64_t> argPay,
+        std::optional<std::uint64_t> argArrest) {
+        if (LoadEpoch::matches(argSession)) {
+            if (const auto bounty = GuardBounty::read(argListener, argListenerId)) {
+                nlohmann::json snapshot = {{"is_guard", true}, {"player_rid", body["dialogue"]["speaker_rid"]},
+                    {"owner_rid", body["routing"]["listener_rid"]}, {"session_id", argSession.sessionId},
+                    {"chain_id", argChainId}, {"gamets", argGamets}, {"gametm", argGametm}, {"total", nullptr}};
+                RE::FormID factionId = 0;
+                std::string factionPlugin;
+                std::int32_t knownTotal = 0;
+                if (bounty->factionId != 0) {
+                    const auto plugin = ReferenceResolver::owningPlugin(bounty->factionId);
+                    if (!plugin.empty() && plugin.size() <= 255) {
+                        try {
+                            // Invalid plugin text cannot establish the faction's provenance.
+                            (void)nlohmann::json(plugin).dump();
+                            snapshot["faction_rid"] = ReferenceResolver::toRid(bounty->factionId);
+                            snapshot["faction_plugin"] = plugin;
+                            if (bounty->total) {
+                                snapshot["total"] = *bounty->total;
+                            }
+                            factionId = bounty->factionId;
+                            factionPlugin = plugin;
+                            if (bounty->total && *bounty->total > 0) {
+                                knownTotal = *bounty->total;
+                            }
+                        } catch (const nlohmann::json::type_error&) {
+                            // Send the explicit unknown reading without faction provenance.
+                        }
+                    }
+                }
+                body["guard_bounty"] = std::move(snapshot);
+                // The flag uses this same read. Rechat already removed the other direct-line actions.
+                // offer() reads the live faction again and keeps the flag only when it still matches.
+                const auto playerHandle = argPlayer->GetHandle().native_handle();
+                if (knownTotal > 0 && factionId != 0 && argForgive && !body.contains("rechat_mode") &&
+                    ForgiveCrime::get().offer(*argListener, argSession, argChainId, *argForgive, factionId, factionPlugin, knownTotal, playerHandle)) {
+                    body[ForgiveCrime::CAPABILITY] = 1;
+                }
+                const auto observedTotal = bounty->total;
+                if (observedTotal && factionId != 0 && argAdd && !body.contains("rechat_mode") &&
+                    AddBounty::get().offer(*argListener, argSession, argChainId, *argAdd, factionId, factionPlugin, *observedTotal, playerHandle)) {
+                    body[AddBounty::CAPABILITY] = 1;
+                }
+                if (knownTotal > 0 && factionId != 0 && argPay && !body.contains("rechat_mode") &&
+                    PayBounty::get().offer(*argListener, argSession, argChainId, *argPay, factionId, factionPlugin, knownTotal, playerHandle)) {
+                    body[PayBounty::CAPABILITY] = 1;
+                }
+                if (observedTotal && factionId != 0 && argArrest && !body.contains("rechat_mode") &&
+                    ArrestPlayer::get().offer(*argListener, argSession, argChainId, *argArrest, factionId, factionPlugin, *observedTotal,
+                        playerHandle)) {
+                    body[ArrestPlayer::CAPABILITY] = 1;
+                }
+            }
+        }
+        ForgiveCrime::get().noteDirectLine(argChainId, body.contains(ForgiveCrime::CAPABILITY) ? argForgive : std::nullopt);
+        AddBounty::get().noteDirectLine(argChainId, body.contains(AddBounty::CAPABILITY) ? argAdd : std::nullopt);
+        PayBounty::get().noteDirectLine(argChainId, body.contains(PayBounty::CAPABILITY) ? argPay : std::nullopt);
+        ArrestPlayer::get().noteDirectLine(argChainId, body.contains(ArrestPlayer::CAPABILITY) ? argArrest : std::nullopt);
+    }
+
     bool DialogueRequests::sendActionResult(RE::Actor* argNpc, const std::string& argObservation, std::int64_t argActionMessageId,
         const LoadSession& argSession, std::string_view argActionChain, bool argReadInventory,
-        std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration) {
+        std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration,
+        bool argFreshGuardOffer, bool argKeepSpeechOrder) {
         if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
             return false;
         }
@@ -802,7 +869,53 @@ namespace chim {
             return false;
         }
         return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain,
-            argReadInventory, std::move(argInventoryObservation), argInventoryDetailGeneration);
+            argReadInventory, std::move(argInventoryObservation), argInventoryDetailGeneration, argFreshGuardOffer, argKeepSpeechOrder);
+    }
+
+    void DialogueRequests::armBountyFollowUp(const ActionReceipt& argReceipt, RE::FormID argActorId, std::uint32_t argNativeHandle,
+        std::uint64_t argConnection, std::uint64_t argStopGeneration, bool argPay, const char* argReason) {
+        // The receipt is posted either way. The comment is armed only for the applied bounty reason.
+        const bool add = !argPay && argReason && std::string_view(argReason) == "bounty_added" && argReceipt.action == AddBounty::ACTION;
+        const bool pay = argPay && argReason && std::string_view(argReason) == "bounty_paid" && argReceipt.action == PayBounty::ACTION;
+        if (!add && !pay) {
+            ActionReceipts::get().report(argReceipt, ActionReceipts::Outcome::APPLIED, argReason);
+            return;
+        }
+        const auto reason = std::string(argReason);
+        auto sent = std::make_shared<std::atomic<bool>>(false);
+        ActionReceipts::get().report(argReceipt, ActionReceipts::Outcome::APPLIED, argReason,
+            [receipt = argReceipt, argActorId, argNativeHandle, argConnection, argStopGeneration, argPay, reason, sent]() {
+                // One comment for this answer. A second task, or a task whose guard has changed, does not send.
+                if (sent->exchange(true)) {
+                    spdlog::info("bounty_follow_up_dropped message_id={} reason=duplicate", receipt.messageId);
+                    return;
+                }
+                if (!ActionReceipts::get().current(receipt) || !LoadEpoch::matches(receipt.session) || receipt.messageId <= 0 ||
+                    receipt.chainId.empty()) {
+                    spdlog::info("bounty_follow_up_dropped message_id={} reason=load_or_message", receipt.messageId);
+                    return;
+                }
+                const auto generation = argPay ? ServerHandshake::get().payBountyGeneration() : ServerHandshake::get().addBountyGeneration();
+                if (argConnection == 0 || !generation || *generation != argConnection) {
+                    spdlog::info("bounty_follow_up_dropped message_id={} reason=connection", receipt.messageId);
+                    return;
+                }
+                if (SpeakerManager::get().currentStopGeneration() != argStopGeneration) {
+                    spdlog::info("bounty_follow_up_dropped message_id={} reason=speech_stopped", receipt.messageId);
+                    return;
+                }
+                auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActorId);
+                if (!actor || actor->IsDeleted() || argNativeHandle == 0 || actor->GetHandle().native_handle() != argNativeHandle ||
+                    actor->GetFormID() != argActorId) {
+                    spdlog::info("bounty_follow_up_dropped message_id={} reason=guard_handle", receipt.messageId);
+                    return;
+                }
+                const bool queued = sendActionResult(actor, reason, receipt.messageId, receipt.session, receipt.chainId, false, std::nullopt,
+                    std::nullopt, !argPay, true);
+                if (!queued) {
+                    spdlog::info("bounty_follow_up_dropped message_id={} reason=not_queued", receipt.messageId);
+                }
+            });
     }
 
     nlohmann::json DialogueRequests::checkInventoryDetail(const InventorySnapshot& argSnapshot, bool argGoldKnown) {
@@ -822,7 +935,14 @@ namespace chim {
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
         const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
-        std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration) {
+        std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration, bool argFreshGuardOffer,
+        bool argKeepSpeechOrder) {
+        // A comment whose chain has moved on must not cancel another observation, retire a companion
+        // comment, or record an offer. The chain and its epoch stay as they are.
+        if (argKeepSpeechOrder && !SpeakerManager::get().retainReadingChain(std::string(argActionChain))) {
+            spdlog::info("bounty_follow_up_dropped message_id={} reason=speech_order", argActionMessageId);
+            return false;
+        }
         const auto observationTicket = invalidateObservation();
         invalidateCompanionComment();
         // The request is queued after the npc.add for the listener, so the server knows them both.
@@ -842,6 +962,9 @@ namespace chim {
 
         const std::string_view inputMode(argInputMode);
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        // An add-bounty comment may carry a fresh guard offer. A pay comment and every other observation do not.
+        const bool freshGuardOffer = argFreshGuardOffer && inputMode == DialogueActions::RESULT_INPUT_MODE;
+        const bool guardLine = directPlayerLine || freshGuardOffer;
         // Levels are read only while the current server has confirmed it accepts them; an older
         // server would keep the unknown field. The same answer is checked again just before sending.
         const auto powerGeneration = directPlayerLine ? ServerHandshake::get().actorPowerObservationGeneration() : std::nullopt;
@@ -1032,7 +1155,8 @@ namespace chim {
             }
         }
         // The plugin reads dialogue.action messages, so the server may resolve this line's action in two steps.
-        const auto actionReceiptsGeneration = directPlayerLine ? ServerHandshake::get().actionReceiptsGeneration() : std::nullopt;
+        // An add-bounty comment sends the same flag so a fresh guard action can still be reported.
+        const auto actionReceiptsGeneration = guardLine ? ServerHandshake::get().actionReceiptsGeneration() : std::nullopt;
         // Look-around is offered only while this connection's health answer still has the capability.
         // The same generation is required again immediately before the POST is written.
         const auto inspectSurroundingsGeneration = directPlayerLine ? ServerHandshake::get().inspectSurroundingsGeneration() : std::nullopt;
@@ -1082,16 +1206,16 @@ namespace chim {
         // Forgiveness is offered only while this connection's health answer still has the capability.
         // The integer flag is added from the guard bounty read below, and only for a known positive
         // total. The same generation is required again immediately before the POST is written.
-        const auto forgiveCrimeGeneration = directPlayerLine ? ServerHandshake::get().forgiveCrimeGeneration() : std::nullopt;
+        const auto forgiveCrimeGeneration = guardLine ? ServerHandshake::get().forgiveCrimeGeneration() : std::nullopt;
         // Adding a bounty is offered only while this connection's health answer still has the capability.
         // The integer flag is added from the guard bounty read below, including a known zero. The same
         // generation is required again immediately before the POST is written.
-        const auto addBountyGeneration = directPlayerLine ? ServerHandshake::get().addBountyGeneration() : std::nullopt;
-        const auto payBountyGeneration = directPlayerLine ? ServerHandshake::get().payBountyGeneration() : std::nullopt;
+        const auto addBountyGeneration = guardLine ? ServerHandshake::get().addBountyGeneration() : std::nullopt;
+        const auto payBountyGeneration = guardLine ? ServerHandshake::get().payBountyGeneration() : std::nullopt;
         // Arrest is offered only while this connection's health answer still has the capability.
         // The integer flag is added from the guard bounty read below, including a known zero. The same
         // generation is required again immediately before the POST is written.
-        const auto arrestPlayerGeneration = directPlayerLine ? ServerHandshake::get().arrestPlayerGeneration() : std::nullopt;
+        const auto arrestPlayerGeneration = guardLine ? ServerHandshake::get().arrestPlayerGeneration() : std::nullopt;
         // Gold is offered only on the original direct line, and only from the gold already on that line.
         const auto giveGoldGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().giveGoldToGeneration() : std::nullopt;
         // An item gift is offered only on the original direct line, from plain stacks read on this actor.
@@ -1101,7 +1225,9 @@ namespace chim {
         const auto followActorGeneration = directPlayerLine ? ServerHandshake::get().followActorGeneration() : std::nullopt;
         const auto returnBackHomeGeneration = directPlayerLine && ActorCondition::onMainThread() && BglDrive::get().readyForDialogue()
             ? ServerHandshake::get().returnBackHomeGeneration() : std::nullopt;
-        if (directPlayerLine) {
+        // The fresh add-bounty comment advertises dialogue actions so the server can publish the guard
+        // flags on this observe. Pay and every other observation stay on the single-call path.
+        if (directPlayerLine || freshGuardOffer) {
             body[DialogueActions::CAPABILITY] = 1;
         }
         if (returnBackHomeGeneration) {
@@ -1392,66 +1518,9 @@ namespace chim {
             }
         }
 
-        if (directPlayerLine && LoadEpoch::matches(argSession)) {
-            if (const auto bounty = GuardBounty::read(argListener, listenerRef)) {
-                nlohmann::json snapshot = {{"is_guard", true}, {"player_rid", body["dialogue"]["speaker_rid"]},
-                    {"owner_rid", body["routing"]["listener_rid"]}, {"session_id", argSession.sessionId},
-                    {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm}, {"total", nullptr}};
-                RE::FormID factionId = 0;
-                std::string factionPlugin;
-                std::int32_t knownTotal = 0;
-                if (bounty->factionId != 0) {
-                    const auto plugin = ReferenceResolver::owningPlugin(bounty->factionId);
-                    if (!plugin.empty() && plugin.size() <= 255) {
-                        try {
-                            // Invalid plugin text cannot establish the faction's provenance.
-                            (void)nlohmann::json(plugin).dump();
-                            snapshot["faction_rid"] = ReferenceResolver::toRid(bounty->factionId);
-                            snapshot["faction_plugin"] = plugin;
-                            if (bounty->total) {
-                                snapshot["total"] = *bounty->total;
-                            }
-                            factionId = bounty->factionId;
-                            factionPlugin = plugin;
-                            if (bounty->total && *bounty->total > 0) {
-                                knownTotal = *bounty->total;
-                            }
-                        } catch (const nlohmann::json::type_error&) {
-                            // Send the explicit unknown reading without faction provenance.
-                        }
-                    }
-                }
-                body["guard_bounty"] = std::move(snapshot);
-                // The flag uses this same read. Rechat already removed the other direct-line actions.
-                // offer() reads the live faction again and keeps the flag only when it still matches.
-                if (knownTotal > 0 && factionId != 0 && forgiveCrimeGeneration && !body.contains("rechat_mode") &&
-                    ForgiveCrime::get().offer(*argListener, argSession, chainId, *forgiveCrimeGeneration, factionId, factionPlugin, knownTotal,
-                        player->GetHandle().native_handle())) {
-                    body[ForgiveCrime::CAPABILITY] = 1;
-                }
-                const auto observedTotal = bounty->total;
-                if (observedTotal && factionId != 0 && addBountyGeneration && !body.contains("rechat_mode") &&
-                    AddBounty::get().offer(*argListener, argSession, chainId, *addBountyGeneration, factionId, factionPlugin, *observedTotal,
-                        player->GetHandle().native_handle())) {
-                    body[AddBounty::CAPABILITY] = 1;
-                }
-                if (knownTotal > 0 && factionId != 0 && payBountyGeneration && !body.contains("rechat_mode") &&
-                    PayBounty::get().offer(*argListener, argSession, chainId, *payBountyGeneration, factionId, factionPlugin, knownTotal,
-                        player->GetHandle().native_handle())) {
-                    body[PayBounty::CAPABILITY] = 1;
-                }
-                if (observedTotal && factionId != 0 && arrestPlayerGeneration && !body.contains("rechat_mode") &&
-                    ArrestPlayer::get().offer(*argListener, argSession, chainId, *arrestPlayerGeneration, factionId, factionPlugin, *observedTotal,
-                        player->GetHandle().native_handle())) {
-                    body[ArrestPlayer::CAPABILITY] = 1;
-                }
-            }
-        }
-        if (directPlayerLine) {
-            ForgiveCrime::get().noteDirectLine(chainId, body.contains(ForgiveCrime::CAPABILITY) ? forgiveCrimeGeneration : std::nullopt);
-            AddBounty::get().noteDirectLine(chainId, body.contains(AddBounty::CAPABILITY) ? addBountyGeneration : std::nullopt);
-            PayBounty::get().noteDirectLine(chainId, body.contains(PayBounty::CAPABILITY) ? payBountyGeneration : std::nullopt);
-            ArrestPlayer::get().noteDirectLine(chainId, body.contains(ArrestPlayer::CAPABILITY) ? arrestPlayerGeneration : std::nullopt);
+        if (guardLine) {
+            attachGuardOffer(body, argListener, listenerRef, argSession, chainId, gamets, gametm, player, forgiveCrimeGeneration,
+                addBountyGeneration, payBountyGeneration, arrestPlayerGeneration);
         }
 
         // The state the listener answers in, read once for this line; older servers ignore the key.
@@ -1751,7 +1820,9 @@ namespace chim {
                 return false;
             }
         } else {
-            SpeakerManager::get().setReadingChain(chainId);
+            if (!argKeepSpeechOrder) {
+                SpeakerManager::get().setReadingChain(chainId);
+            }
             queued = ApiClient::get().post(scene ? OBSERVE_PATH : REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch, {},
                 std::move(preparePower));
         }

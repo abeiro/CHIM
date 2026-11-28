@@ -6,7 +6,10 @@
 #include "net/ApiClient.h"
 
 #include <atomic>
+#include <functional>
+#include <memory>
 #include <string_view>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -167,6 +170,17 @@ namespace chim {
             const auto found = argObject.find(argKey);
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
         }
+
+        // True only for a recorded receipt whose follow_up is the JSON integer 1. A bool, a string or
+        // any other integer is not this option, and a body without the field is not either.
+        bool recordedFollowUp(const nlohmann::json& argBody) {
+            if (!argBody.is_object()) {
+                return false;
+            }
+            const auto status = argBody.find("status");
+            const auto flag = integer(argBody, "follow_up");
+            return status != argBody.end() && status->is_string() && status->get<std::string>() == "recorded" && flag && *flag == 1;
+        }
     }
 
     ActionReceipts& ActionReceipts::get() {
@@ -206,13 +220,19 @@ namespace chim {
         dropGeneration.fetch_add(1);
     }
 
+    bool ActionReceipts::current(const ActionReceipt& argReceipt) const {
+        // The report's own generation, not a later load.
+        return argReceipt.dropGeneration == dropGeneration.load();
+    }
+
     void ActionReceipts::discard(const ActionReceipt& argReceipt) {
         // Local only. The server is left to settle the message on its own.
         spdlog::info("action_receipt_dropped message_id={} request_id={} chain_id={} session_id={} reason=load_or_disconnect", argReceipt.messageId,
             Log::shown(argReceipt.originRequestId), Log::shown(argReceipt.chainId), Log::shown(argReceipt.session.sessionId));
     }
 
-    void ActionReceipts::report(const ActionReceipt& argReceipt, Outcome argOutcome, const char* argReason) {
+    void ActionReceipts::report(const ActionReceipt& argReceipt, Outcome argOutcome, const char* argReason,
+        std::function<void()> argOnRecorded) {
         // A load or disconnect that already won, or a session that is no longer being played, never posts.
         if (argReceipt.dropGeneration != dropGeneration.load() || !LoadEpoch::matches(argReceipt.session)) {
             discard(argReceipt);
@@ -240,11 +260,13 @@ namespace chim {
         const auto requestId = Log::shown(argReceipt.originRequestId);
         const auto chainId = Log::shown(argReceipt.chainId);
         const auto sessionId = Log::shown(argReceipt.session.sessionId);
+        auto onRecorded = std::make_shared<std::function<void()>>(std::move(argOnRecorded));
+        auto followUpArmed = std::make_shared<std::atomic<bool>>(false);
         // Queued once. canSend runs on the API worker just before the body is written, so a load or
         // disconnect that landed after this call still withdraws it. A failure is not posted again.
         const bool queued = ApiClient::get().post(
             PATH, std::move(body),
-            [messageId, requestId, chainId, sessionId](const ApiResponse& argResponse) {
+            [messageId, requestId, chainId, sessionId, generation, session, onRecorded, followUpArmed](const ApiResponse& argResponse) {
                 if (argResponse.withdrawn) {
                     spdlog::info("action_receipt_dropped message_id={} request_id={} chain_id={} session_id={} reason=withdrawn", messageId, requestId,
                         chainId, sessionId);
@@ -257,6 +279,29 @@ namespace chim {
                 }
                 spdlog::info("action_receipt_answered message_id={} request_id={} chain_id={} session_id={} status={}", messageId, requestId, chainId,
                     sessionId, argResponse.status);
+                // The body is optional. Only a recorded answer with integer follow_up 1 continues, and only once.
+                if (!onRecorded || !*onRecorded || !recordedFollowUp(argResponse.body)) {
+                    return;
+                }
+                if (followUpArmed->exchange(true)) {
+                    spdlog::info("bounty_follow_up_dropped message_id={} reason=duplicate", messageId);
+                    return;
+                }
+                const auto* tasks = SKSE::GetTaskInterface();
+                if (!tasks) {
+                    spdlog::info("bounty_follow_up_dropped message_id={} reason=helper_unavailable", messageId);
+                    return;
+                }
+                tasks->AddTask([messageId, generation, session, onRecorded]() {
+                    ActionReceipt recorded;
+                    recorded.dropGeneration = generation;
+                    recorded.session = session;
+                    if (!ActionReceipts::get().current(recorded) || !LoadEpoch::matches(session)) {
+                        spdlog::info("bounty_follow_up_dropped message_id={} reason=load_or_disconnect", messageId);
+                        return;
+                    }
+                    (*onRecorded)();
+                });
             },
             session.localEpoch,
             [generation, session]() { return ActionReceipts::get().dropGeneration.load() == generation && LoadEpoch::matches(session); });

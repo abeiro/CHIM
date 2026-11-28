@@ -25,7 +25,7 @@ Chat and Utilities shortcuts still open their original windows; no binding is ch
 - Choosing up to three NPCs in the chat for a group conversation: [docs/design/group-conversations.md](docs/design/group-conversations.md).
 - [Post-combat companion comments](docs/design/companion-comments.md).
 - Follow, Wait, Sit and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
-- Two-step inspect, look-around, own-inventory check and companion-order outcomes, when a direct line asks and the action message opts in: [docs/design/dialogue-actions.md](docs/design/dialogue-actions.md).
+- Two-step inspect, look-around, own-inventory check, companion-order outcomes, and the optional Add Bounty or Pay Bounty comment, when a direct line asks and the action message opts in: [docs/design/dialogue-actions.md](docs/design/dialogue-actions.md).
 - Load-scoped Papyrus plugin actions and the unconnected player entry that can start one of them: [docs/design/plugin-actions.md](docs/design/plugin-actions.md).
 - Saving Automatic, Always enabled or Excluded for one NPC in one playthrough ([Npcs] ChoiceKey): [docs/design/npc-activation.md](docs/design/npc-activation.md).
 - Buying one item from the NPC the player speaks to, after a Yes/Cancel box: [docs/design/confirmed-trading.md](docs/design/confirmed-trading.md).

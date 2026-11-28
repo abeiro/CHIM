@@ -12,6 +12,7 @@
 
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/CrimeGoldBinding.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
@@ -526,7 +527,10 @@ namespace chim {
             goldDelta == static_cast<std::int64_t>(argPending.amount);
         if (paid) {
             spdlog::info("pay_bounty_applied message_id={} npc={:08X}", argPending.messageId, argPending.actorId);
-            finish(argPending.receipt, ActionReceipts::Outcome::APPLIED, "bounty_paid");
+            if (argPending.receipt) {
+                DialogueRequests::armBountyFollowUp(*argPending.receipt, argPending.actorId, argPending.nativeHandle, argPending.connection,
+                    argPending.stopGeneration, true, "bounty_paid");
+            }
             return;
         }
         spdlog::info("pay_bounty_unknown message_id={} reason=not_observed", argPending.messageId);
