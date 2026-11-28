@@ -72,6 +72,9 @@ namespace chim {
         std::int64_t sceneCharacterId = 0;
         std::uint64_t sceneConnection = 0;
         std::uint64_t sceneOfferGeneration = 0;
+        // Set only for Wait or Follow pressed in a CHIM window (queuePlayerOrder): no server reply and
+        // no receipt stand behind it, so a refusal at apply time is told to the player instead.
+        bool playerOrder = false;
     };
 
     // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
@@ -120,6 +123,9 @@ namespace chim {
         // Any thread: true when a request that carries CAPABILITY may also carry SEAT_CAPABILITY, because
         // the selected record set has the Sit package.
         bool supportsSit() const { return sitAvailable.load(); }
+
+        // Any thread: true once orders can be offered in this game (records qualified, player update hooked).
+        bool isAvailable() const { return available.load(); }
 
         // Any thread: true when the selected record set has the follow-actor package. Older plugins leave
         // this false; Follow, Wait, Sit and targeted player follow still work.
@@ -232,6 +238,18 @@ namespace chim {
         // CHIM state on the NPC (a Background Life slot), so the notice says the NPC was reset even when
         // no order held it. False when orders are not available in this game.
         bool requestReset(RE::Actor& argActor, bool argOtherReleased);
+
+        // Game thread, from a CHIM window button: queues Wait or Follow (argVerb) for argActor as the
+        // player's own order, as the original's buttons gave it, without asking the server. The actor
+        // must pass the same checks as a Director scene order (managed in argSession, near, eligible,
+        // a slot free). Like any order it is dropped by a later line, Cancel or load before it applies.
+        // Returns false, with nothing queued, when the actor does not qualify; the reason is logged.
+        bool queuePlayerOrder(RE::Actor& argActor, CompanionOrderCommand::Verb argVerb, const LoadSession& argSession);
+
+        // Game thread, from Halt AI Actions: drops offers and orders not yet applied, as Cancel does, and
+        // asks the next player update to end every order CHIM holds, with one notice for all of them.
+        // False when orders are not available in this game.
+        bool requestHalt();
 
         // Game thread, after each player update: settles a world change, applies a queued order and, at
         // most every SUPERVISE_INTERVAL, cleans up each slot or ends its order when its NPC can no
@@ -407,6 +425,12 @@ namespace chim {
         // and lets its AI choose its own package again; the reset key's work on the player update.
         // argOtherReleased counts for the notice (see requestReset).
         void reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased);
+        // Halt AI Actions' work on the player update: ends the order or pending change of every slot and
+        // shows one notice with how many NPCs were released.
+        void halt();
+        // Ends argSlot's order for the player (reset key or Halt) through the usual release; argReason
+        // goes to the logs and receipts, argFormId names the NPC in the log.
+        void endSlotForPlayer(Slot& argSlot, const char* argReason, RE::FormID argFormId);
 
         // Binds argActor in argSlot and sets the order's mode as order argGeneration, unless a
         // cancellation, load or newer order made argCommand stale; quarantines the slot on any failure
@@ -460,6 +484,8 @@ namespace chim {
         };
         std::optional<ResetRequest> resetRequest;
         std::atomic_bool resetQueued{false};
+        // Halt AI Actions asked to end every order; the player update does it with halt().
+        std::atomic_bool haltQueued{false};
         // The newest generation start() or a change of order published, and the newest one a disconnect
         // asked to end: every order of that generation or older ends. Generations only grow.
         std::atomic<std::uint64_t> appliedGeneration{0};

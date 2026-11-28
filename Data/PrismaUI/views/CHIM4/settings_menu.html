@@ -38,15 +38,23 @@
 
             <section class="settings-group" aria-labelledby="group-mode">
                 <h2 id="group-mode" class="group-title">Mode</h2>
-                <div class="options-grid" data-group-reason="CHIM 4 has one chat mode; the original's chat modes are not supported.">
+                <!-- Standard, Narrator and Director open CHIM Chat talking to the NPCs, to the selected private
+                     narrator, or to the NPCs with Direct armed. The other modes do not exist in CHIM 4. -->
+                <div class="options-grid">
                     <button type="button" class="setting-btn" data-command="chat"
-                            data-help="Open CHIM Chat, the normal conversation mode of CHIM 4">Standard Chat</button>
-                    <button type="button" class="setting-btn" data-help="Project your voice farther. Doubles the spatial hearing distance for player speech.">Shout Chat</button>
-                    <button type="button" class="setting-btn" data-help="Private conversation mode - only nearby NPCs (4 meters) can hear and respond">Whisper Chat</button>
-                    <button type="button" class="setting-btn" data-help="Private narrator mode - only The Narrator hears the conversation">Narrator Mode</button>
-                    <button type="button" class="setting-btn" data-help="Give direct instructions to NPCs as game director">Director Mode</button>
-                    <button type="button" class="setting-btn" data-help="All input processed as cheat commands">Cheat Mode</button>
-                    <button type="button" class="setting-btn" data-help="Speaks for you using your Player Bio and Speech Style">Auto Chat</button>
+                            data-help="Open CHIM Chat talking to the NPCs, the normal conversation mode">Standard Chat</button>
+                    <button type="button" class="setting-btn" data-help="Project your voice farther. Doubles the spatial hearing distance for player speech."
+                            data-reason="CHIM 4 has no Shout mode yet.">Shout Chat</button>
+                    <button type="button" class="setting-btn" data-help="Private conversation mode - only nearby NPCs (4 meters) can hear and respond"
+                            data-reason="CHIM 4 has no Whisper mode yet.">Whisper Chat</button>
+                    <button type="button" class="setting-btn" data-command="narrator"
+                            data-help="Open CHIM Chat talking to your selected private narrator; only the narrator hears you">Narrator Mode</button>
+                    <button type="button" class="setting-btn" data-command="director"
+                            data-help="Open CHIM Chat with Direct armed: Enter gives the NPCs a Director instruction">Director Mode</button>
+                    <button type="button" class="setting-btn" data-help="All input processed as cheat commands"
+                            data-reason="CHIM 4 has no Cheat mode.">Cheat Mode</button>
+                    <button type="button" class="setting-btn" data-help="Speaks for you using your Player Bio and Speech Style"
+                            data-reason="CHIM 4 has no Auto Chat.">Auto Chat</button>
                 </div>
             </section>
 
@@ -90,8 +98,8 @@
                 <div class="options-grid">
                     <button type="button" class="setting-btn" data-help="Call all nearby AI friends to gather around you"
                             data-reason="CHIM 4 has no gather command.">Gather Friends</button>
-                    <button type="button" class="setting-btn" data-help="Halt all AI actions for nearby NPCs"
-                            data-reason="CHIM 4 has no halt command; Cancel in the chat stops a reply.">Halt all AI Actions</button>
+                    <button type="button" class="setting-btn" data-command="halt"
+                            data-help="Stop replies and end every order CHIM gave an NPC, so they return to their own behaviour">Halt all AI Actions</button>
                     <button type="button" class="setting-btn" data-help="Request nearby NPCs to write diary entries"
                             data-reason="CHIM 4 has no diaries yet.">Nearby Write Diaries</button>
                     <button type="button" class="setting-btn" data-help="Request The Narrator to write a diary entry"
@@ -113,10 +121,10 @@
                             data-reason="CHIM 4 has no diaries yet.">Write Diary</button>
                     <button type="button" class="setting-btn" data-help="Refresh this NPC's personality and memories"
                             data-reason="CHIM 4 has no dynamic profile update.">Update NPC Dynamic Profile</button>
-                    <button type="button" class="setting-btn" data-help="Command this NPC to wait here"
-                            data-reason="In CHIM 4, ask the NPC to wait in the chat or by voice.">Wait Here</button>
-                    <button type="button" class="setting-btn" data-help="Command this NPC to follow you"
-                            data-reason="In CHIM 4, ask the NPC to follow in the chat or by voice.">Follow Me</button>
+                    <button type="button" class="setting-btn" data-command="wait"
+                            data-help="Command this NPC to wait here">Wait Here</button>
+                    <button type="button" class="setting-btn" data-command="follow"
+                            data-help="Command this NPC to follow you">Follow Me</button>
                     <button type="button" class="setting-btn" data-help="Ask this NPC to continue speaking naturally"
                             data-reason="CHIM 4 continues a conversation by itself; there is no manual command.">Continue Speaking</button>
                     <button type="button" class="setting-btn" data-help="Generate or refresh this NPC's CHIM profile from recent events"

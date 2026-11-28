@@ -9,9 +9,11 @@
 #include "core/Text.h"
 #include "features/books/BookReads.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/MasterMenuView.h"
@@ -718,13 +720,105 @@ namespace chim {
         return true;
     }
 
-    bool ChatView::openFromWindow() {
+    bool ChatView::openFromWindow(OpenMode argMode) {
         // The caller released its own focus first. If the chat cannot open, the game simply goes on.
+        // The mode is the player's choice of who to talk to, so it is kept even then.
         if (isOpen) {
             return false;
         }
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const char* refusal = nullptr;
+        if (session && argMode == OpenMode::NARRATOR) {
+            refusal = narratorUnready(*session);
+            if (!refusal && !NarratorDialogue::isTarget(*session)) {
+                switchTarget(*session, true, {});
+            }
+        } else if (session && (argMode == OpenMode::NPC || argMode == OpenMode::DIRECTOR) && NarratorDialogue::isTarget(*session)) {
+            switchTarget(*session, false, {});
+        }
+        directPending = argMode == OpenMode::DIRECTOR;
         open();
+        directPending = false;
+        if (isOpen && refusal) {
+            setStatus(refusal);
+        }
         return isOpen;
+    }
+
+    void ChatView::cancelPlayerWork(std::uint64_t argEpoch) {
+        // The same work as Cancel reply, refused for a game other than the one being played.
+        if (!LoadEpoch::isReady(argEpoch)) {
+            spdlog::info("chat_command_refused action=cancel reason=other_game");
+            return;
+        }
+        if (const auto session = LoadEpoch::sessionOf(argEpoch)) {
+            NarratorDialogue::cancel(*session);
+        }
+        if (onCancel) {
+            onCancel();
+        }
+    }
+
+    const char* ChatView::narratorUnready(const LoadSession& argSession) {
+        // The checks of "Talk to narrator": a checkpoint with a selected narrator must exist.
+        const auto view = NarratorCheckpoint::view(argSession);
+        if (!view) {
+            NarratorDialogue::onLoad(argSession);
+            return "Create or select a ready narrator first.";
+        }
+        return view->narratorId.empty() ? "Create or select a ready narrator first." : nullptr;
+    }
+
+    void ChatView::switchTarget(const LoadSession& argSession, bool argNarrator, const std::string& argObject) {
+        // A take recorded for the old target must not be sent to the new one.
+        PushToTalk::get().cancel("chat_target_changed");
+        if (!argNarrator) {
+            NarratorDialogue::cancel(argSession);
+        }
+        NarratorDialogue::setTarget(argSession, argNarrator, argObject);
+    }
+
+    void ChatView::onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+        // Both need the game the opening was made in; the order itself applies when the game runs again.
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch) {
+            spdlog::info("chat_command_refused action={} reason=other_game", argAction);
+            return;
+        }
+        if (argAction == "halt") {
+            cancelPlayerWork(argOriginEpoch);
+            if (!CompanionOrders::get().requestHalt()) {
+                setStatus("Companion orders are unavailable in this game; replies were stopped.");
+                return;
+            }
+            setStatus("Halting every CHIM order. The NPCs return to their own behaviour when the game resumes.");
+            return;
+        }
+        // Wait Here goes to the NPC who would answer when the chat opened, pinned like Soulgaze's.
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        const auto actor = soulgazeListener ? soulgazeListener->listenerHandle.get() : RE::NiPointer<RE::Actor>();
+        if (!session || !actor) {
+            setStatus("Look at an AI-enabled NPC, then open the chat to tell it to wait.");
+            return;
+        }
+        const std::string name = Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH);
+        if (!CompanionOrders::get().queuePlayerOrder(*actor, CompanionOrderCommand::Verb::WAIT, *session)) {
+            setStatus(name + " can't take that order right now.");
+            return;
+        }
+        // The order applies on the next player update, so the chat gives the game back at once.
+        close();
+        const auto notice = "CHIM: " + name + " will wait here.";
+        RE::DebugNotification(notice.c_str(), nullptr, false);
+    }
+
+    void ChatView::onRechatCommand(const std::string& argMode) {
+        // The page shows the mode in use only after this answer, so a refused value never looks chosen.
+        if (!DialogueResults::setRechatMode(argMode)) {
+            spdlog::warn("chat_command_ignored action=rechatMode reason=unknown_mode");
+        }
+        callPage(SET_RECHAT_MODE_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                                   {"mode", std::string(DialogueResults::rechatMode())}}
+                                               .dump());
     }
 
     void ChatView::open() {
@@ -776,7 +870,12 @@ namespace chim {
         nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
-                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()}}}};
+                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()}}},
+            // Director Mode from CHIM Actions arms Direct for this opening only. Wait Here names the
+            // NPC it would go to (empty when nobody would answer). The Rechat mode is shown, not stored.
+            {"director", directPending},
+            {"waitListener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
+            {"rechatMode", std::string(DialogueResults::rechatMode())}};
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
@@ -896,14 +995,15 @@ namespace chim {
         } else if (action == "soulgaze") {
             onSoulgaze(token, argOriginEpoch);
         } else if (action == "cancel") {
-            if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
+            if (token != argOriginEpoch) {
                 spdlog::info("chat_command_refused action=cancel reason=other_game");
-            } else if (onCancel) {
-                if (const auto session = LoadEpoch::sessionOf(argOriginEpoch)) {
-                    NarratorDialogue::cancel(*session);
-                }
-                onCancel();
+            } else {
+                cancelPlayerWork(argOriginEpoch);
             }
+        } else if (action == "wait" || action == "halt") {
+            onOrderCommand(action, token, argOriginEpoch);
+        } else if (action == "rechatMode") {
+            onRechatCommand(readText("mode"));
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
@@ -945,11 +1045,7 @@ namespace chim {
                     setStatus("Create or select a ready narrator first.");
                     return;
                 }
-                PushToTalk::get().cancel("chat_target_changed");
-                if (!narrator) {
-                    NarratorDialogue::cancel(*session);
-                }
-                NarratorDialogue::setTarget(*session, narrator, object);
+                switchTarget(*session, narrator, object);
                 if (!object.empty()) {
                     NarratorDialogue::refreshObjectHistory(*session, object, view->token);
                 }

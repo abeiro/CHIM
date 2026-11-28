@@ -485,6 +485,12 @@
     background: var(--chim-primary-fill-hover);
 }
 
+/* Direct while Director Mode armed it: drawn like the button Enter presses, which it now is. */
+#focus-chatbox-shell .focus-btn.is-armed {
+    border-color: var(--chim-frame-bright);
+    background: var(--chim-primary-fill);
+}
+
 #focus-chatbox-shell .focus-btn-danger {
     border-color: var(--chim-danger-border);
     background: var(--chim-danger-fill);

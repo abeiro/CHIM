@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace chim {
@@ -69,6 +70,14 @@ namespace chim {
         // Also stops a multi-actor Director scene admitted for that exchange.
         static void resetRechat(bool argCloseServer = false);
 
+        // The Rechat mode in use: "off", "tight" or "conversational". It is [Dialogue] RechatMode until
+        // the player picks another one in the chat; that choice lasts until the game is closed.
+        static std::string_view rechatMode();
+        // Game thread, from the chat's Rechat Mode control: uses argMode ("off", "tight" or
+        // "conversational") from the next line on and ends the current follow-up exchange, as a new line
+        // does. Returns false, changing nothing, for any other value.
+        static bool setRechatMode(const std::string& argMode);
+
         // The latest ticket. A request queued now passes it to releaseOlderReplies() once the server
         // accepted it, because the server then cancelled every older undelivered player reply.
         static std::uint64_t olderRepliesTicket() { return repliesHeld.load(); }
@@ -106,5 +115,8 @@ namespace chim {
         // Tickets handed out by holdOlderReplies() and the highest one confirmed; the fence is up while they differ.
         static inline std::atomic<std::uint64_t> repliesHeld{0};
         static inline std::atomic<std::uint64_t> repliesReleased{0};
+        // The player's Rechat choice in the chat: -1 while [Dialogue] RechatMode applies, otherwise the
+        // index of the chosen mode in RECHAT_MODES (DialogueResults.cpp). Read on several threads.
+        static inline std::atomic<int> rechatChoice{-1};
     };
 }
