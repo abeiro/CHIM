@@ -71,22 +71,24 @@ notice logic:
 - The next request that reaches the server (`connected` true) clears the mark and queues one
   health request with the new number (`server_handshake_recheck reason=api_reachable`).
 
-The `ApiClient` worker calls the link handler before the request's own callback, so the failed
-request's callback, if it was a health request, already sees the raised number and is ignored. A
-recheck that itself fails clears the mark again from its own callback, which runs right after the
-link handler on the same worker (`server_handshake_recheck_failed`). The version then stays
-`"unknown"` until the next socket connect or chat check, or until another request fails and a later
-one reaches the server, so the plugin never loops on its own probes. When
-the request that brings the API back is itself the chat check's health request, its answer and the
-recheck's answer both count and give the same state. With the socket down the API result is
-ignored, because the next connect asks anyway. The socket connect and disconnect handling is
-unchanged.
+The API worker reports a request's link result before its callback runs. Only the reachable
+probe and the receipt probe carry their connection generation, so an old probe cannot mark a
+newer connection offline. The connect request and the chat check do not. A successful
+reachable probe can still trigger ordinary recovery when an intervening failure has advanced
+the generation. A failed normal recheck clears only the API-down mark it owns. A
+receipt-owned probe leaves that mark set after failure so the next ordinary success can
+still recover the shared handshake. The version then stays `"unknown"` until the next socket
+connect or chat check, or until another request fails and a later one reaches the server, so
+the plugin never loops on its own probes.
+
+The handshake recognizes the literal boolean capability `interact_compositions` and exposes
+the compatible connection generation. No composition caller is connected to the handshake.
 
 ## Server capabilities
 
-A compatible answer may also carry `server.capabilities`. Two capabilities are read today:
+A compatible answer may also carry `server.capabilities`. The handshake reads three gameplay capabilities:
 `actor_power_observation`, which allows the `actor_power_observation` field of a direct
-`dialogue.request` (actor levels), and `combat_bark` (see below). An older server stores unknown
+`dialogue.request` (actor levels), `combat_bark` (see below), and `interact_compositions` as described above. An older server stores unknown
 dialogue fields, so the levels are sent only to a server that has confirmed it understands them:
 
 - The capability counts only when the state is `compatible`, `capabilities` is a JSON object and

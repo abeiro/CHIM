@@ -9,7 +9,9 @@
 #include "net/ApiClient.h"
 
 #include <chrono>
+#include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace chim {
@@ -39,8 +41,11 @@ namespace chim {
         void onSocketDisconnected(bool argWasOpen);
 
         // API worker: a queued request found the server up (true) or down (false). ServerHandshake
-        // hears every result too, before the request's own callback runs.
-        void onApiResult(bool argReachable);
+        // hears every result too, before the request's own callback runs. argProbeGeneration, when
+        // set, is a health probe. argReceiptProbe is true only for a sealed-receipt probe. A receipt
+        // probe whose generation is no longer current changes neither side. A reachable probe's
+        // success can still clear an outage after another failure moved the generation.
+        void onApiResult(bool argReachable, std::optional<std::uint64_t> argProbeGeneration = std::nullopt, bool argReceiptProbe = false);
 
         // Plugin load: the socket client refused to start (bad URL in chim.ini), so that link stays
         // down for the whole session.

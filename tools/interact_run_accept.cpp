@@ -497,14 +497,26 @@ int main() {
     expect(!InteractRun::healthRecheckFits(wakeAt, std::chrono::seconds(4), wakeAt + std::chrono::seconds(4)), "a wake on the deadline is not scheduled");
     expect(!InteractRun::healthRecheckFits(wakeAt + std::chrono::seconds(4), std::chrono::seconds(1), wakeAt + std::chrono::seconds(4)),
         "a wake after the deadline is not scheduled");
-    expect(InteractRun::healthProbeMayReport(5, 5, true), "the current probe may report the open socket");
-    expect(!InteractRun::healthProbeMayReport(5, 6, true), "an older probe does not report over the new generation");
-    expect(!InteractRun::healthProbeMayReport(5, 5, false), "a closed socket does not take the probe's report");
-    expect(InteractRun::healthProbeMayDisarm(5, 6, true, 5), "the probe may clear the down mark it just raised");
-    expect(!InteractRun::healthProbeMayDisarm(5, 6, true, 0), "another request's failure keeps its down mark");
-    expect(!InteractRun::healthProbeMayDisarm(5, 5, true, 5), "a probe that did not raise the generation does not clear it");
-    expect(!InteractRun::healthProbeMayDisarm(5, 7, true, 5), "a newer failure keeps its down mark");
-    expect(!InteractRun::healthProbeMayDisarm(5, 6, false, 5), "a closed socket keeps the disconnect mark");
+    const auto reachable = InteractRun::HealthProbeRole::Reachable;
+    const auto receiptProbe = InteractRun::HealthProbeRole::Receipt;
+    expect(InteractRun::healthProbeMayReport(receiptProbe, false, 5, 5, true), "the current receipt probe may report the open socket");
+    expect(!InteractRun::healthProbeMayReport(receiptProbe, true, 5, 6, true), "a receipt probe does not report over the new generation");
+    expect(!InteractRun::healthProbeMayReport(receiptProbe, false, 5, 5, false), "a closed socket does not take the receipt probe's report");
+    expect(InteractRun::healthProbeMayReport(reachable, true, 5, 6, true), "a reachable success still reports after another failure moved the generation");
+    expect(!InteractRun::healthProbeMayReport(reachable, false, 5, 6, true), "a stale reachable failure does not report over the new generation");
+    expect(InteractRun::healthProbeMayReport(reachable, false, 5, 5, true), "the current reachable failure may report the open socket");
+    expect(!InteractRun::healthProbeMayReport(reachable, true, 5, 5, false), "a closed socket does not take the reachable probe's success");
+    expect(InteractRun::healthProbeMayDisarm(reachable, 5, 6, true, reachable, 5), "a reachable probe may clear the down mark it just raised");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 6, true, reachable, 0), "an ordinary request's failure keeps its down mark");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 5, true, reachable, 5), "a probe that did not raise the generation does not clear it");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 7, true, reachable, 5), "a newer failure keeps its down mark");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 6, false, reachable, 5), "a closed socket keeps the disconnect mark");
+    expect(!InteractRun::healthProbeMayDisarm(receiptProbe, 5, 6, true, receiptProbe, 5), "a failed receipt probe leaves the down mark armed");
+    expect(!InteractRun::healthProbeMayDisarm(reachable, 5, 6, true, receiptProbe, 5), "a reachable callback does not clear a receipt-owned down mark");
+    expect(InteractRun::healthProbeMayReleaseReceipt(receiptProbe, 5, 5, true), "the receipt probe may clear its own queue mark");
+    expect(!InteractRun::healthProbeMayReleaseReceipt(receiptProbe, 5, 6, true), "a receipt probe does not clear a newer queue mark");
+    expect(!InteractRun::healthProbeMayReleaseReceipt(reachable, 5, 5, true), "a reachable callback does not clear the receipt queue mark");
+    expect(!InteractRun::healthProbeMayReleaseReceipt(receiptProbe, 5, 5, false), "a receipt probe does not clear a queue mark that is already gone");
 
     InteractRun::WithdrawnReceipt withdrawnReceipt;
     withdrawnReceipt.sameLoad = true;
