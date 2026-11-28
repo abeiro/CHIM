@@ -29,19 +29,23 @@
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible"}  sent when the menu opens and
- *     after the switch changed; opening is a whole number above 0 as text. A malformed state, or one
- *     of an earlier opening, is ignored.
+ *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "overlayVisible",
+ *     "statusVisible", "npcViewVisible", "version"}  sent when the menu opens and after the switch
+ *     changed; opening is a whole number above 0 as text, the four flags say whether the Recent
+ *     Context, the Status Bar, the MiniHUD and Terminator View are shown, and version is the plugin
+ *     version for the footer. A malformed state, or one of an earlier opening, is ignored.
  */
 (function () {
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 6;
+    window.chim4MasterMenuVersion = 7;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
     var DEFAULT_HELP = 'Select a panel to toggle';
+    // Longest version text shown; the plugin's is far shorter ("1.2.3.0 (abc1234)").
+    var MAX_VERSION_LENGTH = 64;
 
     var modal = document.getElementById('master-modal');
     var closeButton = document.getElementById('menu-close');
@@ -56,6 +60,28 @@
     var toolsHelp = document.getElementById('tools-help');
     var utilitiesButton = document.getElementById('utilities-button');
     var footerHelp = document.getElementById('hover-description');
+    var versionLine = document.getElementById('plugin-version');
+    // The passive displays besides the Recent Context, each with its On/Off word and spoken help.
+    var displayButtons = {
+        npcView: {
+            button: document.getElementById('npc-view-button'),
+            state: document.getElementById('npc-view-state'),
+            help: document.getElementById('npc-view-help'),
+            name: 'Terminator View of the NPC you look at'
+        },
+        overlay: {
+            button: document.getElementById('overlay-button'),
+            state: document.getElementById('overlay-state'),
+            help: document.getElementById('overlay-help'),
+            name: 'CHIM Status Bar'
+        },
+        statusHud: {
+            button: document.getElementById('status-hud-button'),
+            state: document.getElementById('status-hud-state'),
+            help: document.getElementById('status-hud-help'),
+            name: 'CHIM MiniHUD'
+        }
+    };
 
     // Opening given by the plugin when the menu last opened; '' before the first opening.
     var opening = '';
@@ -115,6 +141,14 @@
         contextHelp.textContent = (visible ? 'Hide' : 'Show') + ' the Recent Context window';
     }
 
+    // Shows whether a passive display is on, as the plugin reported it. Pressing the button still
+    // closes the menu and switches the display, so the word tells the player what the press will undo.
+    function showDisplayVisible(display, visible) {
+        display.button.setAttribute('aria-pressed', visible ? 'true' : 'false');
+        display.state.textContent = visible ? 'On' : 'Off';
+        display.help.textContent = (visible ? 'Hide' : 'Show') + ' the ' + display.name;
+    }
+
     // Finds the help text of an element: its own, or that of the nearest element around it.
     function helpFor(element) {
         while (element && element !== document) {
@@ -148,7 +182,9 @@
             return;
         }
         if (!data || typeof data !== 'object' || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening)
-            || typeof data.contextVisible !== 'boolean') {
+            || typeof data.contextVisible !== 'boolean' || typeof data.overlayVisible !== 'boolean'
+            || typeof data.statusVisible !== 'boolean' || typeof data.npcViewVisible !== 'boolean'
+            || typeof data.version !== 'string') {
             return;
         }
         if (isNewerOpening(data.opening, opening)) {
@@ -160,6 +196,11 @@
             return;
         }
         showContextVisible(data.contextVisible);
+        showDisplayVisible(displayButtons.overlay, data.overlayVisible);
+        showDisplayVisible(displayButtons.statusHud, data.statusVisible);
+        showDisplayVisible(displayButtons.npcView, data.npcViewVisible);
+        // Shown as text only; an empty or over-long value leaves the line blank.
+        versionLine.textContent = data.version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'CHIM ' + data.version : '';
         showHelpFor(focusedControl);
     };
 

@@ -75,8 +75,8 @@ namespace chim {
         // Called each time the window opened, such as to check the server connection.
         using OpenHandler = std::function<void()>;
 
-        // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key).
-        // Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
+        // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key) and
+        // to [Chat] ContextKey. Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
         static void init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen);
 
         // True while the window is shown and owns the keyboard (game thread).
@@ -109,7 +109,7 @@ namespace chim {
         }
 
         // Whether the passive Recent Context viewer is shown. Starts from [Chat] ShowRecentContext; the
-        // CHIM menu switch changes it in memory only, never saved.
+        // CHIM menu switch and [Chat] ContextKey change it in memory only, never saved.
         static bool isContextVisible() { return contextVisible; }
         // Shows or hides the passive viewer only; the focused chat always includes its Recent Context.
         static void setContextVisible(bool argVisible);
@@ -153,6 +153,11 @@ namespace chim {
         static void toggle();
         static void open();
         static void close();
+
+        // [Chat] ContextKey (game thread): shows or hides the passive viewer, as the CHIM menu switch does.
+        // Ignored while any PrismaUI view has the keyboard (the key may be typed in a text box there),
+        // while a game menu blocks play, and while the page is missing or not yet checked.
+        static void toggleContextFromKey();
 
         // Why the selected private narrator cannot be addressed in argSession, or nullptr when it can. A
         // missing checkpoint asks the server for it again, so a later try may succeed.
@@ -273,6 +278,7 @@ namespace chim {
         static inline std::string         shownWebOperation;
         static inline std::uint64_t       shownWebOpening = 0;
         static inline std::uint32_t       toggleKey = 0;
+        static inline std::uint32_t       contextKey = 0;
         // Set by openFromWindow(DIRECTOR) and taken by the next open(): that opening arms Direct.
         static inline bool                directPending = false;
         static inline SubmitHandler       onSubmit;
