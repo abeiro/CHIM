@@ -1100,3 +1100,12 @@ After `SendPlayerToJail`, `unknown` / `jail_queued` means `goToJailQueued` was s
 `out_of_reach` is the usual result when a Background Life package keeps the NPC from finishing the helper's walk. The drive is not released to make the walk succeed. `movement_held` means the other of Inspect and Come Closer already owns that actor's offset, so this action did not take it and did not clear it.
 
 See [Director Mode](director-mode.md) for direct companion instructions.
+
+## Papyrus plugin actions
+
+A direct line can also carry `plugin_actions` when health has `dialogue_plugin_actions` as JSON
+`true`. The resolved message uses the fixed action name `plugin_action` and an object
+`result.plugin_action` of exactly `{id, rev, target_rid, value}`. The receipt uses the existing
+`POST /api/v1/dialogue/action-receipt` body. A handler report of success is `unknown` /
+`plugin_succeeded`, not `applied`. The registration, the event and the sample are described in
+[Papyrus plugin actions](plugin-actions.md#dialogue-plugin-actions).

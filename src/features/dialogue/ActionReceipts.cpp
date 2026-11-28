@@ -130,6 +130,14 @@ namespace chim {
                 "item_transferred",
                 "permission",
                 "scene_described",
+                "plugin_succeeded",
+                "plugin_failed",
+                "plugin_skipped",
+                "plugin_unknown",
+                "handler_timeout",
+                "handler_unavailable",
+                "registration_changed",
+                "busy",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

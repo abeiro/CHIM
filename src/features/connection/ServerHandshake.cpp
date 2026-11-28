@@ -3,6 +3,7 @@
 #include "features/connection/ServerHandshake.h"
 
 #include "features/connection/ConnectionNotice.h"
+#include "features/dialogue/DialoguePluginAction.h"
 
 #include <spdlog/spdlog.h>
 
@@ -175,6 +176,7 @@ namespace chim {
             result.training = training != capabilities->end() && training->is_boolean() && training->get<bool>();
             const auto soulGaze = capabilities->find("use_soulgaze");
             result.useSoulGaze = soulGaze != capabilities->end() && soulGaze->is_boolean() && soulGaze->get<bool>();
+            result.dialoguePluginActions = DialoguePluginAction::capabilityOn(*capabilities);
         }
         return result;
     }
@@ -424,6 +426,15 @@ namespace chim {
         // The same connection rule as actionReceiptsGeneration(), for sheathe_weapon alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.sheatheWeapon) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::dialoguePluginActionsGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for dialogue_plugin_actions alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.dialoguePluginActions) {
             return std::nullopt;
         }
         return generation;
@@ -688,7 +699,8 @@ namespace chim {
             && logged.sleepOrders == argResult.sleepOrders
             && logged.arrestPlayer == argResult.arrestPlayer
             && logged.training == argResult.training
-            && logged.useSoulGaze == argResult.useSoulGaze) {
+            && logged.useSoulGaze == argResult.useSoulGaze
+            && logged.dialoguePluginActions == argResult.dialoguePluginActions) {
             return;
         }
         anythingLogged = true;
@@ -698,7 +710,7 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
@@ -707,7 +719,7 @@ namespace chim {
                     argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
-                    argResult.useSoulGaze);
+                    argResult.useSoulGaze, argResult.dialoguePluginActions);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

@@ -19,13 +19,21 @@ Scriptname CHIMInteractExtensions Hidden
 ; -5 invalid item requirement, -6 invalid bounds, -7 ID owned by another handler, -8 registry full.
 Int Function GetApiVersion() Global Native
 Int Function RegisterAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
+
+; RegisterDialogueAction uses the same arguments and the same return codes. It opts the id into a
+; direct player line. A later RegisterAction by the same handler clears that opt-in. An item
+; requirement of 1 is refused with -5. Each successful call gets a new revision for this load.
+; The handler event is OnCHIMDialogueAction, not OnCHIMInteractAction.
+Int Function RegisterDialogueAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
 Bool Function UnregisterAction(Form handler, String actionId) Global Native
 
 ; When a player surface starts one registered action, CHIM sends one event to the owning handler form:
 ;   Event OnCHIMInteractAction(String requestId, Int step, String actionId, ObjectReference target, Form itemBase, Float value)
 ; This building block always uses step 0. itemBase is read-only context: the base form of the selected
 ; item, or None. It does not identify an enchanted, tempered or otherwise unique instance. Never move
-; or remove inventory through it. Dialogue actions do not send this event.
+; or remove inventory through it. A dialogue opt-in does not send this event. It sends:
+;   Event OnCHIMDialogueAction(String requestId, Int step, String actionId, Actor actor, ObjectReference target, Float value)
+; actor is the speaking NPC. target is the reference the action named. step is 0. There is no item.
 ;
 ; IsActionPending is the live check. It is true only while this handler's exact request step is open:
 ; before its 15-second real-time deadline, while this handler still owns the registration, the load is

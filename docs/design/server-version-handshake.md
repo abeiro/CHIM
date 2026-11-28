@@ -171,6 +171,14 @@ connection number under the same conditions. `DialogueRequests` asks before it s
 again on the API worker before the POST; a different answer removes only that flag. The ending
 arrives later as `dialogue.action` and is described in [Dialogue actions](dialogue-actions.md#end-conversation).
 
+`dialogue_plugin_actions` allows that same direct line to send a `plugin_actions` array when at
+least one Papyrus action was opted in for dialogue. It is read by the same rule, on its own:
+only the JSON boolean `true` counts. `ServerHandshake::dialoguePluginActionsGeneration()` returns
+the connection number under the same conditions. `DialogueRequests` asks before it attaches the
+array and again on the API worker before the POST; a different answer removes only that array.
+Rechat removes it as well. The choice arrives later as `dialogue.action` with `action`
+`plugin_action` and is described in [Papyrus plugin actions](plugin-actions.md#dialogue-plugin-actions).
+
 `sheathe_weapon` allows that same direct line to send `"sheathe_weapon": 1` when the listener is
 also a drawn, awake, conscious, loaded active follower managed in the current session. It is read
 by the same rule, on its own. `ServerHandshake::sheatheWeaponGeneration()` returns the connection
@@ -303,6 +311,7 @@ The compatible log line also shows `actor_power_observation=true|false`, `combat
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `consume=true|false`, `toast=true|false`,
+`dialogue_plugin_actions=true|false`,
 `forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `give_gold_to=true|false`, `give_item_to=true|false`, `arrest_player=true|false`, `open_inventory=true|false`, `accept_gift=true|false`, `training=true|false` and `use_soulgaze=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.

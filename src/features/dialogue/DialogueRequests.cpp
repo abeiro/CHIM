@@ -35,6 +35,8 @@
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
+#include "features/dialogue/DialoguePluginAction.h"
+#include "features/dialogue/PluginDialogue.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
@@ -1044,6 +1046,10 @@ namespace chim {
         // and only for a drawn active follower who is awake and conscious. The same generation is
         // required again immediately before the POST is written.
         const auto sheatheWeaponGeneration = directPlayerLine ? ServerHandshake::get().sheatheWeaponGeneration() : std::nullopt;
+        // Papyrus dialogue actions are offered only on the original direct line, and only while this
+        // connection's health answer has dialogue_plugin_actions as JSON true. The same generation is
+        // required again immediately before the POST is written.
+        const auto dialoguePluginActionsGeneration = directPlayerLine ? ServerHandshake::get().dialoguePluginActionsGeneration() : std::nullopt;
         // Soulgaze is offered only on the original direct line, and only while the local permission and
         // this connection's health answer still allow it. The same generation is required again
         // immediately before the POST is written.
@@ -1115,6 +1121,12 @@ namespace chim {
         }
         if (sheatheWeaponGeneration && SheatheWeapon::get().offer(*argListener, argSession, chainId, *sheatheWeaponGeneration)) {
             body[SheatheWeapon::CAPABILITY] = 1;
+        }
+        if (dialoguePluginActionsGeneration && dialoguePluginActionsGeneration == actionReceiptsGeneration && !body.contains("rechat_mode")) {
+            auto pluginActions = PluginDialogue::get().offer(*argListener, argSession, chainId, *dialoguePluginActionsGeneration);
+            if (!pluginActions.empty()) {
+                body[DialoguePluginAction::REQUEST_FIELD] = std::move(pluginActions);
+            }
         }
         if (openInventoryGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *openInventoryGeneration, false)) {
             body[OpenInventory::OPEN_CAPABILITY] = 1;
@@ -1237,6 +1249,7 @@ namespace chim {
         if (body.contains("rechat_mode")) {
             body.erase(EndConversation::CAPABILITY);
             body.erase(SheatheWeapon::CAPABILITY);
+            body.erase(DialoguePluginAction::REQUEST_FIELD);
             body.erase(OpenInventory::OPEN_CAPABILITY);
             body.erase(OpenInventory::GIFT_CAPABILITY);
             body.erase(Training::CAPABILITY);
@@ -1265,6 +1278,8 @@ namespace chim {
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
             SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
+            PluginDialogue::get().noteDirectLine(chainId,
+                body.contains(DialoguePluginAction::REQUEST_FIELD) ? dialoguePluginActionsGeneration : std::nullopt, "superseded");
             OpenInventory::get().noteDirectLine(chainId,
                 body.contains(OpenInventory::OPEN_CAPABILITY) ? openInventoryGeneration : std::nullopt,
                 body.contains(OpenInventory::GIFT_CAPABILITY) ? acceptGiftGeneration : std::nullopt);
@@ -1506,7 +1521,7 @@ namespace chim {
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
-            acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration) {
+            acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
@@ -1514,7 +1529,7 @@ namespace chim {
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
-                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration,
+                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
                 if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
                     argBody.erase("return_back_home");
@@ -1554,6 +1569,12 @@ namespace chim {
                 if (sheatheWeaponGeneration && ServerHandshake::get().sheatheWeaponGeneration() != sheatheWeaponGeneration) {
                     if (argBody.erase(SheatheWeapon::CAPABILITY) > 0) {
                         spdlog::info("sheathe_weapon_dropped reason=server_capability_changed");
+                    }
+                }
+                if (dialoguePluginActionsGeneration && (ServerHandshake::get().dialoguePluginActionsGeneration() != dialoguePluginActionsGeneration ||
+                    ServerHandshake::get().actionReceiptsGeneration() != dialoguePluginActionsGeneration)) {
+                    if (argBody.erase(DialoguePluginAction::REQUEST_FIELD) > 0) {
+                        spdlog::info("plugin_actions_dropped reason=server_capability_changed");
                     }
                 }
                 if (openInventoryGeneration && ServerHandshake::get().openInventoryGeneration() != openInventoryGeneration) {
@@ -1709,6 +1730,7 @@ namespace chim {
                 HireCarriage::get().withdrawOffer(chainId);
                 MakeFollower::get().withdrawOffer(chainId);
                 SheatheWeapon::get().withdrawOffer(chainId);
+                PluginDialogue::get().withdrawOffer(chainId);
                 UseSoulGaze::get().withdrawOffer(chainId);
                 OpenInventory::get().withdrawOffer(chainId);
                 Training::get().withdrawOffer(chainId);
@@ -1750,6 +1772,7 @@ namespace chim {
             HireCarriage::get().withdrawOffer(chainId);
             MakeFollower::get().withdrawOffer(chainId);
             SheatheWeapon::get().withdrawOffer(chainId);
+            PluginDialogue::get().withdrawOffer(chainId);
             UseSoulGaze::get().withdrawOffer(chainId);
             OpenInventory::get().withdrawOffer(chainId);
             Training::get().withdrawOffer(chainId);
@@ -2078,6 +2101,7 @@ namespace chim {
     void DialogueRequests::cancelReplies() {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        PluginDialogue::get().noteDirectLine({}, std::nullopt, "player_cancel");
         UseSoulGaze::get().cancel("player_cancel");
         UseSoulGaze::get().noteDirectLine({}, std::nullopt);
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
@@ -2117,6 +2141,7 @@ namespace chim {
     void DialogueRequests::cancelRepliesForMicrophone() {
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
+        PluginDialogue::get().noteDirectLine({}, std::nullopt, "push_to_talk");
         UseSoulGaze::get().cancel("push_to_talk");
         UseSoulGaze::get().noteDirectLine({}, std::nullopt);
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
