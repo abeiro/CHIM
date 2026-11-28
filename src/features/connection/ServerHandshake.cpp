@@ -3,6 +3,7 @@
 #include "features/connection/ServerHandshake.h"
 
 #include "features/connection/ConnectionNotice.h"
+#include "features/actions/CastSpellRequest.h"
 #include "features/dialogue/DialoguePluginAction.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractRun.h"
@@ -155,6 +156,7 @@ namespace chim {
             result.giveItemTo = giveItem != capabilities->end() && giveItem->is_boolean() && giveItem->get<bool>();
             const auto followActor = capabilities->find("follow_actor");
             result.followActor = followActor != capabilities->end() && followActor->is_boolean() && followActor->get<bool>();
+            result.castSpell = CastSpellRequest::capabilityOn(*capabilities);
             const auto takeGoldFromPlayer = capabilities->find("take_gold_from_player");
             result.takeGoldFromPlayer = takeGoldFromPlayer != capabilities->end() && takeGoldFromPlayer->is_boolean() &&
                 takeGoldFromPlayer->get<bool>();
@@ -716,6 +718,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::castSpellGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for cast_spell alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.castSpell) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::takeGoldFromPlayerGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for take_gold_from_player alone.
         std::lock_guard lock(stateMutex);
@@ -872,6 +883,7 @@ namespace chim {
             && logged.giveGoldTo == argResult.giveGoldTo
             && logged.giveItemTo == argResult.giveItemTo
             && logged.followActor == argResult.followActor
+            && logged.castSpell == argResult.castSpell
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
             && logged.rentRoom == argResult.rentRoom
             && logged.hireCarriage == argResult.hireCarriage
@@ -895,13 +907,13 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
                     argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
-                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.takeGoldFromPlayer, argResult.rentRoom,
+                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
                     argResult.useSoulGaze, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.narratorSyncAuthored);

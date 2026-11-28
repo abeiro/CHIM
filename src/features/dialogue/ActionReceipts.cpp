@@ -142,6 +142,16 @@ namespace chim {
                 "handler_unavailable",
                 "registration_changed",
                 "busy",
+                "spell_cast",
+                "cast_witnessed",
+                "effect_witnessed",
+                "dispatch_confirmed",
+                "dispatch_not_run",
+                "unknown_spell",
+                "target_unreachable",
+                "wrong_delivery",
+                "combat",
+                "bleedout",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {
@@ -233,7 +243,7 @@ namespace chim {
     }
 
     void ActionReceipts::report(const ActionReceipt& argReceipt, Outcome argOutcome, const char* argReason,
-        std::function<void()> argOnRecorded) {
+        std::function<void()> argOnRecorded, const nlohmann::json& argFields) {
         // A load or disconnect that already won, or a session that is no longer being played, never posts.
         if (argReceipt.dropGeneration != dropGeneration.load() || !LoadEpoch::matches(argReceipt.session)) {
             discard(argReceipt);
@@ -254,6 +264,15 @@ namespace chim {
             {"character_id", argReceipt.characterId}, {"action", argReceipt.action}, {"outcome", outcome}};
         if (reason) {
             body["reason"] = reason;
+        }
+        // A known-spell receipt repeats the published selection. Other actions pass an empty object.
+        if (argFields.is_object()) {
+            for (const char* key : {"anchor_kind", "spell_rid", "target_kind", "target_rid"}) {
+                const auto found = argFields.find(key);
+                if (found != argFields.end() && found->is_string()) {
+                    body[key] = found->get_ref<const std::string&>();
+                }
+            }
         }
         const auto generation = argReceipt.dropGeneration;
         const auto session = argReceipt.session;

@@ -71,6 +71,7 @@ namespace chim {
         // giveGoldTo is server.capabilities.give_gold_to, JSON true on its own.
         // giveItemTo is server.capabilities.give_item_to, JSON true on its own.
         // followActor is server.capabilities.follow_actor, JSON true on its own.
+        // castSpell is server.capabilities.cast_spell, JSON true on its own. It does not turn on listener_spells.
         // takeGoldFromPlayer and rentRoom are separate JSON boolean capabilities.
         // hireCarriage is server.capabilities.hire_carriage, JSON true on its own.
         // arrestPlayer is server.capabilities.arrest_player, JSON true on its own.
@@ -110,6 +111,7 @@ namespace chim {
             bool        giveGoldTo = false;
             bool        giveItemTo = false;
             bool        followActor = false;
+            bool        castSpell = false;
             bool        takeGoldFromPlayer = false;
             bool        rentRoom = false;
             bool        hireCarriage = false;
@@ -318,6 +320,11 @@ namespace chim {
         // server.capabilities.follow_actor as JSON true, else nothing. A direct line asks before
         // it sets follow_actor and again right before the request is written.
         std::optional<std::uint64_t> followActorGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.cast_spell as JSON true, else nothing. A direct line asks before it
+        // sets cast_spell and again right before the request is written.
+        std::optional<std::uint64_t> castSpellGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.take_gold_from_player as JSON true, else nothing. A direct line asks

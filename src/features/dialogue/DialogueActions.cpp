@@ -3,6 +3,9 @@
 #include "features/dialogue/DialogueActions.h"
 #include "skyrim/GameTask.h"
 
+#include "features/actions/CastSpellExecute.h"
+#include "features/actions/CastSpellReceipt.h"
+
 #include "core/AgentRegistry.h"
 #include "features/dialogue/DirectorSceneActions.h"
 #include "features/references/ReferenceResolver.h"
@@ -436,6 +439,12 @@ namespace chim {
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
+            return;
+        }
+        if (action == CastSpellReceipt::ACTION) {
+            // The published selection is the target. onAction checks that owner, that target, this load
+            // and the cast_spell connection again before Spell.Cast. Rechat is refused inside onAction.
+            CastSpellExecute::get().onAction(argMessageId, *session, argPayload, receipt);
             return;
         }
         const bool reportOrder = receipt && action != "inspect" && action != SURROUNDINGS_ACTION && action != CHECK_INVENTORY_ACTION;

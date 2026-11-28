@@ -40,6 +40,8 @@
 #include "features/npcs/NpcActivationChoice.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/actions/CastSpellCapture.h"
+#include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -141,6 +143,8 @@ namespace chim {
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
+            // A known-spell cast waiting for its witness expires here. The call returns at once when none is waiting.
+            CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
@@ -392,6 +396,8 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            CastSpellCapture::get().clear();
+            CastSpellExecute::get().clear();
             ConfirmedTrading::get().onDisconnected();
             RoomRental::get().onDisconnected();
             HireCarriage::get().cancel("cancelled");
@@ -574,6 +580,8 @@ namespace chim {
                 CombatBark::get().invalidate("load");
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CastSpellCapture::get().clear();
+                CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
@@ -613,6 +621,8 @@ namespace chim {
                 CombatBark::get().invalidate("new_game");
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CastSpellCapture::get().clear();
+                CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
@@ -865,6 +875,7 @@ namespace chim {
                     releaseOwnedApproach(dying);
                     EquipGear::get().onActorLost(dying->GetFormID());
                     ConsumeItem::get().onActorLost(dying->GetFormID());
+                    CastSpellExecute::get().onActorLost(dying->GetFormID());
                 }
             }
         });
@@ -890,6 +901,7 @@ namespace chim {
                 releaseOwnedApproach(actor);
                 EquipGear::get().onActorLost(actor->GetFormID());
                 ConsumeItem::get().onActorLost(actor->GetFormID());
+                CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
@@ -917,7 +929,9 @@ namespace chim {
             }
         });
         listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
-            ActionEvents::onSpellCast(argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr, argEvent.spell);
+            auto* caster = argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr;
+            CastSpellExecute::get().onSpellCast(caster, argEvent.spell);
+            ActionEvents::onSpellCast(caster, argEvent.spell);
         });
         listen<RE::TESFurnitureEvent>([](const RE::TESFurnitureEvent& argEvent) {
             ActionEvents::onFurniture(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr, argEvent.targetFurniture.get(),

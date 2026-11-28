@@ -1,5 +1,5 @@
 // Copies an ActorSpells reading into offer rows. The plugin compiles this. The offline checker does not.
-// Dialogue does not call it yet.
+// CastSpellCapture calls fromReading on the game thread after the prompt list has taken the same reading.
 
 #pragma once
 
