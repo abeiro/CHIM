@@ -382,6 +382,43 @@ namespace chim {
         // from the one the receipt published. The same generation was refused for a reason that waiting will not change.
         static bool recheckRefusalRearms(bool argQueued, std::uint64_t argPublishedGeneration, std::uint64_t argLiveGeneration);
 
+        // What to do with a recovery failure that moved the handshake from pending to offline.
+        // ArmNow uses the sealed receipt's existing wait. Remember keeps that one wake until the
+        // game thread stores the body. Leave drops it.
+        enum class MissedRecovery : std::uint8_t { Leave, Remember, ArmNow };
+
+        // The run as it stands when the failure callback arrives, before the game thread has to seal.
+        struct MissedRecoveryFacts {
+            bool sealed = false;
+            bool partialWork = false;
+            bool loadMatches = false;
+            bool deadlineOpen = false;
+            bool probeInFlight = false;
+        };
+
+        // ArmNow is a receipt that is already sealed on this load. Remember is partial work the game
+        // thread has not sealed yet. Leave is another load, a passed deadline, a probe already in flight,
+        // or a run that has nothing to seal. The stored body is not an input.
+        static MissedRecovery missedRecovery(const MissedRecoveryFacts& argFacts);
+
+        // What a remembered recovery failure may do once the game thread has stored the body.
+        enum class DeferredRecovery : std::uint8_t { None, Arm };
+
+        // The remembered wake compared with the sealed run. The body itself is not included.
+        struct DeferredRecoveryFacts {
+            bool remembered = false;
+            bool sealed = false;
+            bool compatible = false;
+            bool alreadyArmed = false;
+            bool capOpen = false;
+            bool delayFits = false;
+        };
+
+        // Arms one health recheck after the seal when this connection cannot post the stored body.
+        // A compatible connection posts that same body through the usual review. A wake that is already
+        // armed, past the three-probe cap, or too late for the deadline arms nothing.
+        static DeferredRecovery deferredRecovery(const DeferredRecoveryFacts& argFacts);
+
         // Resend while the playthrough, load and session still match and the deadline has not passed.
         // Hold keeps the same body when the connection is down. Clear forgets it on a new load or after expiry.
         // The ticket is not modified.

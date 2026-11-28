@@ -476,10 +476,44 @@ namespace chim {
 
     void InteractCompositions::finishSealed() {
         // The second call is the one retry when the first post never entered the queue.
+        // A failure that arrived before this seal is applied after those reviews, so a queued send stays first.
         const auto live = ServerHandshake::get().interactCompositionsGeneration();
         const auto generation = live.value_or(0);
         reviewReceipt(live.has_value(), generation);
         reviewReceipt(live.has_value(), generation);
+        applyMissedRecovery(live.has_value());
+    }
+
+    void InteractCompositions::applyMissedRecovery(bool argCompatible) {
+        // The failure callback can run before the game thread stores the body. This consumes that one wake.
+        // A compatible connection has already been asked to post the stored body. Nothing here rebuilds it.
+        // A probe already in flight owns the next delay. Its timer has cleared the armed mark by then.
+        std::lock_guard lock(stateMutex);
+        if (!run || !run->missedRecoveryProbe || !run->receiptSealed) {
+            return;
+        }
+        run->missedRecoveryProbe = false;
+        if (argCompatible || healthRecheckArmed || run->healthProbeGeneration != 0) {
+            return;
+        }
+        if (watchKind != WatchKind::Receipt || watchRequestId != run->binding.requestId) {
+            if (!run->receiptDeadline) {
+                return;
+            }
+            armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
+        }
+        const auto delay = InteractRun::healthRecheckDelay(run->healthRechecks);
+        const auto now = std::chrono::steady_clock::now();
+        InteractRun::DeferredRecoveryFacts facts;
+        facts.remembered = true;
+        facts.sealed = true;
+        facts.compatible = false;
+        facts.alreadyArmed = false;
+        facts.capOpen = delay.has_value();
+        facts.delayFits = delay && InteractRun::healthRecheckFits(now, *delay, watchDeadline);
+        if (InteractRun::deferredRecovery(facts) == InteractRun::DeferredRecovery::Arm) {
+            armHealthRecheckLocked();
+        }
     }
 
     void InteractCompositions::rememberLocked() {
@@ -568,18 +602,36 @@ namespace chim {
     void InteractCompositions::onRecoveryProbeFailed() {
         // The recovery probe left the handshake offline and cleared its own down mark. While that probe
         // was pending, a same-generation refusal did not arm another delay. This uses the delay that remains.
+        // When the game thread has not sealed yet, the wake is kept for that seal instead of being dropped.
         std::lock_guard lock(stateMutex);
-        if (!run || !run->receiptSealed || run->healthProbeGeneration != 0 || !loadStillLocked() || !run->receiptDeadline) {
+        if (!run) {
             return;
         }
-        if (std::chrono::steady_clock::now() >= *run->receiptDeadline) {
+        const auto now = std::chrono::steady_clock::now();
+        InteractRun::MissedRecoveryFacts facts;
+        facts.sealed = run->receiptSealed;
+        facts.partialWork = run->sequence && (run->restoreInFlight || run->sealAfterRestore || !run->sequence->records().empty());
+        facts.loadMatches = loadStillLocked();
+        facts.deadlineOpen = run->receiptDeadline && now < *run->receiptDeadline;
+        facts.probeInFlight = run->healthProbeGeneration != 0;
+        const auto decision = InteractRun::missedRecovery(facts);
+        if (decision == InteractRun::MissedRecovery::Remember) {
+            run->missedRecoveryProbe = true;
+            return;
+        }
+        if (decision != InteractRun::MissedRecovery::ArmNow) {
             return;
         }
         if (watchKind != WatchKind::Receipt || watchRequestId != run->binding.requestId) {
             armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
         }
         // The cap and the deadline are checked here. The handshake still refuses a closed socket when the delay fires.
+        // A delay that is armed, or already armed, consumes a wake remembered before the seal. The timer
+        // clears that armed mark once the probe is in flight, and the seal would otherwise arm a second one.
         armHealthRecheckLocked();
+        if (healthRecheckArmed) {
+            run->missedRecoveryProbe = false;
+        }
     }
 
     void InteractCompositions::clearOffers() {

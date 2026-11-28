@@ -59,6 +59,69 @@ namespace {
         return true;
     }
 
+    // The failure callback, then the game-thread seal. The receipt JSON is not an argument, so this cannot rewrite it.
+    struct RecoveryOrder {
+        bool sealed = false;
+        bool partialWork = false;
+        bool loadMatches = true;
+        bool deadlineOpen = true;
+        bool probeInFlight = false;
+        bool compatible = false;
+        bool remembered = false;
+        bool armed = false;
+        bool delayFits = true;
+        int probes = 0;
+    };
+
+    // Records the failure callback. A sealed receipt arms now and consumes a wake remembered earlier.
+    // Partial work only remembers the wake.
+    void recoveryFailure(RecoveryOrder& argOrder) {
+        chim::InteractRun::MissedRecoveryFacts facts;
+        facts.sealed = argOrder.sealed;
+        facts.partialWork = argOrder.partialWork;
+        facts.loadMatches = argOrder.loadMatches;
+        facts.deadlineOpen = argOrder.deadlineOpen;
+        facts.probeInFlight = argOrder.probeInFlight;
+        const auto decision = chim::InteractRun::missedRecovery(facts);
+        if (decision == chim::InteractRun::MissedRecovery::Remember) {
+            argOrder.remembered = true;
+            return;
+        }
+        if (decision != chim::InteractRun::MissedRecovery::ArmNow) {
+            return;
+        }
+        // Arming now consumes a wake remembered before the seal, including when that delay was already armed.
+        const bool canArm = !argOrder.armed && argOrder.delayFits && argOrder.probes < chim::InteractRun::MAX_RECEIPT_HEALTH_RECHECKS;
+        if (canArm) {
+            argOrder.armed = true;
+            ++argOrder.probes;
+        }
+        if (argOrder.armed) {
+            argOrder.remembered = false;
+        }
+    }
+
+    // The game thread stores the body, then consumes one remembered wake.
+    // A probe already in flight counts as armed, so this does not start another.
+    void recoverySeal(RecoveryOrder& argOrder) {
+        argOrder.sealed = true;
+        if (!argOrder.remembered) {
+            return;
+        }
+        chim::InteractRun::DeferredRecoveryFacts facts;
+        facts.remembered = true;
+        facts.sealed = true;
+        facts.compatible = argOrder.compatible;
+        facts.alreadyArmed = argOrder.armed || argOrder.probeInFlight;
+        facts.capOpen = argOrder.probes < chim::InteractRun::MAX_RECEIPT_HEALTH_RECHECKS;
+        facts.delayFits = argOrder.delayFits;
+        argOrder.remembered = false;
+        if (chim::InteractRun::deferredRecovery(facts) == chim::InteractRun::DeferredRecovery::Arm) {
+            argOrder.armed = true;
+            ++argOrder.probes;
+        }
+    }
+
     chim::InteractRun::Sequence sequenceOf(const nlohmann::json& argSteps) {
         const auto parsed = chim::InteractRun::parseSteps(argSteps);
         expect(parsed.has_value(), "plan parsed");
@@ -705,6 +768,105 @@ int main() {
     withdrawnReceipt.sameLoad = false;
     expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
         "a withdrawn send from another load is not posted here");
+
+    RecoveryOrder beforeSeal;
+    beforeSeal.partialWork = true;
+    recoveryFailure(beforeSeal);
+    expect(!beforeSeal.armed && beforeSeal.remembered, "a failed recovery before the seal does not probe yet");
+    recoverySeal(beforeSeal);
+    expect(beforeSeal.armed && beforeSeal.probes == 1 && !beforeSeal.remembered, "the seal arms the one probe the failure callback could not");
+    recoverySeal(beforeSeal);
+    expect(beforeSeal.probes == 1, "sealing again does not arm a second probe");
+
+    RecoveryOrder twice;
+    twice.partialWork = true;
+    recoveryFailure(twice);
+    recoveryFailure(twice);
+    recoverySeal(twice);
+    expect(twice.probes == 1 && twice.armed && !twice.remembered, "two failures before the seal still arm one probe");
+
+    RecoveryOrder alreadySealed;
+    alreadySealed.sealed = true;
+    alreadySealed.partialWork = true;
+    recoveryFailure(alreadySealed);
+    expect(alreadySealed.armed && alreadySealed.probes == 1 && !alreadySealed.remembered, "a sealed receipt arms from the failure itself");
+    recoverySeal(alreadySealed);
+    expect(alreadySealed.probes == 1, "the later seal does not add a probe to a receipt that already armed");
+
+    RecoveryOrder compatible;
+    compatible.partialWork = true;
+    recoveryFailure(compatible);
+    compatible.compatible = true;
+    recoverySeal(compatible);
+    expect(!compatible.armed && compatible.probes == 0 && !compatible.remembered,
+        "a compatible seal posts the stored body and does not probe");
+
+    RecoveryOrder nothingRecorded;
+    recoveryFailure(nothingRecorded);
+    expect(!nothingRecorded.remembered && !nothingRecorded.armed, "a run with nothing recorded keeps no wake");
+    recoverySeal(nothingRecorded);
+    expect(nothingRecorded.probes == 0, "an empty wake is not armed at the seal");
+
+    RecoveryOrder otherLoadRecovery;
+    otherLoadRecovery.partialWork = true;
+    otherLoadRecovery.loadMatches = false;
+    recoveryFailure(otherLoadRecovery);
+    expect(!otherLoadRecovery.remembered && !otherLoadRecovery.armed, "another load is not remembered");
+
+    RecoveryOrder passed;
+    passed.partialWork = true;
+    passed.deadlineOpen = false;
+    recoveryFailure(passed);
+    expect(!passed.remembered && !passed.armed, "a passed deadline is not a recovery wake");
+
+    RecoveryOrder inFlight;
+    inFlight.sealed = true;
+    inFlight.partialWork = true;
+    inFlight.probeInFlight = true;
+    recoveryFailure(inFlight);
+    expect(!inFlight.armed && !inFlight.remembered, "a probe already in flight is left to its own callback");
+
+    RecoveryOrder capped;
+    capped.partialWork = true;
+    capped.probes = InteractRun::MAX_RECEIPT_HEALTH_RECHECKS;
+    recoveryFailure(capped);
+    recoverySeal(capped);
+    expect(!capped.armed && capped.probes == InteractRun::MAX_RECEIPT_HEALTH_RECHECKS, "a remembered wake does not pass the three probe cap");
+
+    RecoveryOrder tight;
+    tight.partialWork = true;
+    tight.delayFits = false;
+    recoveryFailure(tight);
+    recoverySeal(tight);
+    expect(!tight.armed && !tight.remembered, "a wake that would land on the deadline is not armed");
+
+    RecoveryOrder held;
+    held.partialWork = true;
+    held.armed = true;
+    held.probes = 1;
+    recoveryFailure(held);
+    recoverySeal(held);
+    expect(held.probes == 1 && !held.remembered, "a wake that is already armed is not replaced");
+
+    RecoveryOrder lateSecond;
+    lateSecond.partialWork = true;
+    recoveryFailure(lateSecond);
+    lateSecond.sealed = true;
+    recoveryFailure(lateSecond);
+    expect(lateSecond.armed && lateSecond.probes == 1 && !lateSecond.remembered,
+        "a second failure after the seal arms once and consumes the remembered wake");
+    lateSecond.armed = false;
+    recoverySeal(lateSecond);
+    expect(lateSecond.probes == 1 && !lateSecond.armed, "the seal does not arm a second probe after that failure");
+
+    RecoveryOrder sealedInFlight;
+    sealedInFlight.partialWork = true;
+    recoveryFailure(sealedInFlight);
+    sealedInFlight.sealed = true;
+    sealedInFlight.probeInFlight = true;
+    recoverySeal(sealedInFlight);
+    expect(!sealedInFlight.armed && sealedInFlight.probes == 0 && !sealedInFlight.remembered,
+        "a probe already in flight is not armed again when the seal applies the wake");
 
     if (failures != 0) {
         std::cerr << failures << " failed\n";

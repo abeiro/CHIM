@@ -76,9 +76,11 @@ namespace chim {
         void onReceiptHealthProbe(std::uint64_t argGeneration, bool argReached);
 
         // API worker, after the handshake lock is released. The ordinary recovery probe failed and the
-        // handshake left pending for offline. Arms the sealed receipt's existing wait when this load,
-        // the open deadline and the probe cap still allow it. A receipt that is not sealed is left alone.
-        // A health wake that is already armed is left as it is. Effects are not applied.
+        // handshake left pending for offline. A sealed receipt arms its existing wait when this load,
+        // the open deadline and the probe cap still allow it. Arming that delay consumes a wake kept
+        // from before the seal, so the seal does not arm a second probe after the timer starts the first.
+        // A failure that arrives before the game thread seals partial work is kept and applied once when
+        // that body is stored. A health wake that is already armed is left as it is. Effects are not applied.
         void onRecoveryProbeFailed();
 
         // Forgets the cached list. An open run is left for its own binding check.
@@ -131,6 +133,8 @@ namespace chim {
             int receiptAttempts = 0;
             // Probes already queued for this sealed body. It is not cleared when the connection generation changes.
             int healthRechecks = 0;
+            // A pending-to-offline failure arrived before this run was sealed. The seal consumes it once.
+            bool missedRecoveryProbe = false;
             // The generation of the health probe in flight for this body. Zero when none is in flight.
             std::uint64_t healthProbeGeneration = 0;
             nlohmann::json receiptBody;
@@ -185,7 +189,13 @@ namespace chim {
         void onWatch(WatchKind argKind, std::uint64_t argGate, const std::string& argRequestId);
 
         // Asks reviewReceipt twice so a queue refusal still gets the one immediate retry.
+        // A recovery failure that arrived before the seal arms one health recheck after those reviews.
         void finishSealed();
+
+        // A recovery failure kept before the seal. One call arms at most one health recheck after the body
+        // is stored, and only while this connection cannot post that body. A probe already in flight is
+        // left alone. The body is not rebuilt.
+        void applyMissedRecovery(bool argCompatible);
 
         // Caller holds stateMutex. Copies recorded steps into the observation.
         void rememberLocked();
