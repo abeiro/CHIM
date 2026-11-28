@@ -1,4 +1,5 @@
-// Binds each scene action to the actor and line it followed. Direct-line offers stay untouched.
+// Binds each scene action to the actor and line it followed. Actions that advertise a handshake
+// capability keep that generation. Direct-line offers stay untouched.
 
 #include "features/dialogue/DirectorSceneActions.h"
 
@@ -97,6 +98,7 @@ namespace chim {
 
         // Game thread. The executor that owns argAction, after its own eligibility check.
         // follow_actor and inspect must still name a target frozen for this actor.
+        // An action that captured an offer generation passes that stored generation to its executor.
         bool run(const DirectorSceneActions::SceneTicket& argTicket, std::int64_t argMessageId, RE::Actor& argActor, const nlohmann::json& argPayload) {
             const auto& action = argTicket.action;
             const auto refuse = [&](const char* argReason) {
@@ -132,35 +134,36 @@ namespace chim {
                 return CompanionOrders::get().runScene(argActor, argTicket.session, argTicket.chainId, argTicket.sceneId, argTicket.lineIndex,
                     action, ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
+            const auto offered = argTicket.offerGeneration;
             if (action == DialogueActions::SURROUNDINGS_ACTION) {
-                return DialogueActions::get().runSceneSurroundings(argTicket.session, argTicket.chainId, argActor, argTicket.characterId, argTicket.connection,
+                return DialogueActions::get().runSceneSurroundings(argTicket.session, argTicket.chainId, argActor, argTicket.characterId, offered,
                     argMessageId, ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
             if (action == DialogueActions::CHECK_INVENTORY_ACTION) {
-                return DialogueActions::get().runSceneInventory(argTicket.session, argTicket.chainId, argActor, argTicket.characterId, argTicket.connection,
+                return DialogueActions::get().runSceneInventory(argTicket.session, argTicket.chainId, argActor, argTicket.characterId, offered,
                     argMessageId, ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
             if (action == SheatheWeapon::ACTION) {
-                return SheatheWeapon::get().runScene(argActor, argTicket.session, argTicket.chainId, argTicket.connection, argMessageId,
+                return SheatheWeapon::get().runScene(argActor, argTicket.session, argTicket.chainId, offered, argMessageId,
                     ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
             if (action == ComeCloser::ACTION) {
-                return ComeCloser::get().runScene(argActor, argTicket.session, argTicket.chainId, argTicket.connection, argMessageId,
+                return ComeCloser::get().runScene(argActor, argTicket.session, argTicket.chainId, offered, argMessageId,
                     ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
             if (action == Toast::ACTION) {
-                return Toast::get().runScene(argActor, argTicket.session, argTicket.chainId, argTicket.connection, argMessageId);
+                return Toast::get().runScene(argActor, argTicket.session, argTicket.chainId, offered, argMessageId);
             }
             if (action == OpenInventory::OPEN_ACTION) {
-                return OpenInventory::get().runScene(argActor, argTicket.session, argTicket.chainId, argTicket.connection, argMessageId, false,
+                return OpenInventory::get().runScene(argActor, argTicket.session, argTicket.chainId, offered, argMessageId, false,
                     ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
             if (action == OpenInventory::GIFT_ACTION) {
-                return OpenInventory::get().runScene(argActor, argTicket.session, argTicket.chainId, argTicket.connection, argMessageId, true,
+                return OpenInventory::get().runScene(argActor, argTicket.session, argTicket.chainId, offered, argMessageId, true,
                     ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
             if (action == Training::ACTION) {
-                return Training::get().runScene(argActor, argTicket.session, argTicket.chainId, argTicket.connection, argMessageId,
+                return Training::get().runScene(argActor, argTicket.session, argTicket.chainId, offered, argMessageId,
                     ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
             if (action == RoomRental::ACTION) {
@@ -175,10 +178,19 @@ namespace chim {
         }
     }
 
+    bool DirectorSceneActions::requiresOfferGeneration(const std::string& argAction) {
+        // These executors reject a value that is not the capability generation captured with the offer.
+        return argAction == DialogueActions::SURROUNDINGS_ACTION || argAction == DialogueActions::CHECK_INVENTORY_ACTION ||
+            argAction == SheatheWeapon::ACTION || argAction == ComeCloser::ACTION || argAction == Toast::ACTION ||
+            argAction == OpenInventory::OPEN_ACTION || argAction == OpenInventory::GIFT_ACTION || argAction == Training::ACTION;
+    }
+
     nlohmann::json DirectorSceneActions::offersFor(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,
-        std::vector<std::string>& argActions) {
+        std::vector<std::string>& argActions, std::unordered_map<std::string, std::uint64_t>& argOfferGenerations) {
         // Flags are the same integers a direct line sends. Nothing here records that line's offer.
+        // The generation read for an advertised action is kept for dispatch.
         argActions.clear();
+        argOfferGenerations.clear();
         nlohmann::json offers = nlohmann::json::object();
         if (CompanionOrders::get().sceneEligible(argActor, argSession)) {
             offers[CompanionOrders::CAPABILITY] = 1;
@@ -190,42 +202,50 @@ namespace chim {
                 argActions.emplace_back("take_seat");
             }
         }
-        if (ServerHandshake::get().inspectSurroundingsGeneration()) {
+        if (const auto generation = ServerHandshake::get().inspectSurroundingsGeneration()) {
             offers[DialogueActions::SURROUNDINGS_ACTION] = 1;
             argActions.emplace_back(DialogueActions::SURROUNDINGS_ACTION);
+            argOfferGenerations.emplace(DialogueActions::SURROUNDINGS_ACTION, *generation);
         }
-        if (ServerHandshake::get().checkInventoryGeneration()) {
+        if (const auto generation = ServerHandshake::get().checkInventoryGeneration()) {
             offers[DialogueActions::CHECK_INVENTORY_ACTION] = 1;
             argActions.emplace_back(DialogueActions::CHECK_INVENTORY_ACTION);
+            argOfferGenerations.emplace(DialogueActions::CHECK_INVENTORY_ACTION, *generation);
         }
         if (const auto generation = ServerHandshake::get().sheatheWeaponGeneration();
             generation && SheatheWeapon::get().sceneEligible(argActor, argSession)) {
             offers[SheatheWeapon::CAPABILITY] = 1;
             argActions.emplace_back(SheatheWeapon::ACTION);
+            argOfferGenerations.emplace(SheatheWeapon::ACTION, *generation);
         }
         if (const auto generation = ServerHandshake::get().comeCloserGeneration();
             generation && ComeCloser::get().sceneEligible(argActor, argSession)) {
             offers[ComeCloser::CAPABILITY] = 1;
             argActions.emplace_back(ComeCloser::ACTION);
+            argOfferGenerations.emplace(ComeCloser::ACTION, *generation);
         }
         if (const auto generation = ServerHandshake::get().toastGeneration(); generation && Toast::get().sceneEligible(argActor, argSession)) {
             offers[Toast::CAPABILITY] = 1;
             argActions.emplace_back(Toast::ACTION);
+            argOfferGenerations.emplace(Toast::ACTION, *generation);
         }
         if (const auto generation = ServerHandshake::get().openInventoryGeneration();
             generation && OpenInventory::get().sceneEligible(argActor, argSession, false)) {
             offers[OpenInventory::OPEN_CAPABILITY] = 1;
             argActions.emplace_back(OpenInventory::OPEN_ACTION);
+            argOfferGenerations.emplace(OpenInventory::OPEN_ACTION, *generation);
         }
         if (const auto generation = ServerHandshake::get().acceptGiftGeneration();
             generation && OpenInventory::get().sceneEligible(argActor, argSession, true)) {
             offers[OpenInventory::GIFT_CAPABILITY] = 1;
             argActions.emplace_back(OpenInventory::GIFT_ACTION);
+            argOfferGenerations.emplace(OpenInventory::GIFT_ACTION, *generation);
         }
         if (const auto generation = ServerHandshake::get().trainingGeneration();
             generation && Training::get().sceneEligible(argActor, argSession)) {
             offers[Training::CAPABILITY] = 1;
             argActions.emplace_back(Training::ACTION);
+            argOfferGenerations.emplace(Training::ACTION, *generation);
         }
         if (const auto generation = ServerHandshake::get().rentRoomGeneration();
             generation && RoomRental::get().captureScene(argActor, argSession, argChainId, *generation)) {
@@ -237,6 +257,7 @@ namespace chim {
 
     void DirectorSceneActions::arm(const DirectorScenePlan& argPlan, std::int64_t argMessageId, std::uint64_t argConnection) {
         // The previous scene's tickets must not authorize an action from this plan.
+        // argConnection stays the socket epoch. The offer generation is copied from the action.
         std::lock_guard lock(mutex);
         armed.clear();
         tickets.clear();
@@ -252,6 +273,7 @@ namespace chim {
                 row.ticket.actorId = action.actor.formId;
                 row.ticket.characterId = action.actor.characterId;
                 row.ticket.connection = argConnection;
+                row.ticket.offerGeneration = action.offerGeneration;
                 row.ticket.costGold = action.costGold;
                 armed.push_back(std::move(row));
             }
@@ -286,6 +308,7 @@ namespace chim {
 
     bool DirectorSceneActions::prepare(const DirectorSceneWitness& argWitness, const DirectorSceneLine& argLine, const DirectorSceneAction& argAction) {
         // The playback worker has already waited for this exact line. The handoff is the only work here.
+        // The ticket matches the witness socket epoch and the offer generation stored on the action.
         const auto id = argAction.payload.find("message_id");
         if (id == argAction.payload.end() || !id->is_number_integer() || id->get<std::int64_t>() <= 0) {
             return false;
@@ -298,7 +321,7 @@ namespace chim {
                 return !argRow.started && argRow.ticket.sceneId == argWitness.sceneId && argRow.ticket.chainId == argWitness.chainId &&
                     argRow.ticket.lineIndex == argLine.index && argRow.ticket.action == argAction.name && argRow.ticket.actorId == argAction.actor.formId &&
                     argRow.ticket.characterId == argAction.actor.characterId && argRow.ticket.session == argWitness.session &&
-                    argRow.ticket.connection == argWitness.connectionEpoch;
+                    argRow.ticket.connection == argWitness.connectionEpoch && argRow.ticket.offerGeneration == argAction.offerGeneration;
             });
             if (found == armed.end()) {
                 spdlog::info("director_scene_action_refused scene={} line={} action={} reason=binding", argWitness.sceneId, argLine.index, argAction.name);
@@ -313,7 +336,8 @@ namespace chim {
                 const auto armedMatch = std::ranges::find_if(armed, [&](const Armed& argRow) {
                     return argRow.started && argRow.messageId == match.messageId &&
                         argRow.ticket.sceneId == match.ticket.sceneId && argRow.ticket.lineIndex == match.ticket.lineIndex &&
-                        argRow.ticket.action == match.ticket.action && argRow.ticket.connection == match.ticket.connection;
+                        argRow.ticket.action == match.ticket.action && argRow.ticket.connection == match.ticket.connection &&
+                        argRow.ticket.offerGeneration == match.ticket.offerGeneration;
                 });
                 if (armedMatch == armed.end()) {
                     return false;

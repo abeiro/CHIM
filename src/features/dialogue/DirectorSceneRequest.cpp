@@ -29,6 +29,7 @@
 #include <future>
 #include <mutex>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 
 namespace chim {
@@ -36,6 +37,8 @@ namespace chim {
         struct CapturedActor {
             DirectorSceneActor        actor;
             std::vector<std::string>  actions;
+            // Action name to the handshake generation read when that action was advertised.
+            std::unordered_map<std::string, std::uint64_t> offerGenerations;
             std::vector<DirectorSceneRequest::FrozenTarget> followTargets;
             std::vector<DirectorSceneRequest::FrozenTarget> inspectTargets;
             std::uint64_t             followConnection = 0;
@@ -629,8 +632,17 @@ namespace chim {
                     spdlog::info("director_scene_refused reason=action_not_offered action={}", name);
                     return std::nullopt;
                 }
+                const auto offered = speaker->offerGenerations.find(name);
+                const bool tracked = DirectorSceneActions::requiresOfferGeneration(name);
+                if (tracked && (offered == speaker->offerGenerations.end() || offered->second == 0)) {
+                    spdlog::info("director_scene_refused reason=action_generation action={}", name);
+                    return std::nullopt;
+                }
                 DirectorSceneAction action;
                 action.name = name;
+                if (tracked) {
+                    action.offerGeneration = offered->second;
+                }
                 const bool targeted = name == FollowActor::ACTION || name == "inspect";
                 action.targetRid = textOf(entry, "target_rid");
                 if (rent) {
@@ -813,7 +825,8 @@ namespace chim {
             capturedActor.actor.nativeHandle = member.nativeHandle;
             capturedActor.actor.rid = member.rid;
             capturedActor.actor.characterId = member.characterId;
-            auto offers = DirectorSceneActions::offersFor(*actor, argSession, scene.chainId, capturedActor.actions);
+            auto offers = DirectorSceneActions::offersFor(*actor, argSession, scene.chainId, capturedActor.actions,
+                capturedActor.offerGenerations);
             collectFollow(*actor, argSession, capturedActor);
             collectInspect(*actor, capturedActor);
             scene.roster.push_back(std::move(capturedActor));

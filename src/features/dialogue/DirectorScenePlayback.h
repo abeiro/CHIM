@@ -50,6 +50,9 @@ namespace chim {
         std::string      targetRid;
         // rent_room publishes this fee on the plan. Other actions leave it at zero.
         std::int32_t     costGold = 0;
+        // Handshake generation read when this action was advertised. Zero for every other action.
+        // Playback leaves it to dispatch. It stays off the scene plan schema.
+        std::uint64_t    offerGeneration = 0;
         nlohmann::json   payload = nlohmann::json::object();
         DirectorSceneActor actor;
     };

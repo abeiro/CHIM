@@ -1,6 +1,7 @@
 // Scene actions keep the actor, scene and line they were admitted with. They do not replace the
 // single offer a direct line records. Each executor still applies its own eligibility check, and a
-// receipt is posted only when that executor already has one for this action.
+// receipt is posted only when that executor already has one for this action. An action that
+// advertises a handshake capability keeps the generation from that advertisement.
 
 #pragma once
 
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace chim {
@@ -27,18 +29,28 @@ namespace chim {
             LoadSession   session;
             RE::FormID    actorId = 0;
             std::int64_t  characterId = 0;
+            // Socket epoch captured with the scene. Handshake generations are stored on offerGeneration.
             std::uint64_t connection = 0;
+            // Handshake generation read when this action was advertised. Zero for every other action.
+            // Dispatch passes this stored value through.
+            std::uint64_t offerGeneration = 0;
             // The plan's rent_room fee. Zero for every other action.
             std::int32_t costGold = 0;
         };
 
+        // True when this action's executor compares the handshake generation captured with its advertised offer.
+        static bool requiresOfferGeneration(const std::string& argAction);
+
         // Game thread. The integer flags this actor may send on the scene roster, and the action
         // names those flags allow. argChainId is the scene chain a room capture is stored under.
+        // Each advertised action that requires an offer generation records that exact value.
         // An empty offers object means the actor can still stand in the scene.
         static nlohmann::json offersFor(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,
-            std::vector<std::string>& argActions);
+            std::vector<std::string>& argActions, std::unordered_map<std::string, std::uint64_t>& argOfferGenerations);
 
-        // Any thread. Remembers the plan's actions. A later prepare accepts only one of these.
+        // Any thread. Remembers the plan's actions. argConnection is the socket epoch captured with
+        // the scene. Each action keeps the offer generation already stored on the plan. A later
+        // prepare accepts only one of these.
         static void arm(const DirectorScenePlan& argPlan, std::int64_t argMessageId, std::uint64_t argConnection);
 
         // Any thread. Drops remembered actions and the tickets that let a scene action pass a chain check.
