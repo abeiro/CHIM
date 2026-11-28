@@ -147,18 +147,17 @@ namespace chim {
 
     void QuestObjectiveComments::onObjectiveChanged(const RE::ObjectiveState::Event& argEvent) {
         // 1. The two states alone decide whether the player could notice the change; nothing else is read first.
-        // 2. Only on the game thread with a ready load is the objective followed to its quest, and only its
-        //    FormID and index are kept. The task that prepares the comment runs after this callback returns.
+        // 2. With a ready load, the objective is followed to its quest while the event's pointer is valid, and
+        //    only the quest FormID and objective index are kept (form data the engine does not change after
+        //    loading). The task that prepares the comment runs after this callback returns.
+        // 3. The engine can send this event from a thread other than the game thread. The change is then queued
+        //    once through GameTask; that task records it itself and never queues itself again.
         const auto kind = ObjectiveTransition::classify(argEvent.oldState, argEvent.newState);
         if (kind == ObjectiveTransition::Kind::IGNORED) {
             return;
         }
-        const auto oldState = std::to_underlying(argEvent.oldState);
-        const auto newState = std::to_underlying(argEvent.newState);
-        if (!ActorCondition::onMainThread()) {
-            spdlog::warn("quest_comment_dropped reason=off_thread old={} new={}", oldState, newState);
-            return;
-        }
+        const auto oldState = static_cast<std::uint32_t>(std::to_underlying(argEvent.oldState));
+        const auto newState = static_cast<std::uint32_t>(std::to_underlying(argEvent.newState));
         // Before the load is ready, including every change the load itself replays, nothing is queued.
         const auto epoch = LoadEpoch::ready();
         if (epoch == 0) {
@@ -170,8 +169,28 @@ namespace chim {
             spdlog::info("quest_comment_dropped reason=unresolved old={} new={}", oldState, newState);
             return;
         }
-        const QuestCommentQueue::Observation observation{epoch, quest->GetFormID(), objective->index, stateOf(kind),
-            NarratorDialogue::manualWorkCount()};
+        const auto questFormId = quest->GetFormID();
+        const auto objectiveIndex = objective->index;
+        if (ActorCondition::onMainThread()) {
+            record(epoch, questFormId, objectiveIndex, kind);
+            return;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::warn("quest_comment_dropped reason=no_task_interface old={} new={}", oldState, newState);
+            return;
+        }
+        GameTask::add(tasks, [epoch, questFormId, objectiveIndex, kind]() { record(epoch, questFormId, objectiveIndex, kind); });
+    }
+
+    void QuestObjectiveComments::record(std::uint64_t argEpoch, RE::FormID argQuestFormId, std::uint32_t argObjectiveIndex,
+        ObjectiveTransition::Kind argKind) {
+        // Game thread. A change whose load is no longer the ready one is dropped silently, as before.
+        if (LoadEpoch::ready() != argEpoch) {
+            return;
+        }
+        const QuestCommentQueue::Observation observation{argEpoch, argQuestFormId, static_cast<decltype(QuestCommentQueue::Observation::objectiveIndex)>(argObjectiveIndex),
+            stateOf(argKind), NarratorDialogue::manualWorkCount()};
         const auto refusal = queue.push(observation);
         if (refusal != QuestCommentQueue::Refusal::NONE) {
             spdlog::info("quest_comment_dropped reason={} quest={:08X} objective={}", refusal == QuestCommentQueue::Refusal::FULL ? "queue_full" : "not_ready",
