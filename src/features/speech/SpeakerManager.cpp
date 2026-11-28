@@ -329,6 +329,31 @@ namespace chim {
         ++readingEpoch;
     }
 
+    bool SpeakerManager::adoptReadingChain(const std::string& argChain, const std::function<bool()>& argStill) {
+        // argStill runs under the speaker lock, so it must not call back into the speaker.
+        std::lock_guard lock(mutex);
+        if (!argStill || !argStill()) {
+            return false;
+        }
+        if (readingChain == argChain) {
+            return true;
+        }
+        readingChain = argChain;
+        ++readingEpoch;
+        return true;
+    }
+
+    bool SpeakerManager::releaseReadingChain(const std::string& argChain) {
+        // A turn that replaced this chain has already moved the epoch; clearing it again would cut that turn.
+        std::lock_guard lock(mutex);
+        if (readingChain != argChain) {
+            return false;
+        }
+        readingChain.clear();
+        ++readingEpoch;
+        return true;
+    }
+
     bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout, const std::function<bool()>& argCurrent) {
         // 1. Take the hold: later lines are refused, queued ones skipped, the line being spoken stopped.
         // 2. Wait, on the calling worker only, for that line to end; the speaker's worker may be in a
@@ -606,7 +631,8 @@ namespace chim {
         const auto stoppedByInput = [&]() {
             return stopGeneration.load() != argGeneration || (argLine.readingPassage && readingEpoch.load() != readingOrigin) ||
                 (argLine.groupTurnBound && readingEpoch.load() != groupOrigin) ||
-                (argLine.commentCurrent && !argLine.commentCurrent()) || (argLine.journalCurrent && !argLine.journalCurrent());
+                (argLine.commentCurrent && !argLine.commentCurrent()) || (argLine.journalCurrent && !argLine.journalCurrent()) ||
+                (argLine.playbackCurrent && !argLine.playbackCurrent());
         };
         const auto& audio = Config::get().audio;
         // A later grouped part marks the segment between parts before the existing synchronous download.
@@ -626,6 +652,7 @@ namespace chim {
         }
         // Rechat follows the line whether it plays audio or timed subtitles.
         const bool trackRechat = argLine.checkRechatOutput && argLine.checkRechatOutput();
+        const bool trackScene = static_cast<bool>(argLine.playbackCurrent);
         const bool trackPresentation = static_cast<bool>(argLine.onPresentation);
         // A follow-up stops when it fails to qualify. A root, grouped or not, still plays; its exchange
         // is closed later and is not advanced.
@@ -651,7 +678,8 @@ namespace chim {
         auto subtitleDispatched = std::make_shared<std::atomic<bool>>(false);
         if (!runOnGameThread([began, subtitleDispatched, line = argLine, readingOrigin, groupOrigin, argGeneration]() {
                 if (get().stopGeneration.load() == argGeneration && (!line.readingPassage || get().readingEpoch.load() == readingOrigin) &&
-                    (!line.groupTurnBound || get().readingEpoch.load() == groupOrigin)) {
+                    (!line.groupTurnBound || get().readingEpoch.load() == groupOrigin) &&
+                    (!line.playbackCurrent || line.playbackCurrent())) {
                     *began = beginOnGameThread(line, subtitleDispatched.get());
                 }
             })) {
@@ -752,7 +780,7 @@ namespace chim {
                 argLine.commentStarted();
             }
             if (wav && !aborted) {
-                lineId = player.play(wav, volume, trackRechat || trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
+                lineId = player.play(wav, volume, trackRechat || trackScene || trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
             }
         }
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f} {}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
@@ -769,7 +797,7 @@ namespace chim {
         double     lineSeconds = 0;
         bool       paused = false;
         // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
-        const bool fullPlayback = argLine.readingPassage || argLine.commentCurrent || trackRechat || trackPresentation || argOutputProof ||
+        const bool fullPlayback = argLine.readingPassage || argLine.commentCurrent || trackRechat || trackScene || trackPresentation || argOutputProof ||
             (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         bool textFallback = !lineId;
         double playbackSeconds = textFallback ? estimateSeconds(argLine.text) : (fullPlayback ? duration : speakingSeconds);
@@ -916,7 +944,7 @@ namespace chim {
             player.stop();
         }
         spdlog::info("speech_line_ended {} aborted={}", playbackIds(argLine), aborted);
-        const bool outputCompleted = trackRechat && !aborted && !stoppedByInput() && lineId && player.outputCompletedId() == lineId;
+        const bool outputCompleted = (trackRechat || trackScene) && !aborted && !stoppedByInput() && lineId && player.outputCompletedId() == lineId;
         if (trackRelationship && !trackRechat && !argLine.checkRechatOutput && !aborted && !stoppedByInput() &&
             lineId && player.outputCompletedId() == lineId) {
             argLine.relationshipOutputCompleted->store(true);
@@ -928,6 +956,8 @@ namespace chim {
             outcome = SpeechOutcome::SKIPPED;
         } else if (outputCompleted) {
             outcome = SpeechOutcome::OUTPUT_COMPLETED;
+        } else if (trackScene) {
+            outcome = textFallback && *subtitleDispatched ? SpeechOutcome::TEXT_COMPLETED : SpeechOutcome::SKIPPED;
         }
         // The outcome stays as it was for every listener; the proof only tells a played line from one whose time ran
         // out. Audio counts only when the device reported this line's end, text only when its subtitle was dispatched.

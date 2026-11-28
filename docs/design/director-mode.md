@@ -13,3 +13,37 @@ The game submits one companion offer on the current load and chain. It
 receives a regular companion action and applies the existing order checks
 before starting it. Cancelling, replacing the offer or changing loads drops
 a late result. A server without the Director route cannot receive it as dialogue.
+
+## Multi-actor scene playback
+
+Choose Direct with an explicit group of two to six eligible selected actors
+to request a scene from a server that advertises `director_scene`. The
+single-actor instruction remains available when no group qualifies or the
+server lacks that capability. Scene Notes keep their own route.
+
+The client checks the scene and chain IDs, current playthrough and load,
+socket generation, exact cast, ordered lines, and per-actor action offers
+before playback. An actor who can follow or inspect also sends that actor's
+own target list. Follow uses the existing nearby follow scan. Inspect uses
+the existing nearby actor scan, measured from that actor. The spoken plan
+does not carry the chosen target. Each line is spoken through the existing speech path. The
+plan's text is the line. An `audio_file` name is used when the plan includes
+one. Addressing the player ends the scripted dialogue.
+
+Only a delivered line is reported to the server as complete. Its response lists
+the eligible action messages in dispatch order. Playback fetches each message by
+ID once, checks its actor and load binding, and passes it to the existing action
+executor. The next line waits for dispatch preparation. Long-running execution
+and outcome receipts can settle later.
+
+A managed innkeeper whose exact bed can be read, on a connection that advertises
+`rent_room`, may also be offered that action. The scene stores that innkeeper
+and bed apart from a direct-line room offer. The published plan carries
+`cost_gold` for `rent_room` and no target. After that actor's line is spoken,
+the fetched `room_offer` has to name the same actor, scene chain and fee. The
+existing room confirmation, cancellation, save checks and payment then run.
+A scene offer does not replace a direct-line offer, and a second confirmation
+is not opened while one room request is already waiting.
+
+Skipped or interrupted output stops the scene. New dialogue, a replacement
+Director request, disconnect, or changing loads invalidates pending work.

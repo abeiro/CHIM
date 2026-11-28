@@ -17,6 +17,13 @@ A confirmed request remains bound to the originating request, speaker, save sess
 connection. Playback acceptance opens the confirmation path. The action receipt reports
 the terminal native outcome.
 
+A Director scene can capture the same innkeeper and bed while building its roster.
+That capture does not replace the direct-line offer. The scene asks the player only
+after the innkeeper's scene line has been spoken and the fetched `room_offer` matches
+the plan fee, the actor and the scene chain. Confirmation, cancellation, the bed grant
+and the receipt are the same path a direct line uses. One room request is confirmed at
+a time.
+
 ## Grant, payment and rollback
 
 1. Check the current innkeeper, exact bed, owner, rental state and Gold001 stacks.

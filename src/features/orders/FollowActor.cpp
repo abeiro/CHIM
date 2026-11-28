@@ -68,24 +68,9 @@ namespace chim {
         return instance;
     }
 
-    bool FollowActor::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
-        bool argNpcTargets, nlohmann::json& argTargets) {
-        // The giver is the listener of this line. Targets are other loaded actors in reach, plus
-        // the player when within range in the same interior cell or exterior worldspace. The package is required
-        // only for other actors. The player uses the existing Follow Player route.
-        const auto fence = CompanionOrders::get().cancellationFence();
-        const auto expiresAt = std::chrono::steady_clock::now() + OFFER_LIFETIME;
-        argTargets = nlohmann::json::array();
-        if (argChainId.empty() || argConnection == 0) {
-            return false;
-        }
-        const auto rid = ReferenceResolver::toRid(argActor.GetFormID());
-        const auto agent = AgentRegistry::get().find(rid);
-        const auto handle = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
-        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId <= 0 || agent->sessionId != argSession.sessionId ||
-            (agent->actorHandle != 0 && agent->actorHandle != argActor.GetHandle().native_handle())) {
-            return false;
-        }
+    std::vector<FollowActor::Target> FollowActor::scan(RE::Actor& argActor, bool argNpcTargets) {
+        // The giver is argActor. Targets are other loaded actors in reach, plus the player when within
+        // range in the same interior cell or exterior worldspace. The package is required only for other actors.
         auto* player = RE::PlayerCharacter::GetSingleton();
         std::vector<Target> targets;
         if (player && !player->IsDead()) {
@@ -142,6 +127,26 @@ namespace chim {
             npcs.resize(MAX_NPC_TARGETS);
         }
         targets.insert(targets.end(), std::make_move_iterator(npcs.begin()), std::make_move_iterator(npcs.end()));
+        return targets;
+    }
+
+    bool FollowActor::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+        bool argNpcTargets, nlohmann::json& argTargets) {
+        // The direct line stores this scan. A scene roster uses sceneRows() and does not pass through here.
+        const auto fence = CompanionOrders::get().cancellationFence();
+        const auto expiresAt = std::chrono::steady_clock::now() + OFFER_LIFETIME;
+        argTargets = nlohmann::json::array();
+        if (argChainId.empty() || argConnection == 0) {
+            return false;
+        }
+        const auto rid = ReferenceResolver::toRid(argActor.GetFormID());
+        const auto agent = AgentRegistry::get().find(rid);
+        const auto handle = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId <= 0 || agent->sessionId != argSession.sessionId ||
+            (agent->actorHandle != 0 && agent->actorHandle != argActor.GetHandle().native_handle())) {
+            return false;
+        }
+        auto targets = scan(argActor, argNpcTargets);
         nlohmann::json exposure = nlohmann::json::array();
         std::vector<Target> exposed;
         exposed.reserve(targets.size());
@@ -165,6 +170,28 @@ namespace chim {
         argTargets = std::move(exposure);
         spdlog::info("follow_actor_offered chain_id={} targets={}", argChainId, argTargets.size());
         return true;
+    }
+
+    void FollowActor::sceneRows(RE::Actor& argActor, bool argNpcTargets, std::vector<SceneRow>& argRows) {
+        // Same actors offer() would list. The caller turns them into the scene roster and keeps the direct-line offer.
+        argRows.clear();
+        for (const auto& row : scan(argActor, argNpcTargets)) {
+            if (row.rid.empty() || row.handle.native_handle() == 0) {
+                continue;
+            }
+            SceneRow copy;
+            copy.formId = row.formId;
+            copy.nativeHandle = row.handle.native_handle();
+            copy.rid = row.rid;
+            copy.name = row.name;
+            copy.player = row.player;
+            copy.distance = row.distance;
+            argRows.push_back(std::move(copy));
+            // The scene request limit includes the player.
+            if (argRows.size() == MAX_NPC_TARGETS) {
+                break;
+            }
+        }
     }
 
     void FollowActor::noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection) {

@@ -64,6 +64,7 @@ namespace chim {
         static void pollNarratorWait();
 
         // Invalidates the exchange across new input, disconnect and load.
+        // Also stops a multi-actor Director scene admitted for that exchange.
         static void resetRechat(bool argCloseServer = false);
 
         // The latest ticket. A request queued now passes it to releaseOlderReplies() once the server

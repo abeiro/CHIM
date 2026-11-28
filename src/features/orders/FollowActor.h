@@ -33,12 +33,26 @@ namespace chim {
         // The one FollowActor of the plugin.
         static FollowActor& get();
 
+        // One actor from the same nearby scan a direct line exposes. distance is the raw game-unit gap.
+        struct SceneRow {
+            RE::FormID    formId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::string   rid;
+            std::string   name;
+            bool          player = false;
+            float         distance = 0.0f;
+        };
+
         // Game thread, for a direct line whose listener can already take a companion order. Fills
         // argTargets with {rid, name, player, distance} and keeps the live handles. True when at least
         // one target was listed. argNpcTargets is false when the loaded plugin has no follow-actor package,
         // so only the player can be listed for the existing player-follow route.
         bool offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
             bool argNpcTargets, nlohmann::json& argTargets);
+
+        // Game thread. The same scan as offer(), measured from argActor. Does not replace the direct-line offer.
+        // argRows is the player when in range, then other actors nearest first.
+        void sceneRows(RE::Actor& argActor, bool argNpcTargets, std::vector<SceneRow>& argRows);
 
         // Any thread. A new line, a cancel or a dropped request forgets the exposed targets. An order
         // already queued is dropped by CompanionOrders.
@@ -82,6 +96,9 @@ namespace chim {
         };
 
         FollowActor() = default;
+
+        // Game thread. Loaded actors within RANGE of argActor. The player is first when in range.
+        std::vector<Target> scan(RE::Actor& argActor, bool argNpcTargets);
 
         std::mutex mutex;
         std::optional<Offer> capturedOffer;

@@ -4,6 +4,7 @@
 // for that actor inside the observation window and the weapon state is sheathed.
 
 #include "features/dialogue/SheatheWeapon.h"
+#include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
 #include "features/connection/ServerHandshake.h"
@@ -97,6 +98,43 @@ namespace chim {
         const auto owner = ReferenceResolver::toRid(argActor.GetFormID());
         std::lock_guard lock(mutex);
         capturedOffer = Offer{argSession, argChainId, owner, argActor.GetFormID(), opened->nativeHandle, opened->characterId, argConnection, std::nullopt};
+        return true;
+    }
+
+    bool SheatheWeapon::sceneEligible(RE::Actor& argActor, const LoadSession& argSession) {
+        // Same gate as a direct offer. Nothing is recorded, so another line's offer stays in place.
+        Block block = Block::Unavailable;
+        return ActorCondition::onMainThread() && LoadEpoch::matches(argSession) && static_cast<bool>(gate(argActor, argSession, 0, block));
+    }
+
+    bool SheatheWeapon::runScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+        std::int64_t argMessageId, std::optional<ActionReceipt> argReceipt) {
+        // The scene ticket is what request() accepts. The captured direct-line offer is not replaced.
+        if (!sceneEligible(argActor, argSession) || argChainId.empty() || argConnection == 0 || argMessageId <= 0 ||
+            ServerHandshake::get().sheatheWeaponGeneration() != argConnection) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        Block block = Block::Unavailable;
+        const auto opened = gate(argActor, argSession, 0, block);
+        if (!opened) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.chainId = argChainId;
+        ticket.action = ACTION;
+        ticket.session = argSession;
+        ticket.actorId = argActor.GetFormID();
+        ticket.characterId = opened->characterId;
+        ticket.connection = argConnection;
+        DirectorSceneActions::remember(ticket);
+        schedule(Pending{argMessageId, argSession, argChainId, ReferenceResolver::toRid(argActor.GetFormID()), argActor.GetFormID(), opened->nativeHandle,
+            opened->characterId, argConnection, std::move(argReceipt)});
         return true;
     }
 
@@ -268,10 +306,12 @@ namespace chim {
         bool busy = false;
         {
             std::lock_guard lock(mutex);
-            current = capturedOffer && capturedOffer->chainId == argPending.chainId && capturedOffer->actorId == argPending.actorId &&
+            const bool scene = connection && *connection == argPending.connection &&
+                DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId, argPending.session);
+            current = scene || (capturedOffer && capturedOffer->chainId == argPending.chainId && capturedOffer->actorId == argPending.actorId &&
                 capturedOffer->characterId == argPending.characterId && capturedOffer->connection == argPending.connection &&
                 capturedOffer->session == argPending.session && activeChain == argPending.chainId && connection && activeConnection &&
-                *activeConnection == *connection && *connection == argPending.connection;
+                *activeConnection == *connection && *connection == argPending.connection);
             busy = watch && Clock::now() <= watch->until && LoadEpoch::matches(watch->session);
         }
         if (!current) {

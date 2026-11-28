@@ -12,6 +12,7 @@
 // cancel an applied receipt. ItemEvents still owns follower exchange facts.
 
 #include "features/dialogue/OpenInventory.h"
+#include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
@@ -189,6 +190,42 @@ namespace chim {
         } else {
             openOffer = std::move(created);
         }
+        return true;
+    }
+
+    bool OpenInventory::sceneEligible(RE::Actor& argActor, const LoadSession& argSession, bool argGift) {
+        // Same gate as a direct offer. argGift selects the capability. The stored offer is not replaced.
+        (void)argGift;
+        return ActorCondition::onMainThread() && LoadEpoch::matches(argSession) && static_cast<bool>(gate(argActor, argSession, 0));
+    }
+
+    bool OpenInventory::runScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+        std::int64_t argMessageId, bool argGift, std::optional<ActionReceipt> argReceipt) {
+        // The scene ticket is what the menu recheck accepts. The direct-line offer stays in place.
+        if (!sceneEligible(argActor, argSession, argGift) || argChainId.empty() || argConnection == 0 || argMessageId <= 0 ||
+            generationFor(argGift) != argConnection) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        const auto opened = gate(argActor, argSession, 0);
+        if (!opened) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.chainId = argChainId;
+        ticket.action = argGift ? GIFT_ACTION : OPEN_ACTION;
+        ticket.session = argSession;
+        ticket.actorId = argActor.GetFormID();
+        ticket.characterId = opened->characterId;
+        ticket.connection = argConnection;
+        DirectorSceneActions::remember(ticket);
+        schedule(Pending{argMessageId, argSession, argChainId, ReferenceResolver::toRid(argActor.GetFormID()), argActor.GetFormID(), opened->nativeHandle,
+            opened->characterId, argConnection, argGift, argGift ? GIFT_ACTION : OPEN_ACTION, std::move(argReceipt)});
         return true;
     }
 
@@ -409,10 +446,12 @@ namespace chim {
             stale = expireLocked(Clock::now());
             const auto& offer = argPending.gift ? giftOffer : openOffer;
             const auto& activeConnection = argPending.gift ? activeGiftConnection : activeOpenConnection;
-            current = offer && offer->chainId == argPending.chainId && offer->actorId == argPending.actorId &&
+            const bool scene = connection && *connection == argPending.connection &&
+                DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId, argPending.session);
+            current = scene || (offer && offer->chainId == argPending.chainId && offer->actorId == argPending.actorId &&
                 offer->characterId == argPending.characterId && offer->connection == argPending.connection &&
                 offer->session == argPending.session && offer->gift == argPending.gift && activeChain == argPending.chainId && connection &&
-                activeConnection && *activeConnection == *connection && *connection == argPending.connection;
+                activeConnection && *activeConnection == *connection && *connection == argPending.connection);
             waiting = throttledLocked(argPending.actorId, Clock::now());
             busy = slotHeld || (watch && Clock::now() <= watch->until && LoadEpoch::matches(watch->session));
         }
@@ -455,9 +494,11 @@ namespace chim {
             const auto stillConnection = generationFor(argPending.gift);
             const auto& offer = argPending.gift ? giftOffer : openOffer;
             const auto& activeConnection = argPending.gift ? activeGiftConnection : activeOpenConnection;
-            const bool still = LoadEpoch::matches(argPending.session) && offer && offer->chainId == argPending.chainId &&
-                offer->connection == argPending.connection && activeChain == argPending.chainId && activeConnection &&
-                *activeConnection == argPending.connection && stillConnection && *stillConnection == argPending.connection &&
+            const bool scene = stillConnection && *stillConnection == argPending.connection &&
+                DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId, argPending.session);
+            const bool still = LoadEpoch::matches(argPending.session) && stillConnection && *stillConnection == argPending.connection &&
+                (scene || (offer && offer->chainId == argPending.chainId && offer->connection == argPending.connection &&
+                    activeChain == argPending.chainId && activeConnection && *activeConnection == argPending.connection)) &&
                 !throttledLocked(argPending.actorId, now) && !slotHeld &&
                 !(watch && now <= watch->until && LoadEpoch::matches(watch->session));
             if (still) {
@@ -539,10 +580,12 @@ namespace chim {
                 const auto generation = generationFor(watch->gift);
                 const auto& offer = watch->gift ? giftOffer : openOffer;
                 const auto& activeConnection = watch->gift ? activeGiftConnection : activeOpenConnection;
-                const bool bound = LoadEpoch::matches(watch->session) && activeChain == watch->chainId && activeConnection &&
-                    *activeConnection == watch->connection && generation && *generation == watch->connection && offer &&
-                    offer->chainId == watch->chainId && offer->connection == watch->connection && offer->actorId == watch->actorId &&
-                    offer->characterId == watch->characterId && offer->session == watch->session && offer->gift == watch->gift;
+                const bool scene = generation && *generation == watch->connection &&
+                    DirectorSceneActions::holds(watch->chainId, watch->connection, watch->actorId, watch->characterId, watch->session);
+                const bool bound = LoadEpoch::matches(watch->session) && generation && *generation == watch->connection &&
+                    (scene || (activeChain == watch->chainId && activeConnection && *activeConnection == watch->connection && offer &&
+                        offer->chainId == watch->chainId && offer->connection == watch->connection && offer->actorId == watch->actorId &&
+                        offer->characterId == watch->characterId && offer->session == watch->session && offer->gift == watch->gift));
                 const bool actorMatches = sameActor && argNpc->GetFormID() == watch->actorId &&
                     argNpc->GetHandle().native_handle() == watch->nativeHandle;
                 if (!bound) {

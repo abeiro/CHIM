@@ -100,6 +100,19 @@ namespace chim {
         // an order not yet applied. Returns true when the request may carry CAPABILITY.
         bool offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId);
 
+        // Game thread. The same eligibility as offer(), without closing an offer or dropping a queued order.
+        bool sceneEligible(RE::Actor& argListener, const LoadSession& argSession);
+
+        // Game thread. Queues one scene order when no order is already waiting. The direct-line offer is left as it is.
+        bool runScene(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId, const std::string& argSceneId,
+            std::uint32_t argLineIndex, const std::string& argAction, std::optional<ActionReceipt> argReceipt);
+
+        // Game thread. Queues follow_actor for one actor frozen on the scene roster. The direct-line offer is left as it is.
+        // argFollowConnection is the health generation captured with that roster. True once this call owns argReceipt.
+        bool runSceneFollow(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId, const std::string& argSceneId,
+            std::uint32_t argLineIndex, std::uint64_t argConnection, std::uint64_t argFollowConnection, RE::Actor& argTarget, bool argPlayerTarget,
+            std::optional<ActionReceipt> argReceipt);
+
         // The request of argChainId was not queued, so no reply can bring its order.
         bool withdrawOffer(const std::string& argChainId);
 
@@ -117,6 +130,9 @@ namespace chim {
 
         // API worker: hands a taken order to the game thread, once its reply line was accepted for playback.
         void queue(CompanionOrderCommand argCommand);
+
+        // API worker or game thread. Queues argCommand only when nothing is already waiting and the fence still matches.
+        bool queueIfIdle(CompanionOrderCommand argCommand);
 
         // Any thread: Cancel reply, push-to-talk or a new line drops an offer and an order not yet
         // applied, also one waiting on the release of the previous order. An applied order stays.

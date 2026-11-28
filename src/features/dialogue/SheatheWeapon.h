@@ -39,6 +39,13 @@ namespace chim {
         // chain, load and capability generation a later action has to match.
         bool offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection);
 
+        // Game thread. The same eligibility as offer(), without replacing the direct-line offer.
+        bool sceneEligible(RE::Actor& argActor, const LoadSession& argSession);
+
+        // Game thread. Starts a sheathe for a scene line. The direct-line offer is left as it is.
+        bool runScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+            std::int64_t argMessageId, std::optional<ActionReceipt> argReceipt);
+
         // Game thread: a direct line moved on. Drops a captured offer that is not this line. An engine
         // request already made keeps waiting for its event. argConnection is set only while this line
         // still carries the flag.

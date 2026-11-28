@@ -53,6 +53,13 @@ namespace chim {
         bool offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
             bool argGift);
 
+        // Game thread. The same eligibility as offer(), without replacing the direct-line offer.
+        bool sceneEligible(RE::Actor& argActor, const LoadSession& argSession, bool argGift);
+
+        // Game thread. Opens the inventory or gift menu for a scene line. The direct-line offer is left as it is.
+        bool runScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+            std::int64_t argMessageId, bool argGift, std::optional<ActionReceipt> argReceipt);
+
         // Game thread: a direct line moved on. Drops a captured offer that is not this line. A menu already
         // requested keeps waiting for its open. A connection is set only while that line still carries the flag.
         void noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argOpenConnection,

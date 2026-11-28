@@ -107,6 +107,22 @@ namespace chim {
         // Any thread: a load or a new game drops every started action.
         void clear();
 
+        // Game thread. Rechecks the named NPC and the frozen target, then starts inspect for a scene line.
+        // argReceipt is the report on that fetched action, when the server asked for one. True once this call owns that report.
+        bool runSceneInspect(const LoadSession& argSession, const std::string& argChainId, const std::string& argSceneId, std::uint32_t argLineIndex,
+            RE::Actor& argActor, std::int64_t argCharacterId, std::uint64_t argConnection, std::int64_t argMessageId, const std::string& argTargetRid,
+            const std::string& argTargetName, RE::FormID argTargetId, std::uint32_t argTargetHandle, std::optional<ActionReceipt> argReceipt);
+
+        // Game thread. Rechecks the named NPC and starts inspect_surroundings for a scene line.
+        // argReceipt is the report on that fetched action, when the server asked for one. True once the scan is handed off.
+        bool runSceneSurroundings(const LoadSession& argSession, const std::string& argChainId, RE::Actor& argActor, std::int64_t argCharacterId,
+            std::uint64_t argConnection, std::int64_t argMessageId, std::optional<ActionReceipt> argReceipt);
+
+        // Game thread. Rechecks the named NPC and starts check_inventory for a scene line.
+        // argReceipt is the report on that fetched action, when the server asked for one. True once the read is handed off.
+        bool runSceneInventory(const LoadSession& argSession, const std::string& argChainId, RE::Actor& argActor, std::int64_t argCharacterId,
+            std::uint64_t argConnection, std::int64_t argMessageId, std::optional<ActionReceipt> argReceipt);
+
     private:
         using Clock = std::chrono::steady_clock;
 
@@ -123,25 +139,26 @@ namespace chim {
             std::optional<ActionReceipt> receipt;
             bool receiptSettled = false;
             Clock::time_point expires;
+            bool scene = false;
         };
 
         // Game thread: checks the inspect target and starts CHIM_Helpers.InspectTarget.
         // argReceipt is set only when this message asked for an outcome report.
         void startInspect(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
             std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId,
-            std::optional<ActionReceipt> argReceipt);
+            std::optional<ActionReceipt> argReceipt, bool argScene = false);
 
         // Game thread: rechecks the named NPC, replaces any pending inspect for them, scans once and
         // posts the comment. argReceipt is set only when this message asked for an outcome report.
         void startSurroundings(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
-            std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);
+            std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt, bool argScene = false);
 
         // Game thread: rechecks the named NPC, replaces any pending inspect for them, reads that NPC's
         // own inventory once and posts the comment. A target on the action is not read. The read is
         // readNamedStacks while check_inventory_detail is current, and read() otherwise. argReceipt is
         // set only when this message asked for an outcome report.
         void startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
-            std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt);
+            std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt, bool argScene = false);
 
         // Takes a report that has not been sent yet, so the caller can post it without holding the lock.
         // A second take returns nothing.
