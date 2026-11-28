@@ -931,6 +931,9 @@ namespace chim {
                 reset(request->actor, request->formId, request->otherReleased);
             }
         }
+        if (haltQueued.exchange(false)) {
+            halt();
+        }
         if (commandQueued.load()) {
             std::optional<CompanionOrderCommand> command;
             {
@@ -986,17 +989,7 @@ namespace chim {
                 continue;
             }
             ++touched;
-            dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "player_reset", true);
-            slot.sitResumesFollow = false;
-            if (slot.blocked) {
-                // State CHIM did not write: only the mode goes off, as for any blocked slot.
-                slot.quest.disableMode();
-                spdlog::warn("companion_order_reset_blocked slot={} actor={:08X}", slot.quest.slot(), argFormId);
-            } else if (slot.active) {
-                endOrder(slot, "player_reset");
-            } else {
-                quarantine(slot, "player_reset");
-            }
+            endSlotForPlayer(slot, "player_reset", argFormId);
         }
         if (actor && actor->Is3DLoaded() && actor->GetActorRuntimeData().currentProcess) {
             actor->EvaluatePackage(true, false);
@@ -1005,6 +998,89 @@ namespace chim {
         const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
         const auto notice = touched > 0 || argOtherReleased ? "CHIM: " + name + " is back to its own behaviour."
                                                             : "CHIM: " + name + " had no CHIM packages.";
+        RE::DebugNotification(notice.c_str(), nullptr, false);
+    }
+
+    void CompanionOrders::endSlotForPlayer(Slot& argSlot, const char* argReason, RE::FormID argFormId) {
+        // The usual release, so what cannot finish now is left to the slot's cleanup. A pending change
+        // is dropped first, so it cannot bind the NPC again afterwards.
+        dropTransition(argSlot, ActionReceipts::Outcome::CANCELLED, argReason, true);
+        argSlot.sitResumesFollow = false;
+        if (argSlot.blocked) {
+            // State CHIM did not write: only the mode goes off, as for any blocked slot.
+            argSlot.quest.disableMode();
+            spdlog::warn("companion_order_reset_blocked slot={} actor={:08X} reason={}", argSlot.quest.slot(), argFormId, argReason);
+        } else if (argSlot.active) {
+            endOrder(argSlot, argReason);
+        } else {
+            quarantine(argSlot, argReason);
+        }
+    }
+
+    bool CompanionOrders::queuePlayerOrder(RE::Actor& argActor, CompanionOrderCommand::Verb argVerb, const LoadSession& argSession) {
+        // Only Wait and Follow are offered as buttons. The checks are those of a Director scene order;
+        // apply() checks everything again on the player update before any alias changes.
+        if (argVerb != CompanionOrderCommand::Verb::WAIT && argVerb != CompanionOrderCommand::Verb::FOLLOW) {
+            return false;
+        }
+        if (!sceneEligible(argActor, argSession)) {
+            spdlog::info("companion_order_not_queued source=player npc={:08X} reason=not_eligible", argActor.GetFormID());
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = argVerb;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.fence = fence.load();
+        command.playerOrder = true;
+        // queue() lets this replace an order still waiting, as a newer line's order would.
+        queue(std::move(command));
+        return true;
+    }
+
+    bool CompanionOrders::requestHalt() {
+        // Like the reset key, whatever the conversation was about to order is dropped first.
+        if (!available.load()) {
+            return false;
+        }
+        cancelPending("player_halt");
+        haltQueued = true;
+        return true;
+    }
+
+    void CompanionOrders::halt() {
+        // Every slot holding an order or a change of order is ended, then each of those NPCs chooses
+        // its own package again. One notice says how many were released.
+        std::vector<RE::Actor*> released;
+        std::size_t touched = 0;
+        for (auto& slot : slots) {
+            if (!slot.quest.isQualified() || !(slot.active || slot.transition)) {
+                continue;
+            }
+            const auto& handle = slot.active ? slot.active->actor : slot.transition->command.actor;
+            const auto formId = slot.active ? slot.active->formId : slot.transition->command.formId;
+            if (auto* actor = resolve(handle, formId)) {
+                released.push_back(actor);
+            }
+            ++touched;
+            endSlotForPlayer(slot, "player_halt", formId);
+        }
+        for (auto* actor : released) {
+            if (actor->Is3DLoaded() && actor->GetActorRuntimeData().currentProcess) {
+                actor->EvaluatePackage(true, false);
+            }
+        }
+        spdlog::info("companion_orders_halted slots={}", touched);
+        std::string notice;
+        if (touched == 0) {
+            notice = "CHIM: no NPC held a CHIM order.";
+        } else if (touched == 1) {
+            notice = "CHIM: 1 NPC is back to its own behaviour.";
+        } else {
+            notice = "CHIM: " + std::to_string(touched) + " NPCs are back to their own behaviour.";
+        }
         RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
@@ -1072,6 +1148,13 @@ namespace chim {
         }
         if (refusal) {
             spdlog::info("companion_order_refused verb={} reason={} chain_id={}", verb, refusal, argCommand.chainId);
+            // A button press has no reply line to explain it, so the player is told here. A load that
+            // made it stale says nothing, as for every other order.
+            if (argCommand.playerOrder && LoadEpoch::matches(argCommand.session)) {
+                const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
+                const auto notice = "CHIM: " + name + " can't take that order right now.";
+                RE::DebugNotification(notice.c_str(), nullptr, false);
+            }
             if (std::strcmp(refusal, "stale") == 0 && !LoadEpoch::matches(argCommand.session)) {
                 if (argCommand.receipt) {
                     ActionReceipts::get().discard(*argCommand.receipt);

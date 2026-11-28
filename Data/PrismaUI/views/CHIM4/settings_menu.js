@@ -6,15 +6,23 @@
  *   {"action": "close", "opening"}                                 Esc or the close button
  *   {"action": "save", "opening", "write", "kind": "mode", "mode"}  an LLM Profiles button
  *   {"action": "save", "opening", "write", "kind": "assign", "profile"}  an Assign Profile button
- *   {"action": "chat", "opening"}                                  Standard Chat: close, then CHIM Chat
+ *   {"action": "chat", "opening"}                                  Standard Chat: close, then CHIM Chat (NPCs)
+ *   {"action": "narrator" | "director", "opening"}                 Narrator / Director Mode: close, then CHIM
+ *                                                                  Chat with the narrator, or with Direct armed
  *   {"action": "soulgaze", "opening"}                              Soulgaze: close, then capture the scene
+ *   {"action": "wait" | "follow", "opening"}                       Wait Here / Follow Me: close, then order the
+ *                                                                  NPC the menu opened on
+ *   {"action": "halt", "opening"}                                  Halt all AI Actions: close, stop replies and
+ *                                                                  end every order CHIM holds
  * opening is the one of the last chim4ActionsSetState; write is a number that grows with each save.
- * The plugin closes the menu for "chat" and "soulgaze" whether or not it can go on.
+ * The plugin closes the menu for every command but "save" whether or not it can go on.
  * Native -> web:
  *   window.chim4ActionsSetState(json) {"opening", "write", "status", "canSave", "fenced", "actions", "data"}
- *     actions {"chat", "soulgaze", "soulgazeReason", "listener"} says which of the two handoffs this
- *     opening offers: soulgaze is true only while an NPC who would answer was found as the menu
- *     opened (listener is its name); soulgazeReason says why not. They need no server read.
+ *     actions {"chat", "soulgaze", "soulgazeReason", "listener", "narrator", "narratorReason", "director",
+ *     "halt", "orders", "ordersReason"} says which commands this opening offers: soulgaze is true only
+ *     while an NPC who would answer was found as the menu opened (listener is its name); narrator only
+ *     while a private narrator is selected; orders only for a registered NPC under the crosshair in a
+ *     game with companion orders. The reasons say why not. None of them needs a server read.
  *     status is "loading", "ready", "error" or "closed". data of "ready" holds "mode", and for an NPC
  *     under the crosshair "target" {"name", "registered", "profileId", "locked"} and "slots"
  *     [{"slot", "id", "label"}]. canSave is false while the plugin cannot save. write is the number
@@ -31,7 +39,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4ActionsVersion = 2;
+    window.chim4ActionsVersion = 3;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -42,8 +50,17 @@
     var FENCED_REASON = 'An earlier save was not confirmed. Close and reopen the menu to read what is stored.';
     var SOULGAZE_HELP = 'Full soulgaze scene description';
     // What the footer says once a handoff button was pressed, and what is offered before any state.
-    var HANDOFF_TEXT = {chat: 'Opening CHIM Chat...', soulgaze: 'Closing the menu to capture the scene...'};
-    var NO_ACTIONS = {chat: false, soulgaze: false, soulgazeReason: '', listener: ''};
+    var HANDOFF_TEXT = {
+        chat: 'Opening CHIM Chat...',
+        narrator: 'Opening CHIM Chat with your narrator...',
+        director: 'Opening CHIM Chat in Director Mode...',
+        soulgaze: 'Closing the menu to capture the scene...',
+        wait: 'Closing the menu to give the order...',
+        follow: 'Closing the menu to give the order...',
+        halt: 'Closing the menu and halting every CHIM order...'
+    };
+    var NO_ACTIONS = {chat: false, soulgaze: false, soulgazeReason: '', listener: '', narrator: false, narratorReason: '',
+        director: false, halt: false, orders: false, ordersReason: ''};
     // What the footer says for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
         conflict: 'Not saved: the value changed elsewhere. Close and reopen the menu.',
@@ -184,10 +201,16 @@
         if (!active) { return 'The menu is not open.'; }
         if (saving) { return 'A save is running.'; }
         if (name === 'chat') { return actions.chat ? '' : 'CHIM Chat cannot be opened from here right now.'; }
+        if (name === 'director') { return actions.director ? '' : 'CHIM Chat cannot be opened from here right now.'; }
+        if (name === 'narrator') { return actions.narrator ? '' : (actions.narratorReason || 'No private narrator is ready.'); }
+        if (name === 'halt') { return actions.halt ? '' : 'Halt is unavailable right now.'; }
+        if (name === 'wait' || name === 'follow') {
+            return actions.orders ? '' : (actions.ordersReason || 'Companion orders are unavailable here.');
+        }
         return actions.soulgaze ? '' : (actions.soulgazeReason || 'Soulgaze is unavailable here.');
     }
 
-    // Draws the two handoff buttons, then the LLM Profiles and Assign Profile groups, from the last state.
+    // Draws the command buttons, then the LLM Profiles and Assign Profile groups, from the last state.
     function render() {
         var ready = status === 'ready' && data;
         var target = ready && data.target ? data.target : null;
@@ -285,7 +308,10 @@
         var offered = state.actions && typeof state.actions === 'object' ? state.actions : NO_ACTIONS;
         actions = {chat: offered.chat === true, soulgaze: offered.soulgaze === true,
             soulgazeReason: typeof offered.soulgazeReason === 'string' ? offered.soulgazeReason : '',
-            listener: typeof offered.listener === 'string' ? offered.listener : ''};
+            listener: typeof offered.listener === 'string' ? offered.listener : '',
+            narrator: offered.narrator === true, narratorReason: typeof offered.narratorReason === 'string' ? offered.narratorReason : '',
+            director: offered.director === true, halt: offered.halt === true, orders: offered.orders === true,
+            ordersReason: typeof offered.ordersReason === 'string' ? offered.ordersReason : ''};
         status = state.status;
         data = null;
         if (status === 'closed') {

@@ -513,7 +513,7 @@ namespace chim {
                     });
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
-                MasterMenuView::init();
+                MasterMenuView::init(static_cast<std::uint32_t>(Config::get().menuToggleKey));
                 HistoryView::init();
                 NpcView::init();
                 BrowserView::init();

@@ -11,6 +11,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/vision/Soulgaze.h"
 #include "ui/BrowserView.h"
@@ -48,6 +49,14 @@ namespace chim {
         // the dialogue feature, so they stay out of the header. A handoff carries its own copy.
         std::optional<DialogueTarget> openingListener;
         std::string soulgazeProblem;
+        // Game thread only. The NPC under the crosshair when the menu opened, for Wait Here and Follow
+        // Me; empty when there was none.
+        RE::ActorHandle openingTarget;
+        // Game thread only. Who the chat a chat handoff opens talks to: set with each handoff, and
+        // only one handoff is ever live, so the next one replaces it.
+        ChatView::OpenMode handoffChatMode = ChatView::OpenMode::KEEP;
+        // Game thread only. Why Narrator Mode is not offered in this opening, empty when it is.
+        std::string narratorProblem;
 
         constexpr std::int64_t MAX_RECORD_ID = 2147483647;
         constexpr auto EDIT_PATH = "/api/v1/edit/";
@@ -218,6 +227,12 @@ namespace chim {
         const auto target = crosshairActor();
         targetName = target ? Text::limit(Text::from(target->GetDisplayFullName()), MAX_LABEL_LENGTH) : std::string();
         targetCharacter = target ? registeredId(*target, session) : 0;
+        // Wait Here and Follow Me go to this very actor, and only while it is registered in this game.
+        auto* targetActor = target && targetCharacter > 0 ? target->As<RE::Actor>() : nullptr;
+        openingTarget = targetActor ? targetActor->GetHandle() : RE::ActorHandle();
+        // Narrator Mode needs a selected narrator, as "Talk to narrator" in the chat does.
+        const auto narrator = NarratorCheckpoint::view(session);
+        narratorProblem = narrator && !narrator->narratorId.empty() ? std::string() : std::string("Create or select a ready narrator in the chat first.");
         // The chat and Soulgaze from this menu go to the NPC who would answer now, as the chat key
         // and the Soulgaze key choose. The actor is pinned, so the later handoff can tell it from
         // another one with the same form. Soulgaze is offered only where its key would work.
@@ -354,12 +369,25 @@ namespace chim {
             } else {
                 save(command);
             }
-        } else if (action == "chat" || action == "soulgaze") {
+        } else if (action == "chat" || action == "narrator" || action == "director" || action == "soulgaze" || action == "wait" ||
+                   action == "follow" || action == "halt") {
             // The menu always closes; what follows needs the game the menu was opened in and the
             // menu's own keyboard focus, checked before that focus is given up.
             const bool owned = argEpoch == session.localEpoch && LoadEpoch::matches(session) && api(prisma)->HasFocus(view) &&
                 !ViewSupport::isGameMenuBlocking();
-            handOff(action == "chat", owned);
+            if (action == "wait" || action == "follow" || action == "halt") {
+                giveOrder(action, owned);
+                return;
+            }
+            // The Mode buttons choose who the chat talks to: Standard Chat the NPCs, Narrator Mode the
+            // selected narrator, Director Mode the NPCs with Direct armed for that opening.
+            handoffChatMode = ChatView::OpenMode::NPC;
+            if (action == "narrator") {
+                handoffChatMode = ChatView::OpenMode::NARRATOR;
+            } else if (action == "director") {
+                handoffChatMode = ChatView::OpenMode::DIRECTOR;
+            }
+            handOff(action != "soulgaze", owned);
         } else {
             spdlog::warn("actions_menu_command_ignored reason=unknown_action");
         }
@@ -378,6 +406,37 @@ namespace chim {
         }
         // close() already ended every earlier handoff, so the ticket read next belongs to this one.
         startHandoff(argToChat, "actions_menu", origin, listener ? &*listener : nullptr);
+    }
+
+    void SettingsView::giveOrder(const std::string& argAction, bool argOwned) {
+        // What the opening noted is copied first: close() forgets it. The menu closes before anything
+        // happens, and the order itself applies on the player update once the game runs again.
+        const auto origin = session;
+        const auto target = openingTarget;
+        const auto name = targetName.empty() ? std::string("The NPC") : targetName;
+        close();
+        if (!argOwned) {
+            RE::DebugNotification("CHIM: the order was not given; open CHIM Actions again.", nullptr, false);
+            return;
+        }
+        if (argAction == "halt") {
+            // The same as Cancel reply in the chat, then every order CHIM holds ends.
+            ChatView::cancelPlayerWork(origin.localEpoch);
+            if (!CompanionOrders::get().requestHalt()) {
+                RE::DebugNotification("CHIM: replies stopped; companion orders are unavailable in this game.", nullptr, false);
+            }
+            return;
+        }
+        const bool wait = argAction == "wait";
+        const auto actor = target.get();
+        const auto verb = wait ? CompanionOrderCommand::Verb::WAIT : CompanionOrderCommand::Verb::FOLLOW;
+        if (!actor || !CompanionOrders::get().queuePlayerOrder(*actor, verb, origin)) {
+            const auto notice = "CHIM: " + name + " can't take that order right now.";
+            RE::DebugNotification(notice.c_str(), nullptr, false);
+            return;
+        }
+        const auto notice = "CHIM: " + name + (wait ? " will wait here." : " will follow you.");
+        RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
     void SettingsView::handOffSoulgaze(const DialogueTarget& argListener, std::uint64_t argChatOpening, std::uint64_t argChatPage) {
@@ -504,7 +563,7 @@ namespace chim {
         }
         if (argToChat) {
             // The chat opens as it does from the CHIM menu, with its own checks and its own target.
-            if (!ChatView::openFromWindow()) {
+            if (!ChatView::openFromWindow(handoffChatMode)) {
                 spdlog::warn("{}_handoff_failed to=chat reason=chat_refused", argFrom);
                 RE::DebugNotification(unavailable, nullptr, false);
             }
@@ -656,8 +715,14 @@ namespace chim {
         // do not depend on the server, so every state carries them.
         const auto owner = targetOwner();
         const bool offersSoulgaze = isOpen && openingListener && soulgazeProblem.empty();
+        // Narrator and Director open the chat in that mode; Halt needs only the menu; Wait and Follow need
+        // the registered NPC the menu opened on and companion orders in this game.
+        const bool offersOrders = isOpen && static_cast<bool>(openingTarget) && CompanionOrders::get().isAvailable();
         const auto actions = Json{{"chat", isOpen}, {"soulgaze", offersSoulgaze}, {"soulgazeReason", soulgazeProblem},
-            {"listener", offersSoulgaze ? Text::limit(openingListener->listenerName, MAX_LABEL_LENGTH) : std::string()}};
+            {"listener", offersSoulgaze ? Text::limit(openingListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
+            {"narrator", isOpen && narratorProblem.empty()}, {"narratorReason", narratorProblem}, {"director", isOpen}, {"halt", isOpen},
+            {"orders", offersOrders},
+            {"ordersReason", offersOrders ? std::string() : std::string("Companion orders are unavailable for this NPC in this game.")}};
         const auto state = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(write)}, {"status", argStatus},
             {"canSave", WRITE_AVAILABLE}, {"fenced", {{"mode", isFenced("mode")}, {"target", !owner.empty() && isFenced(owner)}}},
             {"actions", actions}, {"data", argData}}
@@ -695,6 +760,8 @@ namespace chim {
         session = {};
         openingListener.reset();
         soulgazeProblem.clear();
+        openingTarget = RE::ActorHandle();
+        narratorProblem.clear();
         targetName.clear();
         targetCharacter = 0;
         modeKnown = false;

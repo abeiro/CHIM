@@ -328,6 +328,25 @@ it again; see `docs/design/bgl-drive.md`. The input sink only matches and logs t
 task (`npc_key_target` or `npc_key_ignored reason=paused|confirmation`). The activate key works
 the same way. Load logs `npc_keys_registered activate=N reset=N`.
 
+### Buttons: Wait Here, Follow Me, Halt AI Actions
+
+These give the player's own order without a line, as the original's buttons did; the server is not
+asked and no receipt is posted.
+
+- **Wait Here** (CHIM Actions, for the NPC under the crosshair when the menu opened, and CHIM Chat,
+  for the NPC who would answer when the chat opened) and **Follow Me** (CHIM Actions) call
+  `queuePlayerOrder()`. The NPC must pass the checks of a Director scene order (`sceneEligible`):
+  managed in this game's session, near, eligible, a slot free. The command is queued with the
+  current cancellation ticket and applied on the next player update by the usual `apply()`, so
+  a line, Cancel reply, push-to-talk press or load before then drops it. A refusal at click time or
+  at apply time shows a notification (`companion_order_not_queued source=player`,
+  `companion_order_refused ... chain_id=player`). The window closes first, so the order applies as
+  soon as the game runs again.
+- **Halt AI Actions** (both windows) does what Cancel reply does, then `requestHalt()` drops offers
+  and orders not yet applied and, on the next player update, ends the order or pending change of
+  every slot through the usual release (`player_halt`), with one notification for all of them
+  (`companion_orders_halted slots=N`). CHIM Chat stays open; CHIM Actions closes first.
+
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
 first free slot; with all slots in use the line is offered nothing
 (`companion_orders_not_offered reason=no_free_order_slot`).
