@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace chim {
     bool SaveState::install() {
@@ -155,6 +156,20 @@ namespace chim {
             return 0;
         }
         return std::llround(static_cast<double>(calendar->GetCurrentGameTime()) * GAMETS_PER_DAY);
+    }
+
+    std::optional<std::int64_t> SaveState::exactGamets() {
+        // GetCurrentGameTime answers 1 day when GameDaysPassed is missing, so the global itself is
+        // checked. A usable day count is then converted by currentGamets(), which stays the save clock.
+        const auto* calendar = RE::Calendar::GetSingleton();
+        if (!calendar || !calendar->gameDaysPassed) {
+            return std::nullopt;
+        }
+        const auto days = static_cast<double>(calendar->gameDaysPassed->value);
+        if (!std::isfinite(days) || days < 0.0 || days * GAMETS_PER_DAY >= static_cast<double>(std::numeric_limits<std::int64_t>::max())) {
+            return std::nullopt;
+        }
+        return currentGamets();
     }
 
     void SaveState::onSave(SKSE::SerializationInterface* argInterface) {

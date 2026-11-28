@@ -14,6 +14,8 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglEconomyRpc.h"
+#include "features/rpc/ScheduleClockRpc.h"
+#include "features/schedule/ScheduleTask.h"
 #include "features/rpc/BglPositionRpc.h"
 #include "features/rpc/InventoryRpc.h"
 #include "features/rpc/BookLookupRpc.h"
@@ -66,6 +68,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::ActiveQuestsRpc::install();
     chim::BglDrive::installRpc();
     chim::BglEconomyRpc::install();
+    // The schedule clock and task calls stay unanswered by the game until a generated CHIM.esp qualifies.
+    chim::ScheduleClockRpc::install();
+    chim::ScheduleTask::installRpc();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
         chim::DialogueRequests::takeFactionSnapshot);
     chim::RpcDispatcher::get().add("dialogue.journal.get", chim::RpcDispatcher::Thread::BoundGame,
