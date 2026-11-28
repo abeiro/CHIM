@@ -14,6 +14,8 @@ namespace chim {
         static void toggleFromMenu();
         // Closes the view and retires pending reads before a different load can display.
         static void close();
+        // True while the passive view is shown (game thread); the CHIM menu shows it as On or Off.
+        static bool isVisible() { return isOpen; }
 
     private:
         // Updates scope after the current crosshair pick has settled on the game thread.
