@@ -136,7 +136,36 @@ namespace chim {
         // queued for the server (not that the server answered).
         static bool sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession);
 
+        // One NPC the player explicitly selected for the group conversation, still eligible now.
+        struct DirectorSceneMember {
+            RE::FormID    formId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::string   rid;
+            std::int64_t  characterId = 0;
+            std::string   name;
+        };
+
+        // Game thread. Eligible members of the group the player selected, in selection order.
+        // Empty when no group is selected or the session is no longer the one being played.
+        static std::vector<DirectorSceneMember> explicitGroup(const LoadSession& argSession);
+
+        // One actor this NPC may inspect: the same nearby set actorsAround reads, measured from the NPC.
+        struct InspectCandidate {
+            RE::FormID    formId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::string   rid;
+            std::string   name;
+            bool          dead = false;
+            float         distance = 0.0f;
+        };
+
+        // Game thread. Living listeners, nearby actors and the player around argActor, never argActor.
+        // At most FollowActor::MAX_NPC_TARGETS rows, nearest first. The direct-line actor lists are not changed.
+        static std::vector<InspectCandidate> sceneInspectTargets(RE::Actor& argActor);
+
         // Sends a typed instruction for the current eligible NPC, without entering dialogue.
+        // A selected group of at least two eligible members uses the scene route when this connection
+        // advertises director_scene. Otherwise this stays the one-actor Director instruction.
         // Sleep and action receipts are added only for the listener passed to that companion offer,
         // and only while both are the same live handshake generation. Both leave the queued request
         // when that generation changes. Follow, Wait, Release and Sit stay as they were.

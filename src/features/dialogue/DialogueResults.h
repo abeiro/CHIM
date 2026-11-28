@@ -66,6 +66,7 @@ namespace chim {
         // Invalidates the exchange across new input, disconnect and load, and drops every stored
         // Rechat sleep offer, including ones kept after the exchange already ended. A direct companion
         // offer is left stored.
+        // Also stops a multi-actor Director scene admitted for that exchange.
         static void resetRechat(bool argCloseServer = false);
 
         // The latest ticket. A request queued now passes it to releaseOlderReplies() once the server

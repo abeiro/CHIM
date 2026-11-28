@@ -3,6 +3,7 @@
 // PlayIdle's return is logged as accepted or refused. It is never logged as the animation finishing.
 
 #include "features/dialogue/Toast.h"
+#include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
@@ -133,6 +134,55 @@ namespace chim {
         return true;
     }
 
+    bool Toast::sceneEligible(RE::Actor& argActor, const LoadSession& argSession) {
+        // Same gate as a direct offer, including a toast that is already playing. Nothing is recorded.
+        if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        Block block = Block::Unavailable;
+        const auto opened = gate(argActor, argSession, 0, block);
+        if (!opened) {
+            return false;
+        }
+        std::lock_guard lock(mutex);
+        const auto active = poses.find(argActor.GetFormID());
+        return active == poses.end() || !active->second.helper || active->second.session != argSession || active->second.nativeHandle != opened->nativeHandle;
+    }
+
+    bool Toast::runScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+        std::int64_t argMessageId) {
+        // The scene ticket keeps the idles bound to this actor after the line, without the direct-line offer.
+        if (!sceneEligible(argActor, argSession) || argChainId.empty() || argConnection == 0 || argMessageId <= 0 ||
+            ServerHandshake::get().toastGeneration() != argConnection) {
+            return false;
+        }
+        Block block = Block::Unavailable;
+        const auto opened = gate(argActor, argSession, 0, block);
+        if (!opened) {
+            return false;
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.chainId = argChainId;
+        ticket.action = ACTION;
+        ticket.session = argSession;
+        ticket.actorId = argActor.GetFormID();
+        ticket.characterId = opened->characterId;
+        ticket.connection = argConnection;
+        DirectorSceneActions::remember(ticket);
+        Pose pose;
+        pose.messageId = argMessageId;
+        pose.session = argSession;
+        pose.chainId = argChainId;
+        pose.ownerRid = ReferenceResolver::toRid(argActor.GetFormID());
+        pose.actorId = argActor.GetFormID();
+        pose.nativeHandle = opened->nativeHandle;
+        pose.characterId = opened->characterId;
+        pose.connection = argConnection;
+        pose.token = Uuid::random();
+        schedule(std::move(pose));
+        return true;
+    }
+
     void Toast::noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection) {
         // A new line marks a toast that belongs to another chain. The helper requests the release idle
         // only when that actor is still standing. No idle is claimed to have finished.
@@ -252,7 +302,8 @@ namespace chim {
         bool busy = false;
         {
             std::lock_guard lock(mutex);
-            superseded = activeChain != argPose.chainId || activeConnection != argPose.connection;
+            const bool scene = DirectorSceneActions::holds(argPose.chainId, argPose.connection, argPose.actorId, argPose.characterId, argPose.session);
+            superseded = !scene && (activeChain != argPose.chainId || activeConnection != argPose.connection);
             if (!superseded) {
                 const auto found = poses.find(actorId);
                 busy = found != poses.end() && found->second.helper && found->second.session == argPose.session &&
@@ -312,8 +363,10 @@ namespace chim {
             if (found == poses.end() || found->second.token != argPending.token) {
                 return;
             }
-            superseded = !found->second.stopReason.empty() || activeChain != argPending.chainId || activeConnection != argPending.connection ||
-                connection != argPending.connection;
+            const bool scene = connection && connection == argPending.connection &&
+                DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId, argPending.session);
+            superseded = !found->second.stopReason.empty() || (!scene && (activeChain != argPending.chainId || activeConnection != argPending.connection ||
+                connection != argPending.connection));
             if (superseded) {
                 mine = std::move(found->second);
                 poses.erase(found);
@@ -392,8 +445,10 @@ namespace chim {
         const auto& pose = found->second;
         Block block = Block::Unavailable;
         const auto current = gate(*actor, pose.session, pose.characterId, block);
+        const bool scene = connection && connection == pose.connection &&
+            DirectorSceneActions::holds(pose.chainId, pose.connection, pose.actorId, pose.characterId, pose.session);
         return pose.stopReason.empty() && pose.token == token && current && pose.nativeHandle == current->nativeHandle &&
-            pose.chainId == activeChain && connection == pose.connection && pose.currentIdle != RELEASE_IDLE;
+            (scene || pose.chainId == activeChain) && connection == pose.connection && pose.currentIdle != RELEASE_IDLE;
     }
 
     bool Toast::mayRelease(RE::Actor* actor, const std::string& token) {
@@ -438,8 +493,11 @@ namespace chim {
         const auto& pose = found->second;
         Block block = Block::Unavailable;
         const auto current = gate(*actor, pose.session, pose.characterId, block);
+        const bool scene = connection && connection == pose.connection &&
+            DirectorSceneActions::holds(pose.chainId, pose.connection, pose.actorId, pose.characterId, pose.session);
+        const bool chainEnded = !scene && (connection != pose.connection || pose.chainId != activeChain);
         return pose.token == token && current && pose.nativeHandle == current->nativeHandle && pose.currentIdle == START_IDLE &&
-            (!pose.stopReason.empty() || connection != pose.connection || pose.chainId != activeChain);
+            (!pose.stopReason.empty() || chainEnded);
     }
 
     bool Toast::noteIdle(RE::Actor* actor, const std::string& token, RE::FormID idleId, bool accepted) {

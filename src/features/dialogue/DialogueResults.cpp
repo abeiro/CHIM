@@ -2,6 +2,8 @@
 // (api/v1/dialogue/request.php), as summarised in the project notes on the dialogue flow.
 
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/DirectorScenePlayback.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 #include "features/speech/ResolvedGesture.h"
 
 #include "core/AgentRegistry.h"
@@ -1357,6 +1359,9 @@ namespace chim {
     }
 
     void DialogueResults::resetRechat(bool argCloseServer) {
+        // A multi-actor scene is part of the exchange this reset closes: new input, cancel, load and disconnect.
+        DirectorScenePlayback::get().invalidate(argCloseServer ? "disconnect" : "dialogue");
+        DirectorSceneRequest::cancel();
         RelationshipCheckpoint::invalidateRequest();
         // No live actor work is performed when the socket or a new input invalidates the exchange.
         std::lock_guard lock(rechatMutex);
@@ -1685,6 +1690,40 @@ namespace chim {
         // The message is fetched in order with the other API requests; the server delivers it once. A
         // two-step reply's resolved action is announced as its own type, dialogue.action.
         const auto messageType = text(argFrame, "message_type");
+        if (messageType == DirectorSceneRequest::REQUEST_TYPE || messageType == DirectorSceneRequest::LINE_TYPE) {
+            const auto sceneId = argFrame.find("message_id");
+            if (sceneId == argFrame.end() || !sceneId->is_number_integer()) {
+                spdlog::warn("director_scene_message_ignored reason=no_message_id");
+                return;
+            }
+            const auto sceneMessageId = sceneId->get<std::int64_t>();
+            const auto sceneEpoch = LoadEpoch::ready();
+            if (sceneEpoch == 0) {
+                spdlog::info("director_scene_dropped message_id={} reason=game_not_ready", sceneMessageId);
+                return;
+            }
+            const auto sceneType = std::string(messageType);
+            ApiClient::get().get(
+                MESSAGES_PATH + std::to_string(sceneMessageId),
+                [sceneMessageId, sceneEpoch, sceneType](const ApiResponse& argResponse) {
+                    if (argResponse.withdrawn || !LoadEpoch::isReady(sceneEpoch) || argResponse.status != 200 || !argResponse.body.is_object()) {
+                        spdlog::info("director_scene_dropped message_id={} reason=unavailable", sceneMessageId);
+                        return;
+                    }
+                    const auto payload = argResponse.body.find("payload");
+                    if (payload == argResponse.body.end() || !payload->is_object()) {
+                        spdlog::info("director_scene_dropped message_id={} reason=payload", sceneMessageId);
+                        return;
+                    }
+                    if (sceneType == DirectorSceneRequest::LINE_TYPE) {
+                        DirectorSceneRequest::onLine(sceneMessageId, sceneEpoch, *payload);
+                        return;
+                    }
+                    DirectorSceneRequest::onPlan(sceneMessageId, sceneEpoch, *payload);
+                },
+                sceneEpoch);
+            return;
+        }
         if (messageType != "dialogue" && messageType != DialogueActions::MESSAGE_TYPE) {
             return;
         }

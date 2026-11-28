@@ -3,6 +3,8 @@
 // notes; optional fields whose allowed values are not known yet are left out.
 
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DirectorSceneRequest.h"
+#include "skyrim/ActorApproach.h"
 
 #include "features/dialogue/InventoryDetail.h"
 
@@ -356,6 +358,32 @@ namespace chim {
         return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
+    std::vector<DialogueRequests::DirectorSceneMember> DialogueRequests::explicitGroup(const LoadSession& argSession) {
+        // Selection order is the order the scene roster keeps. A member who left is already gone.
+        std::vector<DirectorSceneMember> members;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+            return members;
+        }
+        for (const auto& member : currentGroup(argSession, *player)) {
+            const auto actor = member.handle.get();
+            if (!actor || actor->GetFormID() != member.formId) {
+                continue;
+            }
+            DirectorSceneMember row;
+            row.formId = member.formId;
+            row.nativeHandle = actor->GetHandle().native_handle();
+            row.rid = member.rid;
+            row.characterId = member.characterId;
+            row.name = member.name;
+            if (row.nativeHandle == 0 || row.rid.empty() || row.characterId <= 0) {
+                continue;
+            }
+            members.push_back(std::move(row));
+        }
+        return members;
+    }
+
     bool DialogueRequests::sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
         if (!argSession || !ActorCondition::onMainThread() || !LoadEpoch::matches(*argSession)) {
             return false;
@@ -363,6 +391,17 @@ namespace chim {
         if (argText.empty() || argText.size() > 1000) {
             tellPlayer("Keep your Director instruction under 1,000 bytes.");
             return false;
+        }
+        if (DirectorSceneRequest::eligible(*argSession)) {
+            invalidateCompanionComment();
+            CombatBark::get().invalidate("director_scene");
+            invalidateObservation();
+            DialogueResults::resetRechat(true);
+            ConfirmedTrading::get().cancelPending("director_order");
+            RoomRental::get().cancelPending("director_order");
+            HireCarriage::get().cancel("new_line");
+            MakeFollower::get().cancel("new_line");
+            return DirectorSceneRequest::send(argText, *argSession);
         }
         const char* reason = "nearest";
         auto* listener = chooseListener(reason, true);
@@ -2332,6 +2371,98 @@ namespace chim {
             *argEquipmentTargets = std::move(kept);
         }
         return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
+    }
+
+    std::vector<DialogueRequests::InspectCandidate> DialogueRequests::sceneInspectTargets(RE::Actor& argActor) {
+        // The same loaded actors a direct line names, measured from this NPC instead of the player.
+        // The direct-line present and nearby arrays are not written here.
+        std::vector<InspectCandidate> found;
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!processLists || !player) {
+            return found;
+        }
+        const auto listenRadius = Config::get().listenDistance;
+        const auto nearbyRadius = Config::get().nearbyDistance;
+        const auto ownerId = argActor.GetFormID();
+        const auto consider = [&](RE::Actor& argTarget, bool argDead) {
+            if (argTarget.GetFormID() == 0 || argTarget.GetFormID() == ownerId || argTarget.IsDisabled() || argTarget.IsDeleted() ||
+                !argTarget.Is3DLoaded()) {
+                return;
+            }
+            const auto* ownerCell = argActor.GetParentCell();
+            const auto* targetCell = argTarget.GetParentCell();
+            if (!ownerCell || !targetCell || !ownerCell->IsAttached() || !targetCell->IsAttached()) {
+                return;
+            }
+            const float gap = ActorApproach::distance(&argActor, &argTarget);
+            // A living actor, including the player, uses the wider of the two dialogue radii.
+            // A body stays inside the nearby radius the direct line already uses for the dead.
+            const float limit = argDead ? nearbyRadius : std::max(listenRadius, nearbyRadius);
+            if (!std::isfinite(gap) || gap < 0.0f || gap > limit) {
+                return;
+            }
+            const char* display = argTarget.GetDisplayFullName();
+            auto name = display && *display ? Text::from(display) : std::string();
+            if (name.empty() && argTarget.IsPlayerRef()) {
+                name = "Player";
+            }
+            if (name.empty()) {
+                return;
+            }
+            InspectCandidate row;
+            row.formId = argTarget.GetFormID();
+            row.nativeHandle = argTarget.GetHandle().native_handle();
+            row.rid = ReferenceResolver::toRid(row.formId);
+            row.name = std::move(name);
+            row.dead = argDead;
+            row.distance = gap;
+            if (row.rid.empty() || row.nativeHandle == 0) {
+                return;
+            }
+            found.push_back(std::move(row));
+        };
+        consider(*player, player->IsDead());
+        for (auto& handle : processLists->highActorHandles) {
+            const auto actor = handle.get();
+            if (!actor || actor->IsPlayerRef()) {
+                continue;
+            }
+            const bool listener = canListen(actor.get());
+            const float gap = ActorApproach::distance(&argActor, actor.get());
+            const float reach = std::max(listenRadius, nearbyRadius);
+            if (!std::isfinite(gap) || gap > reach) {
+                continue;
+            }
+            if (!listener && gap > nearbyRadius) {
+                continue;
+            }
+            consider(*actor, actor->IsDead());
+        }
+        std::sort(found.begin(), found.end(), [](const InspectCandidate& argLeft, const InspectCandidate& argRight) {
+            if (argLeft.distance != argRight.distance) {
+                return argLeft.distance < argRight.distance;
+            }
+            return argLeft.formId < argRight.formId;
+        });
+        std::vector<std::string> ambiguous;
+        std::vector<InspectCandidate> unique;
+        for (auto& row : found) {
+            if (std::ranges::find(ambiguous, row.rid) != ambiguous.end()) {
+                continue;
+            }
+            const auto earlier = std::ranges::find_if(unique, [&](const InspectCandidate& argKept) { return argKept.rid == row.rid; });
+            if (earlier != unique.end()) {
+                ambiguous.push_back(row.rid);
+                unique.erase(earlier);
+                continue;
+            }
+            unique.push_back(std::move(row));
+        }
+        if (unique.size() > FollowActor::MAX_NPC_TARGETS) {
+            unique.resize(FollowActor::MAX_NPC_TARGETS);
+        }
+        return unique;
     }
 
     nlohmann::json DialogueRequests::location() {

@@ -86,6 +86,7 @@ namespace chim {
             bool        combatBark = false;
             bool        dialogueTargetEquipment = false;
             bool        directorSceneNotes = false;
+            bool        directorScene = false;
             bool        inlineNarrationParts = false;
             bool        inlineNarrationPartReceipts = false;
             bool        actionReceipts = false;
@@ -178,6 +179,9 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts scene note text.
         std::optional<std::uint64_t> directorSceneNotesGeneration() const;
+
+        // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
+        std::optional<std::uint64_t> directorSceneGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts inline_narration_parts, else nothing. An ordinary direct line asks before it sets the

@@ -3,6 +3,7 @@
 // receipt reason arrived is sent only after onResult reads the distance again.
 
 #include "features/dialogue/ComeCloser.h"
+#include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
@@ -103,6 +104,43 @@ namespace chim {
         const auto owner = ReferenceResolver::toRid(argActor.GetFormID());
         std::lock_guard lock(mutex);
         capturedOffer = Offer{argSession, argChainId, owner, argActor.GetFormID(), opened->nativeHandle, opened->characterId, argConnection, std::nullopt};
+        return true;
+    }
+
+    bool ComeCloser::sceneEligible(RE::Actor& argActor, const LoadSession& argSession) {
+        // Same gate as a direct offer. The stored offer is not replaced.
+        Block block = Block::Unavailable;
+        return ActorCondition::onMainThread() && LoadEpoch::matches(argSession) && static_cast<bool>(gate(argActor, argSession, 0, block));
+    }
+
+    bool ComeCloser::runScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+        std::int64_t argMessageId, std::optional<ActionReceipt> argReceipt) {
+        // The scene ticket lets schedule() and the walk keep this actor without taking the direct-line offer.
+        if (!sceneEligible(argActor, argSession) || argChainId.empty() || argConnection == 0 || argMessageId <= 0 ||
+            ServerHandshake::get().comeCloserGeneration() != argConnection) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        Block block = Block::Unavailable;
+        const auto opened = gate(argActor, argSession, 0, block);
+        if (!opened) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.chainId = argChainId;
+        ticket.action = ACTION;
+        ticket.session = argSession;
+        ticket.actorId = argActor.GetFormID();
+        ticket.characterId = opened->characterId;
+        ticket.connection = argConnection;
+        DirectorSceneActions::remember(ticket);
+        schedule(Pending{argMessageId, argSession, argChainId, ReferenceResolver::toRid(argActor.GetFormID()), argActor.GetFormID(), opened->nativeHandle,
+            opened->characterId, argConnection, Uuid::random(), std::move(argReceipt)});
         return true;
     }
 
@@ -252,7 +290,9 @@ namespace chim {
         bool superseded = false;
         {
             std::lock_guard lock(mutex);
-            superseded = activeChain != argPending.chainId || activeConnection != argPending.connection;
+            const bool scene = DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId,
+                argPending.session);
+            superseded = !scene && (activeChain != argPending.chainId || activeConnection != argPending.connection);
             if (!superseded) {
                 const auto found = walks.find(argPending.actorId);
                 if (found != walks.end()) {
@@ -300,8 +340,10 @@ namespace chim {
             if (found == walks.end() || found->second.token != argPending.token) {
                 return;
             }
-            superseded = activeChain != argPending.chainId || activeConnection != argPending.connection ||
-                connection != argPending.connection;
+            const bool scene = connection && connection == argPending.connection &&
+                DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId, argPending.session);
+            superseded = !scene && (activeChain != argPending.chainId || activeConnection != argPending.connection ||
+                connection != argPending.connection);
             if (superseded) {
                 mine = std::move(found->second);
                 walks.erase(found);
@@ -415,8 +457,10 @@ namespace chim {
             return false;
         }
         const auto& walk = found->second;
+        const bool scene = connection && connection == walk.connection &&
+            DirectorSceneActions::holds(walk.chainId, walk.connection, walk.actorId, walk.characterId, walk.session);
         return walk.token == token && walk.nativeHandle == actor->GetHandle().native_handle() &&
-            walk.chainId == activeChain && walk.connection == connection && LoadEpoch::matches(walk.session);
+            (scene || walk.chainId == activeChain) && walk.connection == connection && LoadEpoch::matches(walk.session);
     }
 
     void ComeCloser::onResult(RE::Actor* argNpc, const std::string& argToken, const std::string& argReason) {
@@ -441,8 +485,11 @@ namespace chim {
                     spdlog::info("come_closer_result_ignored message_id={} reason=actor", entry->second.messageId);
                     return;
                 }
-                superseded = activeChain != entry->second.chainId || activeConnection != entry->second.connection ||
-                    connection != entry->second.connection;
+                const bool scene = connection && connection == entry->second.connection &&
+                    DirectorSceneActions::holds(entry->second.chainId, entry->second.connection, entry->second.actorId, entry->second.characterId,
+                        entry->second.session);
+                superseded = !scene && (activeChain != entry->second.chainId || activeConnection != entry->second.connection ||
+                    connection != entry->second.connection);
                 walk = std::move(entry->second);
                 walks.erase(entry);
                 break;
