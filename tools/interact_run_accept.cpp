@@ -484,6 +484,10 @@ int main() {
     expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Keep, "a proven list is kept when a stale callback cleared the token");
     catalogReport.liveGeneration = 5;
     expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Ignore, "a list from the previous generation is not reported for the new one");
+    expect(InteractRun::catalogIsCurrent(4, 4, true), "the list stored for this connection may be shown");
+    expect(!InteractRun::catalogIsCurrent(4, 5, true), "a list from the previous connection is not shown");
+    expect(!InteractRun::catalogIsCurrent(4, 4, false), "a list that is not ready is not shown");
+    expect(!InteractRun::catalogIsCurrent(0, 4, true), "a list with no stored generation is not shown");
 
     const auto oneSecond = InteractRun::healthRecheckDelay(0);
     const auto twoSeconds = InteractRun::healthRecheckDelay(1);

@@ -591,6 +591,11 @@ namespace chim {
         return CatalogDisposition::Ignore;
     }
 
+    bool InteractRun::catalogIsCurrent(std::uint64_t argCatalogGeneration, std::uint64_t argLiveGeneration, bool argReady) {
+        // The chooser reads this before begin(). Rows from the previous connection must not appear in between.
+        return argReady && argCatalogGeneration != 0 && argCatalogGeneration == argLiveGeneration;
+    }
+
     bool InteractRun::admissionCurrent(std::chrono::steady_clock::time_point argDeadline, std::chrono::steady_clock::time_point argNow) {
         // The instant of the deadline is still the open run. The next moment is too late to apply its effects.
         return argNow <= argDeadline;

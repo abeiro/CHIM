@@ -147,6 +147,10 @@ namespace chim {
         // generation's refusal. Keep a successful list for the live generation even when the token was cleared.
         static CatalogDisposition classifyCatalog(const CatalogReport& argReport);
 
+        // True when the cached rows were stored for the live connection and the list is ready.
+        // A reconnect hides the previous connection's rows.
+        static bool catalogIsCurrent(std::uint64_t argCatalogGeneration, std::uint64_t argLiveGeneration, bool argReady);
+
         // True while argNow is still at or before the admission deadline. One second later it is closed.
         static bool admissionCurrent(std::chrono::steady_clock::time_point argDeadline, std::chrono::steady_clock::time_point argNow);
 
