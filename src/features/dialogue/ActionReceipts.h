@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -52,7 +53,14 @@ namespace chim {
 
         // Any thread: posts one outcome when the report is still current. A stale report is logged and not sent.
         // argReason is a short code; an unknown code is left off the body. Nothing is posted twice and nothing is retried.
-        void report(const ActionReceipt& argReceipt, Outcome argOutcome, const char* argReason);
+        // argOnRecorded, when set, runs on the game thread only after a 2xx body whose status is "recorded"
+        // and whose follow_up is the integer 1. Any other answer, including an older server that omits the
+        // field, does not call it. The call is scheduled once. A load that wins before that task runs skips it.
+        void report(const ActionReceipt& argReceipt, Outcome argOutcome, const char* argReason,
+            std::function<void()> argOnRecorded = {});
+
+        // Any thread: true when argReceipt was created for the drop generation that is still current.
+        bool current(const ActionReceipt& argReceipt) const;
 
         // Any thread: logs a local drop and does not post. Used when a load or disconnect already ended the action.
         void discard(const ActionReceipt& argReceipt);

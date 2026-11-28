@@ -329,6 +329,12 @@ namespace chim {
         ++readingEpoch;
     }
 
+    bool SpeakerManager::retainReadingChain(const std::string& argChain) {
+        // A matching chain is left untouched, including the epoch a line already queued was bound to.
+        std::lock_guard lock(mutex);
+        return !argChain.empty() && readingChain == argChain;
+    }
+
     bool SpeakerManager::adoptReadingChain(const std::string& argChain, const std::function<bool()>& argStill) {
         // argStill runs under the speaker lock, so it must not call back into the speaker.
         std::lock_guard lock(mutex);
