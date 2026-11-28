@@ -192,10 +192,18 @@ A different count, order, name or amount is dropped and is not scheduled. Each s
 one game-thread task. The actor value is read, `RestoreActorValue` adds that literal amount, and
 the value is read again. The actor is the handle captured at the start. A restore runs only when that
 handle still resolves to the same form in the current load. Each step runs at most once. The server
-expiry is read once at admission and becomes one steady cutoff for every step, one second earlier,
-so the receipt can be sealed and posted while that expiry is still open. That second is a bound. It
-does not make a post arrive while the connection is down. A step is not given a new 15 seconds of
-its own. An admission that is already past the server expiry is dropped, and no effect starts.
+expiry is read once at admission. A wall clock up to five minutes behind the server can still admit
+that expiry. An expiry further ahead than five steps of 15 seconds plus those five minutes is not
+admitted. The steady receipt deadline is the earlier of the server expiry and the validated step
+count times 15 seconds. When the time the run request was queued is known, that product is measured
+from then. A missing start is measured from the admission sample. The effect cutoff is that receipt
+deadline minus one second, so the receipt can be sealed and posted while the expiry is still open.
+That second is a bound. It does not make a post arrive while the connection is down. A step is not
+given a new 15 seconds of its own. The receipt stays open only while both the wall-clock expiry and
+the steady deadline are still open. Setting the wall clock back cannot move the steady deadline
+later. Setting it forward ends the receipt early. Those stored instants are not moved later.
+An admission that is already past the server expiry, or past that step budget, is dropped, and no
+effect starts.
 Steps that the cutoff skips or expires are sealed into the one receipt and posted while the expiry
 is still open when the load still matches. The expiry is not moved later. A receipt answer that is
 already past that expiry, and is not a recorded acceptance, is terminal and is not sent again.
@@ -212,7 +220,11 @@ and only while that instant is still strictly before the receipt deadline. Three
 for that sealed receipt, including after the connection generation changes. The handshake owns each
 probe. A receipt probe from an older generation does not change the current handshake. A failed
 receipt probe leaves the API marked down, so the next ordinary request that reaches the server
-still asks for health. That failure may arm the next wait until the cap or the deadline. When a recovered generation is compatible, that
+still asks for health. That failure may arm the next wait until the cap or the deadline. A refusal
+while the handshake is still pending does not arm another wait. When that ordinary recovery probe
+then fails and the handshake goes from pending to offline, the existing sealed-receipt wait is told
+once, after the handshake lock is released. The same cap, open socket and original load still apply.
+Requests that are not this receipt are left as they were. When a recovered generation is compatible, that
 exact sealed body is posted again and the effects are not applied again. A withdrawn send that is
 no longer current does not spend the live generation's retry and does not clear a newer send. A
 withdrawn current send gives its attempt back. It is posted again when the connection generation

@@ -197,6 +197,7 @@ namespace chim {
             apiRecheckGeneration = 0;
             apiDownProbe = 0;
             apiDownFromReceipt = false;
+            pendingRecoveryProbe = 0;
             current = Result{};
             current.state = State::Pending;
             requestGeneration = generation;
@@ -218,6 +219,7 @@ namespace chim {
         bool ignored = false;
         {
             std::lock_guard lock(stateMutex);
+            const auto previous = current.state;
             if (argProbeGeneration) {
                 const auto role = argReceiptProbe ? InteractRun::HealthProbeRole::Receipt : InteractRun::HealthProbeRole::Reachable;
                 if (!InteractRun::healthProbeMayReport(role, argReachable, *argProbeGeneration, generation, socketOpen)) {
@@ -227,6 +229,12 @@ namespace chim {
             // An ignored probe must not change this generation. Its callback clears only its own mark.
             // A closed socket was already handled by the disconnect path.
             if (!ignored && socketOpen && !argReachable) {
+                // Only the ordinary recovery probe moves Pending to Offline. onRecheckFailed tells the receipt
+                // after the handshake lock is released. Any other failure leaves that notice clear.
+                pendingRecoveryProbe = 0;
+                if (previous == State::Pending && argProbeGeneration && !argReceiptProbe) {
+                    pendingRecoveryProbe = *argProbeGeneration;
+                }
                 ++generation;
                 apiDown = true;
                 apiDownProbe = argProbeGeneration.value_or(0);
@@ -238,6 +246,7 @@ namespace chim {
                 apiDown = false;
                 apiDownProbe = 0;
                 apiDownFromReceipt = false;
+                pendingRecoveryProbe = 0;
                 current = Result{};
                 current.state = State::Pending;
                 probeGeneration = generation;
@@ -356,18 +365,28 @@ namespace chim {
         // ApiClient told onApiResult() about this same failure just before this callback, on the same
         // worker, so the generation is one past the probe when this reachable probe still owns it.
         // A receipt-owned mark is not cleared here. The next ordinary success still asks for health.
-        std::lock_guard lock(stateMutex);
-        const auto owner = apiDownFromReceipt ? InteractRun::HealthProbeRole::Receipt : InteractRun::HealthProbeRole::Reachable;
-        if (!InteractRun::healthProbeMayDisarm(InteractRun::HealthProbeRole::Reachable, argGeneration, generation, socketOpen, owner,
-                apiDownProbe)) {
-            spdlog::info("server_handshake_recheck_failed ignored=stale generation={}", argGeneration);
-            return;
+        // A pending recovery that this probe moved to offline tells the sealed receipt only after the lock.
+        bool wakeReceipt = false;
+        {
+            std::lock_guard lock(stateMutex);
+            const auto owner = apiDownFromReceipt ? InteractRun::HealthProbeRole::Receipt : InteractRun::HealthProbeRole::Reachable;
+            if (!InteractRun::healthProbeMayDisarm(InteractRun::HealthProbeRole::Reachable, argGeneration, generation, socketOpen, owner,
+                    apiDownProbe)) {
+                spdlog::info("server_handshake_recheck_failed ignored=stale generation={}", argGeneration);
+                return;
+            }
+            wakeReceipt = pendingRecoveryProbe == argGeneration && socketOpen && current.state == State::Offline;
+            if (pendingRecoveryProbe == argGeneration) {
+                pendingRecoveryProbe = 0;
+            }
+            apiDown = false;
+            apiDownProbe = 0;
+            apiDownFromReceipt = false;
+            spdlog::info("server_handshake_recheck_failed");
         }
-        apiDown = false;
-        apiDownProbe = 0;
-        apiDownFromReceipt = false;
-        // This reachable probe cleared its own mark. It does not arm a receipt delay.
-        spdlog::info("server_handshake_recheck_failed");
+        if (wakeReceipt) {
+            InteractCompositions::get().onRecoveryProbeFailed();
+        }
     }
 
     void ServerHandshake::onSocketDisconnected() {
@@ -381,6 +400,7 @@ namespace chim {
             apiRecheckGeneration = 0;
             apiDownProbe = 0;
             apiDownFromReceipt = false;
+            pendingRecoveryProbe = 0;
             current = Result{};
             logChangeLocked(current);
         }

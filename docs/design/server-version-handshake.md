@@ -91,14 +91,23 @@ until the cap. A success the handshake ignores because the generation moved does
 reached while the socket is still open and the API is still down, so that wait may arm the next
 delay. A closed socket does not. If the generation changes before the delay's probe is queued, the
 count is given back and the next delay is armed. A refusal on the same generation is not armed
-again. A compatible answer uses the existing handshake path to resend that sealed receipt,
-and the effects are not applied again.
+again, including while the handshake is pending, so that wait does not repeat. When the ordinary
+recovery probe then fails and the handshake goes from pending to offline, the sealed receipt's
+existing wait is told once. That call happens after the handshake lock is released. It keeps the
+probe cap and the original load, and the probe itself still requires the open socket and the live
+generation. No new wait is armed while the handshake stays pending. A request that is not an
+Interact receipt does not get a probe from that notice. A compatible answer uses the existing
+handshake path to resend that sealed receipt, and the effects are not applied again.
 
 The `ApiClient` worker calls the link handler before the request's own callback, so the failed
 request's callback, if it was a health request, already sees the raised number. A reachable probe's
 callback may clear the down mark, and only when that probe is still the failure it just raised
-(`server_handshake_recheck_failed`). A receipt-owned mark is left set. The receipt wait may arm one
-of the remaining capped delays. It does not leave a probe queued by itself. When the request that
+(`server_handshake_recheck_failed`). A receipt-owned mark is left set. When the cleared failure is
+the one that moved pending to offline, the sealed receipt wait is told after the lock, as above.
+The receipt wait may arm one of the remaining capped delays. It does not leave a probe queued by
+itself. The receipt deadline used by that wait is the step-count bound in
+[Plugin actions](plugin-actions.md#server-compositions). Both the wall-clock expiry and that steady
+deadline have to be open. When the request that
 brings the API back is itself the chat check's health request, its answer and the recheck's answer
 both count and give the same state. With the socket down the API result is ignored, because the
 next connect asks anyway. A connect, a disconnect and an API failure each call

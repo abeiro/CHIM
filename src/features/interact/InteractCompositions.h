@@ -1,5 +1,6 @@
 // One player Interact composition at a time: list, run, native steps and one receipt.
-// InteractView can read the list and the latest observation. This file does not draw the chooser.
+// InteractView can read the list and the latest observation. The service tells that view when a run
+// settles or is dropped. This file does not draw the chooser.
 // See docs/design/plugin-actions.md.
 
 #pragma once
@@ -73,6 +74,12 @@ namespace chim {
         // API is still down may arm one too. A success it accepted does not. Effects are not applied.
         void onReceiptHealthProbe(std::uint64_t argGeneration, bool argReached);
 
+        // API worker, after the handshake lock is released. The ordinary recovery probe failed and the
+        // handshake left pending for offline. Arms the sealed receipt's existing wait when this load,
+        // the open deadline and the probe cap still allow it. A receipt that is not sealed is left alone.
+        // A health wake that is already armed is left as it is. Effects are not applied.
+        void onRecoveryProbeFailed();
+
         // Forgets the cached list. An open run is left for its own binding check.
         void clearOffers();
 
@@ -102,8 +109,11 @@ namespace chim {
             RE::ActorHandle actor;
             std::optional<InteractRun::Sequence> sequence;
             std::string expiresAt;
-            // Steady instant of the server expiry, taken once at admission and capped at the protocol TTL.
-            // A later wall-clock sample does not move it. Effects stop one reserve earlier.
+            // Steady time when the run request was queued. Empty until that post is attempted.
+            std::optional<std::chrono::steady_clock::time_point> requestStarted;
+            // Steady instant of the server expiry, taken once at admission and capped at the step budget.
+            // When requestStarted is set, that budget is measured from it. A later wall-clock sample does not move it.
+            // Effects stop one reserve earlier.
             std::optional<std::chrono::steady_clock::time_point> receiptDeadline;
             // Steady cutoff for every step, taken once from the server expiry. It is not moved later.
             std::optional<std::chrono::steady_clock::time_point> executionCutoff;

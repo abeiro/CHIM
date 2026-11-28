@@ -535,6 +535,23 @@ namespace chim {
         armHealthRecheckLocked();
     }
 
+    void InteractCompositions::onRecoveryProbeFailed() {
+        // The recovery probe left the handshake offline and cleared its own down mark. While that probe
+        // was pending, a same-generation refusal did not arm another delay. This uses the delay that remains.
+        std::lock_guard lock(stateMutex);
+        if (!run || !run->receiptSealed || run->healthProbeGeneration != 0 || !loadStillLocked() || !run->receiptDeadline) {
+            return;
+        }
+        if (std::chrono::steady_clock::now() >= *run->receiptDeadline) {
+            return;
+        }
+        if (watchKind != WatchKind::Receipt || watchRequestId != run->binding.requestId) {
+            armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
+        }
+        // The cap and the deadline are checked here. The handshake still refuses a closed socket when the delay fires.
+        armHealthRecheckLocked();
+    }
+
     void InteractCompositions::clearOffers() {
         // The list belonged to a connection that does not offer compositions. A stored receipt stays until its load ends.
         {
@@ -707,6 +724,8 @@ namespace chim {
                 return refuse(BeginResult::Code::Busy, "busy");
             }
             run = std::move(next);
+            // The server TTL starts when it accepts the request. This sample is the earliest local start.
+            run->requestStarted = std::chrono::steady_clock::now();
             armWatchLocked(WatchKind::Admission, gate, requestId, admissionDeadline);
             active = true;
             haveObservation = true;
@@ -797,8 +816,11 @@ namespace chim {
             const auto expires = InteractRun::expiresAt(argAdmission.expiresAt);
             const auto wall = std::chrono::system_clock::now();
             const auto steady = std::chrono::steady_clock::now();
-            const auto receiptAt = expires ? InteractRun::receiptDeadline(*expires, wall, steady) : std::nullopt;
-            const auto cutoff = expires ? InteractRun::executionCutoff(*expires, wall, steady) : std::nullopt;
+            const auto stepCount = static_cast<int>(argAdmission.steps.size());
+            const auto receiptAt = expires ? InteractRun::receiptDeadline(*expires, wall, steady, stepCount, run->requestStarted)
+                                            : std::nullopt;
+            const auto cutoff = expires ? InteractRun::executionCutoff(*expires, wall, steady, stepCount, run->requestStarted)
+                                         : std::nullopt;
             // A stale admission is dropped. Both instants are stored once and are not moved later.
             if (!receiptAt || !cutoff) {
                 dropLocked("deadline");

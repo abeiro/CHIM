@@ -10,7 +10,7 @@
 
 namespace chim {
     namespace {
-        // The furthest expiry that can be admitted, then the protocol TTL the stored windows are tightened to.
+        // The furthest expiry that can be admitted. Stored windows are tightened to the step count, not to this whole TTL.
         // Both stay under an hour so a later duration cast cannot overflow.
         constexpr auto PROTOCOL_TTL = std::chrono::seconds{InteractRun::MAX_STEPS * InteractRun::DEADLINE_SECONDS};
         constexpr auto EXPIRY_HORIZON = PROTOCOL_TTL + InteractRun::EXPIRY_CLOCK_MARGIN;
@@ -619,7 +619,12 @@ namespace chim {
     }
 
     std::optional<std::chrono::steady_clock::time_point> InteractRun::receiptDeadline(std::chrono::system_clock::time_point argExpiresAt,
-        std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady) {
+        std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady, int argStepCount,
+        std::optional<std::chrono::steady_clock::time_point> argRequestStarted) {
+        // The plan length is part of the protocol budget. An empty or oversized plan is not given a window.
+        if (argStepCount < 1 || argStepCount > MAX_STEPS) {
+            return std::nullopt;
+        }
         // The server expiry is already past. The admission is stale, so the wait is not extended.
         if (argExpiresAt < argWall) {
             return std::nullopt;
@@ -637,19 +642,31 @@ namespace chim {
             return std::nullopt;
         }
         // The gap is inside the admission horizon, so this difference fits in a steady-clock duration.
-        // The stored wait then stops at the protocol TTL. The clock margin is not added to it.
+        // The stored wait then stops at the validated step count times the per-step TTL. The clock margin is not added to it.
         auto remaining = std::chrono::duration_cast<std::chrono::steady_clock::duration>(argExpiresAt - argWall);
-        const auto protocol = std::chrono::duration_cast<std::chrono::steady_clock::duration>(PROTOCOL_TTL);
-        if (remaining > protocol) {
-            remaining = protocol;
+        const auto budget = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::seconds{argStepCount * DEADLINE_SECONDS});
+        // A start after this sample is not a request start. The budget is then measured from the sample itself.
+        if (argRequestStarted && *argRequestStarted <= argSteady) {
+            const auto elapsed = argSteady - *argRequestStarted;
+            if (elapsed >= budget) {
+                return std::nullopt;
+            }
+            const auto fromStart = budget - elapsed;
+            if (remaining > fromStart) {
+                remaining = fromStart;
+            }
+        } else if (remaining > budget) {
+            remaining = budget;
         }
         return argSteady + remaining;
     }
 
     std::optional<std::chrono::steady_clock::time_point> InteractRun::executionCutoff(std::chrono::system_clock::time_point argExpiresAt,
-        std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady) {
-        // Effects stop one reserve before the receipt deadline. That deadline is already capped at the protocol TTL.
-        const auto deadline = receiptDeadline(argExpiresAt, argWall, argSteady);
+        std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady, int argStepCount,
+        std::optional<std::chrono::steady_clock::time_point> argRequestStarted) {
+        // Effects stop one reserve before the receipt deadline. That deadline is already capped at the step budget.
+        const auto deadline = receiptDeadline(argExpiresAt, argWall, argSteady, argStepCount, argRequestStarted);
         if (!deadline) {
             return std::nullopt;
         }

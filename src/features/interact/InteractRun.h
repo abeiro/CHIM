@@ -25,8 +25,9 @@ namespace chim {
         static constexpr int MAX_VALUE = 100;
         static constexpr int DEADLINE_SECONDS = 15;
         // A local wall clock may lag the server by five minutes and still admit the expiry.
-        // The effect and receipt windows are still capped at MAX_STEPS times DEADLINE_SECONDS.
-        // A remaining time past that product plus this margin is not admitted.
+        // The effect and receipt windows are capped at the validated step count times DEADLINE_SECONDS.
+        // When the request start is known, that product is measured from it. A remaining time past
+        // MAX_STEPS times DEADLINE_SECONDS plus this margin is not admitted.
         static constexpr std::chrono::seconds EXPIRY_CLOCK_MARGIN = std::chrono::minutes{5};
         // Kept back from the server expiry so a sealed receipt can be posted while that expiry is still open.
         // This is a bound on when effects must stop. It does not make a post arrive while the connection is down.
@@ -158,18 +159,22 @@ namespace chim {
         // True while argNow is still at or before the admission deadline. One second later it is closed.
         static bool admissionCurrent(std::chrono::steady_clock::time_point argDeadline, std::chrono::steady_clock::time_point argNow);
 
-        // Steady instant of the server expiry, taken from this one sample. Empty when argExpiresAt is already
-        // before argWall, or further ahead than MAX_STEPS times DEADLINE_SECONDS plus EXPIRY_CLOCK_MARGIN.
-        // A gap inside that horizon is capped at MAX_STEPS times DEADLINE_SECONDS, so the margin cannot extend the wait.
+        // Steady instant of the server expiry, taken from this one sample. Empty when argStepCount is not
+        // 1 through MAX_STEPS, when argExpiresAt is already before argWall, or when it is further ahead than
+        // MAX_STEPS times DEADLINE_SECONDS plus EXPIRY_CLOCK_MARGIN. A gap inside that horizon is capped at
+        // argStepCount times DEADLINE_SECONDS. argRequestStarted, when it is set and not after argSteady,
+        // is where that product is measured. A missing or later start is measured from argSteady.
         // The caller stores the result. A later wall-clock sample must not move it forward.
         static std::optional<std::chrono::steady_clock::time_point> receiptDeadline(std::chrono::system_clock::time_point argExpiresAt,
-            std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady);
+            std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady, int argStepCount = MAX_STEPS,
+            std::optional<std::chrono::steady_clock::time_point> argRequestStarted = std::nullopt);
 
         // Steady instant when every effect must stop. One RECEIPT_SUBMISSION_RESERVE before receiptDeadline().
         // Empty when that deadline is empty. The expiry instant itself leaves no time to start an effect.
-        // The result is never later than the protocol TTL minus the reserve. A later sample must not move it forward.
+        // The result is never later than the step budget minus the reserve. A later sample must not move it forward.
         static std::optional<std::chrono::steady_clock::time_point> executionCutoff(std::chrono::system_clock::time_point argExpiresAt,
-            std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady);
+            std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady, int argStepCount = MAX_STEPS,
+            std::optional<std::chrono::steady_clock::time_point> argRequestStarted = std::nullopt);
 
         // The run answer. deadline_s must be 15. The steps are parsed again here, on their own.
         static std::optional<Admission> parseAdmission(const nlohmann::json& argBody);

@@ -360,6 +360,7 @@ namespace chim {
 
         // API worker: a reachable recovery probe did not reach the server. Clears the down mark only
         // when that probe still owns the failure it just raised. A receipt-owned mark is left set.
+        // When that failure moved Pending to Offline, the sealed receipt is told after the lock is released.
         void onRecheckFailed(std::uint64_t argGeneration);
 
         // Writes argResult to the log when it differs from what was logged before. stateMutex held.
@@ -379,6 +380,8 @@ namespace chim {
         std::uint64_t      apiRecheckGeneration = 0;
         // Probe generation that last marked the API down. Zero when an ordinary request did, or the mark is clear.
         std::uint64_t      apiDownProbe = 0;
+        // Reachable probe that moved Pending to Offline and has not yet told the sealed receipt. Zero otherwise.
+        std::uint64_t      pendingRecoveryProbe = 0;
         // True when apiDownProbe was stored by a receipt-owned probe. A reachable callback does not clear that mark.
         bool               apiDownFromReceipt = false;
         Result             current;
