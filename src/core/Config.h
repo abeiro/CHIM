@@ -56,6 +56,12 @@ namespace chim {
         // [Chat] ShowRecentContext: whether the passive Recent Context viewer is shown when the game starts.
         // The CHIM menu switch still shows or hides it until the game is closed.
         bool chatShowRecentContext = true;
+        // [Chat] ContextKey: shows or hides the passive Recent Context viewer during play, like the CHIM menu
+        // switch (0 = no key).
+        float chatContextKey = 0.0f;
+        // [Menu] ToggleKey: opens or closes the CHIM menu during play (0 = no key; the chat and Utilities
+        // titles still open it).
+        float menuToggleKey = 0.0f;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).

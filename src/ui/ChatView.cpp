@@ -362,6 +362,15 @@ namespace chim {
                 }
             });
         }
+        // Config already let this key give way to every other CHIM key, so it never shares one.
+        contextKey = static_cast<std::uint32_t>(Config::get().chatContextKey);
+        if (contextKey != 0) {
+            ViewSupport::listenForKeys([](std::uint32_t argKey) {
+                if (argKey == contextKey) {
+                    toggleContextFromKey();
+                }
+            });
+        }
 
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
@@ -636,6 +645,18 @@ namespace chim {
         // The page stays shown either way: the narrator cue and the focused chat live in it too.
         contextVisible = argVisible;
         callPage(SET_CONTEXT_VISIBLE_FUNCTION, nlohmann::json{{"page", domPageId}, {"visible", argVisible}}.dump());
+    }
+
+    void ChatView::toggleContextFromKey() {
+        // A focused view may be taking text, and a game menu means the player is not playing; both keep
+        // the viewer as it is. setContextVisible() only reaches a page that passed its version check.
+        auto* ui = RE::UI::GetSingleton();
+        if (!prisma || !view || !pageChecked || !pageCompatible || api(prisma)->HasAnyActiveFocus() ||
+            ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused())) {
+            return;
+        }
+        setContextVisible(!contextVisible);
+        spdlog::info("chat_context_toggled visible={} source=key", contextVisible);
     }
 
     void ChatView::setStatus(const std::string& argText) {
