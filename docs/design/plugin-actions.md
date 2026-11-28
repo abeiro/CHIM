@@ -179,10 +179,20 @@ handler's work. A disconnect or a load drops the attempt with no post.
 ## Server compositions
 
 A server that sends `interact_compositions` as the JSON boolean `true` can offer living-actor
-compositions. The plugin fetches `GET /api/v1/interact/compositions` once for that connection and
-keeps the rows whose target is `living`. The chooser reads that list when it opens and adds a row
-for each living composition the aimed actor can accept. An older server adds none, so the
-registered actions stay as they were.
+compositions. The plugin fetches `GET /api/v1/interact/compositions` for that connection. It keeps
+the rows whose target is `living`. The chooser reads the rows already stored when it opens and adds
+a row for each living composition the aimed actor can accept. That read also asks for the list
+again when this connection offers compositions and no list request for it is already outstanding,
+so a recipe added after the last stored list can appear the next time the chooser opens. The read
+does not start a run. An older server adds none, so the registered actions stay as they were.
+
+A run answer of HTTP 409 is a catalog repair only when it was not withdrawn and its JSON object is
+exactly `{"error":"stale_rev"}`, `{"error":"unknown_composition"}` or
+`{"error":"target_kind_mismatch"}`. When the same load and connection still own that attempt, and
+no effect has been admitted from it, the plugin drops the attempt and fetches the list again
+through the same catalog token. That fetch does not review a receipt and does not report connection
+status. Any other run answer that is not HTTP 200, including a different 409, still drops the
+attempt and leaves the list as it was. The dropped attempt is not posted again.
 
 `InteractCompositions::begin` captures one living actor handle and posts one run. The only effects
 it will run are `heal`, `restore_stamina` and `restore_magicka`, values 1 through 100. It checks

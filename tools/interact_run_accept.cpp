@@ -582,6 +582,64 @@ int main() {
     expect(!InteractRun::catalogIsCurrent(4, 4, false), "a list that is not ready is not shown");
     expect(!InteractRun::catalogIsCurrent(0, 4, true), "a list with no stored generation is not shown");
 
+    const auto staleRev = nlohmann::json{{"error", "stale_rev"}};
+    const auto unknownComposition = nlohmann::json{{"error", "unknown_composition"}};
+    const auto targetKind = nlohmann::json{{"error", "target_kind_mismatch"}};
+    expect(InteractRun::catalogRepair(409, false, true, true, staleRev) == InteractRun::CatalogRepair::Refetch,
+        "an owned stale_rev 409 refetches the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, unknownComposition) == InteractRun::CatalogRepair::Refetch,
+        "an owned unknown_composition 409 refetches the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, targetKind) == InteractRun::CatalogRepair::Refetch,
+        "an owned target_kind_mismatch 409 refetches the list");
+    expect(InteractRun::catalogRepair(409, false, false, true, staleRev) == InteractRun::CatalogRepair::None,
+        "a stale_rev 409 from another load does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, false, staleRev) == InteractRun::CatalogRepair::None,
+        "a stale_rev 409 from another connection does not refetch");
+    expect(InteractRun::catalogRepair(409, true, true, true, staleRev) == InteractRun::CatalogRepair::None,
+        "a withdrawn stale_rev 409 is not authoritative");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "effect_undeclared"}}) == InteractRun::CatalogRepair::None,
+        "effect_undeclared does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "interact_session_mismatch"}}) == InteractRun::CatalogRepair::None,
+        "a session mismatch does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "interact_run_mismatch"}}) == InteractRun::CatalogRepair::None,
+        "a run mismatch does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "inactive_playthrough"}}) == InteractRun::CatalogRepair::None,
+        "an inactive playthrough does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "interact_receipt_mismatch"}}) == InteractRun::CatalogRepair::None,
+        "a receipt 409 is not a catalog repair");
+    expect(InteractRun::catalogRepair(400, false, true, true, staleRev) == InteractRun::CatalogRepair::None, "HTTP 400 does not refetch the list");
+    expect(InteractRun::catalogRepair(200, false, true, true, staleRev) == InteractRun::CatalogRepair::None, "HTTP 200 does not refetch the list");
+    expect(InteractRun::catalogRepair(0, false, true, true, staleRev) == InteractRun::CatalogRepair::None, "a missing HTTP status does not refetch the list");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "stale_rev "}}) == InteractRun::CatalogRepair::None,
+        "a padded stale_rev code does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "STALE_REV"}}) == InteractRun::CatalogRepair::None,
+        "a differently cased code does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", "stale_rev"}, {"rev", 2}}) == InteractRun::CatalogRepair::None,
+        "an extra field is not the exact catalog refusal");
+    expect(InteractRun::catalogRepair(409, false, true, true, nlohmann::json::object()) == InteractRun::CatalogRepair::None,
+        "a 409 without an error does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, true, {{"error", 1}}) == InteractRun::CatalogRepair::None,
+        "a non-string error does not refetch");
+    expect(InteractRun::catalogRepair(409, false, true, true, nlohmann::json::array()) == InteractRun::CatalogRepair::None,
+        "a 409 array does not refetch");
+
+    InteractRun::CatalogOpen catalogOpen;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::None, "a connection without compositions does not refetch on open");
+    catalogOpen.offered = true;
+    catalogOpen.liveGeneration = 4;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::Refetch,
+        "a list read refreshes when no fetch is outstanding");
+    catalogOpen.fetchOutstanding = true;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::None,
+        "a list read does not queue a second fetch");
+    catalogOpen.fetchOutstanding = false;
+    catalogOpen.liveGeneration = 0;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::None, "generation zero is not a list to refresh");
+    catalogOpen.liveGeneration = 7;
+    catalogOpen.offered = false;
+    expect(InteractRun::refreshOnOpen(catalogOpen) == InteractRun::CatalogOpenRefresh::None,
+        "an older capability does not refresh the list on open");
+
     const auto oneSecond = InteractRun::healthRecheckDelay(0);
     const auto twoSeconds = InteractRun::healthRecheckDelay(1);
     const auto fourSeconds = InteractRun::healthRecheckDelay(2);
