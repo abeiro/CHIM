@@ -36,6 +36,7 @@
 
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -50,6 +51,10 @@
 
 namespace chim {
     namespace {
+        // The Rechat modes the chat may choose, in the order its control steps through them; the same
+        // values [Dialogue] RechatMode accepts and the server's dialogue.request takes.
+        constexpr std::array<std::string_view, 3> RECHAT_MODES = {"off", "tight", "conversational"};
+
         // Actions anchored to a closing reply each ignore completions from other lines.
         void noteSharedReplyPlayback(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId,
             const std::string& argSessionId, std::uint64_t argOriginEpoch, RE::FormID argSpeakerId, bool argSpoken) {
@@ -591,7 +596,7 @@ namespace chim {
                     logged = true;
                     spdlog::info("rechat_sample_task main_thread={}", ActorCondition::onMainThread());
                 }
-                if (Config::get().rechatMode != "off") {
+                if (DialogueResults::rechatMode() != "off") {
                     DialogueResults::pollRechat();
                 }
             });
@@ -1375,6 +1380,31 @@ namespace chim {
         clearRechat();
     }
 
+    std::string_view DialogueResults::rechatMode() {
+        // No copy: the input poll asks on every tick. Config's text lives as long as the plugin.
+        const auto choice = rechatChoice.load();
+        if (choice >= 0 && choice < static_cast<int>(RECHAT_MODES.size())) {
+            return RECHAT_MODES[static_cast<std::size_t>(choice)];
+        }
+        return Config::get().rechatMode;
+    }
+
+    bool DialogueResults::setRechatMode(const std::string& argMode) {
+        // Only the three values the server accepts; the original's Group and Random modes do not exist here.
+        const auto found = std::find(RECHAT_MODES.begin(), RECHAT_MODES.end(), argMode);
+        if (found == RECHAT_MODES.end()) {
+            return false;
+        }
+        const auto previous = rechatMode();
+        rechatChoice = static_cast<int>(found - RECHAT_MODES.begin());
+        if (previous != *found) {
+            // A follow-up of the old mode must not go on under the new one: the exchange ends as on a new line.
+            resetRechat();
+            spdlog::info("rechat_mode_changed mode={} previous={} source=chat", *found, previous);
+        }
+        return true;
+    }
+
     std::uint64_t DialogueResults::holdOlderReplies() {
         // An interruption closes the previous exchange before its cancellation is queued.
         resetRechat();
@@ -1385,7 +1415,7 @@ namespace chim {
         const std::map<std::string, std::uint64_t>& argGroup, std::optional<std::uint64_t> argNarrationV2Generation) {
         // Capture stable handles only on the main thread. Ordinary dialogue still proceeds on failure.
         resetRechat();
-        const auto& mode = Config::get().rechatMode;
+        const auto mode = rechatMode();
         if (mode == "off") {
             return;
         }
@@ -1472,7 +1502,7 @@ namespace chim {
         }
         std::lock_guard lock(rechatMutex);
         if (LoadEpoch::matches(argSession)) {
-            argRequest["rechat_mode"] = mode;
+            argRequest["rechat_mode"] = std::string(mode);
             argRequest["rechat_audience"] = std::move(audience);
             argRequest["rechat_max_turns"] = fresh.maxTurns;
             // This plugin accepts reply lines before their count is known. The server applies it to the
@@ -1490,7 +1520,7 @@ namespace chim {
 
     void DialogueResults::onInputPoll() {
         // Existing input-poll callback, accepting an empty batch when delivered. No engine work off-main.
-        if (Config::get().rechatMode == "off" || !ActorCondition::onMainThread()) {
+        if (rechatMode() == "off" || !ActorCondition::onMainThread()) {
             return;
         }
         pollRechat();
@@ -1498,7 +1528,7 @@ namespace chim {
 
     void DialogueResults::pollNarratorWait() {
         // One atomic load per tick while no follow-up waits on the narrator.
-        if (!rechatNarratorWaiting.load() || Config::get().rechatMode == "off" || !ActorCondition::onMainThread()) {
+        if (!rechatNarratorWaiting.load() || rechatMode() == "off" || !ActorCondition::onMainThread()) {
             return;
         }
         pollRechat();

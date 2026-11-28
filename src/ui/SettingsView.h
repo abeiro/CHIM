@@ -35,7 +35,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4ActionsSetState";
         static constexpr auto SAVE_RESULT_FUNCTION = "chim4ActionsSaveResult";
         // settings_menu.js sets window.chim4ActionsVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "2";
+        static constexpr auto PAGE_VERSION = "3";
         // Longest command the page may send; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
         // After the menu gave up the keyboard for the chat or for Soulgaze, the game is checked this
@@ -79,13 +79,16 @@ namespace chim {
 
         // The page was loaded or reloaded (game thread): closes the menu and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
-        // A command from the page (game thread): {"action": "close" | "save" | "chat" | "soulgaze",
-        // "opening", ...}.
+        // A command from the page (game thread): {"action": "close" | "save" | "chat" | "narrator" |
+        // "director" | "soulgaze" | "wait" | "follow" | "halt", "opening", ...}.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
         // Closes the menu and, when argOwned says it still held the keyboard in its own game, waits
-        // for the game to run again and then opens the chat (argToChat) or starts Soulgaze for the
-        // NPC noted when the menu opened.
+        // for the game to run again and then opens the chat (argToChat) in the mode the command chose,
+        // or starts Soulgaze for the NPC noted when the menu opened.
         static void handOff(bool argToChat, bool argOwned);
+        // Closes the menu and, when argOwned holds, gives the order: "wait" or "follow" to the NPC the
+        // menu opened on, as a player order, or "halt" (Cancel reply, then every CHIM order ends).
+        static void giveOrder(const std::string& argAction, bool argOwned);
         // Starts the checks of one handoff under the current ticket, for the window argFrom names in
         // the log ("actions_menu" or "chat"). argListener may be null and is copied. argChatOpening and
         // argChatPage are the chat opening and page load a chat handoff came from, 0 for this menu.

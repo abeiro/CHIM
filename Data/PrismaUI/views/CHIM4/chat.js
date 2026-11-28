@@ -107,6 +107,12 @@
  * "Read other narrators' history". On lets the edited narrator read every other ordinary narrator's history in the
  * loaded save regardless of their opt-in. A staged edit that lacks it is shown as not set with its default (Off). A
  * reported null or any value other than true or false hides the edit. A version 24 page would hide the setting.
+ * Shortcuts (page version 26): chim4ChatSetTarget also carries "director" (true when CHIM Actions' Director Mode
+ * opened the chat: Direct is armed for that opening, so Enter sends a Director instruction), "waitListener" (the
+ * NPC Wait Here would go to, "" when nobody) and "rechatMode" ("off", "tight" or "conversational"). Web -> native:
+ * {"action": "wait" | "halt", "token", "opening"} for Wait Here and Halt AI Actions, and {"action": "rechatMode",
+ * "mode", "opening"} for the Rechat Mode control, answered by window.chim4ChatSetRechatMode(json) {"page",
+ * "opening", "mode"} with the mode in use, which is only then shown.
  */
 (function () {
     'use strict';
@@ -119,7 +125,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 25;
+    window.chim4ChatVersion = 26;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -135,6 +141,17 @@
     var status = document.getElementById('chat-status');
     var statusFromNarrator = false;
     var cancelButton = document.getElementById('chat-cancel');
+    var waitButton = document.getElementById('chat-wait');
+    var haltButton = document.getElementById('chat-halt');
+    var rechatButton = document.getElementById('chat-rechat');
+    var rechatBadge = document.getElementById('chat-rechat-mode');
+    // The Rechat modes the plugin accepts, in the order the control steps through them, with their labels.
+    var RECHAT_MODES = ['off', 'tight', 'conversational'];
+    var RECHAT_LABELS = {off: 'Off', tight: 'Tight', conversational: 'Conversational'};
+    // True for an opening Director Mode made: Enter sends a Director instruction instead of a line.
+    var directArmed = false;
+    // The mode the plugin last said is in use; '' before it said.
+    var rechatMode = '';
     // Game token the text in the box was typed for; kept as a string, never as a number.
     var draftToken = '';
     var draftTarget = 'npc';
@@ -1161,6 +1178,28 @@
         }
     }
 
+    // Arms or disarms Director Mode for this opening: Enter then sends with Direct, which shows as pressed.
+    function setDirectArmed(armed) {
+        directArmed = armed;
+        directButton.classList.toggle('is-armed', armed);
+        directButton.setAttribute('aria-pressed', armed ? 'true' : 'false');
+        if (armed) {
+            showStatus('Director Mode: Enter gives the NPCs a Director instruction. Use Send for a normal line.');
+        }
+    }
+
+    // Shows the Rechat mode the plugin reported; anything else leaves the control as it was.
+    function showRechatMode(mode) {
+        if (RECHAT_MODES.indexOf(mode) < 0) {
+            return;
+        }
+        rechatMode = mode;
+        rechatBadge.textContent = RECHAT_LABELS[mode];
+        rechatBadge.classList.toggle('paused', mode === 'off');
+        rechatButton.disabled = false;
+        rechatButton.title = 'Rechat Mode: ' + RECHAT_LABELS[mode] + '. Click for the next mode.';
+    }
+
     // Track narrator text separately so a new opening preserves an unrelated page notice.
     function showStatus(text, fromNarrator = false) {
         status.textContent = text;
@@ -1335,6 +1374,12 @@
         }
         opening = data.opening;
         directButton.disabled = draftTarget !== 'npc';
+        // Director Mode lasts for this opening only and needs the NPCs as the target.
+        setDirectArmed(data.director === true && !directButton.disabled);
+        var waitName = typeof data.waitListener === 'string' ? data.waitListener : '';
+        waitButton.disabled = waitName === '';
+        waitButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to wait here';
+        showRechatMode(data.rechatMode);
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
         sceneNoteButton.disabled = draftTarget !== 'npc';
         if (sceneNoteButton.disabled) {
@@ -1659,12 +1704,13 @@
     sendButton.addEventListener('click', function () { submitLine('send'); });
     directButton.addEventListener('click', function () { submitLine('direct'); });
 
-    // Enter sends and Shift+Enter starts a new line, as in the original chatbox. The key code is
-    // checked as well because the in-game browser does not always report the key name.
+    // Enter sends and Shift+Enter starts a new line, as in the original chatbox; in an opening that
+    // Director Mode made, Enter gives the Director instruction instead. The key code is checked as well
+    // because the in-game browser does not always report the key name.
     input.addEventListener('keydown', function (event) {
         if ((event.key === 'Enter' || event.keyCode === 13) && !event.shiftKey && !event.isComposing) {
             event.preventDefault();
-            submitLine('send');
+            submitLine(directArmed && !directButton.disabled ? 'direct' : 'send');
         }
     });
 
@@ -1749,4 +1795,32 @@
         sendCommand({action: 'cancel', token: draftToken, opening: opening});
         input.focus();
     });
+
+    // Wait Here closes the chat once the plugin took it; Halt keeps it open and says what happens.
+    waitButton.addEventListener('click', function () {
+        sendCommand({action: 'wait', token: draftToken, opening: opening});
+    });
+    haltButton.addEventListener('click', function () {
+        sendCommand({action: 'halt', token: draftToken, opening: opening});
+        input.focus();
+    });
+
+    // Each press asks for the next mode; the badge changes only when the plugin answers.
+    rechatButton.addEventListener('click', function () {
+        if (rechatMode === '') {
+            return;
+        }
+        var next = RECHAT_MODES[(RECHAT_MODES.indexOf(rechatMode) + 1) % RECHAT_MODES.length];
+        sendCommand({action: 'rechatMode', mode: next, opening: opening});
+    });
+
+    // The plugin's answer to the Rechat Mode control: the mode now in use, for this page and opening.
+    window.chim4ChatSetRechatMode = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showRechatMode(data.mode);
+        showStatus('Rechat Mode: ' + (RECHAT_LABELS[data.mode] || 'unchanged') + '. It applies from your next line.');
+    };
 }());
