@@ -5,6 +5,9 @@
 
 #pragma once
 
+#include "features/dialogue/ActionReceipts.h"
+#include "features/dialogue/DialoguePluginAction.h"
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -26,6 +29,7 @@ namespace chim {
         static constexpr auto SCRIPT_NAME = "CHIMInteractExtensions";
         static constexpr auto READY_EVENT = "CHIM_InteractActionsReady";
         static constexpr auto ACTION_EVENT = "OnCHIMInteractAction";
+        static constexpr auto DIALOGUE_EVENT = "OnCHIMDialogueAction";
 
         static constexpr std::uint32_t TARGET_LIVING_ACTOR = 1;
         static constexpr std::uint32_t TARGET_DEAD_ACTOR = 2;
@@ -66,6 +70,10 @@ namespace chim {
             float maxValue = 0.0f;
             bool wholeNumber = false;
             RE::FormID owner = 0;
+            // Set only by RegisterDialogueAction. RegisterAction clears it on a later update.
+            bool dialogue = false;
+            // Moves forward on every stored registration or update. The load epoch is not this number.
+            std::uint64_t revision = 0;
         };
 
         // Who wrote the one completion. A plugin report is the handler's own word. A native report
@@ -104,6 +112,20 @@ namespace chim {
             std::string requestId;
         };
 
+        // One dialogue start. The ids were copied on the game thread. The receipt is settled by this call.
+        struct DialogueCall {
+            std::string id;
+            std::uint64_t revision = 0;
+            float value = 0.0f;
+            RE::FormID actorId = 0;
+            std::uint32_t actorHandle = 0;
+            std::int64_t characterId = 0;
+            RE::FormID targetId = 0;
+            std::string chainId;
+            LoadSession session;
+            std::optional<ActionReceipt> receipt;
+        };
+
         // The registry. The timer thread starts on the first call to start().
         static PluginActions& get();
 
@@ -129,14 +151,34 @@ namespace chim {
         // not on a timer.
         std::vector<Descriptor> eligible(RE::TESObjectREFR* argTarget, bool argHasItem);
 
-        // Game thread. Starts one registered action for a player Interact request.
-        // Dialogue actions are not accepted here. argItemBase is read-only context and may be
+        // Game thread. Starts one player-only registration from the Interact chooser.
+        // A dialogue opt-in is not started here. argItemBase is read-only context and may be
         // null; this call does not move inventory. One attempt at a time. The handler gets
         // ACTION_EVENT and has DEADLINE_SECONDS to report one result.
         BeginResult beginPlayerAction(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue);
 
         // The completion recorded for this load, if the open attempt has already finished.
         std::optional<Completion> playerCompletion() const;
+
+        // Dialogue rows for the current load, at most MAX_LISTED, in id order. Empty when the load is not ready.
+        std::vector<DialoguePluginAction::ListedAction> dialogueDeclarations();
+
+        // The registration copied under the lock, or found false when this load does not have argId.
+        DialoguePluginAction::Registration registrationOf(const std::string& argId);
+
+        // True while the one attempt is open, whether a player or a dialogue line started it.
+        bool attemptOpen() const;
+
+        // Game thread. Rechecks the actor, the target, the load and the exact owner and revision, then
+        // sends DIALOGUE_EVENT. The receipt is posted or dropped here. A player completion is not written.
+        void beginDialogue(DialogueCall argCall);
+
+        // After the event was sent, a newer line closes the attempt with a cancellation receipt.
+        // The same chain leaves it with the handler. Nothing is reversed.
+        void cancelDialogueChain(const std::string& argChainId, const char* argReason);
+
+        // A disconnect drops a dialogue attempt without posting. A player attempt is left as it is.
+        void dropDialogueAttempt();
 
         // Registers the player view's observer. Reports reach it on the game thread in their own load.
         using CompletionHandler = void (*)(const Completion&);
@@ -157,6 +199,21 @@ namespace chim {
             RE::FormID targetFormId = 0;
             std::chrono::steady_clock::time_point deadline;
             bool claimed = false;
+            bool dialogue = false;
+            std::optional<ActionReceipt> receipt;
+            RE::ObjectRefHandle actor;
+            RE::FormID actorFormId = 0;
+            std::uint32_t actorHandle = 0;
+            std::int64_t characterId = 0;
+            std::string chainId;
+        };
+
+        // One dialogue receipt waiting to be posted after the registry lock is released.
+        struct DialogueSettlement {
+            ActionReceipt receipt;
+            bool discard = false;
+            ActionReceipts::Outcome outcome = ActionReceipts::Outcome::UNKNOWN;
+            const char* reason = nullptr;
         };
 
         // True on the thread that called start(), which is the game thread.
@@ -172,9 +229,13 @@ namespace chim {
         // True when this load's registry still names argOwner for argId. The caller holds stateMutex.
         bool ownsLocked(const std::string& argId, RE::FormID argOwner) const;
 
-        // Writes the one completion and the log line. The caller holds stateMutex.
-        void recordLocked(const Pending& argPending, const std::string& argRawStatus, const std::string& argOutcome, const std::string& argDetail,
-            ReportSource argSource, bool argValid);
+        // Posts or drops one dialogue receipt. The registry lock is not held.
+        static void publishSettlement(std::optional<DialogueSettlement> argSettlement);
+
+        // Writes the one player completion and the log line. A dialogue attempt returns its receipt
+        // instead, and does not touch the player completion. The caller holds stateMutex.
+        std::optional<DialogueSettlement> recordLocked(const Pending& argPending, const std::string& argRawStatus, const std::string& argOutcome,
+            const std::string& argDetail, ReportSource argSource, bool argValid, const DialoguePluginAction::ReceiptWords* argDialogueWords);
 
         // Claims argRequestId and records a native close, when that attempt is still open.
         bool failAttempt(const std::string& argRequestId, const char* argOutcome, const char* argDetail);
@@ -183,13 +244,21 @@ namespace chim {
         bool dispatch(const std::string& argRequestId, std::int32_t argStep, const std::string& argActionId, RE::FormID argOwner,
             RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue);
 
+        // Sends DIALOGUE_EVENT to argOwner. The actor is the speaking NPC. The target is the chosen reference.
+        bool dispatchDialogue(const std::string& argRequestId, std::int32_t argStep, const std::string& argActionId, RE::FormID argOwner,
+            RE::Actor* argActor, RE::TESObjectREFR* argTarget, float argValue);
+
         // Papyrus RegisterAction, bound from bind().
         static std::int32_t registerActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId, std::string argDescription,
             std::int32_t argTargets, std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber);
 
-        // Papyrus RegisterAction body.
+        // Papyrus RegisterDialogueAction, bound from bind(). The same arguments, opted into dialogue.
+        static std::int32_t registerDialogueNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId, std::string argDescription,
+            std::int32_t argTargets, std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber);
+
+        // Papyrus RegisterAction and RegisterDialogueAction body. argDialogue selects the dialogue opt-in.
         std::int32_t registerAction(RE::TESForm* argHandler, const std::string& argActionId, const std::string& argDescription, std::int32_t argTargets,
-            std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber);
+            std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber, bool argDialogue);
 
         // Papyrus UnregisterAction, bound from bind().
         static bool unregisterActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId);
@@ -226,6 +295,7 @@ namespace chim {
         mutable std::mutex stateMutex;
         std::condition_variable_any timerCv;
         std::map<std::string, Entry> registry;
+        std::uint64_t nextRevision = 1;
         std::optional<Pending> pending;
         std::optional<Completion> completion;
         CompletionHandler completionHandler = nullptr;

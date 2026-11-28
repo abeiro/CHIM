@@ -172,6 +172,8 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
 		src/features/dialogue/SheatheWeapon.cpp src/features/dialogue/SheatheWeapon.h
+		src/features/dialogue/DialoguePluginAction.cpp src/features/dialogue/DialoguePluginAction.h
+		src/features/dialogue/PluginDialogue.cpp src/features/dialogue/PluginDialogue.h
 		src/features/dialogue/OpenInventory.cpp src/features/dialogue/OpenInventory.h
 		src/features/dialogue/Training.cpp src/features/dialogue/Training.h
 		src/features/dialogue/ComeCloser.cpp src/features/dialogue/ComeCloser.h
@@ -248,6 +250,17 @@ target_include_directories(chim_consume_selection_accept PRIVATE src)
 target_link_libraries(chim_consume_selection_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_consume_selection_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_consume_selection_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks dialogue plugin-action offer, parse and receipt words without the game or chim.dll. Not deployed.
+add_executable(chim_plugin_dialogue_accept EXCLUDE_FROM_ALL
+	tools/plugin_dialogue_accept.cpp
+	src/features/dialogue/DialoguePluginAction.cpp
+	src/features/dialogue/DialoguePluginAction.h)
+target_compile_features(chim_plugin_dialogue_accept PRIVATE cxx_std_23)
+target_include_directories(chim_plugin_dialogue_accept PRIVATE src)
+target_link_libraries(chim_plugin_dialogue_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_plugin_dialogue_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_plugin_dialogue_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Checks the check-inventory detail object without the game or chim.dll. Not deployed.
 add_executable(chim_inventory_detail_accept EXCLUDE_FROM_ALL

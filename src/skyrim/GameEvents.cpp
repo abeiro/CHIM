@@ -28,6 +28,7 @@
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/SheatheWeapon.h"
+#include "features/dialogue/PluginDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
@@ -384,6 +385,7 @@ namespace chim {
         CombatBark::get().invalidate("disconnect");
         if (argWasOpen) {
             CompanionOrders::get().onDisconnected();
+            PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
             ConfirmedTrading::get().onDisconnected();
             RoomRental::get().onDisconnected();
@@ -569,6 +571,7 @@ namespace chim {
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
+                PluginDialogue::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
@@ -606,6 +609,7 @@ namespace chim {
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
+                PluginDialogue::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();

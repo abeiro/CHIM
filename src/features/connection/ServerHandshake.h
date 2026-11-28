@@ -119,6 +119,8 @@ namespace chim {
             bool        sleepOrders = false;
             bool        training = false;
             bool        useSoulGaze = false;
+            // server.capabilities.dialogue_plugin_actions, JSON true on its own.
+            bool        dialoguePluginActions = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -225,6 +227,11 @@ namespace chim {
         // server.capabilities.sheathe_weapon as JSON true, else nothing. A direct line asks before
         // it sets sheathe_weapon and again right before the request is written.
         std::optional<std::uint64_t> sheatheWeaponGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.dialogue_plugin_actions as JSON true, else nothing. A direct line asks
+        // before it attaches plugin_actions and again right before the request is written.
+        std::optional<std::uint64_t> dialoguePluginActionsGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.open_inventory as JSON true, else nothing. A direct line asks before

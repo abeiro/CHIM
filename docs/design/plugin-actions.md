@@ -8,9 +8,9 @@ The Papyrus names match original CHIM at `3764eea9ecac6b3d98d0173fc80766e33f2460
 `Plugin/ItemInteraction.cpp`). The donor built-in effects, item selection, server plan and narration
 from that feature are not in this plugin.
 
-Dialogue actions (`dialogue.action`, inspect, companion orders, sales, and
-`POST /api/v1/dialogue/action-receipt`) are a separate path. They are not listed here and they do
-not start a plugin action. See [Dialogue actions](dialogue-actions.md).
+A player registration stays on the Interact chooser. `RegisterDialogueAction` uses the same
+declaration and opts that id into a direct player line. See [Dialogue plugin actions](#dialogue-plugin-actions).
+Inspect, companion orders and sales stay on their own actions. See [Dialogue actions](dialogue-actions.md).
 
 ## What a mod registers
 
@@ -134,6 +134,47 @@ A later narrator has to:
    effect happened.
 4. Stay silent when the log says `plugin_action_dropped`. That attempt has no completion.
 5. Speak at most once for that request id.
+
+## Dialogue plugin actions
+
+`RegisterDialogueAction` stores the same declaration as `RegisterAction` and marks it for dialogue.
+`RegisterAction` from the same owner clears that mark, so the latest call is the one that stands.
+Dialogue refuses an item requirement of required (`-5`). Each stored call takes the next revision
+for this process. A later update gets a new revision even when the load epoch does not move.
+The revision is not written to the save. A new load still drops the registry.
+
+A normal direct player line (`standard` or `voice`) adds `plugin_actions` only while the current
+health answer has `server.capabilities.dialogue_plugin_actions` as the JSON boolean `true` and that
+answer is still the live generation. The array holds at most 16 rows, in id order:
+
+`{id, description, targets, min, max, whole, rev}`
+
+The field is left off when the list is empty, the load is not ready, the line is rechat, or the
+generation changes before the POST (`plugin_actions_dropped reason=server_capability_changed`).
+Book, scene and action requests do not send it. The player chooser does not list these rows, and
+`beginPlayerAction` does not start them.
+
+The server sends one `dialogue.action` whose `result.action` is `plugin_action` and whose
+`result.plugin_action` is exactly `{id, rev, target_rid, value}`. `owner_rid`, `character_id`,
+`chain_id`, `session_id` and `origin_request_id` stay on the existing message. The first sample,
+`examples/plugin-dialogue/`, is `sample:heal`: a living actor, no item, and a wire value fixed at 0. The handler requests a fixed 10-point heal.
+The native check still applies to any dialogue declaration, not only that sample.
+
+Before the handler event, the game thread rechecks the speaking actor, the target reference, the
+load, the connection, and the owner and revision stored for that id. One attempt is open at a time.
+A player attempt and a dialogue attempt block each other. The owning form receives
+`OnCHIMDialogueAction(requestId, step, actionId, actor, target, value)` and reports through the
+existing `CompleteAction`. A second report is a replay. The player completion slot is not written.
+
+A handler `succeeded` is posted as outcome `unknown` and reason `plugin_succeeded`. The plugin did
+not observe the effect. `failed`, `skipped` and `unknown` are `plugin_failed`, `plugin_skipped` and
+`plugin_unknown`. No report within 15 seconds is `expired` / `handler_timeout`. A handler that
+cannot be reached is `failed` / `handler_unavailable`. A revision or owner that moved is `refused`
+/ `registration_changed`. A line that moved on before the event is `cancelled` / `superseded`.
+After the event is sent, a later cancel or a new line posts `cancelled` and does not undo the
+handler's work. A disconnect or a load drops the attempt with no post.
+
+`examples/plugin-dialogue/` is source only. The CHIM build does not compile it into the mod.
 
 ## Not checked in game
 
