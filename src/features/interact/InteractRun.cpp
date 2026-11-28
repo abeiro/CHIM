@@ -613,6 +613,28 @@ namespace chim {
         return argReady && argCatalogGeneration != 0 && argCatalogGeneration == argLiveGeneration;
     }
 
+    InteractRun::CatalogRepair InteractRun::catalogRepair(int argStatus, bool argWithdrawn, bool argOwnsLoad, bool argOwnsConnection,
+        const nlohmann::json& argBody) {
+        // The run was refused before any effect. Only these three catalog codes ask for the list again.
+        if (argWithdrawn || argStatus != 409 || !argOwnsLoad || !argOwnsConnection || !argBody.is_object() || argBody.size() != 1 ||
+            !argBody.contains("error") || !argBody["error"].is_string()) {
+            return CatalogRepair::None;
+        }
+        const auto error = argBody["error"].get<std::string>();
+        if (error == "stale_rev" || error == "unknown_composition" || error == "target_kind_mismatch") {
+            return CatalogRepair::Refetch;
+        }
+        return CatalogRepair::None;
+    }
+
+    InteractRun::CatalogOpenRefresh InteractRun::refreshOnOpen(const CatalogOpen& argOpen) {
+        // One posted fetch is enough. A later read waits for it instead of queuing another.
+        if (!argOpen.offered || argOpen.liveGeneration == 0 || argOpen.fetchOutstanding) {
+            return CatalogOpenRefresh::None;
+        }
+        return CatalogOpenRefresh::Refetch;
+    }
+
     bool InteractRun::admissionCurrent(std::chrono::steady_clock::time_point argDeadline, std::chrono::steady_clock::time_point argNow) {
         // The instant of the deadline is still the open run. The next moment is too late to apply its effects.
         return argNow <= argDeadline;

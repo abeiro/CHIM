@@ -111,6 +111,9 @@ namespace chim {
                 catalog.clear();
                 catalogRevSet.clear();
                 catalogGeneration = 0;
+                catalogOutstanding = false;
+                // An answer already in flight belongs to the cleared list and must not restore it.
+                catalogSerial.store(catalogSerial.load() + 1);
             }
             if (run && run->gate == argStaleGate) {
                 if (std::string_view(argReason) == "load" || !loadStillLocked()) {
@@ -502,19 +505,46 @@ namespace chim {
             return;
         }
         finishSealed();
+        queueCatalog(argGeneration, argForce, true);
+    }
+
+    void InteractCompositions::queueCatalog(std::uint64_t argGeneration, bool argForce, bool argReportStatus) {
+        // The service lock is not held by the caller. A newer serial makes an older answer leave the token alone.
+        const auto live = ServerHandshake::get().interactCompositionsGeneration();
+        if (!live || *live != argGeneration || argGeneration == 0) {
+            return;
+        }
+        std::uint64_t serial = 0;
         {
             std::lock_guard lock(stateMutex);
             if (!argForce && catalogReady && catalogGeneration == argGeneration) {
                 return;
             }
+            // A handshake that arrives while its own list request is in flight must not replace that request.
+            if (!argForce && catalogOutstanding && catalogFetch.load() == argGeneration) {
+                return;
+            }
+            serial = catalogSerial.load() + 1;
+            catalogSerial.store(serial);
+            catalogOutstanding = true;
+            catalogFetch.store(argGeneration);
         }
-        catalogFetch.store(argGeneration);
-        const bool queued = ApiClient::get().get(LIST_PATH, [argGeneration](const ApiResponse& argResponse) {
-            InteractCompositions::get().onCatalog(argGeneration, argResponse);
-        });
+        ApiClient::LinkHandler link;
+        if (!argReportStatus) {
+            // This GET must not be read as a connection-status probe. The handshake's own list request still reports.
+            link = [](bool) {};
+        }
+        const bool queued = ApiClient::get().get(
+            LIST_PATH,
+            [argGeneration, serial](const ApiResponse& argResponse) { InteractCompositions::get().onCatalog(argGeneration, serial, argResponse); }, 0,
+            std::move(link));
         if (!queued) {
-            std::uint64_t expected = argGeneration;
-            catalogFetch.compare_exchange_strong(expected, 0);
+            std::lock_guard lock(stateMutex);
+            if (catalogSerial.load() == serial) {
+                catalogOutstanding = false;
+                std::uint64_t expected = argGeneration;
+                catalogFetch.compare_exchange_strong(expected, 0);
+            }
             spdlog::warn("interact_catalog_not_queued generation={}", argGeneration);
         }
     }
@@ -561,12 +591,18 @@ namespace chim {
             catalogRevSet.clear();
             catalogGeneration = 0;
             catalogFetch.store(0);
+            catalogOutstanding = false;
+            // The connection no longer offers this list. An answer already in flight must not restore it.
+            catalogSerial.store(catalogSerial.load() + 1);
         }
         reviewReceipt(false, 0);
     }
 
-    void InteractCompositions::onCatalog(std::uint64_t argGeneration, const ApiResponse& argResponse) {
+    void InteractCompositions::onCatalog(std::uint64_t argGeneration, std::uint64_t argSerial, const ApiResponse& argResponse) {
         // A stale answer is ignored. It does not clear a newer fetch, and its refusal is not reported for that generation.
+        if (argSerial == 0 || catalogSerial.load() != argSerial) {
+            return;
+        }
         const auto live = ServerHandshake::get().interactCompositionsGeneration();
         InteractRun::CatalogReport report;
         report.callbackGeneration = argGeneration;
@@ -574,18 +610,37 @@ namespace chim {
         report.liveGeneration = live.value_or(0);
         report.success = !argResponse.withdrawn && argResponse.status == 200;
         const auto disposition = InteractRun::classifyCatalog(report);
+        auto finishOutstanding = [this, argSerial]() {
+            std::lock_guard lock(stateMutex);
+            if (catalogSerial.load() == argSerial) {
+                catalogOutstanding = false;
+            }
+        };
         if (disposition == InteractRun::CatalogDisposition::Ignore) {
+            finishOutstanding();
             return;
         }
         if (disposition == InteractRun::CatalogDisposition::Refuse) {
-            std::uint64_t expected = argGeneration;
-            if (catalogFetch.compare_exchange_strong(expected, 0)) {
-                spdlog::info("interact_catalog_refused generation={} status={}", argGeneration, argResponse.status);
+            {
+                std::lock_guard lock(stateMutex);
+                if (catalogSerial.load() != argSerial) {
+                    return;
+                }
+                catalogOutstanding = false;
+                std::uint64_t expected = argGeneration;
+                if (catalogFetch.compare_exchange_strong(expected, 0)) {
+                    spdlog::info("interact_catalog_refused generation={} status={}", argGeneration, argResponse.status);
+                }
             }
             return;
         }
         const auto parsed = InteractRun::parseCatalog(argResponse.body);
         if (!parsed) {
+            std::lock_guard lock(stateMutex);
+            if (catalogSerial.load() != argSerial) {
+                return;
+            }
+            catalogOutstanding = false;
             std::uint64_t expected = argGeneration;
             if (catalogFetch.compare_exchange_strong(expected, 0)) {
                 spdlog::info("interact_catalog_refused generation={} reason=rejected", argGeneration);
@@ -593,6 +648,10 @@ namespace chim {
             return;
         }
         std::lock_guard lock(stateMutex);
+        if (catalogSerial.load() != argSerial) {
+            return;
+        }
+        catalogOutstanding = false;
         const auto stillLive = ServerHandshake::get().interactCompositionsGeneration();
         std::uint64_t expected = catalogFetch.load();
         if (stillLive != argGeneration || (expected != argGeneration && expected != 0) ||
@@ -606,14 +665,29 @@ namespace chim {
         spdlog::info("interact_catalog_ready generation={} rev_set={} compositions={}", argGeneration, catalogRevSet, catalog.size());
     }
 
-    std::vector<InteractRun::ListedComposition> InteractCompositions::listed() const {
-        // The handshake lock is taken after this one. Rows from an older connection are not copied out.
-        std::lock_guard lock(stateMutex);
+    std::vector<InteractRun::ListedComposition> InteractCompositions::listed() {
+        // The copy is taken under the lock. Any refetch is queued after the lock is released.
+        std::vector<InteractRun::ListedComposition> rows;
+        std::optional<std::uint64_t> refresh;
         const auto live = ServerHandshake::get().interactCompositionsGeneration();
-        if (!InteractRun::catalogIsCurrent(catalogGeneration, live.value_or(0), catalogReady)) {
-            return {};
+        const auto liveGeneration = live.value_or(0);
+        {
+            std::lock_guard lock(stateMutex);
+            if (InteractRun::catalogIsCurrent(catalogGeneration, liveGeneration, catalogReady)) {
+                rows = catalog;
+            }
+            InteractRun::CatalogOpen open;
+            open.offered = live.has_value();
+            open.fetchOutstanding = catalogOutstanding && catalogFetch.load() == liveGeneration;
+            open.liveGeneration = liveGeneration;
+            if (live && InteractRun::refreshOnOpen(open) == InteractRun::CatalogOpenRefresh::Refetch) {
+                refresh = *live;
+            }
         }
-        return catalog;
+        if (refresh) {
+            queueCatalog(*refresh, true, false);
+        }
+        return rows;
     }
 
     InteractCompositions::BeginResult InteractCompositions::begin(std::string_view argId, std::uint64_t argRevision, RE::Actor* argActor) {
@@ -774,8 +848,26 @@ namespace chim {
             return;
         }
         if (argResponse.withdrawn || argResponse.status != 200) {
+            // The attempt is still the one that was posted, and no effect has been admitted from it.
+            const auto connection = ServerHandshake::get().interactCompositionsGeneration();
+            bool ownsLoad = false;
+            bool ownsConnection = false;
+            {
+                std::lock_guard lock(stateMutex);
+                if (run && run->gate == argGate && run->binding.requestId == argRequestId && !run->sequence && !run->receiptSealed) {
+                    ownsLoad = loadStillLocked();
+                    ownsConnection = connection.has_value() && *connection == run->binding.connection && run->binding.connection != 0;
+                }
+            }
+            const bool refresh = InteractRun::catalogRepair(argResponse.status, argResponse.withdrawn, ownsLoad, ownsConnection, argResponse.body) ==
+                InteractRun::CatalogRepair::Refetch;
             if (!onGameThread([this, argGate, argRequestId]() { abandon(argGate, argRequestId, "run_refused"); })) {
                 spdlog::warn("interact_run_dropped request_id={} reason=no_task", Log::shown(argRequestId));
+            }
+            // The service lock is not held. This does not retry the run or review a receipt.
+            if (refresh && connection) {
+                spdlog::info("interact_catalog_refresh request_id={} generation={} reason=run_refused", Log::shown(argRequestId), *connection);
+                queueCatalog(*connection, true, false);
             }
             return;
         }

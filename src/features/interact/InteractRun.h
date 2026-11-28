@@ -156,6 +156,32 @@ namespace chim {
         // A reconnect hides the previous connection's rows.
         static bool catalogIsCurrent(std::uint64_t argCatalogGeneration, std::uint64_t argLiveGeneration, bool argReady);
 
+        // What an answered run may do to the cached list. None leaves the list alone.
+        // Refetch asks for it again and does not apply an effect or review a receipt.
+        enum class CatalogRepair : std::uint8_t { None, Refetch };
+
+        // Refetch only for an authoritative HTTP 409 whose object is exactly {"error":"<code>"}
+        // and whose code is stale_rev, unknown_composition or target_kind_mismatch.
+        // argOwnsLoad and argOwnsConnection must both still name this attempt. A withdrawn answer,
+        // any other status, any other 409 and a body with a different shape do not refetch.
+        static CatalogRepair catalogRepair(int argStatus, bool argWithdrawn, bool argOwnsLoad, bool argOwnsConnection,
+            const nlohmann::json& argBody);
+
+        // Whether a read of the cached list may ask for it again. None leaves an outstanding fetch alone.
+        enum class CatalogOpenRefresh : std::uint8_t { None, Refetch };
+
+        // The list a chooser is about to read. fetchOutstanding means a request for liveGeneration is already posted.
+        struct CatalogOpen {
+            bool offered = false;
+            bool fetchOutstanding = false;
+            std::uint64_t liveGeneration = 0;
+        };
+
+        // Refetch when this connection offers compositions and no fetch for that generation is outstanding,
+        // including when a list is already ready, so a recipe added after the handshake can appear on a later read.
+        // The rows already stored are not changed here. A read cannot queue a second request behind one that is in flight.
+        static CatalogOpenRefresh refreshOnOpen(const CatalogOpen& argOpen);
+
         // True while argNow is still at or before the admission deadline. One second later it is closed.
         static bool admissionCurrent(std::chrono::steady_clock::time_point argDeadline, std::chrono::steady_clock::time_point argNow);
 
