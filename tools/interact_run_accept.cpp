@@ -1,0 +1,380 @@
+// Offline checks for Interact composition sequencing, witness limits and the receipt body.
+// This program does not link the game or chim.dll.
+
+#include "features/interact/InteractRun.h"
+
+#include <chrono>
+#include <initializer_list>
+#include <iostream>
+#include <string>
+
+namespace {
+    int failures = 0;
+
+    // Records one failed check. A passing check is silent.
+    void expect(bool argPassed, const char* argName) {
+        if (!argPassed) {
+            std::cerr << "FAIL " << argName << '\n';
+            ++failures;
+        }
+    }
+
+    const char* PLAYTHROUGH = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const char* SESSION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const char* REQUEST = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const char* RUN = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+
+    chim::InteractRun::Binding binding() {
+        chim::InteractRun::Binding value;
+        value.connection = 4;
+        value.loadEpoch = 9;
+        value.playthroughId = PLAYTHROUGH;
+        value.sessionId = SESSION;
+        value.requestId = REQUEST;
+        value.targetRid = "0001A694";
+        value.targetFormId = 0x00014ABC;
+        value.targetHandle = 17;
+        value.compositionId = "chim:mend";
+        value.compositionRev = 3;
+        return value;
+    }
+
+    nlohmann::json step(int argIndex, const char* argEffect, int argValue, std::initializer_list<int> argRequires, bool argAlive = true) {
+        return {{"index", argIndex}, {"effect", argEffect}, {"value", argValue}, {"requires", argRequires}, {"alive", argAlive}};
+    }
+
+    chim::InteractRun::Witness witness(const char* argName, double argBefore, double argAfter) {
+        return chim::InteractRun::Witness{argName, argBefore, argAfter};
+    }
+
+    bool keysAre(const nlohmann::json& argObject, std::initializer_list<const char*> argKeys) {
+        if (!argObject.is_object() || argObject.size() != argKeys.size()) {
+            return false;
+        }
+        for (const char* key : argKeys) {
+            if (!argObject.contains(key)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    chim::InteractRun::Sequence sequenceOf(const nlohmann::json& argSteps) {
+        const auto parsed = chim::InteractRun::parseSteps(argSteps);
+        expect(parsed.has_value(), "plan parsed");
+        return chim::InteractRun::Sequence(parsed ? *parsed : std::vector<chim::InteractRun::Step>{});
+    }
+}
+
+int main() {
+    using chim::InteractRun;
+    const auto now = std::chrono::steady_clock::now();
+    const auto caps = nlohmann::json{{"interact_compositions", true}, {"dialogue_plugin_actions", true}};
+    expect(InteractRun::capabilityOn(caps), "literal true enables compositions");
+    expect(!InteractRun::capabilityOn(nlohmann::json::object()), "missing capability stays off");
+    expect(!InteractRun::capabilityOn({{"interact_compositions", 1}}), "integer capability stays off");
+    expect(!InteractRun::capabilityOn({{"interact_compositions", "true"}}), "string capability stays off");
+    expect(!InteractRun::capabilityOn({{"interact_compositions", false}}), "false capability stays off");
+
+    const auto supported = InteractRun::supportedEffects();
+    expect(supported.is_array() && supported.size() == 3, "three supported effects");
+    expect(supported[0]["name"] == "heal" && supported[0]["v"] == 1 && supported[0]["v"].is_number_integer(), "heal version is integer 1");
+    expect(supported[1]["name"] == "restore_stamina" && supported[2]["name"] == "restore_magicka", "stamina and magicka follow heal");
+
+    const auto mend = nlohmann::json::array({step(0, "heal", 25, {}), step(1, "restore_stamina", 25, {0})});
+    auto ordered = sequenceOf(mend);
+    ordered.arm(now + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    auto first = ordered.next(now);
+    expect(first.action == InteractRun::Sequence::Next::Action::Execute && first.index == 0, "first step executes");
+    expect(ordered.settle(now, first, InteractRun::Outcome::Applied, nullptr, witness("health", 40.0, 65.0)), "heal applied once");
+    expect(!ordered.settle(now, first, InteractRun::Outcome::Applied, nullptr, witness("health", 40.0, 65.0)), "applied step is not run again");
+    ordered.arm(now + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    auto second = ordered.next(now);
+    expect(second.action == InteractRun::Sequence::Next::Action::Execute && second.index == 1, "dependency allows the next step");
+    expect(ordered.settle(now, second, InteractRun::Outcome::Applied, nullptr, witness("stamina", 10.0, 35.0)), "stamina applied");
+    expect(ordered.complete(), "both steps recorded");
+
+    auto blocked = sequenceOf(mend);
+    blocked.arm(now + std::chrono::seconds(15));
+    auto blockedFirst = blocked.next(now);
+    expect(blocked.settle(now, blockedFirst, InteractRun::Outcome::Failed, InteractRun::REASON_NO_CHANGE, std::nullopt), "failed heal is final");
+    blocked.arm(now + std::chrono::seconds(15));
+    auto blockedSecond = blocked.next(now);
+    expect(blockedSecond.action == InteractRun::Sequence::Next::Action::Skip && std::string_view(blockedSecond.reason) == InteractRun::REASON_DEPENDENCY,
+        "unmet dependency skips");
+    expect(blocked.settle(now, blockedSecond, InteractRun::Outcome::Skipped, blockedSecond.reason, std::nullopt), "skip recorded");
+    expect(blocked.records()[1].outcome == InteractRun::Outcome::Skipped, "skipped step was not executed");
+
+    auto expired = sequenceOf(nlohmann::json::array({step(0, "restore_magicka", 30, {}), step(1, "restore_stamina", 30, {})}));
+    expired.arm(now - std::chrono::seconds(1));
+    auto expiredFirst = expired.next(now);
+    expect(expiredFirst.action == InteractRun::Sequence::Next::Action::Expire, "deadline expires before a restore");
+    expect(expired.settle(now, expiredFirst, InteractRun::Outcome::Expired, InteractRun::REASON_DEADLINE, std::nullopt), "expiry recorded");
+    expect(!expired.settle(now, expiredFirst, InteractRun::Outcome::Applied, nullptr, witness("magicka", 1.0, 31.0)), "expired step is not restored later");
+    expired.arm(now + std::chrono::seconds(15));
+    auto expiredSecond = expired.next(now);
+    expect(expiredSecond.action == InteractRun::Sequence::Next::Action::Skip && std::string_view(expiredSecond.reason) == InteractRun::REASON_FOLLOWS_UNCERTAIN,
+        "a later step skips after expiry");
+
+    auto unknown = sequenceOf(nlohmann::json::array({step(0, "heal", 25, {})}));
+    unknown.arm(now + std::chrono::seconds(15));
+    auto unknownNext = unknown.next(now);
+    expect(unknown.settle(now, unknownNext, InteractRun::Outcome::Unknown, InteractRun::REASON_UNBOUNDED, std::nullopt), "unbounded witness stops the step");
+    expect(unknown.records()[0].outcome == InteractRun::Outcome::Unknown, "uncertain outcome is kept");
+
+    auto downgraded = sequenceOf(nlohmann::json::array({step(0, "heal", 25, {})}));
+    downgraded.arm(now + std::chrono::seconds(15));
+    auto downgradedNext = downgraded.next(now);
+    expect(downgraded.settle(now, downgradedNext, InteractRun::Outcome::Applied, nullptr, witness("health", 10.0, 50.0)), "oversized increase is recorded once");
+    expect(downgraded.records()[0].outcome == InteractRun::Outcome::Unknown && !downgraded.records()[0].observed.has_value(), "oversized increase is not applied");
+
+    expect(!InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 25, {}), step(1, "heal", 25, {}), step(2, "heal", 25, {}), step(3, "heal", 25, {}),
+                step(4, "heal", 25, {}), step(5, "heal", 25, {})})),
+        "six steps are rejected");
+    expect(!InteractRun::parseSteps(nlohmann::json::array({step(0, "lock", 1, {})})), "unregistered effect is rejected");
+    expect(!InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 0, {})})), "zero is below the restore range");
+    expect(!InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 101, {})})), "101 is above the restore range");
+    expect(!InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 25, {}, false)})), "a dead target is rejected");
+    auto extra = step(0, "heal", 25, {});
+    extra["narration"] = "no";
+    expect(!InteractRun::parseSteps(nlohmann::json::array({extra})), "an extra step key is rejected");
+    expect(!InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 25, {0})})), "a step cannot require itself");
+    expect(!InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 25, {}), step(1, "restore_stamina", 25, {1})})), "a dependency cannot point forward");
+    expect(InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 1, {}), step(1, "restore_magicka", 100, {0})})).has_value(), "bounds 1 and 100 are accepted");
+
+    auto same = binding();
+    expect(InteractRun::sameBinding(same, same), "a complete binding matches itself");
+    auto otherConnection = same;
+    otherConnection.connection = 5;
+    expect(!InteractRun::sameBinding(same, otherConnection), "a new connection does not match");
+    auto otherLoad = same;
+    otherLoad.loadEpoch = 10;
+    expect(!InteractRun::sameBinding(same, otherLoad), "a new load does not match");
+    auto otherPlaythrough = same;
+    otherPlaythrough.playthroughId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    expect(!InteractRun::sameBinding(same, otherPlaythrough), "another playthrough does not match");
+    auto otherTarget = same;
+    otherTarget.targetHandle = 18;
+    expect(!InteractRun::sameBinding(same, otherTarget), "another actor handle does not match");
+    auto otherForm = same;
+    otherForm.targetFormId = 0x0001A694;
+    expect(!InteractRun::sameBinding(same, otherForm), "another local form id does not match");
+    auto otherRevision = same;
+    otherRevision.compositionRev = 4;
+    expect(!InteractRun::sameBinding(same, otherRevision), "another composition revision does not match");
+
+    const auto request = InteractRun::runRequest(same);
+    expect(keysAre(request, {"composition_id", "rev", "playthrough_id", "session_id", "request_id", "target_rid", "target_kind", "effects_supported"}),
+        "run request keys");
+    expect(!request.contains("target_form_id") && request["target_rid"] == "0001A694" && request["target_kind"] == "living" && request["rev"] == 3,
+        "target_rid is the wire target and the local form id is not sent");
+    expect(same.targetFormId == 0x00014ABC && same.targetHandle == 17, "the local form id and handle stay on the binding");
+    expect(request["effects_supported"][0]["v"].is_number_integer(), "supported effect version stays an integer");
+
+    const auto admissionBody = nlohmann::json{{"run_id", RUN}, {"deadline_s", 15}, {"expires_at", "2026-11-27T12:00:00Z"}, {"steps", mend}, {"ignored", true}};
+    const auto admission = InteractRun::parseAdmission(admissionBody);
+    expect(admission.has_value() && admission->runId == RUN && admission->steps.size() == 2, "admission keeps the checked steps");
+    expect(!InteractRun::parseAdmission({{"run_id", RUN}, {"deadline_s", 30}, {"expires_at", "2026-11-27T12:00:00Z"}, {"steps", mend}}), "a different deadline is rejected");
+
+    const nlohmann::json pluginCompletion = {{"requestId", REQUEST}, {"outcome", "succeeded"}, {"source", "plugin"}};
+    expect(InteractRun::isPluginCompletion(pluginCompletion), "a plugin completion is recognized");
+    expect(!InteractRun::parseSteps(pluginCompletion), "a plugin completion is not a plan");
+    expect(!InteractRun::parseAdmission(pluginCompletion), "a plugin completion is not a run");
+    expect(std::string_view(InteractRun::outcomeWire(InteractRun::Outcome::Applied)) == "applied", "applied is the composition word");
+    expect(std::string_view(InteractRun::outcomeWire(InteractRun::Outcome::Applied)) != "succeeded", "succeeded is not a composition outcome");
+
+    const auto receipt = InteractRun::receiptObject(same, RUN, ordered.steps(), ordered.records());
+    expect(receipt.has_value(), "a finished sequence makes one receipt");
+    if (receipt) {
+        expect(keysAre(*receipt, {"run_id", "request_id", "session_id", "playthrough_id", "target_rid", "steps"}), "receipt keys");
+        expect(!receipt->contains("source") && !InteractRun::isPluginCompletion(*receipt), "a receipt is not a plugin completion");
+        expect((*receipt)["steps"][0]["outcome"] == "applied" && (*receipt)["steps"][0]["observed"]["av"] == "health", "applied heal carries the witness");
+        expect(keysAre((*receipt)["steps"][0]["observed"], {"av", "before", "after"}), "witness keys");
+        expect(!(*receipt)["steps"][0].contains("reason"), "applied has no reason");
+    }
+    expect(InteractRun::receiptObject(same, RUN, blocked.steps(), blocked.records()).has_value(), "a skipped dependency still has a receipt");
+    expect(receipt && !receipt->contains("target_form_id"), "a receipt names the target by rid");
+
+    auto fraction = step(0, "heal", 1, {});
+    fraction["value"] = 12.5;
+    const auto fractional = InteractRun::parseSteps(nlohmann::json::array({fraction}));
+    expect(fractional && fractional->size() == 1 && fractional->front().value == 12.5, "fractional magnitudes stay exact");
+
+    const auto deadlineText = "2026-11-27T12:00:00Z";
+    const auto deadline = InteractRun::expiresAt(deadlineText);
+    const auto epoch = InteractRun::expiresAt("1970-01-01T00:00:00Z");
+    expect(epoch && *epoch == std::chrono::system_clock::time_point{}, "expiry uses the UTC epoch");
+    expect(deadline.has_value(), "a server expiry parses");
+    expect(!InteractRun::expiresAt("2026-11-27 12:00:00Z") && !InteractRun::expiresAt("2023-02-29T00:00:00Z"), "a loose or impossible expiry is rejected");
+    const auto leap = InteractRun::expiresAt("2024-02-29T00:00:00Z");
+    const auto dayBeforeLeap = InteractRun::expiresAt("2024-02-28T00:00:00Z");
+    expect(leap && dayBeforeLeap && *leap - *dayBeforeLeap == std::chrono::hours(24), "a leap day is one day later");
+
+    auto interrupted = sequenceOf(nlohmann::json::array({step(0, "heal", 25, {}), step(1, "restore_stamina", 25, {0}), step(2, "restore_magicka", 10, {1})}));
+    interrupted.arm(now + std::chrono::seconds(15));
+    auto interruptedFirst = interrupted.next(now);
+    expect(interrupted.settle(now, interruptedFirst, InteractRun::Outcome::Applied, nullptr, witness("health", 40.0, 65.0)), "the first step is applied before the disconnect");
+    const auto appliedBefore = interrupted.records()[0].observed;
+    expect(interrupted.interrupt(now), "a disconnect closes the steps that did not run");
+    expect(interrupted.complete() && interrupted.records().size() == 3, "the partial run has one record per step");
+    expect(interrupted.records()[0].outcome == InteractRun::Outcome::Applied && appliedBefore && interrupted.records()[0].observed &&
+            interrupted.records()[0].observed->before == appliedBefore->before && interrupted.records()[0].observed->after == appliedBefore->after,
+        "the applied witness is unchanged");
+    expect(interrupted.records()[1].outcome == InteractRun::Outcome::Unknown && std::string_view(interrupted.records()[1].reason) == InteractRun::REASON_INTERRUPTED,
+        "the step in between is not applied again");
+    expect(interrupted.records()[2].outcome == InteractRun::Outcome::Skipped && std::string_view(interrupted.records()[2].reason) == InteractRun::REASON_FOLLOWS_UNCERTAIN,
+        "a later step stays skipped");
+    const auto interruptedCount = interrupted.records().size();
+    expect(interrupted.interrupt(now) && interrupted.records().size() == interruptedCount, "closing the same run again adds nothing");
+    expect(interrupted.next(now).action == InteractRun::Sequence::Next::Action::Finished, "a closed run does not execute");
+    expect(!interrupted.settle(now, interruptedFirst, InteractRun::Outcome::Applied, nullptr, witness("health", 40.0, 65.0)), "an applied step is not restored on replay");
+
+    auto interruptedReceipt = InteractRun::receiptObject(same, RUN, interrupted.steps(), interrupted.records());
+    expect(interruptedReceipt.has_value(), "a partial disconnect still has one receipt");
+    const auto savedReceipt = interruptedReceipt ? interruptedReceipt->dump() : std::string();
+    InteractRun::RecoveryTicket ticket;
+    ticket.body = interruptedReceipt ? *interruptedReceipt : nlohmann::json::object();
+    ticket.expiresAt = deadlineText;
+    ticket.loadEpoch = same.loadEpoch;
+    ticket.playthroughId = same.playthroughId;
+    ticket.sessionId = same.sessionId;
+    InteractRun::RecoveryNow live;
+    live.loadEpoch = same.loadEpoch;
+    live.playthroughId = same.playthroughId;
+    live.sessionId = same.sessionId;
+    live.compatible = false;
+    live.now = *deadline - std::chrono::hours(1);
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Hold, "a disconnect keeps the receipt");
+    expect(ticket.body.dump() == savedReceipt, "holding the receipt does not rewrite it");
+    live.compatible = true;
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Resend, "the same session posts the receipt again");
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Resend && ticket.body.dump() == savedReceipt,
+        "a same-session replay sends that exact receipt");
+    live.now = *deadline;
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Resend, "the deadline itself is still in time");
+    live.now = *deadline + std::chrono::seconds(1);
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Clear, "one second past the deadline forgets the receipt");
+    live.now = *deadline - std::chrono::hours(1);
+    live.loadEpoch = same.loadEpoch + 1;
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Clear, "a new load forgets the receipt");
+    live.loadEpoch = same.loadEpoch;
+    live.sessionId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Clear, "another load session forgets the receipt");
+    live.sessionId = same.sessionId;
+    live.playthroughId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Clear, "another playthrough forgets the receipt");
+
+    auto expiredRun = sequenceOf(nlohmann::json::array({step(0, "restore_magicka", 30, {}), step(1, "restore_stamina", 30, {})}));
+    expiredRun.arm(now - std::chrono::seconds(1));
+    expect(expiredRun.interrupt(now), "an expired step can be closed without a restore");
+    expect(expiredRun.records().size() == 2 && expiredRun.records()[0].outcome == InteractRun::Outcome::Expired, "expiry is recorded instead of applied");
+    expect(std::string_view(expiredRun.records()[0].reason) == InteractRun::REASON_DEADLINE, "the expired step keeps the deadline reason");
+    expect(expiredRun.records()[1].outcome == InteractRun::Outcome::Skipped, "the step after expiry is skipped");
+    const auto expiredOutcome = expiredRun.records()[0].outcome;
+    expect(expiredRun.interrupt(now) && expiredRun.records()[0].outcome == expiredOutcome && expiredRun.records().size() == 2, "expiry is not applied on a second close");
+
+    const nlohmann::json mendRow = {{"id", "chim:mend"}, {"rev", 3}, {"label", "Mend"}, {"target", "living"},
+        {"steps", nlohmann::json::array({{{"effect", "heal"}, {"value", 25}}, {{"effect", "restore_stamina"}, {"value", 25}}})}};
+    const nlohmann::json lockRow = {{"id", "bad:lock"}, {"rev", 1}, {"label", "Lock"}, {"target", "object"},
+        {"steps", nlohmann::json::array({{{"effect", "lock"}, {"value", 1}}})}};
+    const nlohmann::json focusRow = {{"id", "chim:revive_focus"}, {"rev", 2}, {"label", "Revive focus"}, {"target", "living"},
+        {"steps", nlohmann::json::array({{{"effect", "restore_magicka"}, {"value", 30}}, {{"effect", "restore_stamina"}, {"value", 30}}})}};
+    const auto catalog = InteractRun::parseCatalog({{"rev_set", "list-1"}, {"compositions", nlohmann::json::array({mendRow, lockRow, focusRow})}});
+    expect(catalog.has_value() && catalog->revSet == "list-1" && catalog->compositions.size() == 2, "one bad composition is left out");
+    expect(catalog && catalog->compositions[0].id == "chim:mend" && catalog->compositions[1].id == "chim:revive_focus", "the living compositions remain");
+    expect(!InteractRun::parseCatalog({{"rev_set", ""}, {"compositions", nlohmann::json::array()}}), "a blank rev_set is rejected");
+
+    const auto mendPlan = InteractRun::parseSteps(mend);
+    expect(catalog && mendPlan && InteractRun::sameOffer(catalog->compositions[0].steps, *mendPlan), "the admitted plan matches the chosen list");
+    const auto reversed = InteractRun::parseSteps(nlohmann::json::array({step(0, "restore_stamina", 25, {}), step(1, "heal", 25, {0})}));
+    expect(catalog && reversed && !InteractRun::sameOffer(catalog->compositions[0].steps, *reversed), "reversed effects do not match the chosen list");
+    const auto renamed = InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 25, {}), step(1, "restore_magicka", 25, {0})}));
+    expect(catalog && renamed && !InteractRun::sameOffer(catalog->compositions[0].steps, *renamed), "a different effect name does not match the chosen list");
+    const auto shorter = InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 25, {})}));
+    expect(catalog && shorter && !InteractRun::sameOffer(catalog->compositions[0].steps, *shorter), "a different step count does not match the chosen list");
+    const auto otherAmount = InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 25, {}), step(1, "restore_stamina", 24, {0})}));
+    expect(catalog && otherAmount && !InteractRun::sameOffer(catalog->compositions[0].steps, *otherAmount), "a different magnitude does not match the chosen list");
+    const std::vector<InteractRun::ListedStep> emptyOffer;
+    const std::vector<InteractRun::Step> emptyPlan;
+    expect(!InteractRun::sameOffer(emptyOffer, emptyPlan), "an empty list is not a plan");
+    const std::vector<InteractRun::ListedStep> fractionOffer{{"heal", 12.5}};
+    auto sameFraction = step(0, "heal", 1, {});
+    sameFraction["value"] = 12.5;
+    const auto sameFractionPlan = InteractRun::parseSteps(nlohmann::json::array({sameFraction}));
+    expect(fractional && sameFractionPlan && InteractRun::sameOffer(fractionOffer, *sameFractionPlan) &&
+            sameFractionPlan->front().value == fractional->front().value,
+        "the same fractional amount matches the chosen list");
+    auto quarter = step(0, "heal", 1, {});
+    quarter["value"] = 12.25;
+    const auto quarterPlan = InteractRun::parseSteps(nlohmann::json::array({quarter}));
+    expect(fractional && quarterPlan && !InteractRun::sameOffer(fractionOffer, *quarterPlan), "a different fraction does not match the chosen amount");
+    const auto wholePlan = InteractRun::parseSteps(nlohmann::json::array({step(0, "heal", 12, {})}));
+    expect(fractional && wholePlan && !InteractRun::sameOffer(fractionOffer, *wholePlan), "a whole amount is not the listed fraction");
+
+    const auto admissionDeadline = now + std::chrono::seconds(InteractRun::DEADLINE_SECONDS);
+    expect(InteractRun::admissionCurrent(admissionDeadline, admissionDeadline), "the admission deadline instant is still open");
+    expect(!InteractRun::admissionCurrent(admissionDeadline, admissionDeadline + std::chrono::seconds(1)), "one second later the run is no longer admitted");
+
+    InteractRun::ReceiptReport receiptReport;
+    receiptReport.sameLoad = true;
+    receiptReport.currentSend = true;
+    receiptReport.attempts = 1;
+    receiptReport.status = 0;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first transport failure retries on this load");
+    receiptReport.status = 503;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first 503 retries on this load");
+    receiptReport.attempts = InteractRun::MAX_RECEIPT_ATTEMPTS;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second 503 does not start a third send");
+    receiptReport.status = 0;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second transport failure waits for the deadline");
+    live.loadEpoch = same.loadEpoch;
+    live.playthroughId = same.playthroughId;
+    live.sessionId = same.sessionId;
+    live.compatible = false;
+    live.now = *deadline - std::chrono::hours(1);
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Hold, "two failures still hold the original receipt before the deadline");
+    live.now = *deadline + std::chrono::seconds(1);
+    expect(InteractRun::recoveryDecision(ticket, live) == InteractRun::RecoveryDecision::Clear, "the deadline releases that receipt without a new handshake");
+    live.now = *deadline - std::chrono::hours(1);
+    receiptReport.attempts = 1;
+    receiptReport.status = 400;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "HTTP 400 is terminal");
+    receiptReport.status = 409;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "HTTP 409 is terminal");
+    receiptReport.currentSend = false;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a stale 409 does not refuse the newer send");
+    receiptReport.proven = true;
+    receiptReport.status = 200;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Accept, "a recorded receipt on this load is kept from the older send");
+    receiptReport.sameLoad = false;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a recorded receipt from another load is not applied here");
+    receiptReport.sameLoad = true;
+    receiptReport.currentSend = true;
+    receiptReport.proven = false;
+    receiptReport.withdrawn = true;
+    receiptReport.status = 503;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a withdrawn send is not a new attempt");
+    expect(ticket.body["target_rid"] == "0001A694" && same.targetFormId == 0x00014ABC && same.targetHandle == 17 && ticket.loadEpoch == same.loadEpoch,
+        "the local target and original load stay on the held receipt");
+
+    InteractRun::CatalogReport catalogReport;
+    catalogReport.callbackGeneration = 4;
+    catalogReport.liveGeneration = 4;
+    catalogReport.fetchGeneration = 4;
+    catalogReport.success = false;
+    expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Refuse, "the live list failure can clear its own fetch");
+    catalogReport.fetchGeneration = 5;
+    expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Ignore, "a stale list failure does not clear the newer fetch");
+    catalogReport.fetchGeneration = 0;
+    catalogReport.success = true;
+    expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Keep, "a proven list is kept when a stale callback cleared the token");
+    catalogReport.liveGeneration = 5;
+    expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Ignore, "a list from the previous generation is not reported for the new one");
+
+    if (failures != 0) {
+        std::cerr << failures << " failed\n";
+        return 1;
+    }
+    std::cout << "interact run accept ok\n";
+    return 0;
+}
