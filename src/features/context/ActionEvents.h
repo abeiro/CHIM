@@ -1,6 +1,6 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
 // context events: weapons, shouts, deaths, combat, bleedout, going to sleep, spells, furniture,
-// locks, mounting and dismounting, levers and pull chains, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
+// mounting and dismounting, levers and pull chains, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
 // by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
 
@@ -26,8 +26,6 @@ namespace chim {
         static constexpr auto FURNITURE_REPEAT = std::chrono::seconds(30);
         static constexpr auto PICK_UP_REPEAT = std::chrono::seconds(2);
         static constexpr auto LEVER_REPEAT = std::chrono::seconds(3);
-        // A lock that changes this close to the player is taken as opened by the player.
-        static constexpr float LOCK_REACH = 300.0f;
 
         // argActor finished drawing (argDrawn) or sheathing argWeapon.
         static void onWeapon(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn);
@@ -60,9 +58,6 @@ namespace chim {
 
         // argActor started (argEntered) or stopped using argFurniture (chair, bed, workbench...).
         static void onFurniture(RE::Actor* argActor, RE::TESObjectREFR* argFurniture, bool argEntered);
-
-        // argObject's lock changed; reported when it is now open and next to the player.
-        static void onLockChanged(RE::TESObjectREFR* argObject);
 
         // The player fast-travelled for argHours of game time.
         static void onFastTravel(float argHours);

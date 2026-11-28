@@ -267,18 +267,6 @@ namespace chim {
             {{"mount_name", mountName}, {"mount_rid", ReferenceResolver::toRid(mount->GetFormID())}});
     }
 
-    void ActionEvents::onLockChanged(RE::TESObjectREFR* argObject) {
-        // The event does not say who changed the lock; an object that is now open within reach of the
-        // player was opened by the player (lockpick or key).
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!argObject || !player || argObject->IsLocked() || player->GetPosition().GetDistance(argObject->GetPosition()) > LOCK_REACH) {
-            return;
-        }
-        const auto objectName = nameOf(argObject);
-        sendAction(player, "unlock", objectName.empty() ? "The player opens a lock." : std::format("The player unlocks the {}.", objectName),
-            {{"target_name", objectName}, {"target_rid", ReferenceResolver::toRid(argObject->GetFormID())}});
-    }
-
     void ActionEvents::onFastTravel(float argHours) {
         // The location event that follows tells where the player arrived.
         const auto hours = std::round(argHours * 10.0f) / 10.0f;
