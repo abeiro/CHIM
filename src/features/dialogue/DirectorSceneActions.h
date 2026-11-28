@@ -65,6 +65,10 @@ namespace chim {
         static bool holds(const std::string& argChainId, std::uint64_t argConnection, RE::FormID argActorId, std::int64_t argCharacterId,
             const LoadSession& argSession);
 
+        // Any thread. True when this exact remembered ticket is still present. A normal scene end
+        // leaves it. abort, cancel and a new arm remove it. Takes only this class's mutex.
+        static bool holdsExact(const SceneTicket& argTicket);
+
         // Called by an executor once its own eligibility check has passed, before it starts the action.
         static void remember(SceneTicket argTicket);
 

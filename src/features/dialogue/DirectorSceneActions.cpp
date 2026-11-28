@@ -134,6 +134,32 @@ namespace chim {
                 return CompanionOrders::get().runScene(argActor, argTicket.session, argTicket.chainId, argTicket.sceneId, argTicket.lineIndex,
                     action, ActionReceipts::prepare(argMessageId, argPayload, argTicket.session));
             }
+            if (action == CompanionOrders::SLEEP_ACTION) {
+                // The generic receipt gate. An unmarked or mismatched sleep message is not queued.
+                auto receipt = ActionReceipts::prepare(argMessageId, argPayload, argTicket.session);
+                const auto order = result.find(CompanionOrders::RESULT_FIELD);
+                const bool orderObject = order != result.end() && order->is_object();
+                bool characterMatches = false;
+                if (orderObject) {
+                    const auto character = order->find("character_id");
+                    characterMatches = character != order->end() && character->is_number_integer() &&
+                        character->get<std::int64_t>() == argTicket.characterId;
+                }
+                const auto owner = ReferenceResolver::toRid(argActor.GetFormID());
+                const bool marked = receipt && receipt->action == CompanionOrders::SLEEP_ACTION && receipt->chainId == argTicket.chainId &&
+                    receipt->ownerRid == owner && receipt->characterId == argTicket.characterId && orderObject && characterMatches &&
+                    textOf(*order, "verb") == "sleep" && textOf(*order, "chain_id") == argTicket.chainId && textOf(*order, "owner_rid") == owner &&
+                    textOf(result, "action") == CompanionOrders::SLEEP_ACTION && textOf(result, "owner_rid") == owner;
+                if (!marked) {
+                    if (receipt) {
+                        ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED,
+                            receipt->action == CompanionOrders::SLEEP_ACTION ? "binding_mismatch" : "receipt_required");
+                    }
+                    return false;
+                }
+                return CompanionOrders::get().runSceneSleep(argActor, argTicket.session, argTicket.chainId, argTicket.sceneId, argTicket.lineIndex,
+                    argTicket.connection, argTicket.offerGeneration, std::move(receipt));
+            }
             const auto offered = argTicket.offerGeneration;
             if (action == DialogueActions::SURROUNDINGS_ACTION) {
                 return DialogueActions::get().runSceneSurroundings(argTicket.session, argTicket.chainId, argActor, argTicket.characterId, offered,
@@ -182,7 +208,8 @@ namespace chim {
         // These executors reject a value that is not the capability generation captured with the offer.
         return argAction == DialogueActions::SURROUNDINGS_ACTION || argAction == DialogueActions::CHECK_INVENTORY_ACTION ||
             argAction == SheatheWeapon::ACTION || argAction == ComeCloser::ACTION || argAction == Toast::ACTION ||
-            argAction == OpenInventory::OPEN_ACTION || argAction == OpenInventory::GIFT_ACTION || argAction == Training::ACTION;
+            argAction == OpenInventory::OPEN_ACTION || argAction == OpenInventory::GIFT_ACTION || argAction == Training::ACTION ||
+            argAction == CompanionOrders::SLEEP_ACTION;
     }
 
     nlohmann::json DirectorSceneActions::offersFor(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,
@@ -200,6 +227,18 @@ namespace chim {
             if (CompanionOrders::get().supportsSit() && SeatOrder::canStart(argActor)) {
                 offers[CompanionOrders::SEAT_CAPABILITY] = 1;
                 argActions.emplace_back("take_seat");
+            }
+            // Sleep rides the companion offer. Scene sleep, ordinary sleep and receipts must be the
+            // same live generation. A server without scene sleep keeps the other offers on this actor.
+            const auto receiptGeneration = ServerHandshake::get().actionReceiptsGeneration();
+            const auto sleepGeneration = ServerHandshake::get().sleepOrdersGeneration();
+            const auto sceneSleepGeneration = ServerHandshake::get().directorSceneSleepGeneration();
+            if (receiptGeneration && sleepGeneration && sceneSleepGeneration && *receiptGeneration == *sleepGeneration &&
+                *sceneSleepGeneration == *sleepGeneration && CompanionOrders::get().canOfferSleep(argActor)) {
+                offers[CompanionOrders::SLEEP_CAPABILITY] = 1;
+                offers[ActionReceipts::CAPABILITY] = 1;
+                argActions.emplace_back(CompanionOrders::SLEEP_ACTION);
+                argOfferGenerations.emplace(CompanionOrders::SLEEP_ACTION, *sleepGeneration);
             }
         }
         if (const auto generation = ServerHandshake::get().inspectSurroundingsGeneration()) {
@@ -300,6 +339,21 @@ namespace chim {
         for (const auto& ticket : tickets) {
             if (ticket.chainId == argChainId && ticket.connection == argConnection && ticket.actorId == argActorId &&
                 ticket.characterId == argCharacterId && ticket.session == argSession) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool DirectorSceneActions::holdsExact(const SceneTicket& argTicket) {
+        // The remembered row is the cancellation witness. A finished scene does not remove it.
+        // This lock is not held while a handshake or companion-order lock is taken.
+        std::lock_guard lock(mutex);
+        for (const auto& ticket : tickets) {
+            if (ticket.sceneId == argTicket.sceneId && ticket.chainId == argTicket.chainId && ticket.lineIndex == argTicket.lineIndex &&
+                ticket.action == argTicket.action && ticket.session == argTicket.session && ticket.actorId == argTicket.actorId &&
+                ticket.characterId == argTicket.characterId && ticket.connection == argTicket.connection &&
+                ticket.offerGeneration == argTicket.offerGeneration) {
                 return true;
             }
         }

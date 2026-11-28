@@ -105,6 +105,10 @@ namespace chim {
             result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
+            // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
+            const auto sceneSleep = capabilities->find("director_scene_sleep");
+            result.directorSceneSleep = sceneSleep != capabilities->end() && sceneSleep->is_boolean() &&
+                sceneSleep->get<bool>();
             // Only a server that can return a reply's narration as its own parts may be asked for them.
             // Per-part receipts are a separate boolean, so a parts-only server is not asked to echo them.
             const auto narration = capabilities->find("inline_narration_parts");
@@ -340,6 +344,15 @@ namespace chim {
         // Same connection rule as scene notes. A missing or non-boolean director_scene leaves this empty.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorScene) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::directorSceneSleepGeneration() const {
+        // Same connection rule as a Director scene. A missing or non-boolean director_scene_sleep leaves this empty.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorSceneSleep) {
             return std::nullopt;
         }
         return generation;
@@ -645,6 +658,7 @@ namespace chim {
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
             && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
+            && logged.directorSceneSleep == argResult.directorSceneSleep
             && logged.inlineNarrationParts == argResult.inlineNarrationParts
             && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts
             && logged.inspectSurroundings == argResult.inspectSurroundings

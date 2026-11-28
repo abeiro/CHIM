@@ -2,8 +2,10 @@
 
 #include "features/orders/CompanionOrders.h"
 #include "features/orders/SleepOrder.h"
+#include "features/orders/SceneSleepGate.h"
 
 #include "features/connection/ServerHandshake.h"
+#include "net/ServerSocket.h"
 #include "features/orders/FollowActor.h"
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -115,6 +117,35 @@ namespace chim {
         // True for a drop that must not be posted. The server settles those on its own.
         bool silentDrop(const char* argReason) {
             return argReason && (std::strcmp(argReason, "disconnect") == 0 || std::strcmp(argReason, "game_ending") == 0);
+        }
+
+        // Scene sleep only. A direct order, a Rechat sleep and every other verb are not this gate.
+        // The handshake locks are released before the scene-ticket mutex is taken, and the companion
+        // order mutex is not taken here. Callers must not hold that order mutex.
+        const char* sceneSleepRefusal(const CompanionOrderCommand& argCommand) {
+            if (!argCommand.sceneSleep || argCommand.verb != CompanionOrderCommand::Verb::SLEEP) {
+                return nullptr;
+            }
+            DirectorSceneActions::SceneTicket ticket;
+            ticket.sceneId = argCommand.sceneId;
+            ticket.chainId = argCommand.chainId;
+            ticket.lineIndex = argCommand.sceneLine;
+            ticket.action = CompanionOrders::SLEEP_ACTION;
+            ticket.session = argCommand.session;
+            ticket.actorId = argCommand.formId;
+            ticket.characterId = argCommand.sceneCharacterId;
+            ticket.connection = argCommand.sceneConnection;
+            ticket.offerGeneration = argCommand.sceneOfferGeneration;
+            SceneSleepWitness witness;
+            witness.sceneCommand = true;
+            witness.socketEpoch = argCommand.sceneConnection;
+            witness.liveSocketEpoch = ServerSocket::get().connectionEpoch();
+            witness.capabilityGeneration = argCommand.sceneOfferGeneration;
+            witness.liveSleepGeneration = ServerHandshake::get().sleepOrdersGeneration();
+            witness.liveReceiptGeneration = ServerHandshake::get().actionReceiptsGeneration();
+            witness.liveSceneSleepGeneration = ServerHandshake::get().directorSceneSleepGeneration();
+            witness.exactTicket = DirectorSceneActions::holdsExact(ticket);
+            return sceneSleepAuthorized(witness) ? nullptr : "superseded";
         }
 
     }
@@ -344,6 +375,70 @@ namespace chim {
         command.requestId = argReceipt ? argReceipt->originRequestId : argChainId;
         command.receipt = std::move(argReceipt);
         command.fence = fence.load();
+        return queueIfIdle(std::move(command));
+    }
+
+    bool CompanionOrders::runSceneSleep(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
+        const std::string& argSceneId, std::uint32_t argLineIndex, std::uint64_t argConnection, std::uint64_t argGeneration,
+        std::optional<ActionReceipt> argReceipt) {
+        // The frozen generation is the one captured with this actor's scene offer. Ordinary sleep,
+        // receipts and scene sleep must each still be that generation. A direct or Rechat offer is
+        // not read or closed here. SleepOrder still chooses the bed when the order is applied.
+        if (!argReceipt) {
+            return false;
+        }
+        const auto refuse = [&](ActionReceipts::Outcome argOutcome, const char* argReason) {
+            ActionReceipts::get().report(*argReceipt, argOutcome, argReason);
+            return false;
+        };
+        const auto sleepGeneration = ServerHandshake::get().sleepOrdersGeneration();
+        const auto receiptGeneration = ServerHandshake::get().actionReceiptsGeneration();
+        const auto sceneSleepGeneration = ServerHandshake::get().directorSceneSleepGeneration();
+        const bool generationLive = argGeneration != 0 && sleepAvailable.load() && sleepGeneration && receiptGeneration &&
+            sceneSleepGeneration && *sleepGeneration == argGeneration && *receiptGeneration == argGeneration &&
+            *sceneSleepGeneration == argGeneration;
+        if (!generationLive) {
+            return refuse(ActionReceipts::Outcome::CANCELLED, "superseded");
+        }
+        if (!canOfferSleep(argListener) || !sceneEligible(argListener, argSession) || argChainId.empty() || argListener.GetFormID() == 0) {
+            const auto* reason = !sleepAvailable.load() ? "sleep_unsupported" : "actor_not_eligible";
+            if (!sceneEligible(argListener, argSession)) {
+                reason = "actors_unavailable";
+            }
+            return refuse(ActionReceipts::Outcome::REFUSED, reason);
+        }
+        const auto rid = ReferenceResolver::toRid(argListener.GetFormID());
+        const auto agent = AgentRegistry::get().find(rid);
+        if (!agent || agent->characterId <= 0 || argReceipt->action != SLEEP_ACTION || argReceipt->chainId != argChainId ||
+            argReceipt->ownerRid != rid || argReceipt->characterId != agent->characterId) {
+            return refuse(ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.sceneId = argSceneId;
+        ticket.chainId = argChainId;
+        ticket.lineIndex = argLineIndex;
+        ticket.action = SLEEP_ACTION;
+        ticket.session = argSession;
+        ticket.actorId = argListener.GetFormID();
+        ticket.characterId = agent->characterId;
+        ticket.connection = argConnection;
+        ticket.offerGeneration = argGeneration;
+        DirectorSceneActions::remember(ticket);
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::SLEEP;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argListener));
+        command.formId = argListener.GetFormID();
+        command.chainId = argChainId;
+        command.requestId = argReceipt->originRequestId.empty() ? argChainId : argReceipt->originRequestId;
+        command.receipt = std::move(argReceipt);
+        command.fence = fence.load();
+        command.sceneSleep = true;
+        command.sceneId = argSceneId;
+        command.sceneLine = argLineIndex;
+        command.sceneCharacterId = agent->characterId;
+        command.sceneConnection = argConnection;
+        command.sceneOfferGeneration = argGeneration;
         return queueIfIdle(std::move(command));
     }
 
@@ -927,10 +1022,22 @@ namespace chim {
         if (!slot && argCommand.verb != CompanionOrderCommand::Verb::RELEASE && route == FollowRoute::CHIM) {
             slot = freeSlot();
         }
+        const auto revokedScene = [&]() {
+            // Reported here, before any alias change. Another actor's order is not touched.
+            const char* sceneRefusal = sceneSleepRefusal(argCommand);
+            if (!sceneRefusal) {
+                return false;
+            }
+            spdlog::info("companion_order_refused verb={} reason={} chain_id={}", verb, sceneRefusal, argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, sceneRefusal);
+            return true;
+        };
         const char* refusal = nullptr;
         if (argCommand.fence != fence.load() ||
             (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load()) || !LoadEpoch::matches(argCommand.session)) {
             refusal = "stale";
+        } else if (revokedScene()) {
+            return;
         } else if (slot && (slot->cleanup || slot->blocked || slot->transition)) {
             refusal = "cleanup_pending";
         } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
@@ -1032,6 +1139,9 @@ namespace chim {
         }
         // A sleep that is already proved stays asleep. One still travelling is left running.
         if (target.active && target.active->sleep && argCommand.verb == CompanionOrderCommand::Verb::SLEEP) {
+            if (revokedScene()) {
+                return;
+            }
             if (target.sleepProven && ownsCurrentSleep(target, *actor) && sleepProofConfirms(target, *actor)) {
                 spdlog::info("companion_order_unchanged verb=sleep reason=already_asleep chain_id={}", argCommand.chainId);
                 finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_asleep");
@@ -1046,9 +1156,15 @@ namespace chim {
         // Sitting down interrupts a Follow order; it resumes when the NPC stands up again.
         target.sitResumesFollow =
             argCommand.verb == CompanionOrderCommand::Verb::SIT && target.active && target.active->mode == OrderQuest::Mode::FOLLOW;
+        if (revokedScene()) {
+            return;
+        }
         const auto generation = ++lastGeneration;
         if (!target.active) {
             start(target, argCommand, *actor, generation);
+            return;
+        }
+        if (revokedScene()) {
             return;
         }
         // A change of order releases the old one completely, then binds the same NPC again in the same
@@ -1120,9 +1236,20 @@ namespace chim {
     void CompanionOrders::start(Slot& argSlot, const CompanionOrderCommand& argCommand, RE::Actor& argActor, std::uint64_t argGeneration) {
         // The last gate before the aliases change, for an order applied at once and for one that
         // waited on a cleanup alike: its ticket, session, actor and generation must still be current,
-        // or the order is dropped. The generation is published before the fence is read, so a
-        // disconnect that raises the fence after this check still finds the order and ends it.
+        // or the order is dropped. Scene sleep is refused before that generation is published when
+        // its own ticket or captured generations are gone. The generation is published before the
+        // fence is read, so a disconnect that raises the fence after this check still finds the order and ends it.
         const auto verb = nameOf(argCommand.verb);
+        if (const char* sceneRefusal = sceneSleepRefusal(argCommand)) {
+            // The aliases have not changed. A scene that ended normally still has its ticket.
+            spdlog::info("companion_order_refused verb={} reason={} chain_id={}", verb, sceneRefusal, argCommand.chainId);
+            if (LoadEpoch::matches(argCommand.session)) {
+                finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, sceneRefusal);
+            } else if (argCommand.receipt) {
+                ActionReceipts::get().discard(*argCommand.receipt);
+            }
+            return;
+        }
         appliedGeneration = argGeneration;
         if (argCommand.fence != fence.load() ||
             (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load()) || !LoadEpoch::matches(argCommand.session) || argGeneration != lastGeneration ||
