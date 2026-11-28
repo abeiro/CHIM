@@ -14,6 +14,7 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglEconomyRpc.h"
+#include "features/bgl/BglNearbyRpc.h"
 #include "features/rpc/BglPositionRpc.h"
 #include "features/rpc/GameStateRpc.h"
 #include "features/rpc/InventoryRpc.h"
@@ -68,6 +69,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::ActiveQuestsRpc::install();
     chim::BglDrive::installRpc();
     chim::BglEconomyRpc::install();
+    chim::BglNearbyRpc::install();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
         chim::DialogueRequests::takeFactionSnapshot);
     chim::RpcDispatcher::get().add("dialogue.journal.get", chim::RpcDispatcher::Thread::BoundGame,
