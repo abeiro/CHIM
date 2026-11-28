@@ -209,6 +209,14 @@ int main() {
     const auto leap = InteractRun::expiresAt("2024-02-29T00:00:00Z");
     const auto dayBeforeLeap = InteractRun::expiresAt("2024-02-28T00:00:00Z");
     expect(leap && dayBeforeLeap && *leap - *dayBeforeLeap == std::chrono::hours(24), "a leap day is one day later");
+    constexpr auto latestUtc = std::chrono::seconds{253402300799};
+    const auto latestExpiry = InteractRun::expiresAt("9999-12-31T23:59:59Z");
+    const auto latestNative = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::duration::max());
+    if (latestUtc <= latestNative) {
+        expect(latestExpiry && latestExpiry->time_since_epoch() == latestUtc, "a UTC second inside the system clock range is kept");
+    } else {
+        expect(!latestExpiry, "a UTC second past the system clock range is rejected");
+    }
 
     auto interrupted = sequenceOf(nlohmann::json::array({step(0, "heal", 25, {}), step(1, "restore_stamina", 25, {0}), step(2, "restore_magicka", 10, {1})}));
     interrupted.arm(now + std::chrono::seconds(15));
@@ -390,6 +398,50 @@ int main() {
     expect(!InteractRun::executionCutoff(wall - std::chrono::seconds(1), wall, steady), "a past server expiry is a stale admission");
     const auto atExpiry = InteractRun::executionCutoff(wall, wall, steady);
     expect(atExpiry && *atExpiry < steady, "the expiry instant itself does not start an effect");
+    const auto atReserve = InteractRun::executionCutoff(wall + reserve, wall, steady);
+    expect(atReserve && *atReserve < steady, "a remaining time equal to the reserve does not start an effect");
+    const auto aboveReserve = InteractRun::executionCutoff(wall + reserve + std::chrono::milliseconds(1), wall, steady);
+    expect(aboveReserve && *aboveReserve - steady == std::chrono::milliseconds(1), "one millisecond above the reserve is still execution time");
+
+    const auto protocol = std::chrono::seconds{InteractRun::MAX_STEPS * InteractRun::DEADLINE_SECONDS};
+    const auto horizon = protocol + InteractRun::EXPIRY_CLOCK_MARGIN;
+    const auto atHorizon = InteractRun::executionCutoff(wall + horizon, wall, steady);
+    expect(atHorizon && *atHorizon - steady == protocol - reserve, "a lagging wall clock does not extend effects past the protocol TTL");
+    expect(!InteractRun::executionCutoff(wall + horizon + std::chrono::seconds(1), wall, steady), "one second past the admission horizon is not converted");
+    const auto fractionalWall = wall + std::chrono::milliseconds(250);
+    const auto fractionalHorizon = fractionalWall + horizon;
+    const auto fractionalHorizonCutoff = InteractRun::executionCutoff(fractionalHorizon, fractionalWall, steady);
+    expect(fractionalHorizonCutoff && *fractionalHorizonCutoff - steady == protocol - reserve,
+        "a fractional wall clock keeps the protocol effect cap");
+    expect(!InteractRun::executionCutoff(fractionalHorizon + std::chrono::system_clock::duration(1), fractionalWall, steady),
+        "one tick past a fractional horizon is not converted");
+    const auto underHorizon = InteractRun::executionCutoff(wall + horizon - std::chrono::milliseconds(1), wall, steady);
+    expect(underHorizon && *underHorizon - steady == protocol - reserve,
+        "a fractional second under the admission horizon stays inside the protocol effect cap");
+    const auto atProtocol = InteractRun::executionCutoff(wall + protocol, wall, steady);
+    const auto receiptProtocol = InteractRun::receiptDeadline(wall + protocol, wall, steady);
+    expect(receiptProtocol && *receiptProtocol - steady == protocol, "the receipt deadline is the protocol TTL");
+    expect(atProtocol && receiptProtocol && *atProtocol == *receiptProtocol - reserve,
+        "effects stop one reserve before that receipt deadline");
+    const auto receiptHorizon = InteractRun::receiptDeadline(wall + horizon, wall, steady);
+    expect(receiptHorizon && receiptProtocol && *receiptHorizon == *receiptProtocol,
+        "the clock margin does not extend the receipt wait");
+    expect(!InteractRun::receiptDeadline(wall + horizon + std::chrono::seconds(1), wall, steady),
+        "a receipt past the admission horizon is not kept");
+    const auto underProtocol = InteractRun::receiptDeadline(wall + protocol - std::chrono::milliseconds(1), wall, steady);
+    expect(underProtocol && *underProtocol - steady == protocol - std::chrono::milliseconds(1),
+        "a fractional second under the protocol TTL stays on the receipt deadline");
+    const auto skewedWall = wall - std::chrono::minutes(1);
+    const auto skewedReceipt = InteractRun::receiptDeadline(wall + protocol, skewedWall, steady);
+    const auto skewedCutoff = InteractRun::executionCutoff(wall + protocol, skewedWall, steady);
+    expect(skewedReceipt && *skewedReceipt - steady == protocol, "one minute of wall lag does not extend the receipt past the protocol TTL");
+    expect(skewedCutoff && *skewedCutoff - steady == protocol - reserve, "one minute of wall lag does not extend effects past the protocol TTL");
+    expect(!InteractRun::receiptDeadline(wall + protocol, wall - std::chrono::hours(1), steady),
+        "a wall clock set back by an hour is not admitted");
+    if (latestUtc <= latestNative) {
+        const auto distant = InteractRun::expiresAt("9999-12-31T23:59:59Z");
+        expect(distant && !InteractRun::executionCutoff(*distant, wall, steady), "a year-9999 expiry is beyond the protocol horizon");
+    }
 
     const auto tightExpires = wall + std::chrono::milliseconds(250);
     const auto tightCutoff = InteractRun::executionCutoff(tightExpires, wall, steady);
@@ -521,6 +573,14 @@ int main() {
     expect(!InteractRun::healthProbeMayReleaseReceipt(receiptProbe, 5, 6, true), "a receipt probe does not clear a newer queue mark");
     expect(!InteractRun::healthProbeMayReleaseReceipt(reachable, 5, 5, true), "a reachable callback does not clear the receipt queue mark");
     expect(!InteractRun::healthProbeMayReleaseReceipt(receiptProbe, 5, 5, false), "a receipt probe does not clear a queue mark that is already gone");
+    expect(!InteractRun::receiptProbeArmsRetry(true, false, false, true), "a withdrawn receipt probe does not arm another delay");
+    expect(InteractRun::receiptProbeArmsRetry(false, false, false, false), "a receipt probe that failed still asks for the next delay");
+    expect(!InteractRun::receiptProbeArmsRetry(false, true, true, true), "a receipt success the handshake accepted does not arm another delay");
+    expect(InteractRun::receiptProbeArmsRetry(false, true, false, true), "an ignored receipt success arms again while the open socket is down");
+    expect(!InteractRun::receiptProbeArmsRetry(false, true, false, false), "an ignored receipt success does not arm when the socket is closed");
+    expect(!InteractRun::recheckRefusalRearms(true, 5, 6), "a queued probe does not arm from the refusal path");
+    expect(!InteractRun::recheckRefusalRearms(false, 5, 5), "a refusal on the same generation does not arm another delay");
+    expect(InteractRun::recheckRefusalRearms(false, 5, 6), "a refusal after the generation moved arms the next delay");
 
     InteractRun::WithdrawnReceipt withdrawnReceipt;
     withdrawnReceipt.sameLoad = true;

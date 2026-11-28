@@ -4,6 +4,7 @@
 
 #include "features/connection/ConnectionNotice.h"
 #include "features/dialogue/DialoguePluginAction.h"
+#include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractRun.h"
 
 #include <spdlog/spdlog.h>
@@ -200,6 +201,7 @@ namespace chim {
             current.state = State::Pending;
             requestGeneration = generation;
         }
+        InteractCompositions::get().onConnectionLost();
         requestHealth(requestGeneration, HealthRequest::Connect);
     }
 
@@ -223,9 +225,8 @@ namespace chim {
                 }
             }
             // An ignored probe must not change this generation. Its callback clears only its own mark.
-            if (!ignored && !socketOpen) {
-                // The disconnect path already raised the generation.
-            } else if (!ignored && !argReachable) {
+            // A closed socket was already handled by the disconnect path.
+            if (!ignored && socketOpen && !argReachable) {
                 ++generation;
                 apiDown = true;
                 apiDownProbe = argProbeGeneration.value_or(0);
@@ -233,7 +234,7 @@ namespace chim {
                 current = Result{};
                 logChangeLocked(current);
                 lost = true;
-            } else if (!ignored && apiDown) {
+            } else if (!ignored && socketOpen && apiDown) {
                 apiDown = false;
                 apiDownProbe = 0;
                 apiDownFromReceipt = false;
@@ -247,6 +248,7 @@ namespace chim {
             return false;
         }
         if (lost) {
+            InteractCompositions::get().onConnectionLost();
             return true;
         }
         if (probeGeneration == 0) {
@@ -259,8 +261,9 @@ namespace chim {
 
     bool ServerHandshake::recheckApiDown(std::uint64_t argGeneration) {
         // One probe for the generation the receipt wait published. The socket has to be open, and the
-        // handshake has to be down or already cleared to offline by a failed probe. Pending is the
-        // connect's own health request and is not asked again from here.
+        // handshake has to be down or already offline. A failed receipt probe leaves the down mark
+        // set, so this call can still run. Pending is the connect's own health request and is not
+        // asked again from here.
         std::uint64_t probeGeneration = 0;
         {
             std::lock_guard lock(stateMutex);
@@ -324,11 +327,22 @@ namespace chim {
                 }
                 handshake.onHealthAnswer(argGeneration, argResponse);
                 if (receiptOwned) {
-                    // A failed receipt probe leaves apiDown set and is logged as held. A withdrawn
-                    // probe was not sent, so it is not logged here.
+                    // A failed receipt probe leaves apiDown set. A withdrawn probe was not sent.
+                    // A success counts only when this handshake accepted it. An ignored success on an
+                    // open socket that is still down asks the receipt wait for its next delay.
+                    bool retry = false;
+                    {
+                        std::lock_guard lock(handshake.stateMutex);
+                        const bool reported = InteractRun::healthProbeMayReport(InteractRun::HealthProbeRole::Receipt,
+                            !argResponse.withdrawn && argResponse.connected, argGeneration, handshake.generation, handshake.socketOpen);
+                        const bool openAndDown = handshake.socketOpen &&
+                            (handshake.apiDown || handshake.current.state == ServerHandshake::State::Offline);
+                        retry = InteractRun::receiptProbeArmsRetry(argResponse.withdrawn, argResponse.connected, reported, openAndDown);
+                    }
                     if (!argResponse.withdrawn && !argResponse.connected) {
                         spdlog::info("server_handshake_recheck_held reason=receipt generation={}", argGeneration);
                     }
+                    InteractCompositions::get().onReceiptHealthProbe(argGeneration, !retry);
                 }
             },
             0, std::move(link));
@@ -352,7 +366,8 @@ namespace chim {
         apiDown = false;
         apiDownProbe = 0;
         apiDownFromReceipt = false;
-        spdlog::info("server_handshake_recheck_failed next=connect_or_chat_check");
+        // This reachable probe cleared its own mark. It does not arm a receipt delay.
+        spdlog::info("server_handshake_recheck_failed");
     }
 
     void ServerHandshake::onSocketDisconnected() {
@@ -369,6 +384,8 @@ namespace chim {
             current = Result{};
             logChangeLocked(current);
         }
+        // The lock is released first. A dropped connection does not post an Interact receipt.
+        InteractCompositions::get().onConnectionLost();
     }
 
     std::uint64_t ServerHandshake::connectionGeneration() const {
@@ -386,6 +403,8 @@ namespace chim {
             return;
         }
         const auto result = classify(argResponse);
+        bool offerCompositions = false;
+        std::uint64_t toldGeneration = 0;
         {
             std::lock_guard lock(stateMutex);
             if (argGeneration != generation || !socketOpen) {
@@ -394,6 +413,13 @@ namespace chim {
             }
             current = result;
             logChangeLocked(current);
+            offerCompositions = current.state == State::Compatible && current.interactCompositions;
+            toldGeneration = generation;
+        }
+        if (offerCompositions) {
+            InteractCompositions::get().onHandshake(toldGeneration);
+        } else {
+            InteractCompositions::get().clearOffers();
         }
     }
 

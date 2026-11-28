@@ -24,6 +24,10 @@ namespace chim {
         static constexpr int MIN_VALUE = 1;
         static constexpr int MAX_VALUE = 100;
         static constexpr int DEADLINE_SECONDS = 15;
+        // A local wall clock may lag the server by five minutes and still admit the expiry.
+        // The effect and receipt windows are still capped at MAX_STEPS times DEADLINE_SECONDS.
+        // A remaining time past that product plus this margin is not admitted.
+        static constexpr std::chrono::seconds EXPIRY_CLOCK_MARGIN = std::chrono::minutes{5};
         // Kept back from the server expiry so a sealed receipt can be posted while that expiry is still open.
         // This is a bound on when effects must stop. It does not make a post arrive while the connection is down.
         static constexpr std::chrono::milliseconds RECEIPT_SUBMISSION_RESERVE{1000};
@@ -154,9 +158,16 @@ namespace chim {
         // True while argNow is still at or before the admission deadline. One second later it is closed.
         static bool admissionCurrent(std::chrono::steady_clock::time_point argDeadline, std::chrono::steady_clock::time_point argNow);
 
-        // Steady instant when every effect must stop. Taken from argExpiresAt minus RECEIPT_SUBMISSION_RESERVE.
-        // Empty when argExpiresAt is already before argWall: the admission is stale and no effect may start.
-        // The expiry instant itself is not stale, but it leaves no time to start an effect. A later sample must not move this instant forward.
+        // Steady instant of the server expiry, taken from this one sample. Empty when argExpiresAt is already
+        // before argWall, or further ahead than MAX_STEPS times DEADLINE_SECONDS plus EXPIRY_CLOCK_MARGIN.
+        // A gap inside that horizon is capped at MAX_STEPS times DEADLINE_SECONDS, so the margin cannot extend the wait.
+        // The caller stores the result. A later wall-clock sample must not move it forward.
+        static std::optional<std::chrono::steady_clock::time_point> receiptDeadline(std::chrono::system_clock::time_point argExpiresAt,
+            std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady);
+
+        // Steady instant when every effect must stop. One RECEIPT_SUBMISSION_RESERVE before receiptDeadline().
+        // Empty when that deadline is empty. The expiry instant itself leaves no time to start an effect.
+        // The result is never later than the protocol TTL minus the reserve. A later sample must not move it forward.
         static std::optional<std::chrono::steady_clock::time_point> executionCutoff(std::chrono::system_clock::time_point argExpiresAt,
             std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady);
 
@@ -234,7 +245,8 @@ namespace chim {
         static std::optional<nlohmann::json> receiptObject(const Binding& argBinding, std::string_view argRunId, const std::vector<Step>& argSteps,
             const std::vector<Record>& argRecords);
 
-        // The server's UTC expiry, YYYY-MM-DDTHH:MM:SSZ. Empty when the text is not that form.
+        // The server's UTC expiry, YYYY-MM-DDTHH:MM:SSZ. Empty when the text is not that form,
+        // or when those seconds do not fit in system_clock.
         static std::optional<std::chrono::system_clock::time_point> expiresAt(std::string_view argText);
 
         // One sealed receipt waiting to be posted. The body is the exact JSON that will be sent again.
@@ -329,6 +341,15 @@ namespace chim {
         // A reachable probe may not, even when the numbers match.
         static bool healthProbeMayReleaseReceipt(HealthProbeRole argRole, std::uint64_t argProbeGeneration,
             std::uint64_t argQueuedGeneration, bool argQueued);
+
+        // True when the receipt wait may arm its next delay after this probe. A withdrawn probe was not sent.
+        // A success arms only when the handshake did not accept it and the open socket is still down.
+        // A closed socket does not. A transport failure still arms; the handshake refuses a closed socket later.
+        static bool receiptProbeArmsRetry(bool argWithdrawn, bool argConnected, bool argReported, bool argOpenAndDown);
+
+        // True when a probe that was not queued should take the next delay. The live generation has to differ
+        // from the one the receipt published. The same generation was refused for a reason that waiting will not change.
+        static bool recheckRefusalRearms(bool argQueued, std::uint64_t argPublishedGeneration, std::uint64_t argLiveGeneration);
 
         // Resend while the playthrough, load and session still match and the deadline has not passed.
         // Hold keeps the same body when the connection is down. Clear forgets it on a new load or after expiry.

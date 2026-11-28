@@ -15,7 +15,7 @@ is described in chevo `api/v1/HEALTH.md`.
 - with the existing connection check when the chat opens (`ConnectionNotice::checkNow`), which
   already sends this request; its answer is now also given to the handshake.
 
-There is no timer, polling or extra route. The request goes through the shared `ApiClient` queue, in order
+The handshake does not run its own timer, poll, or extra route. The request goes through the shared `ApiClient` queue, in order
 with the other requests, and is not withdrawn by a game load: the server build does not belong to a
 save.
 
@@ -70,25 +70,47 @@ notice logic:
   wire, is ignored when it arrives.
 - The next request that reaches the server (`connected` true) clears the mark and queues one
   health request with the new number (`server_handshake_recheck reason=api_reachable`).
+  If another failure moves the generation before that request is sent, a failure from it is
+  ignored. A success is still taken while the socket is open, and that success clears the mark
+  and asks again.
 
-The API worker reports a request's link result before its callback runs. Only the reachable
-probe and the receipt probe carry their connection generation, so an old probe cannot mark a
-newer connection offline. The connect request and the chat check do not. A successful
-reachable probe can still trigger ordinary recovery when an intervening failure has advanced
-the generation. A failed normal recheck clears only the API-down mark it owns. A
-receipt-owned probe leaves that mark set after failure so the next ordinary success can
-still recover the shared handshake. The version then stays `"unknown"` until the next socket
-connect or chat check, or until another request fails and a later one reaches the server, so
-the plugin never loops on its own probes.
+A sealed Interact receipt whose answer marks the API down may call `ServerHandshake::recheckApiDown()`
+from that receipt's existing stop-aware wait. The waits are one second, then two, then four, and a
+wake that would land on the receipt deadline is not scheduled. Three probes is the cap for that one
+sealed receipt, across connection generations. The call queues this same health route only while the
+socket is open, the generation is still the one the receipt published, no such probe is already
+queued, and the handshake is marked down or left offline
+(`server_handshake_recheck reason=interact_receipt`). It does not start its own timer. That probe is
+separate from the recovery probe above. A receipt probe whose generation is no longer current does
+not change the handshake or the link notice (`server_handshake_recheck_ignored`). A failure that
+still owns its generation leaves the API marked down (`server_handshake_recheck_held`). It does not
+clear the mark, so the next ordinary request that reaches the server still asks for health and can
+recover every feature. The receipt callback does not clear a reachable probe's mark, and a reachable
+probe's callback does not clear the receipt's queued probe. The receipt wait may arm the next delay
+until the cap. A success the handshake ignores because the generation moved does not count as
+reached while the socket is still open and the API is still down, so that wait may arm the next
+delay. A closed socket does not. If the generation changes before the delay's probe is queued, the
+count is given back and the next delay is armed. A refusal on the same generation is not armed
+again. A compatible answer uses the existing handshake path to resend that sealed receipt,
+and the effects are not applied again.
 
-The handshake recognizes the literal boolean capability `interact_compositions` and exposes
-the compatible connection generation. No composition caller is connected to the handshake.
+The `ApiClient` worker calls the link handler before the request's own callback, so the failed
+request's callback, if it was a health request, already sees the raised number. A reachable probe's
+callback may clear the down mark, and only when that probe is still the failure it just raised
+(`server_handshake_recheck_failed`). A receipt-owned mark is left set. The receipt wait may arm one
+of the remaining capped delays. It does not leave a probe queued by itself. When the request that
+brings the API back is itself the chat check's health request, its answer and the recheck's answer
+both count and give the same state. With the socket down the API result is ignored, because the
+next connect asks anyway. A connect, a disconnect and an API failure each call
+`InteractCompositions::onConnectionLost()` after the handshake lock is released. That stops steps
+for the old connection and keeps a sealed receipt with its load.
 
 ## Server capabilities
 
-A compatible answer may also carry `server.capabilities`. The handshake reads three gameplay capabilities:
-`actor_power_observation`, which allows the `actor_power_observation` field of a direct
-`dialogue.request` (actor levels), `combat_bark` (see below), and `interact_compositions` as described above. An older server stores unknown
+A compatible answer may also carry `server.capabilities`. The handshake reads the gameplay
+capabilities below. `actor_power_observation` allows the `actor_power_observation` field of a direct
+`dialogue.request` (actor levels), and `combat_bark` (see below).
+`interact_compositions` is read by the same boolean rule further down. An older server stores unknown
 dialogue fields, so the levels are sent only to a server that has confirmed it understands them:
 
 - The capability counts only when the state is `compatible`, `capabilities` is a JSON object and
@@ -180,6 +202,12 @@ the connection number under the same conditions. `DialogueRequests` asks before 
 array and again on the API worker before the POST; a different answer removes only that array.
 Rechat removes it as well. The choice arrives later as `dialogue.action` with `action`
 `plugin_action` and is described in [Papyrus plugin actions](plugin-actions.md#dialogue-plugin-actions).
+
+`interact_compositions` is separate. Only the JSON boolean `true` turns it on. An older server
+that omits it leaves the Interact chooser as it is. `ServerHandshake::interactCompositionsGeneration()`
+returns the connection number under the same conditions. The plugin then asks
+`GET /api/v1/interact/compositions` for that connection. The run and its receipt are described in
+[Papyrus plugin actions](plugin-actions.md#server-compositions).
 
 `sheathe_weapon` allows that same direct line to send `"sheathe_weapon": 1` when the listener is
 also a drawn, awake, conscious, loaded active follower managed in the current session. It is read
@@ -313,7 +341,7 @@ The compatible log line also shows `actor_power_observation=true|false`, `combat
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `consume=true|false`, `toast=true|false`,
-`dialogue_plugin_actions=true|false`,
+`dialogue_plugin_actions=true|false`, `interact_compositions=true|false`,
 `forgive_crime=true|false`, `add_bounty=true|false`, `pay_bounty=true|false`, `give_gold_to=true|false`, `give_item_to=true|false`, `arrest_player=true|false`, `open_inventory=true|false`, `accept_gift=true|false`, `training=true|false` and `use_soulgaze=true|false`,
 and a change of a capability alone is logged once. The protocol numbers do not change for an added
 capability.
