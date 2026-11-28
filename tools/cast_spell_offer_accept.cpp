@@ -1,6 +1,7 @@
 // Offline checks for the known-spell offer object. This program does not link the game or the plugin.
 
 #include "features/actions/CastSpellOffer.h"
+#include "features/actions/CastSpellRequest.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -430,6 +431,51 @@ int main() {
     expect(overCap.has_value() && overCap->wire()["targets"].size() == CastSpellOffer::MAX_ACTOR_TARGETS && overCap->wire()["complete"] == false &&
             !choiceRid(overChoices, droppedRid) && !CastSpellOffer::selection(*overCap, aimedSpell, droppedChoice),
         "an actor past the 32-row cap has no choice");
+
+    using chim::CastSpellRequest;
+    const auto bound = CastSpellOffer::build(origin, {healingSpell}, {player}, true);
+    expect(bound.has_value(), "request binding starts from a built offer");
+    if (bound) {
+        nlohmann::json body = {{"listener_spells", {{"owner_rid", origin.ownerRid}, {"spells", nlohmann::json::array()}}}};
+        const auto listenerSpells = body["listener_spells"];
+        expect(CastSpellRequest::attach(body, bound->wire(), origin.ownerRid, origin.playthroughId, origin.sessionId, origin.chainId, origin.gamets,
+                    origin.gametm),
+            "the offer is attached for the same line");
+        expect(body["cast_spell"].is_number_integer() && body["cast_spell"] == 1 && body["cast_spell_offer"] == bound->wire() &&
+                body["listener_spells"] == listenerSpells && !body["cast_spell_offer"].contains("listener_spells") &&
+                !body.contains("spell_rid"),
+            "the request keeps the prompt list and does not choose a spell");
+        nlohmann::json drifted = body;
+        expect(!CastSpellRequest::attach(drifted, bound->wire(), "00BB2001", origin.playthroughId, origin.sessionId, origin.chainId, origin.gamets,
+                    origin.gametm) &&
+                drifted == body,
+            "another actor is not attached");
+        expect(!CastSpellRequest::attach(drifted, bound->wire(), origin.ownerRid, origin.playthroughId, origin.sessionId, origin.chainId, origin.gamets,
+                    origin.gametm + 1) &&
+                drifted == body,
+            "another clock is not attached");
+        auto renamed = bound->wire();
+        renamed["spells"][0]["name"] = "Other Label";
+        expect(CastSpellRequest::matchesLine(renamed, origin.ownerRid, origin.playthroughId, origin.sessionId, origin.chainId, origin.gamets,
+                    origin.gametm),
+            "a display name does not change the line match");
+        auto fractional = bound->wire();
+        fractional["gamets"] = 12.5;
+        expect(!CastSpellRequest::matchesLine(fractional, origin.ownerRid, origin.playthroughId, origin.sessionId, origin.chainId, origin.gamets,
+                    origin.gametm),
+            "a fractional clock is not the line clock");
+        expect(CastSpellRequest::drop(body) && !body.contains("cast_spell") && !body.contains("cast_spell_offer") && body["listener_spells"] == listenerSpells,
+            "dropping the offer leaves the prompt list");
+    }
+    expect(CastSpellRequest::capabilityOn({{"cast_spell", true}}), "JSON true enables capture");
+    expect(!CastSpellRequest::capabilityOn(nlohmann::json::object()), "an older server omits cast_spell");
+    expect(!CastSpellRequest::capabilityOn({{"cast_spell", false}}), "false stays off");
+    expect(!CastSpellRequest::capabilityOn({{"cast_spell", 1}}), "an integer capability stays off");
+    expect(!CastSpellRequest::capabilityOn({{"cast_spell", "true"}}), "a string capability stays off");
+    expect(CastSpellRequest::allowsCapture(true, false, false), "a direct line can capture");
+    expect(!CastSpellRequest::allowsCapture(true, true, false), "rechat is outside this capture");
+    expect(!CastSpellRequest::allowsCapture(true, false, true), "a director scene is outside this capture");
+    expect(!CastSpellRequest::allowsCapture(false, false, false), "a book or action line is outside this capture");
 
     if (failures != 0) {
         std::cerr << failures << " failed\n";

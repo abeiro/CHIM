@@ -70,6 +70,12 @@ namespace chim {
         // Returns false when the helper could not be queued.
         static bool equipOwnedItem(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.CastOwnedSpell(caster, spell, target, token). The helper
+        // calls beginCastSpell and, only when that returns true, Spell.Cast(caster, target) next.
+        // target is the captured actor, or the caster for self and for a location anchored at the caster.
+        // Returns false when the helper could not be queued. Queuing it does not mean the cast was witnessed.
+        static bool castOwnedSpell(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.OpenInventoryMenu(npc, kind, token). The helper calls
         // beginOpenInventory and, only when that returns true, ShowGiftMenu, OpenInventory(true) or
         // ShowBarterMenu for kind 2, 1 or 0. Returns false when the helper could not be queued.
@@ -183,6 +189,15 @@ namespace chim {
 
         // CHIM_Functions.noteEquipGear: EquipItem has returned. The worn read that can report this call.
         static void noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
+
+        // CHIM_Functions.beginCastSpell: last check before the helper calls Spell.Cast. True once per token.
+        // A false result must not cast. The spell and both actors are the forms chim.dll passed.
+        static bool beginCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
+            std::string argToken);
+
+        // CHIM_Functions.noteCastSpell: Spell.Cast has returned. This is the first moment that return can be witnessed.
+        static void noteCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
+            std::string argToken);
 
         // CHIM_Functions.getConfigNumber(setting): the value chim.dll uses for one allowlisted numeric
         // chim.ini setting, named "Section.Key" (for example "Chat.ToggleKey"). Logs and returns

@@ -1,6 +1,6 @@
 // Known-spell offer data. Plain values only: no game objects, no request, and no cast.
-// The dialogue request still sends listener_spells on its own. This object is not attached to
-// handshake, dialogue, dispatch, or execution until that separate step is agreed.
+// The dialogue request still sends listener_spells on its own. CastSpellCapture copies this
+// object onto a direct line as cast_spell_offer. This class does not read the game or cast.
 //
 // Donor paths kept for that later cast, and not called here:
 //   donor-commands-pinned.cpp CastSpell branch, the command text "CastSpell"

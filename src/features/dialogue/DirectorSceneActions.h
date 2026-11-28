@@ -42,7 +42,8 @@ namespace chim {
         static bool requiresOfferGeneration(const std::string& argAction);
 
         // Game thread. The integer flags this actor may send on the scene roster, and the action
-        // names those flags allow. argChainId is the scene chain a room capture is stored under.
+        // names those flags allow. cast_spell is not one of them yet; a later slice has to add it.
+        // argChainId is the scene chain a room capture is stored under.
         // Each advertised action that requires an offer generation records that exact value.
         // An empty offers object means the actor can still stand in the scene.
         static nlohmann::json offersFor(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,

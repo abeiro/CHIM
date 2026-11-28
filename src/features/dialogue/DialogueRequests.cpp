@@ -62,6 +62,9 @@
 #include "skyrim/GuardBounty.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/ActorPosition.h"
+#include "features/actions/CastSpellCapture.h"
+#include "features/actions/CastSpellOfferRows.h"
+#include "features/actions/CastSpellRequest.h"
 #include "skyrim/ActorSpells.h"
 #include "skyrim/ActorSkills.h"
 #include "skyrim/NearbyEquippedItems.h"
@@ -1224,6 +1227,10 @@ namespace chim {
         // Targeted follow is offered only on the original direct line, and only while this connection
         // still advertises it. The same generation is required again immediately before the POST.
         const auto followActorGeneration = directPlayerLine ? ServerHandshake::get().followActorGeneration() : std::nullopt;
+        // A known spell is offered only on the original direct line, and only while this connection
+        // still advertises cast_spell. The same generation is required again immediately before the POST.
+        // Rechat and a Director scene do not use this generation.
+        const auto castSpellGeneration = directPlayerLine ? ServerHandshake::get().castSpellGeneration() : std::nullopt;
         const auto returnBackHomeGeneration = directPlayerLine && ActorCondition::onMainThread() && BglDrive::get().readyForDialogue()
             ? ServerHandshake::get().returnBackHomeGeneration() : std::nullopt;
         // The fresh add-bounty comment advertises dialogue actions so the server can publish the guard
@@ -1388,6 +1395,8 @@ namespace chim {
             body.erase(GiveItemTo::STACKS);
             body.erase(FollowActor::CAPABILITY);
             body.erase(FollowActor::TARGETS);
+            // cast_spell_offer is attached after this, and only when rechat_mode is absent.
+            // A Rechat follow-up is a later slice, as is a Director scene roster.
             body.erase(ConsumeItem::CAPABILITY);
             body.erase(Toast::CAPABILITY);
             body.erase(UseSoulGaze::CAPABILITY);
@@ -1452,8 +1461,11 @@ namespace chim {
         }
 
         // Freeze the actual listener's spells before the direct request leaves the game thread.
+        // The prompt list is unchanged. The offer, when this server asks for it, uses the same reading
+        // and the same actor, playthrough, session, chain and clocks. It does not choose a spell.
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
             if (auto reading = ActorSpells::read(argListener)) {
+                const bool spellsComplete = reading->complete;
                 constexpr std::size_t SPELL_JSON_BYTES = 24 * 1024;
                 nlohmann::json snapshot = {{"owner_rid", ReferenceResolver::toRid(argListener->GetFormID())},
                     {"session_id", argSession.sessionId}, {"gamets", gamets}, {"gametm", gametm},
@@ -1480,7 +1492,23 @@ namespace chim {
                 }
                 snapshot["complete"] = reading->complete;
                 body["listener_spells"] = std::move(snapshot);
+                const auto listenerRid = body["routing"]["listener_rid"].get_ref<const std::string&>();
+                if (castSpellGeneration && CastSpellRequest::allowsCapture(true, body.contains("rechat_mode"), false)) {
+                    const auto spellRows = CastSpellOfferRows::fromReading(*reading);
+                    auto offered = CastSpellCapture::get().offer(*argListener, argSession, chainId, *castSpellGeneration, gamets, gametm, spellRows,
+                        spellsComplete);
+                    if (offered && !CastSpellRequest::attach(body, *offered, listenerRid, argSession.playthroughId, argSession.sessionId, chainId,
+                                      gamets, gametm)) {
+                        CastSpellCapture::get().withdrawOffer(chainId);
+                    } else if (body.contains(ActionReceipts::CAPABILITY)) {
+                        // The cast is listed only when this same line can post the receipt.
+                        CastSpellRequest::markExecutor(body);
+                    }
+                }
             }
+        }
+        if (directPlayerLine) {
+            CastSpellCapture::get().noteDirectLine(chainId, body.contains(CastSpellRequest::OFFER) ? castSpellGeneration : std::nullopt);
         }
 
         if (directPlayerLine && LoadEpoch::matches(argSession)) {
@@ -1590,7 +1618,7 @@ namespace chim {
         if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
-            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
+            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
@@ -1598,7 +1626,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
                 if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
@@ -1608,6 +1636,9 @@ namespace chim {
                     argBody.erase(ActionReceipts::CAPABILITY);
                     argBody.erase(SEAT_OUTCOME_CAPABILITY);
                     argBody.erase(CompanionOrders::SLEEP_CAPABILITY);
+                    if (CastSpellRequest::clearExecutor(argBody)) {
+                        spdlog::info("cast_spell_executor_dropped reason=action_receipts");
+                    }
                 }
                 if (sleepOrdersGeneration && ServerHandshake::get().sleepOrdersGeneration() != sleepOrdersGeneration) {
                     argBody.erase(CompanionOrders::SLEEP_CAPABILITY);
@@ -1750,6 +1781,11 @@ namespace chim {
                         spdlog::info("follow_actor_dropped reason=server_capability_changed");
                     }
                 }
+                if (castSpellGeneration && ServerHandshake::get().castSpellGeneration() != castSpellGeneration &&
+                    CastSpellRequest::drop(argBody)) {
+                    CastSpellCapture::get().withdrawOffer(chainId);
+                    spdlog::info("cast_spell_dropped reason=server_capability_changed");
+                }
                 if (arrestPlayerGeneration && ServerHandshake::get().arrestPlayerGeneration() != arrestPlayerGeneration) {
                     if (argBody.erase(ArrestPlayer::CAPABILITY) > 0) {
                         spdlog::info("arrest_player_dropped reason=server_capability_changed");
@@ -1815,6 +1851,7 @@ namespace chim {
                 GiveGoldTo::get().withdrawOffer(chainId);
                 GiveItemTo::get().withdrawOffer(chainId);
                 FollowActor::get().withdrawOffer(chainId);
+                CastSpellCapture::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
                 spdlog::info("push_to_talk_discarded take={} reason=invalidated_before_queue", argVoiceTakeId);
@@ -1859,6 +1896,7 @@ namespace chim {
             GiveGoldTo::get().withdrawOffer(chainId);
             GiveItemTo::get().withdrawOffer(chainId);
             FollowActor::get().withdrawOffer(chainId);
+            CastSpellCapture::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
             tellPlayer("The server queue is full; try again.");
@@ -2189,6 +2227,7 @@ namespace chim {
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
+        CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
         // An order not yet applied is dropped; one already applied stays.
@@ -2229,6 +2268,7 @@ namespace chim {
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
+        CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
         invalidateObservation();
