@@ -5,6 +5,7 @@
 // open, and this action is a dialogue action. Effects of the potion are logged as not observed.
 
 #include "features/dialogue/ConsumeItem.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
@@ -323,7 +324,7 @@ namespace chim {
                 std::move(argPending.receipt), {});
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     void ConsumeItem::request(Pending argPending) {

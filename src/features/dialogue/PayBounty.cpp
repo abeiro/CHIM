@@ -9,6 +9,7 @@
 // they stop speech. A load clears it before stopAll().
 
 #include "features/dialogue/PayBounty.h"
+#include "skyrim/GameTask.h"
 
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/CrimeGoldBinding.h"
@@ -401,7 +402,7 @@ namespace chim {
             finish(argPending.receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     void PayBounty::request(const Pending& argPending) {

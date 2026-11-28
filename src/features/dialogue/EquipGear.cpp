@@ -7,6 +7,7 @@
 // An uncertain result is not requested again.
 
 #include "features/dialogue/EquipGear.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
@@ -468,7 +469,7 @@ namespace chim {
             }
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     bool EquipGear::proven(const Watch& argWatch, bool& argLost) {

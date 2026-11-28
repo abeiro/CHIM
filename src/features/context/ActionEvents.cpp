@@ -1,6 +1,7 @@
 // Action events. See ActionEvents.h.
 
 #include "features/context/ActionEvents.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -341,7 +342,7 @@ namespace chim {
             if (!tasks) {
                 return;
             }
-            tasks->AddTask([origin, minimum, status = argResponse.status]() {
+            GameTask::add(tasks, [origin, minimum, status = argResponse.status]() {
                 if (origin != pickupPolicySession || !LoadEpoch::matches(origin)) {
                     return;
                 }

@@ -3,6 +3,7 @@
 #include "features/context/ItemEvents.h"
 
 #include "core/LoadEpoch.h"
+#include "skyrim/ActorCondition.h"
 #include "core/Text.h"
 #include "features/context/ContainerMenuPatch.h"
 #include "features/context/ContextEvents.h"
@@ -725,8 +726,7 @@ namespace chim {
     }
 
     bool ItemEvents::isEngineThread() {
-        // Main::threadID is written once by the engine at startup, as ActorCondition reads it.
-        const auto* main = RE::Main::GetSingleton();
-        return main && main->threadID != 0 && main->threadID == ::GetCurrentThreadId();
+        // The same test as ActorCondition::onMainThread(), which also accepts a GameTask.
+        return ActorCondition::onMainThread();
     }
 }

@@ -5,6 +5,7 @@
 // captured amount.
 
 #include "features/dialogue/GiveGoldTo.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
@@ -507,7 +508,7 @@ namespace chim {
             finish(std::move(argPending), ActionReceipts::Outcome::FAILED, "helper_unavailable", false);
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { start(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { start(pending); });
     }
 
     void GiveGoldTo::start(Pending argPending) {

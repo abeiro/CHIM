@@ -5,6 +5,7 @@
 // handle, not by AgentRegistry and not by whether the actor's 3D is loaded.
 
 #include "features/trading/CarriageTravel.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
@@ -301,7 +302,7 @@ namespace chim {
             spdlog::error("hire_carriage_completion_dropped result={} reason=no_task_interface", resultName(argResult));
             return;
         }
-        tasks->AddTask([argCompletion = std::move(argCompletion), argResult]() { argCompletion(argResult); });
+        GameTask::add(tasks, [argCompletion = std::move(argCompletion), argResult]() { argCompletion(argResult); });
     }
 
     void CarriageTravel::finish(const std::string& argToken, Result argResult) {

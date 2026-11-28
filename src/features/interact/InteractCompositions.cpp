@@ -1,6 +1,7 @@
 // Interact composition runs. See InteractCompositions.h.
 
 #include "features/interact/InteractCompositions.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Log.h"
 #include "core/Uuid.h"
@@ -26,7 +27,7 @@ namespace chim {
             if (!tasks) {
                 return false;
             }
-            tasks->AddTask(std::move(argWork));
+            GameTask::add(tasks, std::move(argWork));
             return true;
         }
 

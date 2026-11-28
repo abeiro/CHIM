@@ -1,6 +1,7 @@
 // The NPC activation choice box. See NpcActivationChoice.h.
 
 #include "features/npcs/NpcActivationChoice.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Text.h"
 #include "features/npcs/NpcRegistration.h"
@@ -153,7 +154,7 @@ namespace chim {
             spdlog::error("npc_activation_answer_dropped token={} reason=no_task_interface", argToken);
             return;
         }
-        tasks->AddTask([argToken, argButton]() { onAnswer(argToken, argButton); });
+        GameTask::add(tasks, [argToken, argButton]() { onAnswer(argToken, argButton); });
     }
 
     void NpcActivationChoice::onRead(std::uint64_t argToken, const NpcActivation::ReadResult& argResult) {

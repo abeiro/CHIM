@@ -1,6 +1,7 @@
 // Save timeline, playthrough ID and load session. See SaveState.h.
 
 #include "features/saves/SaveState.h"
+#include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
@@ -188,7 +189,7 @@ namespace chim {
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         post(CREATED_PATH, "save.created", gamets, session ? session->sessionId : std::string(), 0);
         if (auto* tasks = SKSE::GetTaskInterface(); session && tasks) {
-            tasks->AddTask([epoch = session->localEpoch]() {
+            GameTask::add(tasks, [epoch = session->localEpoch]() {
                 if (LoadEpoch::isReady(epoch)) {
                     Papyrus::captureSkyrimStats();
                 }

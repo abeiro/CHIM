@@ -3,6 +3,7 @@
 // receipt reason arrived is sent only after onResult reads the distance again.
 
 #include "features/dialogue/ComeCloser.h"
+#include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
@@ -325,7 +326,7 @@ namespace chim {
             }
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { start(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { start(pending); });
     }
 
     void ComeCloser::start(const Pending& argPending) {

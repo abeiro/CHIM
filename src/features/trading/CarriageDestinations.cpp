@@ -2,6 +2,7 @@
 // CarriageDestinations.h. Carriage resolve, available and idle keep their previous checks.
 
 #include "features/trading/CarriageDestinations.h"
+#include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "skyrim/ActorCondition.h"
@@ -415,10 +416,12 @@ namespace chim {
             return;
         }
         if (!ActorCondition::onMainThread()) {
+            // Queued once. The task never queues itself again: if the thread is still refused there,
+            // the note is dropped (a self-queuing task kept the SKSE queue from emptying and froze the game).
             const auto epoch = LoadEpoch::current();
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([argFormId, argStage, epoch]() {
-                    if (LoadEpoch::current() == epoch) {
+                GameTask::add(tasks, [argFormId, argStage, epoch]() {
+                    if (LoadEpoch::current() == epoch && ActorCondition::onMainThread()) {
                         noteStockFerryActivity(argFormId, argStage);
                     }
                 });

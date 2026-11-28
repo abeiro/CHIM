@@ -2,6 +2,7 @@
 // Spoken lines are fetched one at a time. The next request waits until the line has played.
 
 #include "features/dialogue/DirectorSceneRequest.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Text.h"
 #include "core/Uuid.h"
@@ -394,7 +395,7 @@ namespace chim {
                 return;
             }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask(show);
+                GameTask::add(tasks, show);
             }
         }
 

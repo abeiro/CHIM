@@ -1,6 +1,7 @@
 // Papyrus plugin-action registry. See PluginActions.h and docs/design/plugin-actions.md.
 
 #include "features/interact/PluginActions.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/LoadEpoch.h"
@@ -281,7 +282,7 @@ namespace chim {
             completion->requestId, completion->step, completion->actionId, completion->handler, completion->outcome, sourceName(argSource), argValid, diagnostic,
             completion->epoch);
         if (const auto* tasks = SKSE::GetTaskInterface(); completionHandler && tasks) {
-            tasks->AddTask([handler = completionHandler, result = *completion]() {
+            GameTask::add(tasks, [handler = completionHandler, result = *completion]() {
                 if (LoadEpoch::isReady(result.epoch)) {
                     handler(result);
                 }

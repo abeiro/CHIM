@@ -1,6 +1,7 @@
 // Game call dispatching. See RpcDispatcher.h.
 
 #include "features/rpc/RpcDispatcher.h"
+#include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "net/ServerSocket.h"
@@ -107,7 +108,7 @@ namespace chim {
         const Handler handler = found->second.handler;
         const auto    originEpoch = LoadEpoch::ready();
         try {
-            tasks->AddTask([this, id, method, handler, params, deadline, originEpoch, connection]() {
+            GameTask::add(tasks, [this, id, method, handler, params, deadline, originEpoch, connection]() {
                 runGameCall(id, method, handler, params, deadline, originEpoch, connection, true);
             });
         } catch (const std::exception& argError) {

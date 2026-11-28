@@ -1,6 +1,7 @@
 // Saved NPC activation choices. See NpcActivation.h.
 
 #include "features/npcs/NpcActivation.h"
+#include "skyrim/GameTask.h"
 
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
@@ -107,7 +108,7 @@ namespace chim {
                 spdlog::error("npc_activation_answer_dropped what={} reason=no_task_interface", argWhat);
                 return;
             }
-            tasks->AddTask(std::move(argWork));
+            GameTask::add(tasks, std::move(argWork));
         }
     }
 

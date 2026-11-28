@@ -5,6 +5,7 @@
 // on the direct line, then reads both amounts again before it reports applied.
 
 #include "features/dialogue/ForgiveCrime.h"
+#include "skyrim/GameTask.h"
 
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/CrimeGoldBinding.h"
@@ -136,7 +137,7 @@ namespace chim {
             }
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     void ForgiveCrime::request(const Pending& argPending) {

@@ -1,6 +1,7 @@
 // Game event routing. See GameEvents.h.
 
 #include "skyrim/GameEvents.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -230,7 +231,7 @@ namespace chim {
                         spdlog::warn("npc_key_ignored key={} reason=no_task_interface", argKeyName);
                         continue;
                     }
-                    tasks->AddTask(argAction);
+                    GameTask::add(tasks, argAction);
                 }
             }));
         }
@@ -372,7 +373,7 @@ namespace chim {
             spdlog::error("plugin_manifest_skipped reason=no_task_interface");
             return;
         }
-        tasks->AddTask([]() {
+        GameTask::add(tasks, []() {
             ReferenceResolver::sendPluginManifestIfDataLoaded();
             NpcRegistration::sendUnfinished();
             // A restarted server may hold a roster changed meanwhile.
@@ -705,7 +706,7 @@ namespace chim {
             if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
                 return;
             }
-            tasks->AddTask([formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
+            GameTask::add(tasks, [formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
         });
 
         // Cell transitions can happen within one named location. Use the event payload as
@@ -741,7 +742,7 @@ namespace chim {
             if (originEpoch == 0 || !tasks) {
                 return;
             }
-            tasks->AddTask([locationId, originEpoch, gametm]() { ContextEvents::onPlayerLocationChanged(locationId, originEpoch, gametm); });
+            GameTask::add(tasks, [locationId, originEpoch, gametm]() { ContextEvents::onPlayerLocationChanged(locationId, originEpoch, gametm); });
         });
 
         // An actor began or finished a dialogue line: the moment to read dialogue menu lines and
@@ -941,7 +942,7 @@ namespace chim {
                 const auto actorHandle = argEvent.actor->GetHandle();
                 const auto formId = argEvent.sourceForm ? argEvent.sourceForm->GetFormID() : 0;
                 const bool drawn = type == SKSE::ActionEvent::Type::kEndDraw;
-                tasks->AddTask([actorHandle, formId, isShout, drawn]() {
+                GameTask::add(tasks, [actorHandle, formId, isShout, drawn]() {
                     const auto actor = actorHandle.get();
                     auto*      form = formId ? RE::TESForm::LookupByID(formId) : nullptr;
                     if (actor && isShout) {
@@ -981,7 +982,7 @@ namespace chim {
                 spdlog::warn("item_pickup_dropped reason=no_task_interface base={:08X}", argEvent.baseObj);
                 return;
             }
-            tasks->AddTask([itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
+            GameTask::add(tasks, [itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
                 if (!LoadEpoch::isReady(originEpoch)) {
                     return;
                 }
@@ -1005,7 +1006,7 @@ namespace chim {
                 return;
             }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
+                GameTask::add(tasks, [actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
             }
         });
 

@@ -1,6 +1,7 @@
 // ConnectionNotice implementation. See ConnectionNotice.h.
 
 #include "features/connection/ConnectionNotice.h"
+#include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "features/connection/ServerHandshake.h"
@@ -167,7 +168,7 @@ namespace chim {
         lastShownAt = now;
         spdlog::info("server_link_notice text=\"{}\"", argText);
         // A notice still queued when its game ends is not written into the next game's Recent Context.
-        tasks->AddTask([argText, epoch = LoadEpoch::current()]() {
+        GameTask::add(tasks, [argText, epoch = LoadEpoch::current()]() {
             RE::DebugNotification(argText.c_str(), nullptr, false);
             if (epoch == LoadEpoch::current()) {
                 ChatView::addLine({}, argText, "system");
