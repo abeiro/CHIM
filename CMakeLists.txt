@@ -133,6 +133,8 @@ add_commonlibsse_plugin(
 		src/features/quests/ObjectiveTransition.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
+		src/features/schedule/ScheduleTask.cpp src/features/schedule/ScheduleTask.h
+		src/features/rpc/ScheduleClockRpc.cpp src/features/rpc/ScheduleClockRpc.h
 		src/features/bgl/BglEconomyRpc.cpp src/features/bgl/BglEconomyRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/npcs/NpcActivation.cpp src/features/npcs/NpcActivation.h
@@ -382,8 +384,9 @@ else()
 	add_custom_target(papyrus)
 endif()
 
-# CHIM.esp with the companion order records. plugin/build_companion_orders.py reads the repository's
-# CHIM.esp, keeps its records byte for byte, and adds the order records copied from the stock package
+# CHIM.esp with the companion order, Background Life and schedule records.
+# plugin/build_companion_orders.py reads the repository's
+# CHIM.esp, keeps its records byte for byte, and adds those records copied from the stock package
 # templates in the user's Skyrim.esm (see docs/design/companion-orders.md), so the generated plugin is
 # not kept in the repository. The base is the CHIM.esp the deploy step would otherwise ship: Data/
 # (copied last, so it wins), then the repository root, then plugin/. Without Python 3 or Skyrim.esm

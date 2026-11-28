@@ -40,6 +40,7 @@
 #include "features/npcs/NpcActivationChoice.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/schedule/ScheduleTask.h"
 #include "features/actions/CastSpellCapture.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
@@ -140,6 +141,8 @@ namespace chim {
             RoomRental::get().onPlayerUpdate(*argPlayer);
             HireCarriage::get().onPlayerUpdate();
             MakeFollower::get().onPlayerUpdate();
+            // A timed Stay ends here once its game time has passed, without a server status call.
+            ScheduleTask::get().onPlayerUpdate();
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
@@ -461,6 +464,8 @@ namespace chim {
                     // Background Life drive mode only needs its records and the alias helpers.
                     BglDrive::get().install();
                     if (installVoiceUpdate(voice)) {
+                        // Schedule tasks require the player update hook for native expiry.
+                        ScheduleTask::get().install();
                         if (orders) {
                             CompanionOrders::get().enable();
                         }
@@ -642,6 +647,7 @@ namespace chim {
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
+                ScheduleTask::get().onGameStarted(true);
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
@@ -660,6 +666,7 @@ namespace chim {
                 // way the order quest's aliases are cleaned up before another order is offered.
                 CompanionOrders::get().onGameStarted(argMessage->data != nullptr);
                 BglDrive::get().onGameStarted();
+                ScheduleTask::get().onGameStarted(argMessage->data != nullptr);
                 if (!argMessage->data) {
                     spdlog::warn("game_load_failed");
                     break;

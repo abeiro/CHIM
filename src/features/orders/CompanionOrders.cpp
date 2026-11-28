@@ -10,6 +10,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "features/bgl/BglDrive.h"
+#include "features/schedule/ScheduleTask.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorSceneActions.h"
@@ -1228,6 +1229,8 @@ namespace chim {
         if (argSlot && argSlot->active) {
             endOrder(*argSlot, "follower_package");
         }
+        // The follower's own package was chosen, so a schedule task on this NPC gives way.
+        ScheduleTask::get().releaseFor(argActor, "companion_follow");
         PlayerFollowers::resumeFollowing(argActor);
         spdlog::info("companion_order_applied verb=follow actor={:08X} route=own_follower_package chain_id={}", argActor.GetFormID(), argCommand.chainId);
         finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "own_follower_package");
@@ -1301,8 +1304,10 @@ namespace chim {
         if (followActor && !argCommand.playerTarget) {
             wanted = OrderQuest::Mode::FOLLOW_ACTOR;
         }
-        // Companion orders win over Background Life: the NPC leaves its drive slot first.
+        // Companion orders win over Background Life and a schedule task. Both release only after
+        // this order passed its last check, and neither is touched when the order was refused.
         BglDrive::get().releaseFor(argActor, "companion_order");
+        ScheduleTask::get().releaseFor(argActor, "companion_order");
         bool applied = argSlot.quest.bind(argActor);
         if (applied && followActor && !argCommand.playerTarget) {
             auto* targetActor = resolve(argCommand.target, argCommand.targetFormId);
@@ -1383,6 +1388,8 @@ namespace chim {
             }
         }
         BglDrive::get().releaseFor(argActor, "follower_package");
+        // The recruit already joined the stock faction. A schedule task gives way only then.
+        ScheduleTask::get().releaseFor(argActor, "companion_follow");
     }
 
     void CompanionOrders::endOrder(Slot& argSlot, const char* argReason) {

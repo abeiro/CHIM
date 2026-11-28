@@ -24,7 +24,9 @@ Eat, Work, Find) can be added without moving any ID:
 | +6, +7 | reserved | | Not written. |
 
 Slot 1 starts at 0x81B (the first free ID after the order slots), slot n at 0x81B + 8 × (n − 1);
-slot 10 ends at 0x86A. The follow-actor packages use 0x86B onward, so the header's next object ID is 0x870 (see companion-orders.md). Both templates are pinned by
+slot 10 ends at 0x86A. Follow-actor packages use 0x86B to 0x86F and the order Sleep packages use
+0x870 to 0x879. The schedule quest uses 0x87A to 0x87D, so the header's next object ID is 0x87E
+(see [npc-schedule.md](npc-schedule.md)). Both templates are pinned by
 the SHA-256 of their uncompressed record data, as the order templates are:
 
 - `DA05RunilStart`: `12e6c918fa16961129a68e3f86e2835e2e5df94876bb02e9e5bc4e4cbe2915c9`
