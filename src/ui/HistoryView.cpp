@@ -11,6 +11,7 @@
 #include <Windows.h>
 #include "ui/PrismaUI_API.h"
 #include <nlohmann/json.hpp>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -92,10 +93,27 @@ namespace chim {
         refresh();
     }
 
-    void HistoryView::refresh(std::uint64_t argRequest) {
-        // Clear old rows immediately. Each refresh, including a refused enqueue, retires the last read.
+    void HistoryView::onLineAdded() {
+        // Only an open window of the game being played reads again; a read already running takes the
+        // line into account by reading once more when it answers.
+        if (!isOpen || !LoadEpoch::matches(session)) {
+            return;
+        }
+        if (reading) {
+            readAgain = true;
+            return;
+        }
+        refresh(0, true);
+    }
+
+    void HistoryView::refresh(std::uint64_t argRequest, bool argQuiet) {
+        // A Refresh clears old rows immediately; a live update keeps them until the answer replaces
+        // them. Each read, including a refused enqueue, retires the last one.
         request = argRequest == 0 ? request + 1 : argRequest;
-        sendState("loading");
+        reading = true;
+        if (!argQuiet) {
+            sendState("loading");
+        }
         const auto origin = session;
         const auto originOpening = opening;
         const auto originRequest = request;
@@ -109,6 +127,12 @@ namespace chim {
                     if (!isOpen || opening != originOpening || request != originRequest || generation != originPage ||
                         latestGeneration.load() != originPage || !LoadEpoch::matches(origin)) {
                         return;
+                    }
+                    // This is the newest read. Lines that came while it ran are read once more, after
+                    // this answer is shown: the queued task runs once this one has returned.
+                    reading = false;
+                    if (std::exchange(readAgain, false)) {
+                        ViewSupport::onGameThread([]() { onLineAdded(); });
                     }
                     const auto& data = response.body;
                     if (response.status != 200 || !data.is_object() || data.value("type", nlohmann::json()) != "history.result" ||
@@ -135,6 +159,7 @@ namespace chim {
                 });
             }, origin.localEpoch);
         if (!queued) {
+            reading = false;
             sendState("error");
         }
     }
@@ -178,6 +203,8 @@ namespace chim {
         }
         isOpen = false;
         session = {};
+        reading = false;
+        readAgain = false;
     }
 
     void HistoryView::onGameEnding() {

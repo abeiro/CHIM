@@ -15,8 +15,8 @@ confirmation dialog. Native focus and gameplay remain to be verified on the rig.
 
 | Original menu | CHIM 4 | Shown or done | Left out, and why |
 | --- | --- | --- | --- |
-| `overlay` (CHIM Status card) | Implemented, passive | Crosshair actor and its registration, server link, voice playing | Mode, active model, Compact Chat, profile slots, nearby agents: no source in CHIM 4 (see below). Close button: a passive view cannot be clicked. |
-| `status_hud` (mini HUD) | Implemented, passive | The same three facts, as icon tiles, badges and the target row | Thinking icon, mode badge, model badge, focus badge: no source in CHIM 4. |
+| `overlay` (CHIM Status card) | Implemented, passive | Crosshair actor and its registration, server link, voice playing, LLM mode, the target's profile | Active model, Compact Chat, profile slots, nearby agents: no source in CHIM 4 (see below). Close button: a passive view cannot be clicked. |
+| `status_hud` (mini HUD) | Implemented, passive | The same facts, as icon tiles, badges (with an LLM mode badge) and the target row (with the profile) | Thinking icon, model badge, focus badge: no source in CHIM 4. |
 | `confirmation` | Implemented: purchase (one caller) and arrest (UI only) | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`); Submit/Resist/Cancel through `openArrest()` | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. The arrest question has no caller yet; it decides nothing about crime or jail. |
 | `item_interaction` | **Not implemented** | Nothing | Needs a trigger, a selection snapshot, a server route and an executor that do not exist (see below). |
 
@@ -24,8 +24,15 @@ confirmation dialog. Native focus and gameplay remain to be verified on the rig.
 
 ### What is shown and where it comes from
 
-Everything is read on the game thread from state the plugin already holds. Nothing is fetched,
-and no server request is made.
+The local facts are read on the game thread from state the plugin already holds. The LLM mode and
+the target's profile come from the server, read by `StatusHudView::readServer()` through
+`ApiClient` (never by the pages) on the same `edit/` routes CHIM Actions reads:
+`GET /api/v1/edit/config/llm.conversation_mode`, then for a registered target
+`GET /api/v1/edit/npc/<character>` and `GET /api/v1/edit/profile/<profile_id>`. A read starts only
+when a display is shown, when it comes back from behind a game menu or a CHIM window (so a mode
+changed in CHIM Actions shows on return), or when the registered target changes; never from the
+500 ms poll alone, at most one at a time and one per 2 s. An answer of an earlier read, another
+load or a closed display is dropped. Until an answer is known the pages show a dash.
 
 | Field sent to the page | Source | Meaning |
 | --- | --- | --- |
@@ -34,13 +41,17 @@ and no server request is made.
 | `connected` | `ServerSocket::clientId()` is not empty | The server welcomed this connection. Only the fact is sent, never the id. |
 | `speaking` | `AudioManager::playingId() != 0` | A voice line is playing |
 | `besideOverlay` | Mini HUD only: the card is shown too | Layout only: the HUD moves left of the card, or to the bottom right corner in a view narrower than 580 px, where it does not fit beside the card |
+| `mode` | `llm.conversation_mode`, accepted only as `standard`, `fast`, `powerful` or `experimental` | The LLM mode CHIM Actions shows; `null` while unknown |
+| `profile` | The registered target's `profile_id`, then that profile's `label` cut to 64 bytes; `Default` for no profile of its own | The profile the NPC answers with; `null` without a registered target or while unknown |
 
-A state is `{"opening", "status": "shown" | "hidden", "facts"}`. Its only free text is the name,
-cut to 128 bytes before JSON escaping; a page refuses a state above 2048 characters. The pages
-show every value as text, validate the types, and hide completely on anything unexpected.
+A state is `{"opening", "status": "shown" | "hidden", "facts"}`. Its only free text is the target
+name, cut to 128 bytes, and the profile label, cut to 64 bytes, before JSON escaping; a page refuses
+a state above 2048 characters. The pages show every value as text, validate the types, and hide
+completely on anything unexpected. Page version 2 for both.
 
 Privacy: no client id, session id, URL, character id, model name, prompt, chat text or setting
-reaches these pages. The pages contain no `fetch`, storage, timer or outgoing call.
+other than the LLM mode word reaches these pages. The pages contain no `fetch`, storage, timer or
+outgoing call.
 
 ### Original fields that are left out
 
@@ -48,9 +59,10 @@ They are omitted, not faked. Each needs the following before it can be shown:
 
 - **Thinking** icon: a plugin-side record of requests in flight per kind (dialogue, speech to
   text, voice), or a server status message. Today only individual features know their own request.
-- **Mode**, **active model / model slot**, **Compact Chat**, **profile slots**: the original read
-  them from `chim_overlay.php` and `chim_status.php`. CHIM 4 would need a server route that
-  returns them for the current session, read through `ApiClient` by native code, not by the page.
+- **Active model / model slot**, **Compact Chat**, **profile slots**: the original read them from
+  `chim_overlay.php` and `chim_status.php`. CHIM 4 would need a server route that returns them for
+  the current session, read through `ApiClient` by native code, not by the page. (The LLM mode and
+  the target's profile are shown; see above.)
 - **Active AI agents nearby**: the original used a spatial snapshot refreshed every 250 ms.
   CHIM 4 has no such list; scanning the whole `AgentRegistry` would list agents of the session,
   not nearby ones, so it is not shown.
