@@ -9,6 +9,7 @@
 #include "features/bgl/BglDrive.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DirectorSceneActions.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorApproach.h"
@@ -225,6 +226,141 @@ namespace chim {
         return true;
     }
 
+    bool CompanionOrders::sceneEligible(RE::Actor& argListener, const LoadSession& argSession) {
+        // The same world checks as offer(). The fence, the open offer and a queued order are left alone.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!available.load() || !ActorCondition::onMainThread() || !player || !LoadEpoch::matches(argSession) || loading.load() || replaced.load() ||
+            retained.load()) {
+            return false;
+        }
+        if (player->GetPosition().GetDistance(argListener.GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+            return false;
+        }
+        const RE::ObjectRefHandle handle(static_cast<RE::TESObjectREFR*>(&argListener));
+        auto* slot = slotOf(handle, argListener.GetFormID());
+        const bool owner = slot != nullptr;
+        if (slot && (slot->transition || slot->cleanup || slot->blocked)) {
+            return false;
+        }
+        if (!slot) {
+            slot = freeSlot();
+            if (!slot) {
+                return false;
+            }
+        }
+        if (!slot->quest.ensureRunning() || heldElsewhere(argListener, slot)) {
+            return false;
+        }
+        if (slot->quest.ineligibility(argListener, owner)) {
+            return false;
+        }
+        const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argListener.GetFormID()));
+        return agent && agent->state == Agent::State::MANAGED && agent->sessionId == argSession.sessionId && agent->characterId > 0;
+    }
+
+    bool CompanionOrders::runScene(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
+        const std::string& argSceneId, std::uint32_t argLineIndex, const std::string& argAction, std::optional<ActionReceipt> argReceipt) {
+        // One verb for this actor and line. A direct order already waiting is not replaced.
+        if (!sceneEligible(argListener, argSession) || argChainId.empty()) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        CompanionOrderCommand::Verb verb = CompanionOrderCommand::Verb::RELEASE;
+        if (argAction == "follow_player") {
+            verb = CompanionOrderCommand::Verb::FOLLOW;
+        } else if (argAction == "wait_here") {
+            verb = CompanionOrderCommand::Verb::WAIT;
+        } else if (argAction == "end_order") {
+            verb = CompanionOrderCommand::Verb::RELEASE;
+        } else if (argAction == "take_seat" && supportsSit() && SeatOrder::canStart(argListener)) {
+            verb = CompanionOrderCommand::Verb::SIT;
+        } else {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argListener.GetFormID()));
+        if (!agent) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.sceneId = argSceneId;
+        ticket.chainId = argChainId;
+        ticket.lineIndex = argLineIndex;
+        ticket.action = argAction;
+        ticket.session = argSession;
+        ticket.actorId = argListener.GetFormID();
+        ticket.characterId = agent->characterId;
+        DirectorSceneActions::remember(ticket);
+        CompanionOrderCommand command;
+        command.verb = verb;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argListener));
+        command.formId = argListener.GetFormID();
+        command.chainId = argChainId;
+        command.requestId = argReceipt ? argReceipt->originRequestId : argChainId;
+        command.receipt = std::move(argReceipt);
+        command.fence = fence.load();
+        return queueIfIdle(std::move(command));
+    }
+
+    bool CompanionOrders::runSceneFollow(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
+        const std::string& argSceneId, std::uint32_t argLineIndex, std::uint64_t argConnection, std::uint64_t argFollowConnection, RE::Actor& argTarget,
+        bool argPlayerTarget, std::optional<ActionReceipt> argReceipt) {
+        // The target was frozen on this actor's roster. The direct-line follow offer is not read or replaced.
+        const auto generation = ServerHandshake::get().followActorGeneration();
+        if (argFollowConnection == 0 || !generation || *generation != argFollowConnection) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::CANCELLED, "superseded");
+            }
+            return true;
+        }
+        if (!sceneEligible(argListener, argSession) || argChainId.empty() || &argTarget == &argListener || argTarget.IsPlayerRef() != argPlayerTarget) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return true;
+        }
+        const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argListener.GetFormID()));
+        if (!agent) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return true;
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.sceneId = argSceneId;
+        ticket.chainId = argChainId;
+        ticket.lineIndex = argLineIndex;
+        ticket.action = "follow_actor";
+        ticket.session = argSession;
+        ticket.actorId = argListener.GetFormID();
+        ticket.characterId = agent->characterId;
+        ticket.connection = argConnection;
+        DirectorSceneActions::remember(ticket);
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::FOLLOW_ACTOR;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argListener));
+        command.formId = argListener.GetFormID();
+        command.chainId = argChainId;
+        command.requestId = argReceipt ? argReceipt->originRequestId : argChainId;
+        command.receipt = std::move(argReceipt);
+        command.target = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argTarget));
+        command.targetFormId = argTarget.GetFormID();
+        command.playerTarget = argPlayerTarget;
+        command.connection = argFollowConnection;
+        command.fence = fence.load();
+        (void)queueIfIdle(std::move(command));
+        return true;
+    }
+
     bool CompanionOrders::withdrawOffer(const std::string& argChainId) {
         // Only the offer of that line; a newer line already replaced an older one.
         std::lock_guard lock(mutex);
@@ -306,6 +442,21 @@ namespace chim {
         spdlog::info("companion_order_taken verb={} chain_id={} request_id={}", nameOf(argCommand.verb), argCommand.chainId, argCommand.requestId);
         queued = std::move(argCommand);
         commandQueued = true;
+    }
+
+    bool CompanionOrders::queueIfIdle(CompanionOrderCommand argCommand) {
+        // A waiting direct order keeps its place. A fence change since the command was built drops this one.
+        std::lock_guard lock(mutex);
+        if (queued || commandQueued || argCommand.fence != fence.load()) {
+            spdlog::info("companion_order_rejected reason=order_pending chain_id={}", argCommand.chainId);
+            finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, "order_pending");
+            return false;
+        }
+        spdlog::info("companion_order_taken verb={} chain_id={} request_id={} source=director_scene", nameOf(argCommand.verb), argCommand.chainId,
+            argCommand.requestId);
+        queued = std::move(argCommand);
+        commandQueued = true;
+        return true;
     }
 
     void CompanionOrders::cancelPending(const char* argReason) {

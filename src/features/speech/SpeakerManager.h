@@ -103,6 +103,10 @@ namespace chim {
         // Called on the speaker's worker thread when the line ends (played, stopped part way, or never
         // played). Optional; must not touch game objects.
         std::function<void(SpeechOutcome)> onEnded;
+        // Optional witness checked on the speaker thread before and during playback. Empty leaves the
+        // line under the usual stop rules. When it returns false the line is skipped or interrupted.
+        // It must not touch game objects or take a lock the caller holds across say() or sayGroup().
+        std::function<bool()> playbackCurrent;
         // Opt-in NPC proof of observed full audio. It does not change the legacy outcome.
         std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.
@@ -195,6 +199,13 @@ namespace chim {
         // A new player turn withdraws passages and grouped dialogue of the previous chain, including
         // ones still downloading. Plain lines already queued are left to finish.
         void setReadingChain(const std::string& argChain);
+
+        // Any thread. Publishes argChain when argStill returns true under the speaker lock. The same
+        // chain is left in place without a new epoch. A false argStill changes nothing.
+        bool adoptReadingChain(const std::string& argChain, const std::function<bool()>& argStill);
+
+        // Any thread. Clears the reading chain only while it is still argChain, so a newer turn stays.
+        bool releaseReadingChain(const std::string& argChain);
 
         // Push-to-talk: keeps every voice line silent while argTakeId records and is transcribed.
         // Queued lines and lines offered during the hold are reported SKIPPED, never replayed later.

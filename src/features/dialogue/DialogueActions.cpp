@@ -3,6 +3,8 @@
 #include "features/dialogue/DialogueActions.h"
 
 #include "core/AgentRegistry.h"
+#include "features/dialogue/DirectorSceneActions.h"
+#include "features/references/ReferenceResolver.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/dialogue/ActionReceipts.h"
@@ -30,7 +32,6 @@
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
-#include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
@@ -499,7 +500,7 @@ namespace chim {
 
     void DialogueActions::startInspect(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
         std::int64_t argCharacterId, const std::string& argTargetRid, const std::string& argTargetName, const std::string& argChainId,
-        std::optional<ActionReceipt> argReceipt) {
+        std::optional<ActionReceipt> argReceipt, bool argScene) {
         // Game thread. The NPC must still be the managed agent the server named, and both actors loaded.
         // A Background Life drive is left in place: this walk does not take the NPC's package, so the drive
         // can pull the NPC back. The helper reports that as out_of_reach; nothing here claims the NPC arrived.
@@ -552,7 +553,7 @@ namespace chim {
             }
             pending[actionId] = Pending{argMessageId, argSession, *npcId, *targetId,
                 argTargetName.empty() ? Text::from(target->GetDisplayFullName()) : argTargetName, argChainId, helperToken, {},
-                std::move(argReceipt), false, Clock::now() + ACTION_LIFETIME};
+                std::move(argReceipt), false, Clock::now() + ACTION_LIFETIME, argScene};
         }
         for (const auto& receipt : replaced) {
             ActionReceipts::get().report(receipt, ActionReceipts::Outcome::CANCELLED, "replaced");
@@ -582,8 +583,104 @@ namespace chim {
         }
     }
 
+    bool DialogueActions::runSceneInspect(const LoadSession& argSession, const std::string& argChainId, const std::string& argSceneId,
+        std::uint32_t argLineIndex, RE::Actor& argActor, std::int64_t argCharacterId, std::uint64_t argConnection, std::int64_t argMessageId,
+        const std::string& argTargetRid, const std::string& argTargetName, RE::FormID argTargetId, std::uint32_t argTargetHandle,
+        std::optional<ActionReceipt> argReceipt) {
+        // The target must still be the frozen actor. startInspect then applies the same walk and receipt it uses for a direct line.
+        if (argMessageId <= 0 || argChainId.empty() || argSceneId.empty() || argCharacterId <= 0 || argConnection == 0 || argTargetRid.empty() ||
+            argTargetName.empty() || !LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return true;
+        }
+        auto* target = RE::TESForm::LookupByID<RE::Actor>(argTargetId);
+        if (!target || target->GetFormID() != argTargetId || target->GetHandle().native_handle() != argTargetHandle ||
+            ReferenceResolver::toRid(argTargetId) != argTargetRid || target == &argActor) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return true;
+        }
+        const auto owner = ReferenceResolver::toRid(argActor.GetFormID());
+        const auto agent = AgentRegistry::get().find(owner);
+        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId != argCharacterId || agent->sessionId != argSession.sessionId) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return true;
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.sceneId = argSceneId;
+        ticket.chainId = argChainId;
+        ticket.lineIndex = argLineIndex;
+        ticket.action = "inspect";
+        ticket.session = argSession;
+        ticket.actorId = argActor.GetFormID();
+        ticket.characterId = argCharacterId;
+        ticket.connection = argConnection;
+        DirectorSceneActions::remember(ticket);
+        startInspect(argMessageId, argSession, owner, argCharacterId, argTargetRid, argTargetName, argChainId, std::move(argReceipt), true);
+        return true;
+    }
+
+    bool DialogueActions::runSceneSurroundings(const LoadSession& argSession, const std::string& argChainId, RE::Actor& argActor,
+        std::int64_t argCharacterId, std::uint64_t argConnection, std::int64_t argMessageId, std::optional<ActionReceipt> argReceipt) {
+        // The same actor check as startSurroundings, then that scan. The fetched action ID is the observation ID.
+        if (argMessageId <= 0 || argChainId.empty() || argCharacterId <= 0 || !LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return false;
+        }
+        if (ServerHandshake::get().inspectSurroundingsGeneration() != argConnection || !argActor.Is3DLoaded() || argActor.IsDead() || argActor.IsInCombat()) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        const auto owner = ReferenceResolver::toRid(argActor.GetFormID());
+        const auto agent = AgentRegistry::get().find(owner);
+        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId != argCharacterId || agent->sessionId != argSession.sessionId) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        startSurroundings(argMessageId, argSession, owner, argCharacterId, argChainId, std::move(argReceipt), true);
+        return true;
+    }
+
+    bool DialogueActions::runSceneInventory(const LoadSession& argSession, const std::string& argChainId, RE::Actor& argActor,
+        std::int64_t argCharacterId, std::uint64_t argConnection, std::int64_t argMessageId, std::optional<ActionReceipt> argReceipt) {
+        // The same actor check as startCheckInventory, then that read. The fetched action ID is the observation ID.
+        if (argMessageId <= 0 || argChainId.empty() || argCharacterId <= 0 || !LoadEpoch::matches(argSession)) {
+            if (argReceipt) {
+                ActionReceipts::get().discard(*argReceipt);
+            }
+            return false;
+        }
+        if (ServerHandshake::get().checkInventoryGeneration() != argConnection || !argActor.Is3DLoaded() || argActor.IsDead() || argActor.IsInCombat()) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        const auto owner = ReferenceResolver::toRid(argActor.GetFormID());
+        const auto agent = AgentRegistry::get().find(owner);
+        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId != argCharacterId || agent->sessionId != argSession.sessionId) {
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return false;
+        }
+        startCheckInventory(argMessageId, argSession, owner, argCharacterId, argChainId, std::move(argReceipt), true);
+        return true;
+    }
+
     void DialogueActions::startSurroundings(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
-        std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt) {
+        std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt, bool argScene) {
         // Game thread. The NPC must still be the managed agent the server named. There is no target.
         // A pending inspect for this NPC is replaced here; a helper already waiting in Papyrus is not
         // stopped, and its later native call finds no row.
@@ -641,12 +738,15 @@ namespace chim {
         if (argReceipt) {
             ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::APPLIED, "observation_captured");
         }
+        if (argScene) {
+            return;
+        }
         const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId);
         spdlog::info("dialogue_action_follow_up message_id={} action=inspect_surroundings sent={}", argMessageId, sent);
     }
 
     void DialogueActions::startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
-        std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt) {
+        std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt, bool argScene) {
         // Game thread. The NPC must still be the managed agent the server named. The donor command
         // reads that agent and ignores its optional target, so no other actor is opened here.
         // A pending inspect for this NPC is replaced; a helper already waiting in Papyrus is not stopped.
@@ -713,6 +813,9 @@ namespace chim {
             argMessageId, *npcId, snapshot.items.size(), goldKnown, snapshot.truncated, detail.has_value(), observation.size());
         if (argReceipt) {
             ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::APPLIED, "observation_captured");
+        }
+        if (argScene) {
+            return;
         }
         // The observation already holds the inventory read. Do not take another snapshot for it.
         const bool sent = DialogueRequests::sendActionResult(npc, observation, argMessageId, argSession, argChainId, false,
@@ -791,6 +894,10 @@ namespace chim {
                 }
             }
             return false;
+        }
+        // A Director observation has already settled its receipt and must not start another turn.
+        if (action.scene) {
+            return true;
         }
         const bool sent = DialogueRequests::sendActionResult(argNpc, action.observation, action.messageId, action.session);
         spdlog::info("dialogue_action_follow_up action_id={} sent={}", argActionId, sent);

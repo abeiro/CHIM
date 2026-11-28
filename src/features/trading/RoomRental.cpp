@@ -7,6 +7,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/dialogue/DirectorSceneActions.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/BrowserView.h"
@@ -348,6 +349,72 @@ namespace chim {
         return settlement;
     }
 
+    RoomRental::Settlement RoomRental::takeSceneLocked(const char* argReason, std::optional<std::uint64_t>& argCloseToken) {
+        // A scene confirmation uses the same dialog as a direct offer. The direct offer itself is not taken.
+        Settlement settlement;
+        if (!operation || !operation->scene || operation->grantBegun) {
+            return settlement;
+        }
+        if (operation->receipt) {
+            settlement.receipt = std::move(operation->receipt);
+            settlement.report = true;
+            settlement.outcome = ActionReceipts::Outcome::REFUSED;
+            settlement.reason = argReason;
+        }
+        if (operation->shown && operation->inDialog) {
+            argCloseToken = operation->uiToken;
+        } else if (operation->shown && operation->stage == Stage::CONFIRM) {
+            staleBox = StaleBox{operation->uiToken, WITHDRAWN_NOTICE};
+        }
+        if (operation->shown) {
+            settlement.notice = WITHDRAWN_NOTICE;
+        }
+        spdlog::info("rent_room_cancelled chain_id={} reason={}", operation->frozen.chainId, argReason);
+        operation.reset();
+        grantNote.reset();
+        rollbackNote.reset();
+        return settlement;
+    }
+
+    std::optional<RoomRental::Frozen> RoomRental::qualify(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
+        std::uint64_t argGeneration) {
+        // The same innkeeper and bed a direct offer freezes. Nothing here writes the direct-line offer.
+        if (argChainId.empty() || argGeneration == 0 || !ActorCondition::onMainThread() || ServerHandshake::get().rentRoomGeneration() != argGeneration ||
+            !LoadEpoch::matches(argSession) || argListener.IsPlayerRef()) {
+            return std::nullopt;
+        }
+        const auto eligibility = RoomRentalBed::read(argListener);
+        if (!eligibility || eligibility->innkeeperId != argListener.GetFormID()) {
+            return std::nullopt;
+        }
+        const auto rid = ReferenceResolver::toRid(argListener.GetFormID());
+        const auto agent = AgentRegistry::get().find(rid);
+        const auto native = eligibility->innkeeper.native_handle();
+        const auto bedNative = eligibility->bed.bed.native_handle();
+        const auto name = Text::limit(Text::from(argListener.GetDisplayFullName()), MAX_NAME_BYTES);
+        if (rid.empty() || name.empty() || native == 0 || bedNative == 0 || eligibility->ownerId == 0 || !agent || agent->state != Agent::State::MANAGED ||
+            agent->sessionId != argSession.sessionId || agent->characterId <= 0 || (agent->actorHandle != 0 && agent->actorHandle != native)) {
+            return std::nullopt;
+        }
+        Frozen frozen;
+        frozen.session = argSession;
+        frozen.chainId = argChainId;
+        frozen.npcName = std::move(name);
+        frozen.rid = rid;
+        frozen.characterId = agent->characterId;
+        frozen.generation = argGeneration;
+        frozen.innkeeper = eligibility->innkeeper;
+        frozen.innkeeperId = eligibility->innkeeperId;
+        frozen.innkeeperNative = native;
+        frozen.innkeeperBaseId = eligibility->innkeeperBaseId;
+        frozen.bed = eligibility->bed.bed;
+        frozen.bedId = eligibility->bed.bedId;
+        frozen.bedNative = bedNative;
+        frozen.ownerKind = eligibility->ownerKind;
+        frozen.ownerId = eligibility->ownerId;
+        return frozen;
+    }
+
     RoomRental::Settlement RoomRental::releaseLocked(const std::string& argToken, ActionReceipts::Outcome argOutcome, const char* argReason,
         bool argDiscard, const std::string& argNotice, bool argHold) {
         // One report. The receipt is taken out of the attempt before the attempt is dropped.
@@ -502,40 +569,12 @@ namespace chim {
             }
         }
         finish(std::move(dropped));
-        if (ServerHandshake::get().rentRoomGeneration() != argGeneration || !LoadEpoch::matches(argSession) || argListener.IsPlayerRef()) {
+        auto frozen = qualify(argListener, argSession, argChainId, argGeneration);
+        if (!frozen) {
             return false;
         }
-        const auto eligibility = RoomRentalBed::read(argListener);
-        if (!eligibility || eligibility->innkeeperId != argListener.GetFormID()) {
-            return false;
-        }
-        const auto rid = ReferenceResolver::toRid(argListener.GetFormID());
-        const auto agent = AgentRegistry::get().find(rid);
-        const auto native = eligibility->innkeeper.native_handle();
-        const auto bedNative = eligibility->bed.bed.native_handle();
-        const auto name = Text::limit(Text::from(argListener.GetDisplayFullName()), MAX_NAME_BYTES);
-        if (rid.empty() || name.empty() || native == 0 || bedNative == 0 || eligibility->ownerId == 0 || !agent || agent->state != Agent::State::MANAGED ||
-            agent->sessionId != argSession.sessionId || agent->characterId <= 0 || (agent->actorHandle != 0 && agent->actorHandle != native)) {
-            return false;
-        }
-        Frozen frozen;
-        frozen.session = argSession;
-        frozen.chainId = argChainId;
-        frozen.npcName = std::move(name);
-        frozen.rid = rid;
-        frozen.characterId = agent->characterId;
-        frozen.generation = argGeneration;
-        frozen.fence = ticket;
-        frozen.innkeeper = eligibility->innkeeper;
-        frozen.innkeeperId = eligibility->innkeeperId;
-        frozen.innkeeperNative = native;
-        frozen.innkeeperBaseId = eligibility->innkeeperBaseId;
-        frozen.bed = eligibility->bed.bed;
-        frozen.bedId = eligibility->bed.bedId;
-        frozen.bedNative = bedNative;
-        frozen.ownerKind = eligibility->ownerKind;
-        frozen.ownerId = eligibility->ownerId;
-        frozen.expires = Clock::now() + OFFER_LIFETIME;
+        frozen->fence = ticket;
+        frozen->expires = Clock::now() + OFFER_LIFETIME;
         std::lock_guard lock(mutex);
         if (fence.load() != ticket || hold || (operation && operation->grantBegun) || !LoadEpoch::matches(argSession) ||
             ServerHandshake::get().rentRoomGeneration() != argGeneration) {
@@ -545,6 +584,143 @@ namespace chim {
         touchLocked();
         spdlog::info("rent_room_offered chain_id={} innkeeper={:08X} bed={:08X} owner={:08X} kind={}", argChainId, openOffer->innkeeperId, openOffer->bedId,
             openOffer->ownerId, static_cast<int>(openOffer->ownerKind));
+        return true;
+    }
+
+    bool RoomRental::captureScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argGeneration) {
+        // A scene roster may name this innkeeper. The direct-line offer stays where a direct line put it.
+        auto frozen = qualify(argActor, argSession, argChainId, argGeneration);
+        if (!frozen) {
+            return false;
+        }
+        frozen->expires = Clock::now() + OFFER_LIFETIME;
+        std::lock_guard lock(mutex);
+        if (ServerHandshake::get().rentRoomGeneration() != argGeneration || !LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        std::vector<Frozen> kept;
+        for (auto& row : sceneCaptures) {
+            if (row.chainId == argChainId && row.innkeeperId != frozen->innkeeperId) {
+                kept.push_back(std::move(row));
+            }
+        }
+        kept.push_back(std::move(*frozen));
+        sceneCaptures = std::move(kept);
+        const auto& stored = sceneCaptures.back();
+        spdlog::info("rent_room_scene_captured chain_id={} innkeeper={:08X} bed={:08X} owner={:08X}", argChainId, stored.innkeeperId, stored.bedId,
+            stored.ownerId);
+        return true;
+    }
+
+    void RoomRental::releaseScenes(const std::string& argChainId) {
+        // Scene cancellation drops the capture and a question the scene already showed. A direct offer is not one of those.
+        Settlement settlement;
+        std::optional<std::uint64_t> dialog;
+        {
+            std::lock_guard lock(mutex);
+            std::erase_if(sceneCaptures, [&](const Frozen& argCapture) {
+                return argChainId.empty() || argCapture.chainId == argChainId;
+            });
+            if (argChainId.empty() || (operation && operation->frozen.chainId == argChainId)) {
+                settlement = takeSceneLocked("cancelled", dialog);
+            }
+            if (dialog) {
+                closeToken = dialog;
+            }
+            touchLocked();
+        }
+        if (dialog && ActorCondition::onMainThread()) {
+            ConfirmationView::close(*dialog, ConfirmationView::Kind::PAYMENT);
+            std::lock_guard lock(mutex);
+            if (closeToken && *closeToken == *dialog) {
+                closeToken.reset();
+                touchLocked();
+            }
+        }
+        finish(std::move(settlement));
+    }
+
+    bool RoomRental::admitScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+        std::int64_t argMessageId, std::int32_t argCost, const nlohmann::json& argPayload, std::optional<ActionReceipt> argReceipt) {
+        // The spoken line already matched. This only starts the confirmation the direct path uses after its own reply.
+        if (!ActorCondition::onMainThread() || argChainId.empty() || argConnection == 0 || argMessageId <= 0 || argCost < MIN_COST || argCost > MAX_COST ||
+            !argPayload.is_object()) {
+            return false;
+        }
+        const auto result = argPayload.find("result");
+        const auto generation = ServerHandshake::get().rentRoomGeneration();
+        const auto rid = ReferenceResolver::toRid(argActor.GetFormID());
+        if (!generation || result == argPayload.end() || !result->is_object() || textOf(*result, "action") != ACTION || rid.empty()) {
+            return false;
+        }
+        const auto offerField = result->find(RESULT_FIELD);
+        const auto cost = offerField != result->end() && offerField->is_object() ? roomCost(*offerField) : std::nullopt;
+        const auto offerCharacter = offerField != result->end() && offerField->is_object() ? integerOf(*offerField, "character_id") : std::nullopt;
+        const auto resultCharacter = integerOf(*result, "character_id");
+        if (offerField == result->end() || !exactRoomOffer(*offerField) || !cost || *cost != argCost || !offerCharacter || !resultCharacter ||
+            *offerCharacter != *resultCharacter || textOf(*offerField, "owner_rid") != rid || textOf(*result, "owner_rid") != rid ||
+            textOf(*offerField, "chain_id") != argChainId || textOf(argPayload, "chain_id") != argChainId) {
+            spdlog::info("rent_room_scene_refused chain_id={} reason=binding_mismatch", argChainId);
+            return false;
+        }
+        const auto sameCapture = [&](const Frozen& argRow) {
+            return argRow.chainId == argChainId && argRow.session == argSession && argRow.innkeeperId == argActor.GetFormID() &&
+                argRow.innkeeperNative == argActor.GetHandle().native_handle() && argRow.characterId == *resultCharacter && argRow.rid == rid &&
+                argRow.generation == *generation && Clock::now() < argRow.expires;
+        };
+        Frozen captured;
+        {
+            std::lock_guard lock(mutex);
+            if (openOffer || awaitingPlayback || operation || hold) {
+                spdlog::info("rent_room_scene_refused chain_id={} reason=pending", argChainId);
+                return false;
+            }
+            const auto found = std::ranges::find_if(sceneCaptures, sameCapture);
+            if (found == sceneCaptures.end()) {
+                spdlog::info("rent_room_scene_refused chain_id={} reason=no_matching_offer", argChainId);
+                return false;
+            }
+            captured = *found;
+        }
+        captured.fence = fence.load();
+        captured.requestId = textOf(argPayload, "origin_request_id");
+        if (captured.requestId.empty() || !stillFree(captured)) {
+            spdlog::info("rent_room_scene_refused chain_id={} reason=actor_not_eligible", argChainId);
+            return false;
+        }
+        DirectorSceneActions::SceneTicket ticket;
+        ticket.chainId = argChainId;
+        ticket.action = ACTION;
+        ticket.session = argSession;
+        ticket.actorId = argActor.GetFormID();
+        ticket.characterId = captured.characterId;
+        ticket.connection = argConnection;
+        ticket.costGold = argCost;
+        {
+            std::lock_guard lock(mutex);
+            if (openOffer || awaitingPlayback || operation || hold || fence.load() != captured.fence ||
+                ServerHandshake::get().rentRoomGeneration() != captured.generation || !LoadEpoch::matches(argSession)) {
+                spdlog::info("rent_room_scene_refused chain_id={} reason=pending", argChainId);
+                return false;
+            }
+            const auto found = std::ranges::find_if(sceneCaptures, sameCapture);
+            if (found == sceneCaptures.end()) {
+                spdlog::info("rent_room_scene_refused chain_id={} reason=no_matching_offer", argChainId);
+                return false;
+            }
+            sceneCaptures.erase(found);
+            Request request;
+            request.frozen = captured;
+            request.messageId = argMessageId;
+            request.cost = argCost;
+            request.receipt = std::move(argReceipt);
+            request.operationToken = Uuid::random();
+            request.scene = true;
+            operation = std::move(request);
+            touchLocked();
+        }
+        DirectorSceneActions::remember(std::move(ticket));
+        spdlog::info("rent_room_scene_ready chain_id={} cost={} message_id={}", argChainId, argCost, argMessageId);
         return true;
     }
 
@@ -777,6 +953,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             ++fence;
+            sceneCaptures.clear();
             if (load) {
                 hold.reset();
             }

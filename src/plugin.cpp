@@ -8,6 +8,8 @@
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ItemEvents.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DirectorScenePlayback.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 #include "features/interact/PluginActions.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
@@ -73,6 +75,11 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // Without the socket the plugin still loads; it only stops receiving server messages.
     // AI voice lines: AudioManager (its own thread, XAudio2) and the SpeakerManager worker.
     chim::SpeakerManager::get().start();
+    // Multi-actor Director scenes speak through that worker. The scene route uses the same worker.
+    if (!chim::DirectorScenePlayback::get().start()) {
+        spdlog::error("director_scene_disabled reason=not_started");
+    }
+    chim::DirectorSceneRequest::install();
     if (!chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected,
             chim::GameEvents::onServerDisconnected)) {
         chim::ConnectionNotice::get().onSocketDisabled();

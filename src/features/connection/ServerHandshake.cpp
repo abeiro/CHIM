@@ -103,6 +103,8 @@ namespace chim {
                 targetEquipment->get<bool>();
             const auto notes = capabilities->find("director_scene_notes");
             result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
+            const auto scene = capabilities->find("director_scene");
+            result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Only a server that can return a reply's narration as its own parts may be asked for them.
             // Per-part receipts are a separate boolean, so a parts-only server is not asked to echo them.
             const auto narration = capabilities->find("inline_narration_parts");
@@ -327,6 +329,15 @@ namespace chim {
     std::optional<std::uint64_t> ServerHandshake::directorSceneNotesGeneration() const {
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorSceneNotes) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::directorSceneGeneration() const {
+        // Same connection rule as scene notes. A missing or non-boolean director_scene leaves this empty.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorScene) {
             return std::nullopt;
         }
         return generation;

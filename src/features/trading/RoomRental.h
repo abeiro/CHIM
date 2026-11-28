@@ -2,9 +2,11 @@
 // innkeeper and RoomRentalBed can read one exact bed. The server answers on dialogue.action for a
 // typed line and a spoken line alike, with one room_offer. The offer is bound to that line, that
 // save, that connection generation and that innkeeper. The player is asked only after the same NPC
-// reply has been accepted for playback. ConfirmationView asks for payment; the game's Yes
-// box is the fallback. Gold moves only after the bed grant has been proven, and only once.
-// Nothing here is written into the save. One request is settled at a time.
+// reply has been accepted for playback. A Director scene captures the same innkeeper and bed on
+// its own roster entry and does not replace that direct-line offer. After the scene line has been
+// spoken, that capture is admitted into the same confirmation. ConfirmationView asks for payment;
+// the game's Yes box is the fallback. Gold moves only after the bed grant has been proven, and
+// only once. Nothing here is written into the save. One request is settled at a time.
 
 #pragma once
 
@@ -21,6 +23,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Offers a room, asks the player, grants the captured bed, then takes the captured gold.
@@ -60,6 +63,23 @@ namespace chim {
         // Game thread: a direct line moved on. Drops a captured offer that is not this line.
         // argGeneration is set only while this line still carries the flag.
         void noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argGeneration);
+
+        // Game thread. Freezes this actor's exact bed for one Director scene. The direct-line offer
+        // is not read or replaced. True only while argGeneration is the current rent_room capability
+        // and RoomRentalBed can read that innkeeper's one rentable bed.
+        bool captureScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argGeneration);
+
+        // Any thread. Drops scene captures for argChainId. An empty id drops every scene capture.
+        // Withdraws an unconfirmed scene confirmation for that same chain. A direct-line offer,
+        // and a grant that has already started, stay on their own path.
+        void releaseScenes(const std::string& argChainId = {});
+
+        // Game thread, after the spoken scene line's action was fetched. Checks argPayload's room_offer
+        // against the capture and argCost, then starts the existing confirmation. False when another
+        // room request is already open or the actor, fee or capability does not match. The direct-line
+        // offer is not replaced. argReceipt is kept for the confirmation's one outcome report.
+        bool admitScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+            std::int64_t argMessageId, std::int32_t argCost, const nlohmann::json& argPayload, std::optional<ActionReceipt> argReceipt);
 
         // API worker: a dialogue.action whose result.action is rent_room. The nested room_offer is
         // exactly chain_id, owner_rid, character_id and cost_gold. argReceipt is set only when that
@@ -173,6 +193,7 @@ namespace chim {
             bool rollbackBegun = false;
             bool charged = false;
             bool goldCaptured = false;
+            bool scene = false;
             std::uint64_t vanillaDialogueAtGrant = 0;
             bool compensate = false;
             TradeStack playerGold;
@@ -243,6 +264,15 @@ namespace chim {
         // argCloseToken is set when a payment dialog has to be closed.
         Settlement takeUnconfirmedLocked(const char* argReason, std::optional<std::uint64_t>& argCloseToken);
 
+        // Caller holds mutex. Drops only an unconfirmed confirmation that a scene admitted.
+        // A direct-line offer and a reply waiting on that offer are left in place.
+        Settlement takeSceneLocked(const char* argReason, std::optional<std::uint64_t>& argCloseToken);
+
+        // Game thread. The innkeeper, bed and owner offer() and captureScene() freeze. Nothing is stored.
+        // The caller sets the fence. Null when this actor cannot rent on this capability generation.
+        std::optional<Frozen> qualify(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
+            std::uint64_t argGeneration);
+
         // Game thread. The frozen innkeeper is still managed, and RoomRentalBed still reads the same bed
         // and the same owner. Generation, save and fence have to match. Gold is not read here.
         bool stillFree(const Frozen& argFrozen);
@@ -296,6 +326,7 @@ namespace chim {
         std::uint64_t nextUiToken = UI_TOKEN_BASE;
 
         std::optional<Frozen> openOffer;
+        std::vector<Frozen> sceneCaptures;
         std::optional<Playback> replyPlayback;
         std::optional<Request> awaitingPlayback;
         std::optional<Request> operation;
