@@ -4,6 +4,7 @@
 
 #include "features/connection/ConnectionNotice.h"
 #include "features/dialogue/DialoguePluginAction.h"
+#include "features/interact/InteractRun.h"
 
 #include <spdlog/spdlog.h>
 
@@ -177,6 +178,7 @@ namespace chim {
             const auto soulGaze = capabilities->find("use_soulgaze");
             result.useSoulGaze = soulGaze != capabilities->end() && soulGaze->is_boolean() && soulGaze->get<bool>();
             result.dialoguePluginActions = DialoguePluginAction::capabilityOn(*capabilities);
+            result.interactCompositions = InteractRun::capabilityOn(*capabilities);
         }
         return result;
     }
@@ -190,77 +192,183 @@ namespace chim {
             ++generation;
             socketOpen = true;
             apiDown = false;
+            apiRecheckQueued = false;
+            apiRecheckGeneration = 0;
+            apiDownProbe = 0;
+            apiDownFromReceipt = false;
             current = Result{};
             current.state = State::Pending;
             requestGeneration = generation;
         }
-        requestHealth(requestGeneration, false);
+        requestHealth(requestGeneration, HealthRequest::Connect);
     }
 
-    void ServerHandshake::onApiResult(bool argReachable) {
+    bool ServerHandshake::onApiResult(bool argReachable, std::optional<std::uint64_t> argProbeGeneration, bool argReceiptProbe) {
         // A failure on the open socket may mean the server process restarted with another build, so
         // the version is forgotten and the generation raised. That also fences the failed request's
         // own callback, which ApiClient runs right after this. Only a request that reached the
-        // server again asks once more; a failed recheck does not arm another (onRecheckFailed). With
-        // the socket down there is nothing to do: the next connect asks anyway.
+        // server again asks once more. A failed recheck does not ask from here. With the socket down
+        // there is nothing to do: the next connect asks anyway. A receipt probe, and a reachable
+        // probe's failure, return before any of that when the generation has moved. A reachable
+        // probe's success does not: the server answered, so the down mark can still clear.
+        std::uint64_t probeGeneration = 0;
+        bool lost = false;
+        bool ignored = false;
+        {
+            std::lock_guard lock(stateMutex);
+            if (argProbeGeneration) {
+                const auto role = argReceiptProbe ? InteractRun::HealthProbeRole::Receipt : InteractRun::HealthProbeRole::Reachable;
+                if (!InteractRun::healthProbeMayReport(role, argReachable, *argProbeGeneration, generation, socketOpen)) {
+                    ignored = true;
+                }
+            }
+            // An ignored probe must not change this generation. Its callback clears only its own mark.
+            if (!ignored && !socketOpen) {
+                // The disconnect path already raised the generation.
+            } else if (!ignored && !argReachable) {
+                ++generation;
+                apiDown = true;
+                apiDownProbe = argProbeGeneration.value_or(0);
+                apiDownFromReceipt = argProbeGeneration.has_value() && argReceiptProbe;
+                current = Result{};
+                logChangeLocked(current);
+                lost = true;
+            } else if (!ignored && apiDown) {
+                apiDown = false;
+                apiDownProbe = 0;
+                apiDownFromReceipt = false;
+                current = Result{};
+                current.state = State::Pending;
+                probeGeneration = generation;
+            }
+        }
+        if (ignored) {
+            spdlog::info("server_handshake_recheck_ignored reason=stale_probe generation={}", argProbeGeneration.value_or(0));
+            return false;
+        }
+        if (lost) {
+            return true;
+        }
+        if (probeGeneration == 0) {
+            return true;
+        }
+        spdlog::info("server_handshake_recheck reason=api_reachable");
+        requestHealth(probeGeneration, HealthRequest::Reachable);
+        return true;
+    }
+
+    bool ServerHandshake::recheckApiDown(std::uint64_t argGeneration) {
+        // One probe for the generation the receipt wait published. The socket has to be open, and the
+        // handshake has to be down or already cleared to offline by a failed probe. Pending is the
+        // connect's own health request and is not asked again from here.
         std::uint64_t probeGeneration = 0;
         {
             std::lock_guard lock(stateMutex);
-            if (!socketOpen) {
-                return;
+            const bool needsProbe = apiDown || current.state == State::Offline;
+            if (!socketOpen || apiRecheckQueued || generation != argGeneration || !needsProbe) {
+                const char* reason = "already_queued";
+                if (!socketOpen) {
+                    reason = "socket_down";
+                } else if (generation != argGeneration) {
+                    reason = "generation";
+                } else if (!needsProbe) {
+                    reason = "api_up";
+                }
+                spdlog::info("server_handshake_recheck_skipped reason={}", reason);
+                return false;
             }
-            if (!argReachable) {
-                ++generation;
-                apiDown = true;
-                current = Result{};
-                logChangeLocked(current);
-                return;
-            }
-            if (!apiDown) {
-                return;
-            }
-            apiDown = false;
-            current = Result{};
-            current.state = State::Pending;
-            probeGeneration = generation;
+            apiRecheckQueued = true;
+            apiRecheckGeneration = argGeneration;
+            probeGeneration = argGeneration;
         }
-        spdlog::info("server_handshake_recheck reason=api_reachable");
-        requestHealth(probeGeneration, true);
+        spdlog::info("server_handshake_recheck reason=interact_receipt generation={}", probeGeneration);
+        if (!requestHealth(probeGeneration, HealthRequest::Receipt)) {
+            std::lock_guard lock(stateMutex);
+            if (InteractRun::healthProbeMayReleaseReceipt(InteractRun::HealthProbeRole::Receipt, probeGeneration, apiRecheckGeneration,
+                    apiRecheckQueued)) {
+                apiRecheckQueued = false;
+                apiRecheckGeneration = 0;
+            }
+            return false;
+        }
+        return true;
     }
 
-    void ServerHandshake::requestHealth(std::uint64_t argGeneration, bool argRecheck) {
+    bool ServerHandshake::requestHealth(std::uint64_t argGeneration, HealthRequest argRequest) {
         // Goes through the shared API queue in order with the other requests. It is never withdrawn
-        // by a game load, because the server build does not belong to a save.
-        const bool queued = ApiClient::get().get(ConnectionNotice::HEALTH_PATH, [argGeneration, argRecheck](const ApiResponse& argResponse) {
-            auto& handshake = ServerHandshake::get();
-            if (argRecheck && !argResponse.withdrawn && !argResponse.connected) {
-                handshake.onRecheckFailed();
-            }
-            handshake.onHealthAnswer(argGeneration, argResponse);
-        });
+        // by a game load, because the server build does not belong to a save. A receipt probe and a
+        // reachable probe each bring their own link report. Their callbacks clear different marks.
+        ApiClient::LinkHandler link;
+        if (argRequest != HealthRequest::Connect) {
+            const bool receipt = argRequest == HealthRequest::Receipt;
+            link = [argGeneration, receipt](bool argReachable) {
+                ConnectionNotice::get().onApiResult(argReachable, argGeneration, receipt);
+            };
+        }
+        const bool queued = ApiClient::get().get(
+            ConnectionNotice::HEALTH_PATH,
+            [argGeneration, argRequest](const ApiResponse& argResponse) {
+                auto& handshake = ServerHandshake::get();
+                bool receiptOwned = false;
+                if (argRequest == HealthRequest::Receipt) {
+                    std::lock_guard lock(handshake.stateMutex);
+                    if (InteractRun::healthProbeMayReleaseReceipt(InteractRun::HealthProbeRole::Receipt, argGeneration,
+                            handshake.apiRecheckGeneration, handshake.apiRecheckQueued)) {
+                        handshake.apiRecheckQueued = false;
+                        handshake.apiRecheckGeneration = 0;
+                        receiptOwned = true;
+                    }
+                } else if (argRequest == HealthRequest::Reachable && !argResponse.withdrawn && !argResponse.connected) {
+                    // This callback does not touch the receipt queue. A receipt-owned down mark stays set.
+                    handshake.onRecheckFailed(argGeneration);
+                }
+                handshake.onHealthAnswer(argGeneration, argResponse);
+                if (receiptOwned) {
+                    // A failed receipt probe leaves apiDown set and is logged as held. A withdrawn
+                    // probe was not sent, so it is not logged here.
+                    if (!argResponse.withdrawn && !argResponse.connected) {
+                        spdlog::info("server_handshake_recheck_held reason=receipt generation={}", argGeneration);
+                    }
+                }
+            },
+            0, std::move(link));
         if (!queued) {
             spdlog::warn("server_handshake_skipped reason=request_refused");
         }
+        return queued;
     }
 
-    void ServerHandshake::onRecheckFailed() {
+    void ServerHandshake::onRecheckFailed(std::uint64_t argGeneration) {
         // ApiClient told onApiResult() about this same failure just before this callback, on the same
-        // worker, so the mark it set is this request's own. Clearing it means the next reached
-        // request does not ask again; a socket connect, the chat check or a later failure of another
-        // request still do.
+        // worker, so the generation is one past the probe when this reachable probe still owns it.
+        // A receipt-owned mark is not cleared here. The next ordinary success still asks for health.
         std::lock_guard lock(stateMutex);
+        const auto owner = apiDownFromReceipt ? InteractRun::HealthProbeRole::Receipt : InteractRun::HealthProbeRole::Reachable;
+        if (!InteractRun::healthProbeMayDisarm(InteractRun::HealthProbeRole::Reachable, argGeneration, generation, socketOpen, owner,
+                apiDownProbe)) {
+            spdlog::info("server_handshake_recheck_failed ignored=stale generation={}", argGeneration);
+            return;
+        }
         apiDown = false;
+        apiDownProbe = 0;
+        apiDownFromReceipt = false;
         spdlog::info("server_handshake_recheck_failed next=connect_or_chat_check");
     }
 
     void ServerHandshake::onSocketDisconnected() {
         // Every failed retry lands here too; only the first one after a connection changes the log.
-        std::lock_guard lock(stateMutex);
-        ++generation;
-        socketOpen = false;
-        apiDown = false;
-        current = Result{};
-        logChangeLocked(current);
+        {
+            std::lock_guard lock(stateMutex);
+            ++generation;
+            socketOpen = false;
+            apiDown = false;
+            apiRecheckQueued = false;
+            apiRecheckGeneration = 0;
+            apiDownProbe = 0;
+            apiDownFromReceipt = false;
+            current = Result{};
+            logChangeLocked(current);
+        }
     }
 
     std::uint64_t ServerHandshake::connectionGeneration() const {
@@ -278,13 +386,15 @@ namespace chim {
             return;
         }
         const auto result = classify(argResponse);
-        std::lock_guard lock(stateMutex);
-        if (argGeneration != generation || !socketOpen) {
-            spdlog::debug("server_handshake_answer_ignored reason=stale_answer");
-            return;
+        {
+            std::lock_guard lock(stateMutex);
+            if (argGeneration != generation || !socketOpen) {
+                spdlog::debug("server_handshake_answer_ignored reason=stale_answer");
+                return;
+            }
+            current = result;
+            logChangeLocked(current);
         }
-        current = result;
-        logChangeLocked(current);
     }
 
     std::string ServerHandshake::serverVersion() const {
@@ -435,6 +545,15 @@ namespace chim {
         // The same connection rule as actionReceiptsGeneration(), for dialogue_plugin_actions alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.dialoguePluginActions) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::interactCompositionsGeneration() const {
+        // JSON true on this connection only. A number or a missing field leaves compositions off.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.interactCompositions) {
             return std::nullopt;
         }
         return generation;
@@ -700,7 +819,8 @@ namespace chim {
             && logged.arrestPlayer == argResult.arrestPlayer
             && logged.training == argResult.training
             && logged.useSoulGaze == argResult.useSoulGaze
-            && logged.dialoguePluginActions == argResult.dialoguePluginActions) {
+            && logged.dialoguePluginActions == argResult.dialoguePluginActions
+            && logged.interactCompositions == argResult.interactCompositions) {
             return;
         }
         anythingLogged = true;
@@ -710,7 +830,7 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={} interact_compositions={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
@@ -719,7 +839,7 @@ namespace chim {
                     argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
-                    argResult.useSoulGaze, argResult.dialoguePluginActions);
+                    argResult.useSoulGaze, argResult.dialoguePluginActions, argResult.interactCompositions);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

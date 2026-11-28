@@ -38,11 +38,15 @@ namespace chim {
         updateLocked();
     }
 
-    void ConnectionNotice::onApiResult(bool argReachable) {
+    void ConnectionNotice::onApiResult(bool argReachable, std::optional<std::uint64_t> argProbeGeneration, bool argReceiptProbe) {
         // Called after every request; only a change of the answer can change what is shown. The
         // handshake hears every result first, outside stateMutex: a failure forgets the server
         // version even while the socket stays open, and the next reached request asks again.
-        ServerHandshake::get().onApiResult(argReachable);
+        // A receipt probe from an older generation returns before either side changes. A reachable
+        // probe's success does not: the server answered, so the notice can clear.
+        if (!ServerHandshake::get().onApiResult(argReachable, argProbeGeneration, argReceiptProbe)) {
+            return;
+        }
         std::lock_guard lock(stateMutex);
         if (apiDown == !argReachable) {
             return;

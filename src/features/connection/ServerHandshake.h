@@ -121,6 +121,8 @@ namespace chim {
             bool        useSoulGaze = false;
             // server.capabilities.dialogue_plugin_actions, JSON true on its own.
             bool        dialoguePluginActions = false;
+            // server.capabilities.interact_compositions, JSON true on its own.
+            bool        interactCompositions = false;
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -142,8 +144,17 @@ namespace chim {
         // API worker, from ConnectionNotice::onApiResult after every queued request and before that
         // request's own callback. While the socket is open, a failure forgets the version and fences
         // every health answer still on its way; the first request that reaches the server again
-        // asks the health route once.
-        void onApiResult(bool argReachable);
+        // asks the health route once. argProbeGeneration, when set, is a health probe.
+        // argReceiptProbe is true only for the probe recheckApiDown() queued. That probe is accepted
+        // only while its generation is still current. A reachable probe's failure has the same fence,
+        // and its success is accepted on the open socket even after another failure moved the generation.
+        // False means the probe was ignored and the caller must stop.
+        bool onApiResult(bool argReachable, std::optional<std::uint64_t> argProbeGeneration = std::nullopt, bool argReceiptProbe = false);
+
+        // Any thread, without stateMutex. Queues one health recheck for argGeneration when that
+        // generation is still current, the socket is open, and the handshake is down or offline.
+        // A second call while that recheck is still queued does nothing. True only when a request was queued.
+        bool recheckApiDown(std::uint64_t argGeneration);
 
         // Returns the current generation, for a health request made by someone else
         // (ConnectionNotice::checkNow) whose answer should be offered to onHealthAnswer().
@@ -232,6 +243,10 @@ namespace chim {
         // server.capabilities.dialogue_plugin_actions as JSON true, else nothing. A direct line asks
         // before it attaches plugin_actions and again right before the request is written.
         std::optional<std::uint64_t> dialoguePluginActionsGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.interact_compositions as JSON true, else nothing.
+        std::optional<std::uint64_t> interactCompositionsGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.open_inventory as JSON true, else nothing. A direct line asks before
@@ -332,13 +347,20 @@ namespace chim {
     private:
         ServerHandshake() = default;
 
-        // Queues one health request whose answer counts for argGeneration. argRecheck marks the
-        // request onApiResult() queued after a recovery. Call without stateMutex.
-        static void requestHealth(std::uint64_t argGeneration, bool argRecheck);
+        // Which health request this is. Connect is the socket's own ask. Reachable is the recovery
+        // queued after an ordinary request reaches the server. Receipt is the capped probe for one
+        // sealed receipt. The two probes do not share a generation fence or a callback mark.
+        enum class HealthRequest : std::uint8_t { Connect, Reachable, Receipt };
 
-        // API worker: the recheck itself did not reach the server. Disarms the recheck, so failed
-        // rechecks never repeat by themselves.
-        void onRecheckFailed();
+        // Queues one health request whose answer counts for argGeneration. A receipt probe reports
+        // the link only while its generation is current. A reachable probe reports a failure the same
+        // way, and reports a success whenever the socket is still open. Call without stateMutex.
+        // False when the queue refuses it.
+        static bool requestHealth(std::uint64_t argGeneration, HealthRequest argRequest);
+
+        // API worker: a reachable recovery probe did not reach the server. Clears the down mark only
+        // when that probe still owns the failure it just raised. A receipt-owned mark is left set.
+        void onRecheckFailed(std::uint64_t argGeneration);
 
         // Writes argResult to the log when it differs from what was logged before. stateMutex held.
         void logChangeLocked(const Result& argResult);
@@ -350,6 +372,15 @@ namespace chim {
         bool               socketOpen = false;
         // An API request failed on the open socket and no request has reached the server since.
         bool               apiDown = false;
+        // True while a recheckApiDown() health request is queued. Failed and finished rechecks clear it
+        // only when they still name apiRecheckGeneration.
+        bool               apiRecheckQueued = false;
+        // Generation passed to the queued recheck. Zero when none is queued.
+        std::uint64_t      apiRecheckGeneration = 0;
+        // Probe generation that last marked the API down. Zero when an ordinary request did, or the mark is clear.
+        std::uint64_t      apiDownProbe = 0;
+        // True when apiDownProbe was stored by a receipt-owned probe. A reachable callback does not clear that mark.
+        bool               apiDownFromReceipt = false;
         Result             current;
         // The outcome last written to the log, so a repeated check does not log it again.
         Result             logged;

@@ -87,8 +87,9 @@ namespace chim {
             std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
 
         // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
-        // Same return value and argOriginEpoch as post().
-        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0);
+        // Same return value and argOriginEpoch as post(). argLink, when set, is told instead of the
+        // process link handler, so one request can refuse to change shared connection state.
+        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0, LinkHandler argLink = {});
 
         // Game thread, right after a new LoadEpoch started: withdraws every queued request of an
         // older epoch, so none of them is sent. Their callbacks run on the worker with withdrawn set.
@@ -135,6 +136,8 @@ namespace chim {
             std::function<bool()> canSend;
             // Optional POST body change made after canSend and before the body is written.
             PrepareBody    prepareBody;
+            // When set, called instead of the process link handler after this request is sent.
+            LinkHandler    linkHandler;
         };
 
         // Adds argRequest to the queue unless the client is stopped or the queue is full.

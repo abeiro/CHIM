@@ -647,15 +647,36 @@ namespace chim {
         return argDeadline - argNow > argDelay;
     }
 
-    bool InteractRun::healthProbeMayReport(std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration, bool argSocketOpen) {
-        // An older probe must not raise the generation or replace the answer kept for the open socket.
-        return argSocketOpen && argProbeGeneration != 0 && argProbeGeneration == argLiveGeneration;
+    bool InteractRun::healthProbeMayReport(HealthProbeRole argRole, bool argReachable, std::uint64_t argProbeGeneration,
+        std::uint64_t argLiveGeneration, bool argSocketOpen) {
+        // A closed socket, or a probe that never named a generation, changes nothing.
+        if (!argSocketOpen || argProbeGeneration == 0) {
+            return false;
+        }
+        // The recovery probe's success is ordinary reachability. Another failure may already have moved
+        // the generation; that success still means the server answered.
+        if (argRole == HealthProbeRole::Reachable && argReachable) {
+            return true;
+        }
+        return argProbeGeneration == argLiveGeneration;
     }
 
-    bool InteractRun::healthProbeMayDisarm(std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration, bool argSocketOpen,
-        std::uint64_t argFailureProbe) {
-        // One step past the probe is the failure this probe just recorded. A different owner is a newer state.
-        return argSocketOpen && argProbeGeneration != 0 && argFailureProbe == argProbeGeneration && argLiveGeneration == argProbeGeneration + 1;
+    bool InteractRun::healthProbeMayDisarm(HealthProbeRole argRole, std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration,
+        bool argSocketOpen, HealthProbeRole argOwner, std::uint64_t argOwnerGeneration) {
+        // The receipt probe leaves the down mark set. Its own callback, and a reachable callback that
+        // happens to name the same generation, must not clear it.
+        if (argRole != HealthProbeRole::Reachable || argOwner != HealthProbeRole::Reachable) {
+            return false;
+        }
+        // One step past the probe is the failure this reachable probe just recorded.
+        return argSocketOpen && argProbeGeneration != 0 && argOwnerGeneration == argProbeGeneration &&
+            argLiveGeneration == argProbeGeneration + 1;
+    }
+
+    bool InteractRun::healthProbeMayReleaseReceipt(HealthProbeRole argRole, std::uint64_t argProbeGeneration,
+        std::uint64_t argQueuedGeneration, bool argQueued) {
+        // The queue mark belongs to the receipt probe that is still in flight. A reachable callback never holds it.
+        return argRole == HealthProbeRole::Receipt && argQueued && argProbeGeneration != 0 && argProbeGeneration == argQueuedGeneration;
     }
 
     InteractRun::ReceiptDisposition InteractRun::classifyReceipt(const ReceiptReport& argReport) {

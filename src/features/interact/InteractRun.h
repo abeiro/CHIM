@@ -305,13 +305,26 @@ namespace chim {
         static bool healthRecheckFits(std::chrono::steady_clock::time_point argNow, std::chrono::seconds argDelay,
             std::chrono::steady_clock::time_point argDeadline);
 
-        // A probe may tell the handshake only while the socket and generation it was asked on are still current.
-        static bool healthProbeMayReport(std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration, bool argSocketOpen);
+        // Who asked for a health probe. Reachable is the recovery queued after an ordinary request
+        // reaches the server. Receipt is the capped probe started for one sealed receipt.
+        enum class HealthProbeRole : std::uint8_t { Reachable, Receipt };
 
-        // The probe's own failure has raised the generation by one, and argFailureProbe still names that probe.
-        // A later connect, another request's failure, or a closed socket keeps the mark it has now.
-        static bool healthProbeMayDisarm(std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration, bool argSocketOpen,
-            std::uint64_t argFailureProbe);
+        // A receipt probe may report only on the open generation it was asked on. A reachable failure
+        // has that same fence. A reachable success may report on the open socket after another failure
+        // has moved the generation, so that success can still recover the handshake.
+        static bool healthProbeMayReport(HealthProbeRole argRole, bool argReachable, std::uint64_t argProbeGeneration,
+            std::uint64_t argLiveGeneration, bool argSocketOpen);
+
+        // A reachable probe may clear the down mark only when it still owns the failure it just raised.
+        // A receipt probe never may, and a reachable probe may not clear a receipt-owned mark. Leaving
+        // that mark set lets the next ordinary success recover every feature.
+        static bool healthProbeMayDisarm(HealthProbeRole argRole, std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration,
+            bool argSocketOpen, HealthProbeRole argOwner, std::uint64_t argOwnerGeneration);
+
+        // Only the receipt probe that still names the queued generation may clear that queue mark.
+        // A reachable probe may not, even when the numbers match.
+        static bool healthProbeMayReleaseReceipt(HealthProbeRole argRole, std::uint64_t argProbeGeneration,
+            std::uint64_t argQueuedGeneration, bool argQueued);
 
         // Resend while the playthrough, load and session still match and the deadline has not passed.
         // Hold keeps the same body when the connection is down. Clear forgets it on a new load or after expiry.
