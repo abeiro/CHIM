@@ -323,8 +323,17 @@ int main() {
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first transport failure retries on this load");
     receiptReport.status = 503;
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first 503 retries on this load");
+    receiptReport.status = 502;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first 502 retries on this load");
+    receiptReport.status = 504;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Retry, "the first 504 retries on this load");
     receiptReport.attempts = InteractRun::MAX_RECEIPT_ATTEMPTS;
+    receiptReport.status = 503;
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second 503 does not start a third send");
+    receiptReport.status = 502;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second 502 does not start a third send");
+    receiptReport.status = 504;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second 504 does not start a third send");
     receiptReport.status = 0;
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a second transport failure waits for the deadline");
     live.loadEpoch = same.loadEpoch;
@@ -354,8 +363,113 @@ int main() {
     receiptReport.withdrawn = true;
     receiptReport.status = 503;
     expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Hold, "a withdrawn send is not a new attempt");
+    expect(InteractRun::refundWithdrawnAttempt(receiptReport), "a withdrawn current send gives that attempt back");
+    receiptReport.currentSend = false;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a withdrawn stale send does not clear the newer send");
+    expect(!InteractRun::refundWithdrawnAttempt(receiptReport), "a withdrawn stale send does not refund the live generation");
+    receiptReport.sameLoad = false;
+    receiptReport.currentSend = true;
+    expect(!InteractRun::refundWithdrawnAttempt(receiptReport), "a withdrawn send from another load does not refund this generation");
+    receiptReport.sameLoad = true;
+    receiptReport.withdrawn = false;
+    receiptReport.currentSend = false;
+    receiptReport.status = 502;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a stale 502 does not retry or clear the newer send");
+    receiptReport.status = 504;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a stale 504 does not retry or clear the newer send");
     expect(ticket.body["target_rid"] == "0001A694" && same.targetFormId == 0x00014ABC && same.targetHandle == 17 && ticket.loadEpoch == same.loadEpoch,
         "the local target and original load stay on the held receipt");
+
+    const auto steady = std::chrono::steady_clock::time_point{std::chrono::seconds{50}};
+    const auto wall = std::chrono::system_clock::time_point{std::chrono::seconds{1'700'000'000}};
+    const auto reserve = InteractRun::RECEIPT_SUBMISSION_RESERVE;
+    const auto fractionalExpires = wall + reserve + std::chrono::milliseconds(400);
+    const auto fractionalCutoff = InteractRun::executionCutoff(fractionalExpires, wall, steady);
+    expect(fractionalCutoff && *fractionalCutoff - steady == std::chrono::milliseconds(400),
+        "offline, a fractional remainder is the whole execution budget");
+    expect(!InteractRun::executionCutoff(wall - std::chrono::seconds(1), wall, steady), "a past server expiry is a stale admission");
+    const auto atExpiry = InteractRun::executionCutoff(wall, wall, steady);
+    expect(atExpiry && *atExpiry < steady, "the expiry instant itself does not start an effect");
+
+    const auto tightExpires = wall + std::chrono::milliseconds(250);
+    const auto tightCutoff = InteractRun::executionCutoff(tightExpires, wall, steady);
+    expect(tightCutoff && *tightCutoff < steady, "inside the reserve a one-step plan is not given a fresh 15 seconds");
+    auto oneStep = sequenceOf(nlohmann::json::array({step(0, "heal", 25, {})}));
+    expect(oneStep.cap(*tightCutoff), "the one-step cutoff is bound once");
+    expect(!oneStep.cap(*tightCutoff + std::chrono::seconds(InteractRun::DEADLINE_SECONDS)), "the one-step cutoff is not extended");
+    oneStep.arm(steady + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    expect(oneStep.next(steady).action == InteractRun::Sequence::Next::Action::Expire, "a one-step plan past the cutoff expires before a restore");
+    expect(oneStep.interrupt(steady), "a one-step deadline seals without a restore");
+    expect(oneStep.complete() && oneStep.records().size() == 1 && oneStep.records()[0].outcome == InteractRun::Outcome::Expired &&
+            std::string_view(oneStep.records()[0].reason) == InteractRun::REASON_DEADLINE,
+        "the only step is a deadline row");
+    expect(InteractRun::receiptObject(same, RUN, oneStep.steps(), oneStep.records()).has_value(), "a one-step deadline still has a receipt");
+
+    auto partial = sequenceOf(nlohmann::json::array(
+        {step(0, "heal", 25, {}), step(1, "restore_stamina", 25, {0}), step(2, "restore_magicka", 10, {1})}));
+    expect(partial.cap(*fractionalCutoff), "the multi-step cutoff is bound once");
+    expect(!partial.cap(*fractionalCutoff + std::chrono::seconds(InteractRun::DEADLINE_SECONDS)), "the multi-step cutoff is not extended to 15 seconds");
+    partial.arm(steady + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    auto partialFirst = partial.next(steady);
+    expect(partialFirst.action == InteractRun::Sequence::Next::Action::Execute && partialFirst.index == 0, "the first step still runs inside a fractional budget");
+    expect(partial.settle(steady, partialFirst, InteractRun::Outcome::Applied, nullptr, witness("health", 40.0, 65.0)), "the partial heal is applied once");
+    const auto partialWitness = partial.records()[0].observed;
+    partial.arm(steady + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    const auto afterBudget = steady + std::chrono::milliseconds(401);
+    expect(partial.next(afterBudget).action == InteractRun::Sequence::Next::Action::Expire,
+        "the next step does not receive another 15 seconds after the fractional budget");
+    expect(partial.interrupt(afterBudget), "the partial plan seals the steps that did not run");
+    expect(partial.complete() && partial.records().size() == 3, "the partial plan has one record per step");
+    expect(partial.records()[0].outcome == InteractRun::Outcome::Applied && partialWitness && partial.records()[0].observed &&
+            partial.records()[0].observed->before == partialWitness->before && partial.records()[0].observed->after == partialWitness->after,
+        "the applied witness stays on the partial receipt");
+    expect(partial.records()[1].outcome == InteractRun::Outcome::Expired && std::string_view(partial.records()[1].reason) == InteractRun::REASON_DEADLINE,
+        "the step after the budget is a deadline row");
+    expect(partial.records()[2].outcome == InteractRun::Outcome::Skipped &&
+            std::string_view(partial.records()[2].reason) == InteractRun::REASON_FOLLOWS_UNCERTAIN,
+        "a later step stays skipped");
+    const auto partialReceipt = InteractRun::receiptObject(same, RUN, partial.steps(), partial.records());
+    expect(partialReceipt && (*partialReceipt)["steps"].size() == 3 && (*partialReceipt)["steps"][0]["outcome"] == "applied" &&
+            (*partialReceipt)["steps"][1]["outcome"] == "expired" && (*partialReceipt)["steps"][2]["outcome"] == "skipped",
+        "a multi-step partial completion still has one receipt");
+
+    auto dependencyPastCutoff = sequenceOf(mend);
+    const auto dependencyCutoff = steady + std::chrono::seconds(5);
+    expect(dependencyPastCutoff.cap(dependencyCutoff), "a dependency plan can take the same cutoff");
+    dependencyPastCutoff.arm(dependencyCutoff);
+    auto dependencyFirst = dependencyPastCutoff.next(steady);
+    expect(dependencyPastCutoff.settle(steady, dependencyFirst, InteractRun::Outcome::Failed, InteractRun::REASON_NO_CHANGE, std::nullopt),
+        "a failed step is recorded before the cutoff");
+    dependencyPastCutoff.arm(steady + std::chrono::seconds(InteractRun::DEADLINE_SECONDS));
+    auto dependencySecond = dependencyPastCutoff.next(dependencyCutoff + std::chrono::seconds(1));
+    expect(dependencySecond.action == InteractRun::Sequence::Next::Action::Skip &&
+            std::string_view(dependencySecond.reason) == InteractRun::REASON_DEPENDENCY,
+        "an unmet dependency stays skipped after the cutoff");
+
+    receiptReport.late = true;
+    receiptReport.proven = false;
+    receiptReport.withdrawn = false;
+    receiptReport.currentSend = true;
+    receiptReport.sameLoad = true;
+    receiptReport.attempts = 1;
+    receiptReport.status = 503;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "a late 503 is not retried");
+    receiptReport.status = 0;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "a late transport failure is not retried");
+    receiptReport.withdrawn = true;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "a late withdrawal is not sent again");
+    receiptReport.withdrawn = false;
+    receiptReport.status = 409;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Terminal, "a late 409 stays terminal");
+    receiptReport.proven = true;
+    receiptReport.status = 200;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Accept, "a recorded late receipt on this load is still accepted");
+    receiptReport.proven = false;
+    receiptReport.currentSend = false;
+    receiptReport.status = 503;
+    expect(InteractRun::classifyReceipt(receiptReport) == InteractRun::ReceiptDisposition::Ignore, "a late stale send does not settle the newer send");
+    receiptReport.late = false;
+    receiptReport.currentSend = true;
 
     InteractRun::CatalogReport catalogReport;
     catalogReport.callbackGeneration = 4;
@@ -370,6 +484,52 @@ int main() {
     expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Keep, "a proven list is kept when a stale callback cleared the token");
     catalogReport.liveGeneration = 5;
     expect(InteractRun::classifyCatalog(catalogReport) == InteractRun::CatalogDisposition::Ignore, "a list from the previous generation is not reported for the new one");
+
+    const auto oneSecond = InteractRun::healthRecheckDelay(0);
+    const auto twoSeconds = InteractRun::healthRecheckDelay(1);
+    const auto fourSeconds = InteractRun::healthRecheckDelay(2);
+    expect(oneSecond == std::chrono::seconds(1) && twoSeconds == std::chrono::seconds(2) && fourSeconds == std::chrono::seconds(4),
+        "a sealed receipt probes after one, two and four seconds");
+    expect(!InteractRun::healthRecheckDelay(InteractRun::MAX_RECEIPT_HEALTH_RECHECKS).has_value(), "the fourth probe is not armed");
+    expect(!InteractRun::healthRecheckDelay(InteractRun::MAX_RECEIPT_HEALTH_RECHECKS + 8).has_value(), "a count past three probes is not armed");
+    const auto wakeAt = std::chrono::steady_clock::time_point{};
+    expect(InteractRun::healthRecheckFits(wakeAt, std::chrono::seconds(4), wakeAt + std::chrono::seconds(5)), "four seconds still lands before the deadline");
+    expect(!InteractRun::healthRecheckFits(wakeAt, std::chrono::seconds(4), wakeAt + std::chrono::seconds(4)), "a wake on the deadline is not scheduled");
+    expect(!InteractRun::healthRecheckFits(wakeAt + std::chrono::seconds(4), std::chrono::seconds(1), wakeAt + std::chrono::seconds(4)),
+        "a wake after the deadline is not scheduled");
+    expect(InteractRun::healthProbeMayReport(5, 5, true), "the current probe may report the open socket");
+    expect(!InteractRun::healthProbeMayReport(5, 6, true), "an older probe does not report over the new generation");
+    expect(!InteractRun::healthProbeMayReport(5, 5, false), "a closed socket does not take the probe's report");
+    expect(InteractRun::healthProbeMayDisarm(5, 6, true, 5), "the probe may clear the down mark it just raised");
+    expect(!InteractRun::healthProbeMayDisarm(5, 6, true, 0), "another request's failure keeps its down mark");
+    expect(!InteractRun::healthProbeMayDisarm(5, 5, true, 5), "a probe that did not raise the generation does not clear it");
+    expect(!InteractRun::healthProbeMayDisarm(5, 7, true, 5), "a newer failure keeps its down mark");
+    expect(!InteractRun::healthProbeMayDisarm(5, 6, false, 5), "a closed socket keeps the disconnect mark");
+
+    InteractRun::WithdrawnReceipt withdrawnReceipt;
+    withdrawnReceipt.sameLoad = true;
+    withdrawnReceipt.currentSend = true;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
+        "the same gate and generation are not posted again");
+    withdrawnReceipt.generationMoved = true;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Resend,
+        "a withdrawn send follows the generation that recovered");
+    withdrawnReceipt.generationMoved = false;
+    withdrawnReceipt.gateMoved = true;
+    withdrawnReceipt.gateIsLive = true;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Resend,
+        "a withdrawn send follows the live gate after reconnect");
+    withdrawnReceipt.gateIsLive = false;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
+        "a gate that is not live yet is left for the disconnect task");
+    withdrawnReceipt.gateIsLive = true;
+    withdrawnReceipt.currentSend = false;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
+        "a withdrawn stale send does not post the newer body");
+    withdrawnReceipt.currentSend = true;
+    withdrawnReceipt.sameLoad = false;
+    expect(InteractRun::replayWithdrawnReceipt(withdrawnReceipt) == InteractRun::WithdrawnReceiptAction::Keep,
+        "a withdrawn send from another load is not posted here");
 
     if (failures != 0) {
         std::cerr << failures << " failed\n";

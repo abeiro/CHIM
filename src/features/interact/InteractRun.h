@@ -24,8 +24,15 @@ namespace chim {
         static constexpr int MIN_VALUE = 1;
         static constexpr int MAX_VALUE = 100;
         static constexpr int DEADLINE_SECONDS = 15;
-        // One original send and one same-load retry. A third send is not started for status 0 or 503.
+        // Kept back from the server expiry so a sealed receipt can be posted while that expiry is still open.
+        // This is a bound on when effects must stop. It does not make a post arrive while the connection is down.
+        static constexpr std::chrono::milliseconds RECEIPT_SUBMISSION_RESERVE{1000};
+        // One original send and one same-load retry. A third send is not started for status 0, 502, 503 or 504.
         static constexpr int MAX_RECEIPT_ATTEMPTS = 2;
+        // Health probes for one sealed receipt, counted across connection generations. The delays are one, two and four seconds.
+        static constexpr int MAX_RECEIPT_HEALTH_RECHECKS = 3;
+        static constexpr std::chrono::seconds RECEIPT_HEALTH_RECHECK_DELAYS[] = {std::chrono::seconds(1), std::chrono::seconds(2),
+            std::chrono::seconds(4)};
         static constexpr int MAX_REVISION = 2147483647;
         // A witnessed increase may be this much above the requested value and still count.
         static constexpr double WITNESS_SLACK = 0.05;
@@ -143,6 +150,12 @@ namespace chim {
         // True while argNow is still at or before the admission deadline. One second later it is closed.
         static bool admissionCurrent(std::chrono::steady_clock::time_point argDeadline, std::chrono::steady_clock::time_point argNow);
 
+        // Steady instant when every effect must stop. Taken from argExpiresAt minus RECEIPT_SUBMISSION_RESERVE.
+        // Empty when argExpiresAt is already before argWall: the admission is stale and no effect may start.
+        // The expiry instant itself is not stale, but it leaves no time to start an effect. A later sample must not move this instant forward.
+        static std::optional<std::chrono::steady_clock::time_point> executionCutoff(std::chrono::system_clock::time_point argExpiresAt,
+            std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady);
+
         // The run answer. deadline_s must be 15. The steps are parsed again here, on their own.
         static std::optional<Admission> parseAdmission(const nlohmann::json& argBody);
 
@@ -179,10 +192,15 @@ namespace chim {
             // An empty or oversized plan finishes immediately and runs nothing.
             explicit Sequence(std::vector<Step> argSteps);
 
+            // Remembers the one absolute cutoff for every remaining step. A second call does not move it.
+            bool cap(std::chrono::steady_clock::time_point argCutoff);
+
             // Remembers the deadline of the next unrecorded step. A second call keeps the first deadline.
+            // A deadline later than the absolute cutoff is shortened to that cutoff.
             void arm(std::chrono::steady_clock::time_point argDeadline);
 
             // What to do with the next unrecorded step at argNow. Does not record it.
+            // Past the absolute cutoff, a step that would otherwise run is expired.
             Next next(std::chrono::steady_clock::time_point argNow) const;
 
             // Records argSeen when it is still exactly next(argNow). A second record of that step is refused.
@@ -204,6 +222,7 @@ namespace chim {
             std::vector<Step> plan;
             std::vector<Record> done;
             std::vector<std::optional<std::chrono::steady_clock::time_point>> deadlines;
+            std::optional<std::chrono::steady_clock::time_point> absoluteCutoff;
         };
 
         // The receipt body for a finished sequence. The steps supply the values the witness is checked against.
@@ -239,18 +258,60 @@ namespace chim {
         enum class ReceiptDisposition : std::uint8_t { Accept, Retry, Hold, Terminal, Ignore };
 
         // attempts counts sends already started for this generation, including the one that just answered.
+        // late means the server expiry is already past. That answer is not sent again.
         struct ReceiptReport {
             int status = 0;
             bool withdrawn = false;
             bool proven = false;
             bool sameLoad = false;
             bool currentSend = false;
+            bool late = false;
             int attempts = 0;
         };
 
         // A recorded or duplicate answer on the original load is Accept even when that send is no longer current.
-        // A refusal or a transport failure from another send is Ignore. Status 0 and 503 retry until the cap, then Hold.
+        // A refusal or a transport failure from another send is Ignore. Status 0, 502, 503 and 504 retry until the cap, then Hold.
+        // Withdrawn is Hold for the current send and Ignore for any other send, so a stale withdrawal cannot clear a newer one.
+        // A current answer that is already past the server expiry is Terminal, including a transport failure, and is not retried.
         static ReceiptDisposition classifyReceipt(const ReceiptReport& argReport);
+
+        // True when this withdrawn answer is still the current send on this load. That send never reached the server,
+        // so the caller gives the attempt back. A withdrawn send that is no longer current returns false.
+        static bool refundWithdrawnAttempt(const ReceiptReport& argReport);
+
+        // What a withdrawn receipt send may do after the attempt is given back. Keep leaves it for the deadline.
+        // Resend posts the same sealed body. It does not run the effects again.
+        enum class WithdrawnReceiptAction : std::uint8_t { Keep, Resend };
+
+        // The send named by the callback, compared with the run stored now.
+        struct WithdrawnReceipt {
+            bool sameLoad = false;
+            bool currentSend = false;
+            bool generationMoved = false;
+            bool gateMoved = false;
+            bool gateIsLive = false;
+        };
+
+        // Posts again only when this load's current send lost its connection generation, or lost its run gate
+        // while the stored gate is the live one. The same gate and generation are not posted, or the withdrawal
+        // would queue itself.
+        static WithdrawnReceiptAction replayWithdrawnReceipt(const WithdrawnReceipt& argReceipt);
+
+        // The next health delay for a sealed receipt that has already queued argArmed probes. Empty at the cap.
+        // argArmed is not a connection generation and is not reset when that generation changes.
+        static std::optional<std::chrono::seconds> healthRecheckDelay(int argArmed);
+
+        // True when a wake of argDelay starting at argNow lands strictly before argDeadline.
+        static bool healthRecheckFits(std::chrono::steady_clock::time_point argNow, std::chrono::seconds argDelay,
+            std::chrono::steady_clock::time_point argDeadline);
+
+        // A probe may tell the handshake only while the socket and generation it was asked on are still current.
+        static bool healthProbeMayReport(std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration, bool argSocketOpen);
+
+        // The probe's own failure has raised the generation by one, and argFailureProbe still names that probe.
+        // A later connect, another request's failure, or a closed socket keeps the mark it has now.
+        static bool healthProbeMayDisarm(std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration, bool argSocketOpen,
+            std::uint64_t argFailureProbe);
 
         // Resend while the playthrough, load and session still match and the deadline has not passed.
         // Hold keeps the same body when the connection is down. Clear forgets it on a new load or after expiry.
