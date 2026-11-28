@@ -163,6 +163,8 @@ namespace chim {
             result.returnBackHome = returnBackHome != capabilities->end() && returnBackHome->is_boolean() && returnBackHome->get<bool>();
             const auto seatOutcomes = capabilities->find("seat_outcomes");
             result.seatOutcomes = seatOutcomes != capabilities->end() && seatOutcomes->is_boolean() && seatOutcomes->get<bool>();
+            const auto sleepOrders = capabilities->find("sleep_orders");
+            result.sleepOrders = sleepOrders != capabilities->end() && sleepOrders->is_boolean() && sleepOrders->get<bool>();
             const auto arrest = capabilities->find("arrest_player");
             result.arrestPlayer = arrest != capabilities->end() && arrest->is_boolean() && arrest->get<bool>();
             const auto training = capabilities->find("training");
@@ -565,6 +567,14 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::sleepOrdersGeneration() const {
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.sleepOrders || !current.actionReceipts) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::returnBackHomeGeneration() const {
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.returnBackHome) {
@@ -661,6 +671,7 @@ namespace chim {
             && logged.makeFollower == argResult.makeFollower
             && logged.returnBackHome == argResult.returnBackHome
             && logged.seatOutcomes == argResult.seatOutcomes
+            && logged.sleepOrders == argResult.sleepOrders
             && logged.arrestPlayer == argResult.arrestPlayer
             && logged.training == argResult.training
             && logged.useSoulGaze == argResult.useSoulGaze) {

@@ -115,6 +115,7 @@ namespace chim {
             bool        makeFollower = false;
             bool        returnBackHome = false;
             bool        seatOutcomes = false;
+            bool        sleepOrders = false;
             bool        training = false;
             bool        useSoulGaze = false;
         };
@@ -296,6 +297,8 @@ namespace chim {
         std::optional<std::uint64_t> returnBackHomeGeneration() const;
         // Current compatible connection supporting receipt-capable Sit in single-step dialogue.
         std::optional<std::uint64_t> seatOutcomesGeneration() const;
+        // A live connection whose server supports receipt-backed sleep orders.
+        std::optional<std::uint64_t> sleepOrdersGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.arrest_player as JSON true, else nothing. A direct line asks before

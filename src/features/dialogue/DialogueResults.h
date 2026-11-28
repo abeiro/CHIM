@@ -63,7 +63,9 @@ namespace chim {
         // narrator line, so a pause or sparse input cannot stall it; otherwise returns after one atomic load.
         static void pollNarratorWait();
 
-        // Invalidates the exchange across new input, disconnect and load.
+        // Invalidates the exchange across new input, disconnect and load, and drops every stored
+        // Rechat sleep offer, including ones kept after the exchange already ended. A direct companion
+        // offer is left stored.
         // Also stops a multi-actor Director scene admitted for that exchange.
         static void resetRechat(bool argCloseServer = false);
 

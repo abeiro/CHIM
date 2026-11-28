@@ -208,6 +208,20 @@ namespace chim {
         // A receipt follows the action the message names. An order and an inspect in one message still
         // both run; only the named action is reported.
         const auto receipt = ActionReceipts::prepare(argMessageId, argPayload, *session);
+        // A Rechat parent is reserved for go_to_sleep. Any other action keeps its ordinary handling,
+        // and the direct companion offer stays available for the player line that opened the chain.
+        if (action == "go_to_sleep" && result.contains("rechat_parent_request_id")) {
+            auto taken = CompanionOrders::get().takeRechatSleep(result, chainId, requestId, sessionId);
+            if (taken.command) {
+                if (receipt) {
+                    taken.command->receipt = receipt;
+                }
+                CompanionOrders::get().queue(std::move(*taken.command));
+            } else if (receipt && taken.refusal) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, taken.refusal);
+            }
+            return;
+        }
         if (action == EndConversation::ACTION) {
             const auto flag = result.find(EndConversation::RESULT_FIELD);
             if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&

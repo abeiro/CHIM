@@ -163,10 +163,12 @@ namespace chim {
         // At most FollowActor::MAX_NPC_TARGETS rows, nearest first. The direct-line actor lists are not changed.
         static std::vector<InspectCandidate> sceneInspectTargets(RE::Actor& argActor);
 
-
         // Sends a typed instruction for the current eligible NPC, without entering dialogue.
         // A selected group of at least two eligible members uses the scene route when this connection
         // advertises director_scene. Otherwise this stays the one-actor Director instruction.
+        // Sleep and action receipts are added only for the listener passed to that companion offer,
+        // and only while both are the same live handshake generation. Both leave the queued request
+        // when that generation changes. Follow, Wait, Release and Sit stay as they were.
         static bool sendDirectorLine(const std::string& argText, const std::optional<LoadSession>& argSession);
 
         // POST path, request type and longest text of a Director scene note.

@@ -26,6 +26,11 @@ namespace chim {
         constexpr std::uint16_t FOLLOW_INPUTS = 6;
         constexpr std::uint16_t WAIT_INPUTS = 1;
         constexpr std::uint16_t SIT_INPUTS = 3;
+        // Exact Sleep owns its procedure tree. Nearby Sleep uses Skyrim's Sleep template.
+        constexpr RE::FormID SLEEP_EXACT_TEMPLATE_ID = 0;
+        constexpr std::uint16_t SLEEP_EXACT_INPUTS = 5;
+        constexpr RE::FormID SLEEP_FALLBACK_TEMPLATE_ID = 0x19717;
+        constexpr std::uint16_t SLEEP_FALLBACK_INPUTS = 17;
         // The quest priority (DNAM) the generator now writes. Earlier plugins carry 10, below the
         // follower quests, so their packages cannot be trusted to outrank a teammate's follower package.
         constexpr std::int8_t TEAMMATE_QUEST_PRIORITY = 100;
@@ -101,8 +106,9 @@ namespace chim {
             const auto& schedule = argPackage->packSched.psData;
             const auto* custom = skyrim_cast<RE::TESCustomPackageData*>(argPackage->data);
             if (schedule.month != -1 || schedule.dayOfWeek.underlying() != -1 || schedule.date != 0 || schedule.hour != -1 ||
-                schedule.minute != -1 || schedule.duration != 0 || !custom || !custom->templateParent ||
-                custom->templateParent->GetFormID() != argTemplate || custom->data.dataSize != argInputs) {
+                schedule.minute != -1 || schedule.duration != 0 || !custom || custom->data.dataSize != argInputs ||
+                (argTemplate == 0 ? custom->templateParent != nullptr
+                                  : !custom->templateParent || custom->templateParent->GetFormID() != argTemplate)) {
                 return false;
             }
             const auto* first = argPackage->packConditions.head;
@@ -118,6 +124,37 @@ namespace chim {
         RE::TESObjectREFR* resolveOwned(const RE::ObjectRefHandle& argHandle, RE::FormID argFormId) {
             const auto reference = argHandle.get();
             return reference && reference->GetFormID() == argFormId ? reference.get() : nullptr;
+        }
+
+        // A legacy zero ID or missing optional record leaves Sleep unavailable. A mismatched
+        // published record refuses the set so the unexpected alias package cannot run.
+        struct OptionalSleep {
+            RE::TESPackage* package = nullptr;
+            bool rejectSet = false;
+        };
+
+        OptionalSleep optionalSleep(RE::TESDataHandler& argData, const RE::TESFile* argFile, const RE::TESQuest* argQuest,
+            const RE::TESGlobal* argGlobal, OrderQuest::Mode argMode, RE::FormID argId, RE::FormID argTemplate, std::uint16_t argInputs,
+            const char* argPlugin, const char* argSet, std::uint32_t argSlot, const char* argPackage) {
+            OptionalSleep found;
+            if (argId == 0) {
+                return found;
+            }
+            auto* record = argData.LookupForm(argId, argPlugin);
+            if (!record) {
+                spdlog::info("companion_orders_sleep_unqualified reason=record_missing package={} plugin={} record_set={} slot={} form={:08X}", argPackage,
+                    argPlugin, argSet, argSlot, argId);
+                return found;
+            }
+            auto* package = record->As<RE::TESPackage>();
+            if (!packageMatches(package, argFile, argQuest, argGlobal, argMode, argTemplate, argInputs)) {
+                spdlog::warn("companion_orders_unavailable reason=sleep_record_differs package={} plugin={} record_set={} slot={} form={:08X}", argPackage,
+                    argPlugin, argSet, argSlot, argId);
+                found.rejectSet = true;
+                return found;
+            }
+            found.package = package;
+            return found;
         }
     }
 
@@ -185,6 +222,17 @@ namespace chim {
                 return false;
             }
         }
+        // Sleep records are optional for older companion plugins.
+        const auto exactSleep = optionalSleep(*data, file, foundQuest, foundMode, Mode::SLEEP, records.sleepExactId, SLEEP_EXACT_TEMPLATE_ID,
+            SLEEP_EXACT_INPUTS, records.pluginName, recordSetName, argSlot, "exact");
+        if (exactSleep.rejectSet) {
+            return false;
+        }
+        const auto fallbackSleep = optionalSleep(*data, file, foundQuest, foundMode, Mode::SLEEP_FALLBACK, records.sleepFallbackId,
+            SLEEP_FALLBACK_TEMPLATE_ID, SLEEP_FALLBACK_INPUTS, records.pluginName, recordSetName, argSlot, "fallback");
+        if (fallbackSleep.rejectSet) {
+            return false;
+        }
         auto* foundActorAlias = foundQuest->aliases.size() == 2 ? ownAlias(*foundQuest, ACTOR_ALIAS, ACTOR_ALIAS_FLAGS) : nullptr;
         auto* foundMarkerAlias = foundActorAlias ? ownAlias(*foundQuest, MARKER_ALIAS, MARKER_ALIAS_FLAGS) : nullptr;
         markerBase = RE::TESForm::LookupByID<RE::TESObjectSTAT>(XMARKER_ID);
@@ -210,6 +258,8 @@ namespace chim {
         waitPackage = foundWait;
         sitPackage = foundSit;
         followActorPackage = foundFollowActor;
+        sleepPackage = exactSleep.package;
+        sleepFallbackPackage = sleepPackage ? fallbackSleep.package : nullptr;
         actorAlias = foundActorAlias;
         markerAlias = foundMarkerAlias;
 
@@ -220,8 +270,9 @@ namespace chim {
         }
         clear = helpers->clear;
         fill = helpers->fill;
-        spdlog::info("companion_orders_qualified plugin={} record_set={} slot={} sit={} follow_actor={} teammates={} runtime=1.6.1170",
-            records.pluginName, recordSetName, argSlot, sitPackage != nullptr, followActorPackage != nullptr, teammatePriority);
+        spdlog::info("companion_orders_qualified plugin={} record_set={} slot={} sit={} follow_actor={} sleep={} sleep_fallback={} teammates={} runtime=1.6.1170",
+            records.pluginName, recordSetName, argSlot, sitPackage != nullptr, followActorPackage != nullptr, sleepPackage != nullptr,
+            sleepFallbackPackage != nullptr, teammatePriority);
         return true;
     }
 
@@ -405,6 +456,24 @@ namespace chim {
         }
         auto* seat = placePoint(argActor, groundSeatBase, "ground_seat");
         return seat && fillPoint(argActor, *seat, Mode::SIT, "ground_seat");
+    }
+
+    bool OrderQuest::sleepOnBed(RE::Actor& argActor, RE::TESObjectREFR& argBed) {
+        // The bed is someone else's furniture: it is only put in alias 1, never created or deleted.
+        if (!hasExactSleep() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker || argBed.IsDisabled() || argBed.IsDeleted()) {
+            return false;
+        }
+        return fillPoint(argActor, argBed, Mode::SLEEP, "bed");
+    }
+
+    bool OrderQuest::sleepAtPlace(RE::Actor& argActor) {
+        // The anchor is CHIM's own, like the Wait marker, and is deleted when the order ends. The mode
+        // is the fallback sleep package, so a Wait package cannot run for this order.
+        if (!hasSleepFallback() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
+            return false;
+        }
+        auto* anchor = placePoint(argActor, markerBase, "sleep_anchor");
+        return anchor && fillPoint(argActor, *anchor, Mode::SLEEP_FALLBACK, "sleep_anchor");
     }
 
     RE::TESObjectREFR* OrderQuest::placePoint(RE::Actor& argActor, RE::TESBoundObject* argBase, const char* argWhat) {
@@ -594,17 +663,33 @@ namespace chim {
                 const auto size = packages->size();
                 const auto sitCount = sitPackage ? count(sitPackage) : 0;
                 const auto actorCount = followActorPackage ? count(followActorPackage) : 0;
+                // No qualified sleep package adds nothing, so the lists below stay the pre-sleep ones.
+                const std::size_t sleepAdded = (sleepPackage ? 1u : 0u) + (sleepFallbackPackage ? 1u : 0u);
+                const bool sleepListed = (!sleepPackage || count(sleepPackage) == 1) && (!sleepFallbackPackage || count(sleepFallbackPackage) == 1);
+                const bool sleepAbsent = (!sleepPackage || count(sleepPackage) == 0) && (!sleepFallbackPackage || count(sleepFallbackPackage) == 0);
                 if (followActorPackage && sitPackage) {
-                    found.ownExact = size == 4 && sitCount == 1 && actorCount == 1;
-                    found.ownEarlier = actorCount == 0 && ((size == 3 && sitCount == 1) || (size == 2 && sitCount == 0));
+                    found.ownExact = sleepListed && size == 4 + sleepAdded && sitCount == 1 && actorCount == 1;
+                    found.ownEarlier = sleepAbsent && actorCount == 0 && ((size == 3 && sitCount == 1) || (size == 2 && sitCount == 0));
+                    if (sleepAdded != 0) {
+                        found.ownEarlier = found.ownEarlier || (sleepAbsent && size == 4 && sitCount == 1 && actorCount == 1);
+                    }
                 } else if (followActorPackage) {
-                    found.ownExact = size == 3 && actorCount == 1 && sitCount == 0;
-                    found.ownEarlier = size == 2 && actorCount == 0;
+                    found.ownExact = sleepListed && size == 3 + sleepAdded && actorCount == 1 && sitCount == 0;
+                    found.ownEarlier = sleepAbsent && size == 2 && actorCount == 0;
+                    if (sleepAdded != 0) {
+                        found.ownEarlier = found.ownEarlier || (sleepAbsent && size == 3 && actorCount == 1 && sitCount == 0);
+                    }
                 } else if (sitPackage) {
-                    found.ownExact = size == 3 && sitCount == 1;
-                    found.ownEarlier = size == 2 && sitCount == 0;
+                    found.ownExact = sleepListed && size == 3 + sleepAdded && sitCount == 1;
+                    found.ownEarlier = sleepAbsent && size == 2 && sitCount == 0;
+                    if (sleepAdded != 0) {
+                        found.ownEarlier = found.ownEarlier || (sleepAbsent && size == 3 && sitCount == 1);
+                    }
                 } else {
-                    found.ownExact = size == 2;
+                    found.ownExact = sleepListed && size == 2 + sleepAdded;
+                    if (sleepAdded != 0) {
+                        found.ownEarlier = sleepAbsent && size == 2;
+                    }
                 }
             }
             found.own = true;
@@ -615,8 +700,10 @@ namespace chim {
     void OrderQuest::logEntries(RE::Actor& argActor) const {
         // One line per alias entry, with every package it carries, for diagnosing a refused bind.
         const auto expected = [](const RE::TESPackage* argPackage) { return argPackage ? argPackage->GetFormID() : 0u; };
-        spdlog::info("companion_orders_expected follow={:08X} wait={:08X} sit={:08X} follow_actor={:08X} quest={:08X}", expected(followPackage),
-            expected(waitPackage), expected(sitPackage), expected(followActorPackage), quest ? quest->GetFormID() : 0u);
+        spdlog::info(
+            "companion_orders_expected follow={:08X} wait={:08X} sit={:08X} follow_actor={:08X} sleep={:08X} sleep_fallback={:08X} quest={:08X}",
+            expected(followPackage), expected(waitPackage), expected(sitPackage), expected(followActorPackage), expected(sleepPackage),
+            expected(sleepFallbackPackage), quest ? quest->GetFormID() : 0u);
         auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
         if (!extra) {
             spdlog::info("companion_orders_entry npc={:08X} none", argActor.GetFormID());
