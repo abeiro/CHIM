@@ -435,18 +435,43 @@ namespace chim {
     }
 
     void ContextEvents::onRecorded(const ApiResponse& argResponse) {
-        // The event is stored even when some actors are unknown; registering them afterwards lets
-        // the server link them on its own. Actor lookups must run on the game thread.
+        // A stored event may name actors the server does not know yet; registering them afterwards lets
+        // the server link them. An ignored event stored nothing, so it never starts that registration.
+        // A 200 that is neither shape is only logged. Actor lookups must run on the game thread.
         if (argResponse.status != 200 || !argResponse.body.is_object()) {
             spdlog::warn("context_event_failed status={} error={} answer={}", argResponse.status, argResponse.error, argResponse.body.dump());
             return;
         }
-        spdlog::info("context_event_recorded event_id={} event_type={}", argResponse.body.value("event_id", nlohmann::json()).dump(),
-            argResponse.body.value("event_type", nlohmann::json()).dump());
+        const auto& body = argResponse.body;
+        const auto type = body.find("type");
+        const auto eventType = body.find("event_type");
+        if (type != body.end() && type->is_string() && type->get_ref<const std::string&>() == "context.event.ignored") {
+            // event_type is a string and may be empty when an extension drops the event. Nothing was stored.
+            if (eventType != body.end() && eventType->is_string()) {
+                spdlog::info("context_event_ignored event_type={}", eventType->dump());
+                return;
+            }
+        }
+        const auto eventId = body.find("event_id");
+        const auto unresolved = body.find("unresolved_references");
+        // A positive id that fits in a signed 64-bit integer. A float, zero, or a larger unsigned value is not one.
+        bool eventIdOk = false;
+        if (eventId != body.end() && eventId->is_number_integer() &&
+            (!eventId->is_number_unsigned() || eventId->get<std::uint64_t>() <= static_cast<std::uint64_t>(INT64_MAX))) {
+            eventIdOk = eventId->is_number_unsigned() ? eventId->get<std::uint64_t>() > 0 : eventId->get<std::int64_t>() > 0;
+        }
+        const bool eventTypeOk = eventType != body.end() && eventType->is_string() && !eventType->get_ref<const std::string&>().empty();
+        // Missing unresolved_references means every reference was known. Any other shape is not a receipt.
+        const bool unresolvedOk = unresolved == body.end() || unresolved->is_array();
+        if (type == body.end() || !type->is_string() || type->get_ref<const std::string&>() != "context.event.recorded" || !eventIdOk || !eventTypeOk ||
+            !unresolvedOk) {
+            spdlog::warn("context_event_malformed status={} error={} answer={}", argResponse.status, argResponse.error, body.dump());
+            return;
+        }
+        spdlog::info("context_event_recorded event_id={} event_type={}", eventId->dump(), eventType->dump());
 
         std::vector<RE::FormID> unknown;
-        const auto unresolved = argResponse.body.find("unresolved_references");
-        if (unresolved != argResponse.body.end() && unresolved->is_array()) {
+        if (unresolved != body.end()) {
             for (const auto& reference : *unresolved) {
                 const auto rid = reference.is_object() ? reference.value("rid", nlohmann::json()) : nlohmann::json();
                 const auto reason = reference.is_object() ? reference.value("reason", nlohmann::json()) : nlohmann::json();
