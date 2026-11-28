@@ -413,12 +413,26 @@ namespace chim {
         }
     }
 
+    bool InteractRun::Sequence::cap(std::chrono::steady_clock::time_point argCutoff) {
+        // The first cutoff stays. Moving it later would extend the server expiry.
+        if (absoluteCutoff) {
+            return false;
+        }
+        absoluteCutoff = argCutoff;
+        return true;
+    }
+
     void InteractRun::Sequence::arm(std::chrono::steady_clock::time_point argDeadline) {
         // The first deadline stays. Extending it would give an uncertain step another chance.
+        // The absolute cutoff is the latest instant a step may be given, even when argDeadline is a fresh 15 seconds.
         if (done.size() >= plan.size() || deadlines[done.size()]) {
             return;
         }
-        deadlines[done.size()] = argDeadline;
+        auto deadline = argDeadline;
+        if (absoluteCutoff && deadline > *absoluteCutoff) {
+            deadline = *absoluteCutoff;
+        }
+        deadlines[done.size()] = deadline;
     }
 
     InteractRun::Sequence::Next InteractRun::Sequence::next(std::chrono::steady_clock::time_point argNow) const {
@@ -437,6 +451,12 @@ namespace chim {
         if (!dependenciesApplied(plan[done.size()], done)) {
             decision.action = Next::Action::Skip;
             decision.reason = REASON_DEPENDENCY;
+            return decision;
+        }
+        // The shared cutoff wins over a per-step budget. A step is not executed after it.
+        if (absoluteCutoff && argNow > *absoluteCutoff) {
+            decision.action = Next::Action::Expire;
+            decision.reason = REASON_DEADLINE;
             return decision;
         }
         if (deadlines[done.size()] && argNow > *deadlines[done.size()]) {
@@ -576,19 +596,86 @@ namespace chim {
         return argNow <= argDeadline;
     }
 
+    std::optional<std::chrono::steady_clock::time_point> InteractRun::executionCutoff(std::chrono::system_clock::time_point argExpiresAt,
+        std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady) {
+        // The server expiry is already past. The admission is stale, so no effect starts and the expiry is not extended.
+        if (argExpiresAt < argWall) {
+            return std::nullopt;
+        }
+        const auto remaining = std::chrono::duration_cast<std::chrono::steady_clock::duration>(argExpiresAt - argWall);
+        const auto reserve = std::chrono::duration_cast<std::chrono::steady_clock::duration>(RECEIPT_SUBMISSION_RESERVE);
+        // The reserve stays for sealing and posting. An effect is not given that time, including at the expiry instant.
+        if (remaining <= reserve) {
+            return argSteady - std::chrono::steady_clock::duration{1};
+        }
+        return argSteady + (remaining - reserve);
+    }
+
+    bool InteractRun::refundWithdrawnAttempt(const ReceiptReport& argReport) {
+        // The post was withdrawn before it was written. Only the send that was counted can be given back.
+        return argReport.withdrawn && argReport.currentSend && argReport.sameLoad;
+    }
+
+    InteractRun::WithdrawnReceiptAction InteractRun::replayWithdrawnReceipt(const WithdrawnReceipt& argReceipt) {
+        // The body was not written. Another generation, or a run gate that has already caught the live gate,
+        // may post that same body. Leaving the gate and generation unchanged is what stops a withdrawal loop.
+        if (!argReceipt.sameLoad || !argReceipt.currentSend) {
+            return WithdrawnReceiptAction::Keep;
+        }
+        if (argReceipt.generationMoved || (argReceipt.gateMoved && argReceipt.gateIsLive)) {
+            return WithdrawnReceiptAction::Resend;
+        }
+        return WithdrawnReceiptAction::Keep;
+    }
+
+    std::optional<std::chrono::seconds> InteractRun::healthRecheckDelay(int argArmed) {
+        // argArmed counts probes already queued for this sealed receipt. The next delay does not depend on
+        // which connection generation those probes used.
+        static_assert(sizeof(RECEIPT_HEALTH_RECHECK_DELAYS) / sizeof(RECEIPT_HEALTH_RECHECK_DELAYS[0]) == MAX_RECEIPT_HEALTH_RECHECKS);
+        if (argArmed < 0 || argArmed >= MAX_RECEIPT_HEALTH_RECHECKS) {
+            return std::nullopt;
+        }
+        return RECEIPT_HEALTH_RECHECK_DELAYS[argArmed];
+    }
+
+    bool InteractRun::healthRecheckFits(std::chrono::steady_clock::time_point argNow, std::chrono::seconds argDelay,
+        std::chrono::steady_clock::time_point argDeadline) {
+        // Landing on the deadline is too late. The receipt wait still owns that instant.
+        if (argNow >= argDeadline) {
+            return false;
+        }
+        return argDeadline - argNow > argDelay;
+    }
+
+    bool InteractRun::healthProbeMayReport(std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration, bool argSocketOpen) {
+        // An older probe must not raise the generation or replace the answer kept for the open socket.
+        return argSocketOpen && argProbeGeneration != 0 && argProbeGeneration == argLiveGeneration;
+    }
+
+    bool InteractRun::healthProbeMayDisarm(std::uint64_t argProbeGeneration, std::uint64_t argLiveGeneration, bool argSocketOpen,
+        std::uint64_t argFailureProbe) {
+        // One step past the probe is the failure this probe just recorded. A different owner is a newer state.
+        return argSocketOpen && argProbeGeneration != 0 && argFailureProbe == argProbeGeneration && argLiveGeneration == argProbeGeneration + 1;
+    }
+
     InteractRun::ReceiptDisposition InteractRun::classifyReceipt(const ReceiptReport& argReport) {
         // The server already recorded this receipt for the load that owns it. A newer send does not erase that.
         if (argReport.proven && argReport.sameLoad) {
             return ReceiptDisposition::Accept;
         }
-        // A late refusal, or an answer after the load changed, must not clear the send that replaced it.
+        // A late refusal, a withdrawn stale send, or an answer after the load changed, must not clear the send that replaced it.
         if (!argReport.currentSend || !argReport.sameLoad) {
             return ReceiptDisposition::Ignore;
+        }
+        // The server expiry has passed. Retrying would not extend it, including after a transport failure.
+        if (argReport.late) {
+            return ReceiptDisposition::Terminal;
         }
         if (argReport.withdrawn) {
             return ReceiptDisposition::Hold;
         }
-        if (argReport.status == 0 || argReport.status == 503) {
+        // ApiClient treats proxy 502, 503 and 504 as the API being down, the same as no HTTP answer.
+        if (argReport.status == 0 || argReport.status == 502 || argReport.status == 503 || argReport.status == 504) {
             return argReport.attempts < MAX_RECEIPT_ATTEMPTS ? ReceiptDisposition::Retry : ReceiptDisposition::Hold;
         }
         // HTTP 400 and 409 stop here, and so does every other answered status. Nothing is restored again.
