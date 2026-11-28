@@ -1,7 +1,8 @@
 // Game method "schedule.clock.get": the current in-game time of the exact playthrough and load
 // session the call names, as one gamets value. It checks the call, binds it to that load and reads
 // SaveState's gamets. It never writes to the game, moves an actor or keeps anything. The schedule
-// task calls use the same session check.
+// task calls use the same session check. The call is a bound task, so a connection that was
+// replaced before the game thread runs it is skipped before the calendar is read.
 
 #pragma once
 
@@ -20,7 +21,8 @@ namespace chim {
     public:
         static constexpr auto METHOD = "schedule.clock.get";
 
-        // Registers the method with RpcDispatcher. Called once from the plugin entry point.
+        // Registers the method as a bound task. Called once from the plugin entry point. The
+        // dispatcher skips a call whose connection was replaced before the handler runs.
         static void install();
 
         // Game thread. argParams must hold exactly playthrough_id and session_id, both lowercase UUIDs,

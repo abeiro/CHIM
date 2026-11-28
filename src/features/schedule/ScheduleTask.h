@@ -5,9 +5,10 @@
 // A timed Stay is complete only after the NPC was seen at the marker on the Stay package before
 // until_gamets and was still there, without a break, when that time arrived. One later look, or a
 // clock jump across the deadline, is not completion. The result is kept on the ended token. The
-// player update ends a Stay whose time has passed without a server call. The records are qualified
-// at data load; until then every task call answers schedule_unavailable and nothing in the quest is
-// started. Everything runs on the game thread. See docs/design/npc-schedule.md.
+// player update ends a Stay whose time has passed without a server call. Server absence while the
+// slot holds Travel is left in place; this slice does not add a lease that would release it. The
+// records are qualified at data load; until then every task call answers schedule_unavailable and
+// nothing in the quest is started. Everything runs on the game thread. See docs/design/npc-schedule.md.
 
 #pragma once
 
@@ -55,7 +56,9 @@ namespace chim {
         // The one instance for the process.
         static ScheduleTask& get();
 
-        // Registers the three game calls. Called once from the plugin entry point.
+        // Registers the three game calls as bound tasks. Called once from the plugin entry point.
+        // A call queued on a connection that has since been replaced is skipped before the slot is
+        // read or written.
         static void installRpc();
 
         // kDataLoaded, game thread, once: checks the slot's records and the alias helpers. True when

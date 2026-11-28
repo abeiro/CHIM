@@ -16,10 +16,12 @@ namespace chim {
     }
 
     void ScheduleClockRpc::install() {
-        // A game call runs on the game thread through AddTask, so the clock is served whether or not
-        // the player update hook is installed. The dispatcher refuses it after its deadline, after
-        // another load began or while no game is loaded.
-        RpcDispatcher::get().add(METHOD, RpcDispatcher::Thread::Game, getClock);
+        // A bound task runs on the game thread through AddTask, so the clock is served whether or
+        // not the player update hook is installed. The dispatcher keeps the connection the call
+        // arrived on and skips the handler, before the calendar is read, when that connection has
+        // been replaced. It still refuses the call after its deadline, after another load began or
+        // while no game is loaded.
+        RpcDispatcher::get().add(METHOD, RpcDispatcher::Thread::BoundTask, getClock);
     }
 
     std::optional<LoadSession> ScheduleClockRpc::bindSession(const nlohmann::json& argParams, std::initializer_list<std::string_view> argOther,

@@ -77,3 +77,14 @@ holds. `OrderQuest` does not count this quest as foreign, so the NPC can still b
 
 On a new game or a successful load the mode is set to 0 and a saved alias fill is cleared before
 another apply. A failed load changes nothing. The owner and the ended-token list are not saved.
+
+## Replaced connection
+
+`schedule.clock.get`, `schedule.task.apply`, `schedule.task.status` and `schedule.task.release`
+are bound tasks. The dispatcher keeps the connection the call arrived on and skips the handler
+before it runs when that connection has been replaced. The JSON fields, the save and load checks,
+and the player update are unchanged.
+
+A missing server while the slot holds Travel is a separate gap. The player update returns before
+any Travel deadline, and disconnect does not clear the slot. No lease is added in this slice. A
+Stay still ends at `until_gamets` on that same update.

@@ -318,12 +318,14 @@ namespace chim {
     }
 
     void ScheduleTask::installRpc() {
-        // All three read or change engine state, so they run on the game thread, whether or not the
-        // player update hook is installed. The dispatcher refuses them across a load.
+        // All three read or change engine state, so they run on the game thread as bound tasks,
+        // whether or not the player update hook is installed. The dispatcher keeps the connection
+        // each call arrived on and skips that call, before the slot is read or written, when the
+        // connection has been replaced. It still refuses them across a load.
         auto& dispatcher = RpcDispatcher::get();
-        dispatcher.add(APPLY_METHOD, RpcDispatcher::Thread::Game, apply);
-        dispatcher.add(STATUS_METHOD, RpcDispatcher::Thread::Game, status);
-        dispatcher.add(RELEASE_METHOD, RpcDispatcher::Thread::Game, release);
+        dispatcher.add(APPLY_METHOD, RpcDispatcher::Thread::BoundTask, apply);
+        dispatcher.add(STATUS_METHOD, RpcDispatcher::Thread::BoundTask, status);
+        dispatcher.add(RELEASE_METHOD, RpcDispatcher::Thread::BoundTask, release);
     }
 
     bool ScheduleTask::install() {
@@ -551,6 +553,8 @@ namespace chim {
             return;
         }
         if (owner->mode != Mode::STAY) {
+            // Travel has no deadline on this update. A missing server while Travel is held leaves
+            // the package running; no lease is applied here.
             return;
         }
         auto* target = resolve(owner->target, owner->targetId);
