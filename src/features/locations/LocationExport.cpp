@@ -4,6 +4,7 @@
 // only what the game knows; the server works out parents, holds, tags and map positions.
 
 #include "features/locations/LocationExport.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Text.h"
 #include "core/Uuid.h"
@@ -24,7 +25,7 @@ namespace chim {
             if (!tasks) {
                 return false;
             }
-            tasks->AddTask(std::move(argWork));
+            GameTask::add(tasks, std::move(argWork));
             return true;
         }
 

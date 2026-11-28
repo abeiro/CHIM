@@ -4,6 +4,7 @@
 // for that actor inside the observation window and the weapon state is sheathed.
 
 #include "features/dialogue/SheatheWeapon.h"
+#include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
@@ -279,7 +280,7 @@ namespace chim {
             }
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     void SheatheWeapon::request(const Pending& argPending) {

@@ -2,6 +2,7 @@
 // See NarratorDialogue.h. Object turns freeze their entry and binding when they
 // begin; engine reads happen only on the game thread, and network or audio callbacks use plain witnesses.
 #include "features/dialogue/CombatBark.h"
+#include "skyrim/GameTask.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -2952,7 +2953,7 @@ namespace chim {
             spdlog::info("narrator_random_settled sequence={} resume={}", argOccurrence.sequence,
                 argState == NarratorDialogue::RandomSettlement::Resume);
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([]() { DialogueResults::pollRechat(); });
+                GameTask::add(tasks, []() { DialogueResults::pollRechat(); });
             }
         }
 

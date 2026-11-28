@@ -1,6 +1,7 @@
 // Game-thread idle for one ordinary NPC line. See NamedGesture.h.
 
 #include "features/speech/NamedGesture.h"
+#include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "features/references/ReferenceResolver.h"
@@ -47,7 +48,7 @@ namespace chim {
         if (!argGuard || !tasks) {
             return;
         }
-        tasks->AddTask([argGuard, argSpeakerId, argOriginEpoch]() {
+        GameTask::add(tasks, [argGuard, argSpeakerId, argOriginEpoch]() {
             std::lock_guard lock(argGuard->mutex);
             auto* actor = RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
             if (argGuard->ended || argGuard->attempted || !actor || LoadEpoch::current() != argOriginEpoch || !LoadEpoch::isReady(argOriginEpoch)) {
@@ -67,7 +68,7 @@ namespace chim {
             spdlog::info("named_gesture_skipped stage=dispatch reason=no_task_interface utterance_id={}", argUtteranceId);
             return;
         }
-        tasks->AddTask([argGuard, gesture = std::move(argGesture), argSpeakerId, argListenerId, argOriginEpoch,
+        GameTask::add(tasks, [argGuard, gesture = std::move(argGesture), argSpeakerId, argListenerId, argOriginEpoch,
                            current = std::move(argLineCurrent), utteranceId = std::move(argUtteranceId)]() {
             std::lock_guard lock(argGuard->mutex);
             playOnGameThread(*argGuard, gesture, argSpeakerId, argListenerId, argOriginEpoch, current, utteranceId);

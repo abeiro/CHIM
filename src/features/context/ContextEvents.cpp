@@ -1,6 +1,7 @@
 // Context events. See ContextEvents.h.
 
 #include "features/context/ContextEvents.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -57,7 +58,7 @@ namespace chim {
                 }
                 settleWaiterRunning = false;
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
-                    tasks->AddTask([]() { onLocationSettled(); });
+                    GameTask::add(tasks, []() { onLocationSettled(); });
                 }
             }).detach();
         } catch (const std::system_error& error) {
@@ -168,11 +169,11 @@ namespace chim {
         if (!tasks) {
             return;
         }
-        tasks->AddTask([argEnded]() {
+        GameTask::add(tasks, [argEnded]() {
             scanSubtitles();
             const auto* laterTasks = SKSE::GetTaskInterface();
             if (!argEnded && laterTasks) {
-                laterTasks->AddTask([]() { scanSubtitles(); });
+                GameTask::add(laterTasks, []() { scanSubtitles(); });
             }
         });
     }
@@ -490,7 +491,7 @@ namespace chim {
         if (unknown.empty() || !tasks) {
             return;
         }
-        tasks->AddTask([unknown]() {
+        GameTask::add(tasks, [unknown]() {
             for (const auto formId : unknown) {
                 NpcRegistration::registerActor(RE::TESForm::LookupByID<RE::Actor>(formId));
             }

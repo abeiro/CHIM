@@ -2,6 +2,7 @@
 // in the previous CHIM plugin; it is only included here.
 
 #include "ui/ChatView.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -670,7 +671,7 @@ namespace chim {
         if (!tasks) {
             return;
         }
-        tasks->AddTask([epoch = argEpoch, checkpoint = std::move(argCheckpoint), object = std::move(argObject)]() {
+        GameTask::add(tasks, [epoch = argEpoch, checkpoint = std::move(argCheckpoint), object = std::move(argObject)]() {
             const auto session = LoadEpoch::sessionOf(epoch);
             const auto current = session ? NarratorCheckpoint::view(*session) : nullptr;
             if (!isOpen || !isCurrentPage(domGeneration) || !current || current->token != checkpoint ||

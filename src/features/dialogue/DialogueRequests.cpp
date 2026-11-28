@@ -3,6 +3,7 @@
 // notes; optional fields whose allowed values are not known yet are left out.
 
 #include "features/dialogue/DialogueRequests.h"
+#include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "skyrim/ActorApproach.h"
 
@@ -472,7 +473,7 @@ namespace chim {
                 }
             }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([session, problem = std::move(problem)]() {
+                GameTask::add(tasks, [session, problem = std::move(problem)]() {
                     if (LoadEpoch::matches(session)) {
                         tellPlayer(problem);
                     }
@@ -550,7 +551,7 @@ namespace chim {
                 spdlog::warn("director_note_answer_dropped reason=no_task_interface");
                 return;
             }
-            tasks->AddTask([session, onSettled, outcome = std::move(outcome), message = std::move(message)]() {
+            GameTask::add(tasks, [session, onSettled, outcome = std::move(outcome), message = std::move(message)]() {
                 // A note of a game no longer played is settled quietly, so the new game hears nothing of it.
                 if (LoadEpoch::matches(session)) {
                     onSettled(outcome, message);
@@ -2043,7 +2044,7 @@ namespace chim {
         // so the group is checked, and visibly ended when the cell really changed, in a game-thread task.
         if (actorId == SpeechLine::PLAYER_ID && groupSelected.load()) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([]() {
+                GameTask::add(tasks, []() {
                     auto*      player = RE::PlayerCharacter::GetSingleton();
                     const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
                     if (player && session) {
@@ -2155,7 +2156,7 @@ namespace chim {
             return;
         }
         try {
-            tasks->AddTask([argListenerName, argSession, serverTooOld]() {
+            GameTask::add(tasks, [argListenerName, argSession, serverTooOld]() {
                 if (!LoadEpoch::matches(argSession)) {
                     return;
                 }

@@ -1,6 +1,7 @@
 // VanillaVoiceMute implementation. See VanillaVoiceMute.h.
 
 #include "features/speech/VanillaVoiceMute.h"
+#include "skyrim/GameTask.h"
 
 #include "skyrim/Papyrus.h"
 
@@ -137,7 +138,7 @@ namespace chim {
                 continue;
             }
             releaseQueued = true;
-            tasks->AddTask([]() { releaseDue(); });
+            GameTask::add(tasks, []() { releaseDue(); });
         }
     }
 
@@ -188,7 +189,7 @@ namespace chim {
             return;
         }
         spdlog::debug("vanilla_line_stop_queued actor={:08X}", speakerId);
-        tasks->AddTask([speakerId]() { stopLine(speakerId); });
+        GameTask::add(tasks, [speakerId]() { stopLine(speakerId); });
     }
 
     void VanillaVoiceMute::stopLine(RE::FormID argActorId) {

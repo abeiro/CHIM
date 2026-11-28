@@ -2,6 +2,7 @@
 // (api/v1/dialogue/request.php), as summarised in the project notes on the dialogue flow.
 
 #include "features/dialogue/DialogueResults.h"
+#include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "features/speech/ResolvedGesture.h"
@@ -140,7 +141,7 @@ namespace chim {
         // Latency durations stay off the body. A server that used to read optional timing must accept the omission.
         void postRelationshipOutput(RelationshipOutput proof, std::int64_t message, std::string request, std::string chain) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([proof = std::move(proof), message, request = std::move(request), chain = std::move(chain)]() {
+                GameTask::add(tasks, [proof = std::move(proof), message, request = std::move(request), chain = std::move(chain)]() {
                     const auto& session = proof.witness.session;
                     if (!LoadEpoch::matches(session)) {
                         return;
@@ -581,7 +582,7 @@ namespace chim {
             if (!tasks || rechatSamplePending.exchange(true)) {
                 return;
             }
-            tasks->AddTask([]() {
+            GameTask::add(tasks, []() {
                 rechatSamplePending = false;
                 // SKSE tasks run on the game thread, though not always on the thread Main reports, so
                 // the input poll's thread check is not repeated here.
@@ -1829,7 +1830,7 @@ namespace chim {
                         }
                         return;
                     }
-                    tasks->AddTask([playback, argMessageId, requestId, chainId, argOriginEpoch, sessionId]() {
+                    GameTask::add(tasks, [playback, argMessageId, requestId, chainId, argOriginEpoch, sessionId]() {
                         if (!LoadEpoch::matches(argOriginEpoch, sessionId)) {
                             return;
                         }
@@ -1929,7 +1930,7 @@ namespace chim {
                 auto order = parsed.hasNpc ? CompanionOrders::get().takeReplyOrder(groupResult, canonical, sessionId) : std::nullopt;
                 auto trade = parsed.hasNpc && !rechatChild ? ConfirmedTrading::get().takeReplyOffer(groupResult, canonical, sessionId) : std::nullopt;
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
-                    tasks->AddTask([argOriginEpoch, sessionId]() {
+                    GameTask::add(tasks, [argOriginEpoch, sessionId]() {
                         if (LoadEpoch::matches(argOriginEpoch, sessionId)) {
                             ChatView::setStatus({});
                         }
@@ -2198,7 +2199,7 @@ namespace chim {
         // The NPC's answer ends the wait shown in the chat.
         if (!isPlayerLine) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([argOriginEpoch, sessionId]() {
+                GameTask::add(tasks, [argOriginEpoch, sessionId]() {
                     if (LoadEpoch::matches(argOriginEpoch, sessionId)) {
                         ChatView::setStatus({});
                     }
@@ -2266,7 +2267,7 @@ namespace chim {
             }
         }
         // Game time is read on the game thread. Latency durations are left off the report.
-        tasks->AddTask([argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId, argPresentation, argSubtitleDispatched,
+        GameTask::add(tasks, [argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId, argPresentation, argSubtitleDispatched,
                            parts = std::move(parts)]() {
             if (!LoadEpoch::matches(argOriginEpoch, argSessionId)) {
                 spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced {}", argMessageId, turnIds(argRequestId, argChainId, argSessionId));

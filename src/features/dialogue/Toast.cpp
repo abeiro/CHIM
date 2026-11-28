@@ -3,6 +3,7 @@
 // PlayIdle's return is logged as accepted or refused. It is never logged as the animation finishing.
 
 #include "features/dialogue/Toast.h"
+#include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
@@ -338,7 +339,7 @@ namespace chim {
             spdlog::info("toast_rejected message_id={} reason=helper_unavailable", messageId);
             return;
         }
-        tasks->AddTask([this, actorId, token]() {
+        GameTask::add(tasks, [this, actorId, token]() {
             Pose pending;
             {
                 std::lock_guard lock(mutex);
