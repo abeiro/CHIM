@@ -32,6 +32,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
+#include "features/interact/InteractCompositions.h"
 #include "features/interact/PluginActions.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
@@ -512,6 +513,7 @@ namespace chim {
                     // pass the pre-load or new-game action cleanup. Drop the open plugin attempt on
                     // this thread. The view cleanup stays deferred and is unchanged.
                     PluginActions::get().onGameEnding();
+                    InteractCompositions::get().onGameEnding();
                     RoomRental::get().onGameEnding();
                     HireCarriage::get().clear();
                     MakeFollower::get().clear();
@@ -563,6 +565,7 @@ namespace chim {
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
                 PluginActions::get().onGameEnding();
+                InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
                 CompanionOrders::get().onGameEnding();
@@ -601,6 +604,7 @@ namespace chim {
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
                 PluginActions::get().onGameEnding();
+                InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
                 CompanionOrders::get().onGameEnding();

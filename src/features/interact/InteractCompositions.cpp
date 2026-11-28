@@ -8,6 +8,7 @@
 #include "features/interact/InteractEffects.h"
 #include "features/interact/PluginActions.h"
 #include "features/references/ReferenceResolver.h"
+#include "ui/InteractView.h"
 #include "skyrim/ActorCondition.h"
 
 #include <spdlog/spdlog.h>
@@ -45,23 +46,14 @@ namespace chim {
             return text;
         }
 
-        // Steady time for the server expiry. A deadline that has already passed wakes immediately.
-        std::chrono::steady_clock::time_point receiptWake(std::string_view argExpiresAt) {
-            const auto deadline = InteractRun::expiresAt(argExpiresAt);
+        // The stored steady deadline. A deadline that has already passed wakes immediately.
+        // This does not read the wall clock, so a wall-clock jump cannot move the wake later.
+        std::chrono::steady_clock::time_point receiptWake(const std::optional<std::chrono::steady_clock::time_point>& argDeadline) {
             const auto now = std::chrono::steady_clock::now();
-            if (!deadline) {
+            if (!argDeadline || *argDeadline <= now) {
                 return now;
             }
-            const auto wall = std::chrono::system_clock::now();
-            if (*deadline < wall) {
-                return now;
-            }
-            // The deadline instant itself is still in time. Waiting one millisecond keeps the timer from spinning on it.
-            auto remaining = std::chrono::duration_cast<std::chrono::steady_clock::duration>(*deadline - wall);
-            if (remaining < std::chrono::milliseconds(1)) {
-                remaining = std::chrono::milliseconds(1);
-            }
-            return now + remaining;
+            return *argDeadline;
         }
 
         bool receiptStatusOk(const nlohmann::json& argBody) {
@@ -166,6 +158,7 @@ namespace chim {
         run.reset();
         if (!viewNotified && !requestId.empty()) {
             viewNotified = true;
+            InteractView::notifyCompositionSettled(requestId);
         }
     }
 
@@ -207,7 +200,7 @@ namespace chim {
         run->restoreInFlight = false;
         run->sealAfterRestore = false;
         run->actor = {};
-        armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->expiresAt));
+        armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
         rememberLocked();
         latest.phase = "running";
         latest.receiptAccepted = false;
@@ -236,6 +229,7 @@ namespace chim {
         LoadSession session;
         std::string requestId;
         std::string expiresAt;
+        std::optional<std::chrono::steady_clock::time_point> storedDeadline;
         std::uint64_t gate = 0;
         std::uint64_t sendId = 0;
         bool send = false;
@@ -245,6 +239,8 @@ namespace chim {
             if (!run || !run->receiptSealed || run->receiptSending) {
                 return;
             }
+            const auto steadyNow = std::chrono::steady_clock::now();
+            const bool pastReceipt = run->receiptDeadline && steadyNow > *run->receiptDeadline;
             const auto live = LoadEpoch::sessionOf(run->session.localEpoch);
             InteractRun::RecoveryTicket ticket;
             ticket.body = run->receiptBody;
@@ -259,14 +255,15 @@ namespace chim {
             now.compatible = argCompatible && argGeneration != 0;
             now.now = std::chrono::system_clock::now();
             const auto decision = InteractRun::recoveryDecision(ticket, now);
-            if (decision == InteractRun::RecoveryDecision::Clear) {
+            // The steady bound is the attempt. A wall clock set back does not keep a receipt the bound has already passed.
+            if (pastReceipt || decision == InteractRun::RecoveryDecision::Clear) {
                 clear = true;
                 requestId = run->binding.requestId;
             } else if (decision == InteractRun::RecoveryDecision::Resend) {
                 if (run->receiptGeneration == argGeneration && run->receiptAttempts >= InteractRun::MAX_RECEIPT_ATTEMPTS) {
                     // The two same-load attempts are spent. The deadline wait still releases the slot if no handshake arrives.
                     if (watchKind != WatchKind::Receipt) {
-                        armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->expiresAt));
+                        armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
                     }
                     return;
                 }
@@ -281,6 +278,7 @@ namespace chim {
                 body = run->receiptBody;
                 session = run->session;
                 expiresAt = run->expiresAt;
+                storedDeadline = run->receiptDeadline;
                 gate = run->gate;
                 requestId = run->binding.requestId;
                 sendId = run->receiptSendId;
@@ -302,7 +300,7 @@ namespace chim {
         if (!send) {
             return;
         }
-        if (!sendReceipt(gate, requestId, session, argGeneration, sendId, std::move(expiresAt), std::move(body))) {
+        if (!sendReceipt(gate, requestId, session, argGeneration, sendId, std::move(expiresAt), storedDeadline, std::move(body))) {
             std::lock_guard lock(stateMutex);
             if (run && run->binding.requestId == requestId && run->receiptSendId == sendId) {
                 run->receiptSending = false;
@@ -391,18 +389,28 @@ namespace chim {
             if (healthRecheckArmed && now >= healthRecheckAt && healthRecheckAt < watchDeadline && now < watchDeadline) {
                 healthRecheckArmed = false;
                 if (run && run->receiptSealed && run->binding.requestId == requestId && InteractRun::healthRecheckDelay(run->healthRechecks)) {
-                    // Publish the generation before the worker can finish the probe, then roll it back if the queue refuses.
-                    const auto expected = ServerHandshake::get().connectionGeneration();
+                    // Read the generation and queue the probe with this lock released, so the handshake lock is not nested.
+                    // Roll the count back when the queue refuses. A moved generation arms the next delay without spending the cap.
                     const int armed = run->healthRechecks;
-                    run->healthProbeGeneration = expected;
-                    ++run->healthRechecks;
                     lock.unlock();
-                    const bool queued = ServerHandshake::get().recheckApiDown(expected);
+                    const auto expected = ServerHandshake::get().connectionGeneration();
                     lock.lock();
-                    if (!queued && run && run->binding.requestId == requestId && run->healthProbeGeneration == expected &&
-                        run->healthRechecks == armed + 1) {
-                        --run->healthRechecks;
-                        run->healthProbeGeneration = 0;
+                    if (run && run->receiptSealed && run->binding.requestId == requestId && run->healthRechecks == armed &&
+                        InteractRun::healthRecheckDelay(run->healthRechecks)) {
+                        run->healthProbeGeneration = expected;
+                        ++run->healthRechecks;
+                        lock.unlock();
+                        const bool queued = ServerHandshake::get().recheckApiDown(expected);
+                        const auto liveGeneration = queued ? expected : ServerHandshake::get().connectionGeneration();
+                        lock.lock();
+                        if (!queued && run && run->binding.requestId == requestId && run->healthProbeGeneration == expected &&
+                            run->healthRechecks == armed + 1) {
+                            --run->healthRechecks;
+                            run->healthProbeGeneration = 0;
+                            if (loadStillLocked() && InteractRun::recheckRefusalRearms(queued, expected, liveGeneration)) {
+                                armHealthRecheckLocked();
+                            }
+                        }
                     }
                 }
                 continue;
@@ -449,8 +457,11 @@ namespace chim {
         }
         const auto expires = InteractRun::expiresAt(run->expiresAt);
         const auto wall = std::chrono::system_clock::now();
-        if (expires && wall <= *expires) {
-            armWatchLocked(WatchKind::Receipt, run->gate, argRequestId, receiptWake(run->expiresAt));
+        const bool wallOpen = expires && wall <= *expires;
+        const bool steadyOpen = run->receiptDeadline && now < *run->receiptDeadline;
+        // The stored steady instant is not replaced. A wall clock set back cannot push this wake later.
+        if (wallOpen && steadyOpen) {
+            armWatchLocked(WatchKind::Receipt, run->gate, argRequestId, *run->receiptDeadline);
             return;
         }
         // An answer already on the wire settles or clears this receipt. Dropping it here would hide a recorded ack.
@@ -512,14 +523,32 @@ namespace chim {
         // The probe was asked for one sealed body. A newer receipt, or a probe that this body no longer
         // names, must not spend another delay or post anything. Reaching the server leaves the resend
         // to the compatible handshake, which copies the stored body and does not run the steps again.
+        // An invalid load does not arm another delay.
         std::lock_guard lock(stateMutex);
         if (!run || !run->receiptSealed || run->healthProbeGeneration != argGeneration) {
             return;
         }
         run->healthProbeGeneration = 0;
-        if (argReached) {
+        if (argReached || !loadStillLocked()) {
             return;
         }
+        armHealthRecheckLocked();
+    }
+
+    void InteractCompositions::onRecoveryProbeFailed() {
+        // The recovery probe left the handshake offline and cleared its own down mark. While that probe
+        // was pending, a same-generation refusal did not arm another delay. This uses the delay that remains.
+        std::lock_guard lock(stateMutex);
+        if (!run || !run->receiptSealed || run->healthProbeGeneration != 0 || !loadStillLocked() || !run->receiptDeadline) {
+            return;
+        }
+        if (std::chrono::steady_clock::now() >= *run->receiptDeadline) {
+            return;
+        }
+        if (watchKind != WatchKind::Receipt || watchRequestId != run->binding.requestId) {
+            armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
+        }
+        // The cap and the deadline are checked here. The handshake still refuses a closed socket when the delay fires.
         armHealthRecheckLocked();
     }
 
@@ -695,6 +724,8 @@ namespace chim {
                 return refuse(BeginResult::Code::Busy, "busy");
             }
             run = std::move(next);
+            // The server TTL starts when it accepts the request. This sample is the earliest local start.
+            run->requestStarted = std::chrono::steady_clock::now();
             armWatchLocked(WatchKind::Admission, gate, requestId, admissionDeadline);
             active = true;
             haveObservation = true;
@@ -785,14 +816,19 @@ namespace chim {
             const auto expires = InteractRun::expiresAt(argAdmission.expiresAt);
             const auto wall = std::chrono::system_clock::now();
             const auto steady = std::chrono::steady_clock::now();
-            const auto cutoff = expires ? InteractRun::executionCutoff(*expires, wall, steady) : std::nullopt;
-            // A stale admission is dropped. Its effects are not started and its expiry is not extended.
-            if (!cutoff) {
+            const auto stepCount = static_cast<int>(argAdmission.steps.size());
+            const auto receiptAt = expires ? InteractRun::receiptDeadline(*expires, wall, steady, stepCount, run->requestStarted)
+                                            : std::nullopt;
+            const auto cutoff = expires ? InteractRun::executionCutoff(*expires, wall, steady, stepCount, run->requestStarted)
+                                         : std::nullopt;
+            // A stale admission is dropped. Both instants are stored once and are not moved later.
+            if (!receiptAt || !cutoff) {
                 dropLocked("deadline");
                 return;
             }
             run->runId = argAdmission.runId;
             run->expiresAt = argAdmission.expiresAt;
+            run->receiptDeadline = *receiptAt;
             run->executionCutoff = *cutoff;
             run->sequence = InteractRun::Sequence(std::move(argAdmission.steps));
             latest.runId = run->runId;
@@ -1058,15 +1094,17 @@ namespace chim {
     }
 
     bool InteractCompositions::sendReceipt(std::uint64_t argGate, const std::string& argRequestId, const LoadSession& argSession,
-        std::uint64_t argConnection, std::uint64_t argSendId, std::string argExpiresAt, nlohmann::json argBody) {
+        std::uint64_t argConnection, std::uint64_t argSendId, std::string argExpiresAt,
+        std::optional<std::chrono::steady_clock::time_point> argReceiptDeadline, nlohmann::json argBody) {
         // The callback keeps argRequestId so a later answer is applied only to that run.
+        // The steady bound is the one stored at admission. A wall clock set back does not let the write proceed.
         return ApiClient::get().post(
             RECEIPT_PATH, std::move(argBody),
             [argGate, argRequestId, argConnection, argSendId](const ApiResponse& argResponse) {
                 InteractCompositions::get().finishReceipt(argGate, argRequestId, argConnection, argSendId, argResponse);
             },
             argSession.localEpoch,
-            [argGate, argSession, argConnection, expiresAt = std::move(argExpiresAt)]() {
+            [argGate, argSession, argConnection, expiresAt = std::move(argExpiresAt), argReceiptDeadline]() {
                 if (InteractCompositions::get().runGate.load() != argGate) {
                     return false;
                 }
@@ -1074,6 +1112,9 @@ namespace chim {
                     return false;
                 }
                 if (!LoadEpoch::matches(argSession)) {
+                    return false;
+                }
+                if (argReceiptDeadline && std::chrono::steady_clock::now() > *argReceiptDeadline) {
                     return false;
                 }
                 const auto deadline = InteractRun::expiresAt(expiresAt);
@@ -1118,7 +1159,8 @@ namespace chim {
             report.currentSend = currentSend;
             report.attempts = run->receiptAttempts;
             const auto expiry = InteractRun::expiresAt(run->expiresAt);
-            report.late = !expiry || std::chrono::system_clock::now() > *expiry;
+            const bool pastSteady = run->receiptDeadline && std::chrono::steady_clock::now() > *run->receiptDeadline;
+            report.late = !expiry || std::chrono::system_clock::now() > *expiry || pastSteady;
             const auto disposition = InteractRun::classifyReceipt(report);
             if (disposition == InteractRun::ReceiptDisposition::Ignore) {
                 // A withdrawn stale send must not refund the live generation or clear the newer post.
@@ -1217,8 +1259,12 @@ namespace chim {
         latest.narration = argAccepted ? std::move(argNarration) : std::string();
         latest.receiptAccepted = argAccepted;
         haveObservation = true;
+        const auto requestId = latest.requestId;
         run.reset();
         viewNotified = true;
+        if (!requestId.empty()) {
+            InteractView::notifyCompositionSettled(requestId);
+        }
     }
 
     std::optional<InteractCompositions::Observation> InteractCompositions::observe() const {

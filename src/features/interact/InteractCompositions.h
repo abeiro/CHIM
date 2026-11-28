@@ -1,5 +1,6 @@
 // One player Interact composition at a time: list, run, native steps and one receipt.
-// InteractView can read the list and the latest observation. This file does not draw the chooser.
+// InteractView can read the list and the latest observation. The service tells that view when a run
+// settles or is dropped. This file does not draw the chooser.
 // See docs/design/plugin-actions.md.
 
 #pragma once
@@ -69,8 +70,15 @@ namespace chim {
         void onHandshake(std::uint64_t argGeneration, bool argForce = false);
 
         // API worker. The health probe queued for this sealed receipt finished. A different generation
-        // changes nothing. A failure may arm the next backoff. A success does not apply effects.
+        // changes nothing. A failure may arm the next delay. A success the handshake ignored while the
+        // API is still down may arm one too. A success it accepted does not. Effects are not applied.
         void onReceiptHealthProbe(std::uint64_t argGeneration, bool argReached);
+
+        // API worker, after the handshake lock is released. The ordinary recovery probe failed and the
+        // handshake left pending for offline. Arms the sealed receipt's existing wait when this load,
+        // the open deadline and the probe cap still allow it. A receipt that is not sealed is left alone.
+        // A health wake that is already armed is left as it is. Effects are not applied.
+        void onRecoveryProbeFailed();
 
         // Forgets the cached list. An open run is left for its own binding check.
         void clearOffers();
@@ -101,6 +109,12 @@ namespace chim {
             RE::ActorHandle actor;
             std::optional<InteractRun::Sequence> sequence;
             std::string expiresAt;
+            // Steady time when the run request was queued. Empty until that post is attempted.
+            std::optional<std::chrono::steady_clock::time_point> requestStarted;
+            // Steady instant of the server expiry, taken once at admission and capped at the step budget.
+            // When requestStarted is set, that budget is measured from it. A later wall-clock sample does not move it.
+            // Effects stop one reserve earlier.
+            std::optional<std::chrono::steady_clock::time_point> receiptDeadline;
             // Steady cutoff for every step, taken once from the server expiry. It is not moved later.
             std::optional<std::chrono::steady_clock::time_point> executionCutoff;
             int scheduled = -1;
@@ -183,8 +197,10 @@ namespace chim {
         void postReceipt(std::uint64_t argGate, const std::string& argRequestId);
 
         // Worker or game thread. Queues the receipt body that was already checked. False when the queue does not take it.
+        // argReceiptDeadline is the steady bound taken at admission. The write is refused once that instant has passed.
         bool sendReceipt(std::uint64_t argGate, const std::string& argRequestId, const LoadSession& argSession, std::uint64_t argConnection,
-            std::uint64_t argSendId, std::string argExpiresAt, nlohmann::json argBody);
+            std::uint64_t argSendId, std::string argExpiresAt, std::optional<std::chrono::steady_clock::time_point> argReceiptDeadline,
+            nlohmann::json argBody);
 
         // Worker. Keeps a sealed receipt when the answer is lost, or settles on an HTTP status.
         // A down API arms the next health recheck on the receipt wait. The recovered generation resends the sealed body.
