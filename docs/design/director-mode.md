@@ -10,8 +10,16 @@ that same listener can be sent to bed and both capabilities are the same live
 handshake generation. Those two flags are checked again on the queued request
 and removed before it is written if that generation changed. Sleep then uses
 the existing `dialogue.action` receipt and companion sleep execution. A
-Director instruction that cannot offer sleep is unchanged. Multi-actor scenes
-do not offer sleep. The instruction is sent only to the Director model and
+Director instruction that cannot offer sleep is unchanged. A multi-actor scene
+offers sleep for one actor only when that actor's companion offer is present,
+that actor can be sent to bed, and `director_scene_sleep`, `sleep_orders` and
+`action_receipts` are the same live handshake generation. A server that already
+accepts Director scenes, ordinary sleep and receipts, and has no
+`director_scene_sleep`, keeps that scene and is not offered Sleep on the roster.
+A queued scene sleep is applied only while that actor's exact scene ticket,
+the socket epoch, and those three capability generations captured with it are
+still current. Aborting, cancelling, or replacing the scene removes
+that ticket. Finishing the scene does not. The instruction is sent only to the Director model and
 does not appear as a spoken line. If the instruction does not match an offered
 action, CHIM shows that no supported order was found.
 

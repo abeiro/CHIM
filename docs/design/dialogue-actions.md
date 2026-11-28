@@ -1012,7 +1012,7 @@ POST if that generation is no longer current. A Rechat continuation carries both
 its pinned responder, and only while that actor can be sent to bed and both capabilities are that
 same live generation. Both are removed before the continuation is written if the generation changed
 or that parent is no longer the current offer. The continuation does not advertise other companion
-verbs. No other request carries `action_receipts`. An older
+verbs. A multi-actor Director roster carries both integers on an actor who already has `companion_orders` and can be sent to bed, while `director_scene_sleep`, `sleep_orders` and `action_receipts` are that same live generation. A connection without `director_scene_sleep` still sends the rest of the scene and omits those two integers. No other request carries `action_receipts`. An older
 server that does not know the field is unchanged: it never sends `action_receipt`, so nothing is reported.
 
 A `dialogue.action` payload is reported only when its own top-level `action_receipt` is the JSON

@@ -6,6 +6,10 @@
 // update through OrderQuest. A Rechat continuation stores a separate sleep offer for its pinned responder,
 // chain, load and parent request. Later turns of that chain keep their own offers. None of them replaces
 // a direct offer or advertises other verbs.
+// A Director scene sleep keeps that actor's frozen socket epoch and handshake generation, and the
+// exact scene ticket remembered for that action. Apply refuses that one command before any alias
+// change when the ticket is gone or those generations are no longer current. It does not replace
+// another offer, and a finished scene leaves the ticket in place.
 // A sleep order keeps its receipt until SleepOrder proves the bed, and the
 // package stays after that proof until a normal release. Each NPC holds at most one order, in one of the
 // order slots (one OrderQuest each), so up to OrderQuest::SLOTS NPCs hold orders at once; nothing of them
@@ -59,6 +63,15 @@ namespace chim {
         // it and reports its receipt.
         bool rechatParent = false;
         std::uint64_t rechatFence = 0;
+        // Set only for go_to_sleep queued from a Director scene. The scene id, line, character, socket
+        // epoch and capability generation are the ticket remembered before queueIfIdle. Direct sleep
+        // and Rechat sleep leave them unset. Apply refuses only this command when they are no longer current.
+        bool sceneSleep = false;
+        std::string sceneId;
+        std::uint32_t sceneLine = 0;
+        std::int64_t sceneCharacterId = 0;
+        std::uint64_t sceneConnection = 0;
+        std::uint64_t sceneOfferGeneration = 0;
     };
 
     // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
@@ -78,6 +91,7 @@ namespace chim {
         static constexpr auto SEAT_CAPABILITY = "seat_orders";
         // Sent next to CAPABILITY: this game also carries out the "sleep" verb for this actor.
         static constexpr auto SLEEP_CAPABILITY = "sleep_orders";
+        static constexpr auto SLEEP_ACTION = "go_to_sleep";
         // How long a bound sleep may travel and settle before the unproven receipt expires.
         static constexpr auto SLEEP_PROOF_LIMIT = std::chrono::minutes(3);
         // How long an offer waits for its reply.
@@ -130,6 +144,13 @@ namespace chim {
         // Game thread. Queues one scene order when no order is already waiting. The direct-line offer is left as it is.
         bool runScene(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId, const std::string& argSceneId,
             std::uint32_t argLineIndex, const std::string& argAction, std::optional<ActionReceipt> argReceipt);
+
+        // Game thread. Queues go_to_sleep for this scene speaker when the frozen handshake generation is still
+        // the live sleep and receipt generation, the actor can still be sent to bed, and argReceipt is present.
+        // The command keeps that scene ticket and those socket and capability generations. Uses queueIfIdle.
+        // A direct offer, a Rechat offer and another actor's waiting order are left in place.
+        bool runSceneSleep(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId, const std::string& argSceneId,
+            std::uint32_t argLineIndex, std::uint64_t argConnection, std::uint64_t argGeneration, std::optional<ActionReceipt> argReceipt);
 
         // Game thread. Queues follow_actor for one actor frozen on the scene roster. The direct-line offer is left as it is.
         // argFollowConnection is the health generation captured with that roster. True once this call owns argReceipt.

@@ -87,6 +87,7 @@ namespace chim {
             bool        dialogueTargetEquipment = false;
             bool        directorSceneNotes = false;
             bool        directorScene = false;
+            bool        directorSceneSleep = false;
             bool        inlineNarrationParts = false;
             bool        inlineNarrationPartReceipts = false;
             bool        actionReceipts = false;
@@ -182,6 +183,9 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
+
+        // Identifies the current connection only if it explicitly accepts per-actor Go To Sleep on a Director scene roster.
+        std::optional<std::uint64_t> directorSceneSleepGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts inline_narration_parts, else nothing. An ordinary direct line asks before it sets the
