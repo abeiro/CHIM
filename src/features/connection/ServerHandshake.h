@@ -76,6 +76,7 @@ namespace chim {
         // arrestPlayer is server.capabilities.arrest_player, JSON true on its own.
         // training is server.capabilities.training, JSON true on its own.
         // useSoulGaze is server.capabilities.use_soulgaze, JSON true on its own.
+        // narratorSyncAuthored is server.capabilities.narrator_sync_authored, JSON true on its own.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -123,6 +124,18 @@ namespace chim {
             bool        dialoguePluginActions = false;
             // server.capabilities.interact_compositions, JSON true on its own.
             bool        interactCompositions = false;
+            bool        narratorSyncAuthored = false;
+        };
+
+        // Whether this connection can apply web-authored narrator edits.
+        // Pending: the health answer is not kept yet. Offline: no open socket, or the API is down.
+        // Enabled: narrator_sync_authored is JSON true. Disabled: JSON false, a non-boolean, or a
+        // missing key, legacy, mismatch or malformed answer. Only explicit true enables sync.
+        enum class NarratorAuthoredSync {
+            Pending,
+            Offline,
+            Enabled,
+            Disabled,
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -340,6 +353,9 @@ namespace chim {
         // server.capabilities.use_soulgaze as JSON true, else nothing. A direct line asks before
         // it sets use_soulgaze and again right before the request is written.
         std::optional<std::uint64_t> useSoulGazeGeneration() const;
+
+        // Any thread: how narrator_sync_authored stands on the health answer kept for this connection.
+        NarratorAuthoredSync narratorAuthoredSync() const;
 
         // Name of argState as written in the log.
         static const char* stateName(State argState);

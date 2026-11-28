@@ -150,6 +150,8 @@ namespace chim {
             Training::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
+            // A due web-authored narrator sync is sent from here; it returns at once when none is waiting.
+            NarratorDialogue::pollAuthoredSync();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
             NarratorDialogue::pollBook();
             // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
@@ -378,6 +380,7 @@ namespace chim {
             NpcRegistration::sendUnfinished();
             // A restarted server may hold a roster changed meanwhile.
             BglRoster::synchronize();
+            NarratorDialogue::onServerConnected();
         });
     }
 

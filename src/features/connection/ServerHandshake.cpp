@@ -180,6 +180,9 @@ namespace chim {
             result.useSoulGaze = soulGaze != capabilities->end() && soulGaze->is_boolean() && soulGaze->get<bool>();
             result.dialoguePluginActions = DialoguePluginAction::capabilityOn(*capabilities);
             result.interactCompositions = InteractRun::capabilityOn(*capabilities);
+            const auto authored = capabilities->find("narrator_sync_authored");
+            result.narratorSyncAuthored = authored != capabilities->end() &&
+                authored->is_boolean() && authored->get<bool>();
         }
         return result;
     }
@@ -808,6 +811,21 @@ namespace chim {
         return generation;
     }
 
+    ServerHandshake::NarratorAuthoredSync ServerHandshake::narratorAuthoredSync() const {
+        // Pending and Offline wait. An explicit compatible capability enables sync.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state == State::Offline) {
+            return NarratorAuthoredSync::Offline;
+        }
+        if (current.state == State::Pending) {
+            return NarratorAuthoredSync::Pending;
+        }
+        if (current.state != State::Compatible) {
+            return NarratorAuthoredSync::Disabled;
+        }
+        return current.narratorSyncAuthored ? NarratorAuthoredSync::Enabled : NarratorAuthoredSync::Disabled;
+    }
+
     const char* ServerHandshake::stateName(State argState) {
         // Lower-case words, as the other log keys of the plugin.
         switch (argState) {
@@ -866,7 +884,8 @@ namespace chim {
             && logged.training == argResult.training
             && logged.useSoulGaze == argResult.useSoulGaze
             && logged.dialoguePluginActions == argResult.dialoguePluginActions
-            && logged.interactCompositions == argResult.interactCompositions) {
+            && logged.interactCompositions == argResult.interactCompositions
+            && logged.narratorSyncAuthored == argResult.narratorSyncAuthored) {
             return;
         }
         anythingLogged = true;
@@ -876,7 +895,7 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={} interact_compositions={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
@@ -885,7 +904,7 @@ namespace chim {
                     argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
-                    argResult.useSoulGaze, argResult.dialoguePluginActions, argResult.interactCompositions);
+                    argResult.useSoulGaze, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.narratorSyncAuthored);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

@@ -362,6 +362,11 @@ can include the loaded save's selected narrator checkpoint with the new flag. Th
 the new flag and checkpoint if the capabilities change while the request waits in the queue. A
 multipart result that echoes the receipt flag owns its own terminal playback receipt.
 
+Narrator authoring sync requires a compatible health response whose capabilities object contains
+JSON true for narrator_sync_authored. False, an absent key, a non-boolean value, or malformed
+capabilities leave it disabled. A pending or offline connection waits for a compatible health
+answer. Older servers can still serve the ordinary native narrator flows.
+
 ## Scope
 
 `chim.ini` gives the API address and the socket address (by default derived from the API address);

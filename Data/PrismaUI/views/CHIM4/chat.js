@@ -103,6 +103,10 @@
  * apart from the kept one. Neither ever has a default. A reported null,
  * a value of another type, an over-long text or one with a NUL hides the edit. The texts the target's definitions now
  * carry are never shown outside this review. A version 23 page would hide them, which is why the version changed.
+ * Read history review (page version 25): pending settings may also carry "read_all_history" (boolean), shown as
+ * "Read other narrators' history". On lets the edited narrator read every other ordinary narrator's history in the
+ * loaded save regardless of their opt-in. A staged edit that lacks it is shown as not set with its default (Off). A
+ * reported null or any value other than true or false hides the edit. A version 24 page would hide the setting.
  */
 (function () {
     'use strict';
@@ -115,7 +119,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 24;
+    window.chim4ChatVersion = 25;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -214,7 +218,8 @@
     // values. The five trigger settings follow and are always reported. The quest comment settings come last and,
     // like the book settings, may be left out of an edit, which the review then says. The narrator book summary
     // switch follows the book settings and, when an edit leaves it out, is shown as not set with its default. The
-    // seven prompt texts come last; each is shown as kept, as cleared or as its text, never with a default.
+    // seven prompt texts follow; each is shown as kept, as cleared or as its text, never with a default. The read
+    // history switch comes last and, when an edit leaves it out, is shown as not set with its default.
     var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
         ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
         ['welcome_cooldown', 'Welcome cooldown'], ['book_mode', 'Book reading'],
@@ -226,7 +231,7 @@
         ['quest_comment_cooldown', 'Quest comment cooldown'], ['prompt_head', 'Prompt head'], ['goals', 'Goals'],
         ['oghma_knowledge_tags', 'Oghma knowledge tags'], ['welcome_prompt', 'Welcome prompt'],
         ['random_prompt', 'Random narration prompt'], ['bored_prompt', 'Bored narration prompt'],
-        ['quest_comment_prompt', 'Quest comment prompt']];
+        ['quest_comment_prompt', 'Quest comment prompt'], ['read_all_history', 'Read other narrators\' history']];
     // The longest each prompt text may be, in UTF-8 bytes, as the server and the plugin check it.
     var WEB_PROMPT_LIMITS = {prompt_head: 2000, goals: 1000, oghma_knowledge_tags: 500, welcome_prompt: 600,
         random_prompt: 600, bored_prompt: 600, quest_comment_prompt: 600};
@@ -238,6 +243,11 @@
     var WEB_BOOK_LINES_DEFAULT = 8;
     // Narrator book summaries are off (an NPC summarizes) when an edit from an older build does not set them.
     var WEB_BOOKS_ONLY_DEFAULT = false;
+    // Reading other narrators' history is off when an edit from an older build does not set it.
+    var WEB_READ_ALL_HISTORY_DEFAULT = false;
+    // What the read history switch does, shown under its value so the player knows what they approve.
+    var WEB_READ_ALL_HISTORY_NOTE = 'When On, the edited narrator can read every other ordinary narrator\'s history ' +
+        'in the loaded save, regardless of their opt-in. Recent excerpts go to the edited narrator\'s AI provider.';
     // Trigger chances are whole percents, and the random cooldown is whole conversation rounds.
     var WEB_TRIGGER_CHANCE_MIN = 1;
     var WEB_TRIGGER_CHANCE_MAX = 100;
@@ -619,8 +629,9 @@
     // from 0 to 10, so the player never approves a trigger value the review did not show. A quest comment
     // setting may be missing (not set), but a reported one must be a boolean switch, a whole percent from 0 to
     // 100 or a whole minute count from 1 to 60; null is a reported value and hides the edit. The narrator
-    // book summary switch may be missing (not set) but is otherwise strictly true or false. A prompt text may be
-    // missing (not set) but is otherwise a string within its UTF-8 byte limit without a NUL; "" is valid and clears.
+    // book summary and read history switches may be missing (not set) but are otherwise strictly true or false. A
+    // prompt text may be missing (not set) but is otherwise a string within its UTF-8 byte limit without a NUL; ""
+    // is valid and clears.
     function webValueValid(key, value) {
         if (Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, key)) {
             return value === undefined || (typeof value === 'string' && value.indexOf('\u0000') < 0 &&
@@ -643,7 +654,7 @@
         if (key === 'book_lines_per_batch') {
             return value === undefined || value === null || (Number.isSafeInteger(value) && value >= 1);
         }
-        if (key === 'books_only_narrator') {
+        if (key === 'books_only_narrator' || key === 'read_all_history') {
             return value === undefined || typeof value === 'boolean';
         }
         if (key === 'random_enabled' || key === 'bored_enabled') {
@@ -694,6 +705,11 @@
         if (key === 'books_only_narrator') {
             return typeof value === 'boolean' ? booksOnlyText(value) :
                 WEB_NOT_SET + ' (default: ' + booksOnlyText(WEB_BOOKS_ONLY_DEFAULT) + ')';
+        }
+        if (key === 'read_all_history') {
+            return (typeof value === 'boolean' ? welcomeEnabledText(value) :
+                WEB_NOT_SET + ' (default: ' + welcomeEnabledText(WEB_READ_ALL_HISTORY_DEFAULT) + ')') +
+                '\n' + WEB_READ_ALL_HISTORY_NOTE;
         }
         if (key === 'random_enabled' || key === 'bored_enabled') {
             return value ? 'On' : 'Off';
