@@ -99,6 +99,7 @@ add_commonlibsse_plugin(
 		src/core/Text.h
 		src/core/NamedStackOrder.h
 		src/core/Uuid.h
+		src/core/SpellSupport.h
 		src/core/LoadEpoch.h
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
 		src/skyrim/MissingEvents.h
@@ -189,6 +190,8 @@ add_commonlibsse_plugin(
 		src/features/dialogue/GiveItemTo.cpp src/features/dialogue/GiveItemTo.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
+		src/features/actions/CastSpellOffer.cpp src/features/actions/CastSpellOffer.h
+		src/features/actions/CastSpellOfferRows.cpp src/features/actions/CastSpellOfferRows.h
 		src/features/interact/PluginActions.cpp src/features/interact/PluginActions.h
 		src/features/interact/InteractRun.cpp src/features/interact/InteractRun.h
 		src/features/interact/InteractEffects.cpp src/features/interact/InteractEffects.h
@@ -275,6 +278,19 @@ target_include_directories(chim_interact_run_accept PRIVATE src)
 target_link_libraries(chim_interact_run_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_interact_run_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_interact_run_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks the known-spell offer object without the game or chim.dll. Not deployed.
+add_executable(chim_cast_spell_offer_accept EXCLUDE_FROM_ALL
+	tools/cast_spell_offer_accept.cpp
+	src/features/actions/CastSpellOffer.cpp
+	src/features/actions/CastSpellOffer.h
+	src/core/SpellSupport.h
+	src/core/Uuid.h)
+target_compile_features(chim_cast_spell_offer_accept PRIVATE cxx_std_23)
+target_include_directories(chim_cast_spell_offer_accept PRIVATE src)
+target_link_libraries(chim_cast_spell_offer_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_cast_spell_offer_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_cast_spell_offer_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Checks the check-inventory detail object without the game or chim.dll. Not deployed.
 add_executable(chim_inventory_detail_accept EXCLUDE_FROM_ALL

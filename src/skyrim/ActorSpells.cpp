@@ -3,6 +3,7 @@
 
 #include <Windows.h>
 #include <cstring>
+#include <optional>
 #include <unordered_set>
 
 namespace chim {
@@ -10,6 +11,63 @@ namespace chim {
         constexpr std::size_t SCAN_LIMIT = 1024;
         constexpr std::size_t SPELL_LIMIT = 128;
         constexpr std::size_t NAME_BYTES = 160;
+
+        // Names one engine delivery. Anything else, including the total sentinel, stays unnamed.
+        std::optional<SpellDeliverySupport> namedDelivery(RE::MagicSystem::Delivery argDelivery) {
+            using Delivery = RE::MagicSystem::Delivery;
+            switch (argDelivery) {
+            case Delivery::kSelf:
+                return SpellDeliverySupport::Self;
+            case Delivery::kTouch:
+                return SpellDeliverySupport::Touch;
+            case Delivery::kAimed:
+                return SpellDeliverySupport::Aimed;
+            case Delivery::kTargetActor:
+                return SpellDeliverySupport::TargetActor;
+            case Delivery::kTargetLocation:
+                return SpellDeliverySupport::TargetLocation;
+            default:
+                return std::nullopt;
+            }
+        }
+
+        // Records how this spell is cast. A gap here does not remove the spell from the prompt list.
+        // SpellItem::GetDelivery is the one cast delivery. Effect deliveries are stored beside it.
+        // A mix stays unsupported: the SDK names no other mode those effects can safely share.
+        // Concentration is still recorded. This reader does not decide constant-effect spells.
+        void readCastSupport(RE::SpellItem& argSpell, LearnedSpell& argRow) {
+            // The prompt list is unchanged. These fields sit beside the form, the name, and the plugin.
+            const auto casting = argSpell.GetCastingType();
+            if (casting == RE::MagicSystem::CastingType::kFireAndForget) {
+                argRow.casting = SpellCastingSupport::FireAndForget;
+            } else if (casting == RE::MagicSystem::CastingType::kConcentration) {
+                argRow.casting = SpellCastingSupport::Concentration;
+            }
+            const auto header = namedDelivery(argSpell.GetDelivery());
+            if (header) {
+                argRow.delivery = *header;
+            }
+            std::uint8_t bits = 0;
+            bool effectsNamed = !argSpell.effects.empty();
+            for (const auto* effect : argSpell.effects) {
+                if (!effect || !effect->baseEffect) {
+                    effectsNamed = false;
+                    continue;
+                }
+                const auto named = namedDelivery(effect->baseEffect->data.delivery);
+                if (!named) {
+                    effectsNamed = false;
+                    continue;
+                }
+                bits = static_cast<std::uint8_t>(bits | SpellSupport::bit(*named));
+            }
+            if (effectsNamed) {
+                argRow.effectDeliveries = bits;
+            }
+            argRow.hostile = argSpell.IsHostile();
+            argRow.supportKnown = argRow.casting != SpellCastingSupport::Unknown && header.has_value() && effectsNamed &&
+                SpellSupport::effectsMatchSpell(bits, *header);
+        }
 
         class OrdinarySpellVisitor final : public RE::Actor::ForEachSpellVisitor {
         public:
@@ -50,8 +108,12 @@ namespace chim {
                 // The original file is only a description hint. A spell with no file still has its name.
                 const auto* file = argSpell->GetFile(0);
                 const bool skyrimOrigin = file && _stricmp(file->GetFilename().data(), "Skyrim.esm") == 0;
-                reading.spells.push_back({id, std::string(name, length),
-                    skyrimOrigin ? "Skyrim.esm" : ""});
+                LearnedSpell row;
+                row.formId = id;
+                row.name = std::string(name, length);
+                row.plugin = skyrimOrigin ? "Skyrim.esm" : "";
+                readCastSupport(*argSpell, row);
+                reading.spells.push_back(std::move(row));
                 return Result::kContinue;
             }
 
