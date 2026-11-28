@@ -8,6 +8,7 @@
 // uses the same path and names the ferryman, the destination and the fare.
 
 #include "features/trading/HireCarriage.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Text.h"
 #include "features/connection/ServerHandshake.h"
@@ -229,7 +230,7 @@ namespace chim {
             if (!tasks) {
                 return;
             }
-            tasks->AddTask([argText, argSession]() {
+            GameTask::add(tasks, [argText, argSession]() {
                 if (LoadEpoch::matches(argSession)) {
                     RE::DebugNotification(argText.c_str(), nullptr, false);
                 }
@@ -718,7 +719,7 @@ namespace chim {
         if (!tasks) {
             return;
         }
-        tasks->AddTask([]() { HireCarriage::get().applyAnswer(); });
+        GameTask::add(tasks, []() { HireCarriage::get().applyAnswer(); });
     }
 
     void HireCarriage::cancel(const char* argReason) {
@@ -898,7 +899,7 @@ namespace chim {
             finish(argPending.receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { present(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { present(pending); });
     }
 
     void HireCarriage::present(Pending argPending) {
@@ -1246,7 +1247,7 @@ namespace chim {
             spdlog::info("hire_carriage_dialog_left token={} reason=helper_unavailable", argToken);
             return;
         }
-        tasks->AddTask([argToken]() { ConfirmationView::close(argToken, ConfirmationView::Kind::PAYMENT); });
+        GameTask::add(tasks, [argToken]() { ConfirmationView::close(argToken, ConfirmationView::Kind::PAYMENT); });
     }
 
     bool HireCarriage::showBox(const std::string& argBody, std::uint64_t argToken, std::uint64_t argEpoch) {

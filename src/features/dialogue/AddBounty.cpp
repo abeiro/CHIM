@@ -4,6 +4,7 @@
 // guard, checks both pools before and after the call, and does not pay gold or send the player to jail.
 
 #include "features/dialogue/AddBounty.h"
+#include "skyrim/GameTask.h"
 
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/CrimeGoldBinding.h"
@@ -254,7 +255,7 @@ namespace chim {
             }
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     void AddBounty::request(const Pending& argPending) {

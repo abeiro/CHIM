@@ -1,6 +1,7 @@
 // Action receipts. See ActionReceipts.h and docs/design/dialogue-actions.md.
 
 #include "features/dialogue/ActionReceipts.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Log.h"
 #include "net/ApiClient.h"
@@ -292,7 +293,7 @@ namespace chim {
                     spdlog::info("bounty_follow_up_dropped message_id={} reason=helper_unavailable", messageId);
                     return;
                 }
-                tasks->AddTask([messageId, generation, session, onRecorded]() {
+                GameTask::add(tasks, [messageId, generation, session, onRecorded]() {
                     ActionReceipt recorded;
                     recorded.dropGeneration = generation;
                     recorded.session = session;

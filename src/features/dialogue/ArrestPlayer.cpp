@@ -10,6 +10,7 @@
 // they stop speech. A load clears it before stopAll().
 
 #include "features/dialogue/ArrestPlayer.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Text.h"
 #include "core/Uuid.h"
@@ -484,7 +485,7 @@ namespace chim {
             finish(argPending.receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { present(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { present(pending); });
     }
 
     void ArrestPlayer::present(Pending argPending) {
@@ -905,6 +906,6 @@ namespace chim {
             spdlog::info("arrest_player_dialog_left token={} reason=helper_unavailable", argToken);
             return;
         }
-        tasks->AddTask([argToken]() { ConfirmationView::close(argToken, ConfirmationView::Kind::ARREST); });
+        GameTask::add(tasks, [argToken]() { ConfirmationView::close(argToken, ConfirmationView::Kind::ARREST); });
     }
 }

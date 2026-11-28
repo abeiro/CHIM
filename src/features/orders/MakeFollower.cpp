@@ -4,6 +4,7 @@
 // Applied requires observing exact stock membership after the helper returns.
 
 #include "features/orders/MakeFollower.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
@@ -524,7 +525,7 @@ namespace chim {
             post(Closed{std::move(argPending.receipt), ActionReceipts::Outcome::FAILED, "helper_unavailable", false});
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     void MakeFollower::request(Pending argPending) {

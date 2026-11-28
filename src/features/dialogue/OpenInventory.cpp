@@ -12,6 +12,7 @@
 // cancel an applied receipt. ItemEvents still owns follower exchange facts.
 
 #include "features/dialogue/OpenInventory.h"
+#include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
@@ -409,7 +410,7 @@ namespace chim {
             }
             return;
         }
-        tasks->AddTask([this, pending = std::move(argPending)]() { request(pending); });
+        GameTask::add(tasks, [this, pending = std::move(argPending)]() { request(pending); });
     }
 
     void OpenInventory::request(Pending argPending) {
@@ -659,7 +660,7 @@ namespace chim {
             if (!tasks) {
                 return;
             }
-            tasks->AddTask([this]() { witness(); });
+            GameTask::add(tasks, [this]() { witness(); });
             return;
         }
         witness();
@@ -718,7 +719,7 @@ namespace chim {
             if (again) {
                 const auto* tasks = SKSE::GetTaskInterface();
                 if (tasks) {
-                    tasks->AddTask([this]() { witness(); });
+                    GameTask::add(tasks, [this]() { witness(); });
                 }
             }
             return;

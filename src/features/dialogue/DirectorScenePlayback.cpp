@@ -2,6 +2,7 @@
 // action preparation run on this controller's worker. The worker does not call game APIs itself.
 
 #include "features/dialogue/DirectorScenePlayback.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "features/dialogue/DirectorSceneRequest.h"
@@ -303,7 +304,7 @@ namespace chim {
         auto done = std::make_shared<std::promise<bool>>();
         auto future = done->get_future();
         try {
-            tasks->AddTask([done, argWork]() {
+            GameTask::add(tasks, [done, argWork]() {
                 bool passed = false;
                 try {
                     passed = ActorCondition::onMainThread() && argWork();

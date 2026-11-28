@@ -1,5 +1,6 @@
 // Background frames for stored looks: when to take one, what it is of, and what the server said.
 #include "features/vision/BackgroundVision.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -69,7 +70,7 @@ namespace chim {
                     if (!tasks || checkQueued.exchange(true)) {
                         continue;
                     }
-                    tasks->AddTask([this]() {
+                    GameTask::add(tasks, [this]() {
                         check();
                         checkQueued = false;
                     });
@@ -204,7 +205,7 @@ namespace chim {
             if (!tasks) {
                 return;
             }
-            tasks->AddTask([this, origin, response = argResponse]() {
+            GameTask::add(tasks, [this, origin, response = argResponse]() {
                 if (origin == session) {
                     policyPending = false;
                     applyPolicy(response);
@@ -376,7 +377,7 @@ namespace chim {
                 if (token.stop_requested() || menuOpenings.load() != argMenusSeen) {
                     outcome = Outcome{.wait = std::chrono::duration_cast<std::chrono::seconds>(SHORT_RETRY), .result = "cancelled"};
                 }
-                tasks->AddTask([this, session, subject, outcome] {
+                GameTask::add(tasks, [this, session, subject, outcome] {
                     busy.store(false);
                     finish(session, subject, outcome);
                 });

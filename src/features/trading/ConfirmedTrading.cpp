@@ -1,6 +1,7 @@
 // Confirmed trading. See ConfirmedTrading.h.
 
 #include "features/trading/ConfirmedTrading.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
@@ -1053,7 +1054,7 @@ namespace chim {
             return;
         }
         // A notice still queued when its game ends is not written into the next game's Recent Context.
-        tasks->AddTask([argText, epoch = LoadEpoch::current()]() {
+        GameTask::add(tasks, [argText, epoch = LoadEpoch::current()]() {
             RE::DebugNotification(argText.c_str(), nullptr, false);
             if (epoch == LoadEpoch::current()) {
                 ChatView::addLine({}, argText, "system");

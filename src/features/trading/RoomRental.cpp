@@ -2,6 +2,7 @@
 // it, and this file is what decides whether gold may move.
 
 #include "features/trading/RoomRental.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
@@ -280,7 +281,7 @@ namespace chim {
             spdlog::error("rent_room_notice_skipped reason=no_task_interface");
             return;
         }
-        tasks->AddTask([argText, epoch = LoadEpoch::current()]() {
+        GameTask::add(tasks, [argText, epoch = LoadEpoch::current()]() {
             if (epoch != LoadEpoch::current()) {
                 return;
             }

@@ -1,6 +1,7 @@
 // Direct-line Papyrus plugin actions. See PluginDialogue.h.
 
 #include "features/dialogue/PluginDialogue.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "features/connection/ServerHandshake.h"
@@ -214,7 +215,7 @@ namespace chim {
             settle(ready.receipt, "failed", "helper_unavailable", false);
             return;
         }
-        tasks->AddTask([this, ready = std::move(ready)]() mutable { request(std::move(ready)); });
+        GameTask::add(tasks, [this, ready = std::move(ready)]() mutable { request(std::move(ready)); });
     }
 
     void PluginDialogue::request(Start argStart) {

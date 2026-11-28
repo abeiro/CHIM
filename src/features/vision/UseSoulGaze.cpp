@@ -1,5 +1,6 @@
 // Autonomous Soulgaze capture. See UseSoulGaze.h and docs/design/dialogue-actions.md.
 #include "features/vision/UseSoulGaze.h"
+#include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -226,7 +227,7 @@ namespace chim {
             }
             return;
         }
-        tasks->AddTask([this, frozen = std::move(*ready), argMessageId, receipt = std::move(argReceipt)]() mutable {
+        GameTask::add(tasks, [this, frozen = std::move(*ready), argMessageId, receipt = std::move(argReceipt)]() mutable {
             begin(std::move(frozen), argMessageId, std::move(receipt));
         });
     }
@@ -312,7 +313,7 @@ namespace chim {
                     settle(id, ActionReceipts::Outcome::FAILED, "helper_unavailable", false);
                     return;
                 }
-                tasks->AddTask([this, id, token, image = std::move(image)]() mutable {
+                GameTask::add(tasks, [this, id, token, image = std::move(image)]() mutable {
                     approveUpload(id, std::move(image), token);
                 });
             }).detach();
@@ -379,7 +380,7 @@ namespace chim {
                 } catch (...) {
                     spdlog::warn("use_soulgaze_failed flight={} reason=upload", argId);
                 }
-                tasks->AddTask([this, argId, argStop, status, type = std::move(type), description = std::move(description)]() mutable {
+                GameTask::add(tasks, [this, argId, argStop, status, type = std::move(type), description = std::move(description)]() mutable {
                     deliver(argId, status, std::move(type), std::move(description), argStop);
                 });
             }).detach();

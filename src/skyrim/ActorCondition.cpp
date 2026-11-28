@@ -1,6 +1,7 @@
 // Actor condition reading. See ActorCondition.h.
 
 #include "skyrim/ActorCondition.h"
+#include "skyrim/GameTask.h"
 
 #include <Windows.h>
 
@@ -86,7 +87,12 @@ namespace chim {
     bool ActorCondition::onMainThread() {
         // Callers are meant to run on the game thread, but that is not proven for every path (only a
         // typed dialogue line has been seen to). This check makes sure of it before any value is read,
-        // so a call from another thread reads nothing instead of racing the engine.
+        // so a call from another thread reads nothing instead of racing the engine. A task queued through
+        // GameTask also counts: SKSE runs it in its game-safe dispatch, which on some setups is an engine
+        // job thread other than Main::threadID (see GameTask.h).
+        if (GameTask::isRunning()) {
+            return true;
+        }
         const auto* main = RE::Main::GetSingleton();
         return main && main->threadID != 0 && main->threadID == ::GetCurrentThreadId();
     }

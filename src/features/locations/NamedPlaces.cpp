@@ -3,6 +3,7 @@
 // no list of places and decides nothing about them; it only reads where the player stands.
 
 #include "features/locations/NamedPlaces.h"
+#include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
@@ -23,7 +24,7 @@ namespace chim {
             if (!tasks) {
                 return false;
             }
-            tasks->AddTask(std::move(argWork));
+            GameTask::add(tasks, std::move(argWork));
             return true;
         }
 

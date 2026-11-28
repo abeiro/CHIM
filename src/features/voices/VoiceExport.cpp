@@ -4,6 +4,7 @@
 // never fills up, however many voice types the load order has.
 
 #include "features/voices/VoiceExport.h"
+#include "skyrim/GameTask.h"
 
 #include "core/Text.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -29,7 +30,7 @@ namespace chim {
             if (!tasks) {
                 return false;
             }
-            tasks->AddTask(std::move(argWork));
+            GameTask::add(tasks, std::move(argWork));
             return true;
         }
 
