@@ -71,18 +71,34 @@ namespace chim {
 
         if (found->second.thread == Thread::BoundGame) {
             const auto connection = ServerSocket::get().connectionEpoch();
+            if (!connection) {
+                return;
+            }
             const auto originEpoch = LoadEpoch::ready();
-            if (!connection || !originEpoch) {
+            if (!originEpoch) {
+                respond(id, method, RpcOutcome::failure("not_in_game", "No game is loaded."), connection, deadline);
                 return;
             }
-            std::lock_guard lock(boundCallsMutex);
-            if (boundCalls.size() >= MAX_IN_FLIGHT) {
-                respond(id, method, RpcOutcome::failure("busy", "Too many game calls are waiting."), connection, deadline);
+            bool available;
+            {
+                std::lock_guard lock(boundCallsMutex);
+                available = boundGameAvailable;
+                if (available && boundCalls.size() < MAX_IN_FLIGHT) {
+                    boundCalls.emplace_back([this, id, method, handler = found->second.handler, params, deadline, originEpoch, connection](bool argCanRun) {
+                        if (!argCanRun) {
+                            respond(id, method, RpcOutcome::failure("not_in_game", BOUND_GAME_UNAVAILABLE), connection, deadline);
+                            return;
+                        }
+                        runGameCall(id, method, handler, params, deadline, originEpoch, connection, false);
+                    });
+                    return;
+                }
+            }
+            if (!available) {
+                respond(id, method, RpcOutcome::failure("not_in_game", BOUND_GAME_UNAVAILABLE), connection, deadline);
                 return;
             }
-            boundCalls.emplace_back([this, id, method, handler = found->second.handler, params, deadline, originEpoch, connection] {
-                runGameCall(id, method, handler, params, deadline, originEpoch, connection, false);
-            });
+            respond(id, method, RpcOutcome::failure("busy", "Too many game calls are waiting."), connection, deadline);
             return;
         }
 
@@ -118,18 +134,25 @@ namespace chim {
         }
     }
 
-    void RpcDispatcher::pollBoundGameCall() {
-        // Serve at most one actor-thread read per qualified player update.
-        std::function<void()> work;
+    void RpcDispatcher::setBoundGameAvailable(bool argAvailable) {
+        // The socket thread can check availability without reading game state.
+        std::lock_guard lock(boundCallsMutex);
+        boundGameAvailable = argAvailable;
+    }
+
+    void RpcDispatcher::pollBoundGameCall(bool argCanRun) {
+        // A rejected update can answer one queued call without touching game state.
+        std::function<void(bool)> work;
         {
             std::lock_guard lock(boundCallsMutex);
+            boundGameAvailable = argCanRun;
             if (boundCalls.empty()) {
                 return;
             }
             work = std::move(boundCalls.front());
             boundCalls.pop_front();
         }
-        work();
+        work(argCanRun);
     }
 
     void RpcDispatcher::runGameCall(const std::string& argId, const std::string& argMethod, const Handler& argHandler, const nlohmann::json& argParams,
