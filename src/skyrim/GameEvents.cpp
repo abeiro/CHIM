@@ -99,8 +99,7 @@ namespace chim {
 
         using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
-        // True when the hook also serves push-to-talk; it may be installed without it, for companion orders,
-        // trading, the narrator welcome and the narrator book reading.
+        // Only the voice features depend on push-to-talk starting.
         std::atomic_bool voicePolling{false};
 
         // Game thread. The world part of an idle moment for the narrator's bored poll: the player is not in combat,
@@ -112,9 +111,18 @@ namespace chim {
                 !argPlayer.IsInCombat() && !argPlayer.IsSneaking() && !argPlayer.GetCurrentScene();
         }
 
-        void pollVoiceAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
+        void pollAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
+            // Preserve the engine update and only run CHIM polls on a qualified actor thread.
             originalPlayerUpdate.load()(argPlayer, argDelta);
-            if (!ActorCondition::onMainThread() || argPlayer != RE::PlayerCharacter::GetSingleton()) {
+            if (!ActorCondition::onMainThread()) {
+                static std::atomic_bool loggedRejection{false};
+                if (!loggedRejection.exchange(true)) {
+                    spdlog::warn("player_update_poll_skipped reason=wrong_thread");
+                }
+                RpcDispatcher::get().pollBoundGameCall(false);
+                return;
+            }
+            if (argPlayer != RE::PlayerCharacter::GetSingleton()) {
                 return;
             }
             if (voicePolling.load() && LoadEpoch::ready()) {
@@ -132,7 +140,9 @@ namespace chim {
             if (voicePolling.load() && LoadEpoch::ready()) {
                 CombatBark::get().onPlayerUpdate(*argPlayer);
                 DialogueRequests::pollJournalFollower(*argPlayer);
-                RpcDispatcher::get().pollBoundGameCall();
+            }
+            if (LoadEpoch::ready()) {
+                RpcDispatcher::get().pollBoundGameCall(true);
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
@@ -177,55 +187,45 @@ namespace chim {
             StatusHudView::poll(*argPlayer);
         }
 
-        // FIXME: this hook is fragile and must be rewritten.
-        // - It only works on one Skyrim build: the runtime check below refuses anything but Steam 1.6.1170, so on
-        //   1.5.97 (SE), other 1.6 builds or GOG the hook is never installed.
-        // - The vanilla Actor::Update address is a hard-coded offset (base + 0x732660) instead of an Address Library
-        //   ID (REL::RelocationID / REL::VariantID), so it breaks on every game update.
-        // - It refuses to install when another SKSE plugin already hooked vtable slot 0xAD (seen with Piggyback.dll),
-        //   instead of chaining to the current slot value like other plugins do. When that happens nothing in
-        //   pollVoiceAfterPlayerUpdate runs: companion orders, trading, rentals, carriages, narrator, companion
-        //   comments, bored NPCs and the status HUD all stay off for the whole session.
-        // Fix: resolve the slot through RE::VTABLE_PlayerCharacter on any supported runtime, keep whatever the slot
-        // holds as originalPlayerUpdate (unless it is already our hook), and log the owning module when it is not vanilla.
-        // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
-        // belong to another plugin, in which case the existing guarded input path remains.
-        // argVoice says whether push-to-talk started; without it the hook serves companion orders, trading,
-        // the narrator welcome and the narrator book reading. A slot that already holds this hook is not
-        // written again: it stays installed, and push-to-talk polling is turned on, never off, by a later call.
-        //
-        // KNOWN LIMITATION (needs rework): this hook only works on Steam Skyrim SE 1.6.1170. The version
-        // check, the vtable slot 0xAD and the vanilla address base + 0x732660 are hard-coded for that one
-        // build, so any other runtime (GOG, 1.5.97, a newer patch) returns false here. It also refuses
-        // whenever another SKSE plugin hooked PlayerCharacter::Update first (for example Piggyback, which
-        // hooks slot 0xAD at plugin load), instead of chaining to it. Either way the caller never enables
-        // companion orders and trading, and none of the polls in pollVoiceAfterPlayerUpdate() run (companion
-        // comments, narrator welcome, book and idle lines, quest comments, rentals, carriages, menus, status
-        // HUD). It should resolve the address through Address Library IDs and chain to whatever the slot holds.
-        bool installVoiceUpdate(bool argVoice) {
-            if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
+        // Install only on the qualified Steam runtime. A different slot owner keeps its hook;
+        // CHIM leaves its update-dependent services disabled and retains the guarded input path.
+        bool installPlayerUpdate(bool argVoice) {
+            const auto version = REL::Module::get().version();
+            if (version != REL::Version{1, 6, 1170, 0}) {
+                spdlog::warn("player_update_hook_refused reason=unsupported_runtime version={} supported=1.6.1170.0", version.string("."));
                 return false;
             }
+
             REL::Relocation<std::uintptr_t> table{RE::VTABLE_PlayerCharacter[0]};
-            constexpr std::size_t updateSlot = 0xAD;  // Actor::Update(float)
+            // Pinned CommonLib uses this non-VR Actor::Update slot. The 1.6.1170 Address Library
+            // maps the inherited vanilla target's ID to RVA 0x732660.
+            constexpr std::size_t UPDATE_SLOT = 0xAD;
+            const REL::Relocation<std::uintptr_t> expectedUpdate{REL::ID{40447}};
             const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
-            const auto expected = REL::Module::get().base() + 0x732660;
-            const auto owned = reinterpret_cast<std::uintptr_t>(&pollVoiceAfterPlayerUpdate);
-            if (slots[updateSlot] == owned && originalPlayerUpdate.load() == reinterpret_cast<PlayerUpdate>(expected)) {
+            const auto current = slots[UPDATE_SLOT];
+            const auto expected = expectedUpdate.address();
+            const auto owned = reinterpret_cast<std::uintptr_t>(&pollAfterPlayerUpdate);
+            if (current == owned && originalPlayerUpdate.load() == reinterpret_cast<PlayerUpdate>(expected)) {
                 if (argVoice) {
                     voicePolling = true;
                 }
-                spdlog::info("push_to_talk_update_already_installed voice={}", voicePolling.load());
+                spdlog::info("player_update_hook_already_installed voice={}", voicePolling.load());
                 return true;
             }
-            if (slots[updateSlot] != expected) {
-                spdlog::warn("push_to_talk_update_refused reason=slot_mismatch");
+            if (current != expected) {
+                spdlog::warn("player_update_hook_refused reason=slot_mismatch version={} slot={:#x} current={:#x} expected={:#x}",
+                    version.string("."), UPDATE_SLOT, current, expected);
+                return false;
+            }
+
+            originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(expected);
+            table.write_vfunc(UPDATE_SLOT, &pollAfterPlayerUpdate);
+            if (slots[UPDATE_SLOT] != owned) {
+                spdlog::warn("player_update_hook_refused reason=slot_write_failed version={} slot={:#x}", version.string("."), UPDATE_SLOT);
                 return false;
             }
             voicePolling = argVoice;
-            originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(expected);
-            table.write_vfunc(updateSlot, &pollVoiceAfterPlayerUpdate);
-            spdlog::info("push_to_talk_update_installed voice={}", argVoice);
+            spdlog::info("player_update_hook_installed version={} voice={}", version.string("."), argVoice);
             return true;
         }
 
@@ -466,14 +466,16 @@ namespace chim {
                 spdlog::info("game_data_loaded");
                 // Companion orders, trading, the narrator welcome and the narrator book reading need the player
                 // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
-                // an unqualified runtime or slot it is not installed, and those features stay off quietly.
+                // an unqualified runtime or slot the hook is refused and the reason is logged.
                 {
                     const bool voice = PushToTalk::get().start();
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
                     // Background Life drive mode only needs its records and the alias helpers.
                     BglDrive::get().install();
-                    if (installVoiceUpdate(voice)) {
+                    const bool updateInstalled = installPlayerUpdate(voice);
+                    RpcDispatcher::get().setBoundGameAvailable(updateInstalled);
+                    if (updateInstalled) {
                         // Schedule tasks require the player update hook for native expiry.
                         ScheduleTask::get().install();
                         if (orders) {

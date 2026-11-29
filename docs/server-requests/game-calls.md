@@ -22,15 +22,18 @@ The plugin answers on the same WebSocket, with the same `id`:
 ```
 
 Error codes: `unknown_method`, `bad_params`, `actor_not_found`, `not_in_game`
-(main menu or loading screen), `busy` (more than 16 game calls waiting),
+(no loaded game or the required player update service is unavailable), `busy` (more than 16 game calls waiting),
 `internal_error`.
 
 ## How the plugin handles a call
 
 1. `ServerSocket` reads the frame and `GameEvents::onServerMessage` hands it to
    `RpcDispatcher` (socket thread).
-2. `RpcDispatcher` refuses bad calls at once. A method that reads the game is
-   queued with `AddTask` and runs on the main thread; one past its
+2. `RpcDispatcher` refuses bad calls at once. Most game calls use `AddTask`.
+   Bound calls for the player summary, quest progress, active quests and the
+   dialogue journal are served one per qualified player update, including with
+   push-to-talk disabled. If the hook is unavailable or the update is rejected
+   by the actor-thread guard, those calls answer `not_in_game`. A call past its
    `timeout_ms` is skipped, because the server has already given up on it.
 3. The answer goes through `ServerSocket::send`, which only queues it. A
    separate sender thread writes it, so the game thread never waits on the
