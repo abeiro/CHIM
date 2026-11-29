@@ -1,21 +1,25 @@
 // Toast: a direct line may offer toast when the managed listener is loaded and not seated.
 // dialogue.action then plays the donor ScriptProxy idles on that exact actor: 0x0010528A, then
 // 0x00103656. The second idle is requested only while this action still owns the gap. PlayIdle's
-// answer is recorded as a dispatch. It is not treated as the animation finishing. Nothing is saved,
-// and this slice does not post an action receipt. See docs/design/dialogue-actions.md.
+// answer is recorded as a dispatch. It is not treated as the animation finishing. Nothing is saved.
+// A direct line and a Director scene do not post an action receipt. A Rechat continuation stores
+// its own offer and posts one receipt from the native result. See docs/design/dialogue-actions.md.
 
 #pragma once
 
 #include "core/LoadEpoch.h"
+#include "features/dialogue/ActionReceipts.h"
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace chim {
     // Offers the direct-line flag and requests the two toast idles for the captured actor.
@@ -32,6 +36,10 @@ namespace chim {
         // Longest gap between the two requests. Matches the speech estimate ceiling so a line cannot
         // leave the first pose in place forever. Reaching it is not animation completion.
         static constexpr auto MAX_RELEASE_WAIT = std::chrono::seconds(45);
+        // The most follow-ups one exchange can name. Pending Rechat toast offers stop at this bound.
+        static constexpr std::size_t RECHAT_OFFER_LIMIT = 1000;
+        // How long one continuation's toast offer waits for its action.
+        static constexpr auto RECHAT_OFFER_LIFETIME = std::chrono::minutes(2);
 
         // The one Toast of the plugin.
         static Toast& get();
@@ -54,8 +62,33 @@ namespace chim {
         // Any thread: the direct line was not queued, so its offer must not accept an action.
         void withdrawOffer(const std::string& argChainId);
 
+        // Game thread, from the admitted Rechat continuation. Stores toast for this actor, load, chain
+        // and exact parent request. Does not replace the direct-line offer or a toast already in its
+        // helper. argGeneration is the live generation shared by toast and action receipts.
+        bool offerRechat(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,
+            const std::string& argParentRequestId, std::int64_t argCharacterId, std::uint64_t argGeneration);
+
+        // Drops Rechat toast offers for argChainId. A named parent drops only that continuation and
+        // leaves a toast already scheduled. An empty parent also drops scheduled work that has not
+        // started its helper, and moves the fence so that work cannot start.
+        bool withdrawRechat(const std::string& argChainId, const std::string& argParentRequestId = {});
+
+        // Drops every stored Rechat toast offer and every scheduled toast that has not started its
+        // helper. A direct offer and a helper that has already started stay.
+        void clearRechatOffers();
+
+        // API worker, immediately before the continuation body is written. True only while that parent,
+        // chain, generation and offer-time fence are still current on this load.
+        bool rechatPending(const std::string& argChainId, const std::string& argParentRequestId, std::uint64_t argGeneration);
+
+        // API worker: a dialogue.action whose result carries rechat_parent_request_id. The parent-bearing
+        // payload does not use the direct-line offer. A matching toast is taken once. The receipt is
+        // posted from the native result, or refused here when the payload does not match.
+        void onRechatAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+            std::optional<ActionReceipt> argReceipt);
+
         // API worker: a dialogue.action whose result.action is toast and whose result field is JSON true.
-        // A receipt on the message is not posted.
+        // A parent-bearing payload is rejected here. A direct receipt is not posted.
         void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload);
 
         // Game thread: the actor died or entered bleedout. The helper must not request another idle for them.
@@ -116,6 +149,25 @@ namespace chim {
             RE::FormID currentIdle = 0;
             std::chrono::steady_clock::time_point notedAt{};
             std::uint8_t quietPolls = 0;
+            // Set only for a continuation. The direct line and a Director scene leave these empty.
+            bool rechat = false;
+            std::string parentRequestId;
+            std::uint64_t rechatFence = 0;
+            std::optional<ActionReceipt> receipt;
+        };
+
+        // Toast for one admitted continuation. It is not the direct-line offer.
+        struct RechatOffer {
+            std::string chainId;
+            std::string parentRequestId;
+            LoadSession session;
+            RE::FormID actorId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::string ownerRid;
+            std::int64_t characterId = 0;
+            std::uint64_t generation = 0;
+            std::uint64_t fence = 0;
+            std::chrono::steady_clock::time_point expires{};
         };
 
         Toast() = default;
@@ -130,10 +182,24 @@ namespace chim {
         // Game thread: rechecks the actor, then asks the helper to request the two idles.
         void start(const Pose& argPose);
 
+        // Rechat ownership remains valid while the same fence and capabilities survive.
+        bool rechatPoseCurrent(const Pose& argPose) const;
+
+        // Posts the continuation receipt once. A direct or Director pose has none. Do not call under mutex.
+        // reason "load" is discarded locally and is not posted.
+        void finishRechat(Pose& argPose, ActionReceipts::Outcome argOutcome, const char* argReason);
+
+        // Caller holds mutex. Removes continuation poses whose helper has not started.
+        // An empty chain removes every chain. A helper that has started stays in the map.
+        std::vector<Pose> takeUnappliedRechat(const std::string& argChainId);
+
         std::mutex mutex;
         std::string activeChain;
         std::optional<std::uint64_t> activeConnection;
         std::optional<Offer> capturedOffer;
         std::unordered_map<RE::FormID, Pose> poses;
+        std::vector<RechatOffer> rechatOffers;
+        // Moves when a chain or a reset drops continuation offers, so scheduled work can still be refused.
+        std::atomic<std::uint64_t> rechatFence{0};
     };
 }
