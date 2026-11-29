@@ -475,6 +475,8 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .relation-view .loading-row { padding: 16px; }
 .relation-flags { display: flex; flex-wrap: wrap; gap: 6px; }
 .relation-view .field-note { margin: 0; }
+.relation-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+.relation-save .save-note { flex: 1; min-width: 180px; }
 .history-toolbar { display: grid; grid-template-columns: minmax(0, 260px) max-content; justify-content: start; gap: 8px; align-items: end; }
 .history-list { display: grid; gap: 6px; align-content: start; min-height: 0; max-height: 520px; overflow-y: auto; }
 .history-list .field-note { margin: 0; }

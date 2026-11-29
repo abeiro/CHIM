@@ -72,6 +72,12 @@ namespace chim {
         return enqueue({argPath, std::move(argBody), std::move(argCallback), Method::PATCH, argOriginEpoch, std::move(argCanSend)});
     }
 
+    bool ApiClient::put(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
+        std::uint64_t argOriginEpoch, std::function<bool()> argCanSend) {
+        // Same FIFO and immediate pre-send admission as PATCH.
+        return enqueue({argPath, std::move(argBody), std::move(argCallback), Method::PUT, argOriginEpoch, std::move(argCanSend)});
+    }
+
     bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, LinkHandler argLink) {
         // Same queue as the POSTs, so a GET never overtakes an earlier request.
         // argLink replaces the process handler for this request only.
@@ -211,6 +217,9 @@ namespace chim {
             const auto body = argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             if (argRequest.method == Method::PATCH) {
                 return argClient.Patch(path, body, "application/json");
+            }
+            if (argRequest.method == Method::PUT) {
+                return argClient.Put(path, body, "application/json");
             }
             return argClient.Post(path, body, "application/json");
         };

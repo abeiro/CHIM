@@ -2,7 +2,8 @@
 // <Windows.h> with the Unicode API, so it is only included here. Reads use the server's edit API
 // (GET /api/v1/edit/...) through the ordered ApiClient queue; each answer is checked against the
 // opening, read, page and game it was asked for before anything reaches the page. The Relationships
-// tab reads GET /api/v1/edit/playthrough/{id}/relationships/{source}/{target} the same way, and the
+// tab reads GET /api/v1/edit/playthrough/{id}/relationships/{source}/{target} the same way and saves
+// one pair with PUT on that path and its expected_revision, and the
 // History tab GET /api/v1/edit/npc-history/{playthrough_id}/{character_id}.
 
 #include "ui/ConfigManagerView.h"
@@ -60,6 +61,11 @@ namespace chim {
         constexpr std::array<std::string_view, 9> HISTORY_TYPES = {"dialogue", "ambient_dialogue", "menu_dialogue", "location",
             "npc.action", "player.action", "book.read", "time.skip", "editor.event"};
         constexpr std::size_t MAX_TIME_LENGTH = 40;
+        // Longest relationship texts the server stores, in characters (Unicode code points).
+        constexpr std::size_t RELATION_DETAIL_CHARACTERS = 512;
+        constexpr std::size_t RELATION_INFO_CHARACTERS = 4096;
+        // Highest relationship revision taken from an answer; the server counts up from 0.
+        constexpr std::int64_t MAX_RELATION_REVISION = INT64_MAX - 1;
 
         // Keep the SDK type out of the public header.
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
@@ -158,6 +164,26 @@ namespace chim {
         Json relationText(const Json& argItem, const char* argColumn, std::size_t argLimit) {
             const auto& value = member(argItem, argColumn);
             return value.is_string() && value.get_ref<const std::string&>().size() <= argLimit ? value : Json();
+        }
+
+        // The number of characters (Unicode code points) of UTF-8 text: every byte that does not
+        // continue a character starts one.
+        std::size_t characterCount(std::string_view argText) {
+            return static_cast<std::size_t>(std::count_if(argText.begin(), argText.end(),
+                [](char argByte) { return (static_cast<unsigned char>(argByte) & 0xC0) != 0x80; }));
+        }
+
+        // A relationship text the server accepts: at most argLimit characters and no NUL.
+        bool isRelationText(const Json& argValue, std::size_t argLimit) {
+            return argValue.is_string() && argValue.get_ref<const std::string&>().find('\0') == std::string::npos &&
+                argValue.get_ref<const std::string&>().size() <= argLimit * 4 && characterCount(argValue.get_ref<const std::string&>()) <= argLimit;
+        }
+
+        // A relationship type the server stores as written: a known type, an alias or an author's own
+        // type, all of the form ^[a-z][a-z0-9_-]{0,49}$.
+        bool isRelationType(std::string_view argType) {
+            return !argType.empty() && argType.size() <= RELATION_TYPE_LENGTH && argType[0] >= 'a' && argType[0] <= 'z' &&
+                argType.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string_view::npos;
         }
 
         // Percent-encodes search text for a query string.
@@ -520,6 +546,8 @@ namespace chim {
             }
         } else if (action == "relation") {
             readRelation(command, current);
+        } else if (action == "relationSave") {
+            saveRelation(command, current);
         } else {
             spdlog::warn("config_manager_command_ignored reason=unknown_action");
         }
@@ -533,6 +561,7 @@ namespace chim {
         loaded = {};
         relationCandidates.clear();
         relationOther = 0;
+        shownPair = {};
         admission.fetch_add(1);
         reading = textOf(argCommand, "what");
         const auto id = recordId(member(argCommand, "id"));
@@ -919,6 +948,7 @@ namespace chim {
             return;
         }
         if (kind == SideRead::PAIR) {
+            shownPair = {};
             readRelationPair(argCommand, next);
         } else if (kind == SideRead::HISTORY) {
             readHistory(argCommand, next);
@@ -1009,11 +1039,15 @@ namespace chim {
                 sendRelation(SideRead::PAIR, relationPairRequest, "malformed", data);
                 return;
             }
-            // Only the public authored fields are copied, one by one. The private notes and the lock
-            // flag of the answer are never read, so they cannot reach the page. A field of the wrong
-            // kind or outside the server's limits is passed on as null and shown as malformed.
+            // Only the public authored fields and the pair's automatic-update lock are copied, one by
+            // one. The private notes stay here, for a save to send back as they were; they never
+            // reach the page. A field of the wrong kind or outside the server's limits is passed on
+            // as null and shown as malformed, and the pair can then not be saved from here.
             const auto affinity = wholeNumber(member(item, "baseline_affinity"));
             const auto type = textOf(item, "baseline_type");
+            const auto revision = wholeNumber(member(item, "revision"));
+            const auto& privateNotes = member(item, "private_notes");
+            const auto& locked = member(item, "automatic_updates_locked");
             data["stored"] = member(item, "stored");
             data["exists"] = {{"playthrough", member(exists, "playthrough")}, {"source", member(exists, "source_character")},
                 {"target", member(exists, "target_character")}};
@@ -1021,8 +1055,112 @@ namespace chim {
             data["customInfo"] = relationText(item, "custom_info", RELATION_INFO_LENGTH);
             data["affinity"] = affinity && *affinity >= AFFINITY_MIN && *affinity <= AFFINITY_MAX ? Json(*affinity) : Json();
             data["type"] = !type.empty() && type.size() <= RELATION_TYPE_LENGTH ? Json(type) : Json();
+            data["locked"] = locked.is_boolean() ? locked : Json();
+            const bool editable = revision && *revision >= 0 && *revision <= MAX_RELATION_REVISION &&
+                isRelationText(privateNotes, RELATION_INFO_CHARACTERS) && locked.is_boolean() && !data["affinity"].is_null() &&
+                isRelationType(type) && isRelationText(data["relationDetail"], RELATION_DETAIL_CHARACTERS) &&
+                isRelationText(data["customInfo"], RELATION_INFO_CHARACTERS);
+            if (editable) {
+                shownPair = {relationPairRequest, source, target, *revision, privateNotes.get<std::string>(), true};
+            }
+            data["editable"] = editable;
             sendRelation(SideRead::PAIR, relationPairRequest, "ready", data);
         });
+    }
+
+    void ConfigManagerView::saveRelation(const nlohmann::json& argCommand, bool argCurrent) {
+        // Every save number taken in gets an answer, so the page never waits on one that was not
+        // sent. The pair must be the one the newest pair read of the NPC on screen showed, and the
+        // PUT names the revision that read showed, so a change made meanwhile elsewhere answers 409
+        // and is never written over. A save whose answer was lost needs no fence: its revision is
+        // gone once it was stored, so a second save of the same values is refused instead.
+        const auto serial = LoadEpoch::parseToken(textOf(argCommand, "write"));
+        if (serial <= relationWrite) {
+            return;
+        }
+        relationWrite = serial;
+        if (!argCurrent) {
+            sendRelationSave(serial, "not_sent");
+            return;
+        }
+        if (pendingRelationWrite != 0) {
+            sendRelationSave(serial, "busy");
+            return;
+        }
+        const auto shownRead = LoadEpoch::parseToken(textOf(argCommand, "read"));
+        const auto shownPairRead = LoadEpoch::parseToken(textOf(argCommand, "pair"));
+        const auto source = recordId(member(argCommand, "source"));
+        const auto target = recordId(member(argCommand, "target"));
+        const auto affinity = wholeNumber(member(argCommand, "affinity"));
+        const auto type = textOf(argCommand, "type");
+        const auto& detail = member(argCommand, "relationDetail");
+        const auto& info = member(argCommand, "customInfo");
+        const auto& locked = member(argCommand, "locked");
+        const bool isShown = shownRead != 0 && shownRead == loaded.request && shownRead == request && shownPair.editable &&
+            shownPairRead != 0 && shownPairRead == shownPair.request && shownPairRead == relationPairRequest &&
+            source == shownPair.source && target == shownPair.target && isUuid(session.playthroughId);
+        const bool isValid = affinity && *affinity >= AFFINITY_MIN && *affinity <= AFFINITY_MAX && isRelationType(type) &&
+            isRelationText(detail, RELATION_DETAIL_CHARACTERS) && isRelationText(info, RELATION_INFO_CHARACTERS) && locked.is_boolean();
+        if (!isShown || !isValid) {
+            spdlog::warn("config_manager_relation_save_refused reason=not_allowed");
+            sendRelationSave(serial, "invalid");
+            return;
+        }
+        const auto path = std::string(EDIT_PATH) + "playthrough/" + session.playthroughId + "/relationships/" +
+            std::to_string(shownPair.source) + "/" + std::to_string(shownPair.target);
+        auto body = Json{{"relation_detail", detail}, {"custom_info", info}, {"private_notes", shownPair.privateNotes},
+            {"automatic_updates_locked", locked}, {"baseline_affinity", *affinity}, {"baseline_type", type},
+            {"expected_revision", shownPair.revision}};
+        // The answer is judged on the worker from these values alone: the stored row must be this
+        // pair of this playthrough and hold what was sent. An alias of a type comes back as the type
+        // it names, so the type is not compared.
+        const auto expected = body;
+        const auto playthrough = session.playthroughId;
+        const auto pairSource = shownPair.source;
+        const auto pairTarget = shownPair.target;
+        const auto originOpening = opening;
+        const auto originPage = generation;
+        const auto admitted = admission.load();
+        pendingRelationWrite = serial;
+        const bool queued = ApiClient::get().put(path, std::move(body),
+            [serial, expected, playthrough, pairSource, pairTarget, originOpening, originPage](const ApiResponse& argResponse) {
+                const auto& item = member(argResponse.body, "item");
+                bool acknowledged = textOf(item, "playthrough_id") == playthrough && recordId(member(item, "source_character_id")) == pairSource &&
+                    recordId(member(item, "target_character_id")) == pairTarget && member(argResponse.body, "changed").is_boolean();
+                for (const auto* column : {"relation_detail", "custom_info", "private_notes", "automatic_updates_locked", "baseline_affinity"}) {
+                    acknowledged = acknowledged && member(item, column) == expected[column];
+                }
+                const auto* outcome = outcomeOf(argResponse, argResponse.status == 200 && acknowledged);
+                ViewSupport::onGameThread([serial, outcome, originOpening, originPage]() {
+                    if (pendingRelationWrite == serial) {
+                        pendingRelationWrite = 0;
+                    }
+                    if (std::string_view(outcome) == "unknown") {
+                        spdlog::warn("config_manager_relation_save_unconfirmed");
+                    }
+                    // The page hears it only while it is still the opening and page that sent it.
+                    if (isOpen && opening == originOpening && generation == originPage && latestGeneration.load() == originPage) {
+                        sendRelationSave(serial, outcome);
+                    }
+                });
+            },
+            session.localEpoch,
+            [admitted, originPage]() { return admission.load() == admitted && latestGeneration.load() == originPage; });
+        if (!queued) {
+            pendingRelationWrite = 0;
+            sendRelationSave(serial, "not_sent");
+        }
+    }
+
+    void ConfigManagerView::sendRelationSave(std::uint64_t argWrite, const char* argOutcome) {
+        // Sent like a side read answer, with "pairSave" as its kind and the save number as its number.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto answer = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(argWrite)},
+            {"what", "pairSave"}, {"status", argOutcome}, {"data", nullptr}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_RELATION_FUNCTION, answer.c_str());
     }
 
     void ConfigManagerView::readHistory(const nlohmann::json& argCommand, std::uint64_t argRequest) {
@@ -1468,6 +1606,9 @@ namespace chim {
         relationListRequest = 0;
         relationPairRequest = 0;
         historyRequest = 0;
+        shownPair = {};
+        // The page counts relationship saves from 1 again after a close or reload.
+        relationWrite = 0;
         relationCandidates.clear();
         relationOther = 0;
     }

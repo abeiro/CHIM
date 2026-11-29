@@ -2,8 +2,8 @@
 // like the original CHIM Settings hub: Global Settings, Profiles and CHIM NPCs. Native code owns every
 // server request. The page only names what to read or save from a fixed list, and receives values
 // picked field by field from the server's answer, never an answer as a whole. The NPC editor also
-// shows, read only, how its NPC and one other NPC see each other in the playthrough being played,
-// and the NPC's recent history in that playthrough.
+// shows and edits how its NPC and one other NPC see each other in the playthrough being played,
+// and shows the NPC's recent history in that playthrough.
 // PrismaUI stays in src/ui.
 
 #pragma once
@@ -34,7 +34,7 @@ namespace chim {
         // Native -> web answer of a Relationships or History read, kept apart from the state of the main read.
         static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "4";
+        static constexpr auto PAGE_VERSION = "5";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -83,8 +83,8 @@ namespace chim {
 
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
-        // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation",
-        // "opening", ...}. Commands of an earlier opening, page or game do nothing.
+        // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation" |
+        // "relationSave", "opening", ...}. Commands of an earlier opening, page or game do nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
         // Starts the side read named by a "relation" command: {"read", "what": "npcs", "offset",
         // "search"}, {"read", "what": "pair", "source", "target"} or {"read", "what": "history",
@@ -97,6 +97,15 @@ namespace chim {
         static void readRelationNpcs(const nlohmann::json& argCommand, std::uint64_t argRequest);
         // How one NPC sees another in the playthrough being played: the public authored fields only.
         static void readRelationPair(const nlohmann::json& argCommand, std::uint64_t argRequest);
+        // Replaces the pair the last pair read showed with the values of a "relationSave" command:
+        // {"read", "pair", "write", "source", "target", "type", "affinity", "relationDetail",
+        // "customInfo", "locked"}. The stored private notes are sent back as they were read, and the
+        // revision that read showed must still be the stored one. argCurrent is false when the window
+        // lost its game or its focus; the page is then told the save was not sent.
+        static void saveRelation(const nlohmann::json& argCommand, bool argCurrent);
+        // Tells the page how relationship save argWrite ended: "saved", "conflict", "refused",
+        // "not_sent", "unknown", "busy" or "invalid".
+        static void sendRelationSave(std::uint64_t argWrite, const char* argOutcome);
         // One page of the editor NPC's recent history in the playthrough being played, newest first.
         static void readHistory(const nlohmann::json& argCommand, std::uint64_t argRequest);
         // The number of the newest side read of one kind in this opening.
@@ -216,6 +225,23 @@ namespace chim {
         static inline std::uint64_t historyRequest = 0;
         static inline std::set<std::int64_t> relationCandidates;
         static inline std::int64_t  relationOther = 0;
+        // The pair the newest pair read showed, as a relationship save needs it: the read's number,
+        // the two NPCs, the stored revision and private notes (never sent to the page), and whether
+        // every field came back well enough to be saved again. Emptied when another pair read, an
+        // NPC read or a close starts.
+        struct ShownPair {
+            std::uint64_t request = 0;
+            std::int64_t  source = 0;
+            std::int64_t  target = 0;
+            std::int64_t  revision = 0;
+            std::string   privateNotes;
+            bool          editable = false;
+        };
+        static inline ShownPair     shownPair;
+        // The newest relationship save number the page sent in this opening, and the one whose answer
+        // is awaited (0 when none). Only one relationship save is in flight at a time, also across a close.
+        static inline std::uint64_t relationWrite = 0;
+        static inline std::uint64_t pendingRelationWrite = 0;
         // Records whose last save has an unknown outcome, each with the read that was current when the
         // save was queued. Kept across closing and loading: only a later read that ends well lifts one.
         static inline std::map<std::string, std::uint64_t> fences;

@@ -52,7 +52,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 4;
+    window.chim4ConfigVersion = 5;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -122,6 +122,11 @@
     // kind in this opening; an answer with any other number is ignored.
     var relation = newRelation();
     var relationReceipts = {npcs: '', pair: '', history: ''};
+    // The number of the last relationship save sent; it is not reset with an opening, because the
+    // plugin forgets it only on a close or page reload, after which this page starts again too.
+    var relationWrite = '';
+    // Relationship type as the server stores it: a known type, an alias or an author's own type.
+    var RELATION_TYPE_PATTERN = /^[a-z][a-z0-9_-]{0,49}$/;
     // The History tab of the NPC editor: one page of events and the type shown. The filter only hides
     // events of the page already read; the server is asked for every type.
     var historyTab = newHistory();
@@ -312,7 +317,7 @@
 
     // True while any scope has an unsaved edit.
     function hasEdits() {
-        return Object.keys(drafts).some(function (scope) { return count(drafts, scope) > 0; });
+        return Object.keys(drafts).some(function (scope) { return count(drafts, scope) > 0; }) || isRelationDirty();
     }
 
     // Registers the wrapper of a field so mark() can show its state, and keeps its label for the
@@ -1105,7 +1110,8 @@
 
     // The Relationships tab before anything was listed or picked.
     function newRelation() {
-        return {list: {status: 'idle', data: null, offset: 0, search: ''}, other: null, reversed: false, pair: {status: 'none', data: null}};
+        return {list: {status: 'idle', data: null, offset: 0, search: ''}, other: null, reversed: false, pair: {status: 'none', data: null},
+            form: null, saving: '', note: '', noteKind: ''};
     }
 
     // Forgets the list, the NPC picked and the pair. Used when the editor closes or reads its NPC:
@@ -1144,6 +1150,9 @@
     function readRelationPair() {
         if (!relation.other || !editorNpc) { return; }
         relation.pair = {status: sendRelationRead('pair', relationPair()) ? 'loading' : 'error', data: null};
+        relation.form = null;
+        relation.note = '';
+        relation.noteKind = '';
         render();
     }
 
@@ -1254,6 +1263,135 @@
         return wrapper;
     }
 
+    // ---- Relationship editing ------------------------------------------------------------------
+
+    // The values the pair form starts from: what the last pair read showed.
+    function relationFormOf(data) {
+        return {type: data.type, affinity: String(data.affinity), relationDetail: data.relationDetail, customInfo: data.customInfo,
+            locked: data.locked === true};
+    }
+
+    // True while the pair form holds a value that differs from what the pair read showed.
+    function isRelationDirty() {
+        if (!relation.form || relation.pair.status !== 'ready') { return false; }
+        return !same(relation.form, relationFormOf(relation.pair.data));
+    }
+
+    // Checks the pair form like the server will; returns the problem to show, or ''.
+    function relationProblem() {
+        var form = relation.form;
+        var affinity = Number(form.affinity.trim());
+        if (!RELATION_TYPE_PATTERN.test(form.type)) {
+            return 'Type: lowercase letters, digits, - or _, starting with a letter, at most 50 characters.';
+        }
+        if (form.affinity.trim() === '' || Math.floor(affinity) !== affinity || affinity < -100 || affinity > 100) {
+            return 'Affinity: a whole number from -100 to 100.';
+        }
+        if (Array.from(form.relationDetail).length > 512) { return 'Relation Detail: at most 512 characters.'; }
+        if (Array.from(form.customInfo).length > 4096) { return 'Custom Info: at most 4096 characters.'; }
+        if (/\u0000/.test(form.relationDetail + form.customInfo)) { return 'The texts cannot hold a NUL character.'; }
+        return '';
+    }
+
+    // Enables Save Relationship and shows the form's problem, without drawing the form again.
+    function markRelationForm() {
+        var button = byId('relation-save-button');
+        if (!button) { return; }
+        var problem = relationProblem();
+        var noteNode = byId('relation-save-note');
+        button.disabled = !canSave || !!relation.saving || !isRelationDirty() || !!problem;
+        noteNode.textContent = problem || relation.note;
+        noteNode.className = 'save-note ' + (problem ? 'error' : relation.noteKind);
+    }
+
+    // One editable value of the pair form; typing changes the form only.
+    function relationInput(label, key, rows, extra) {
+        var wrapper = el('label', 'form-field');
+        wrapper.appendChild(el('span', '', label));
+        var box = el(rows ? 'textarea' : 'input');
+        if (rows) { box.rows = rows; } else { box.type = extra && extra.number ? 'number' : 'text'; }
+        if (extra && extra.number) { box.min = '-100'; box.max = '100'; box.step = '1'; }
+        if (extra && extra.maxLength) { box.maxLength = extra.maxLength; }
+        if (extra && extra.placeholder) { box.placeholder = extra.placeholder; }
+        box.id = 'relation-' + key;
+        box.value = relation.form[key];
+        box.disabled = !canSave || !!relation.saving;
+        box.addEventListener('input', function () {
+            relation.form[key] = box.value;
+            relation.note = '';
+            markRelationForm();
+        });
+        wrapper.appendChild(box);
+        return wrapper;
+    }
+
+    // Sends the pair form as one save of the pair on screen, at the revision its read showed.
+    function saveRelation() {
+        if (relation.saving || !canSave || !relation.other || relation.pair.status !== 'ready' || relationProblem() || !isRelationDirty()) { return; }
+        var pair = relationPair();
+        var form = relation.form;
+        var command = {action: 'relationSave', read: request, pair: relationReceipts.pair, write: nextNumber(relationWrite),
+            source: pair.source, target: pair.target, type: form.type, affinity: Number(form.affinity.trim()),
+            relationDetail: form.relationDetail, customInfo: form.customInfo, locked: form.locked};
+        relationWrite = command.write;
+        relation.saving = command.write;
+        relation.note = 'Saving...';
+        relation.noteKind = '';
+        if (!sendCommand(command)) {
+            relation.saving = '';
+            relation.note = 'Not saved. ' + OUTCOME_TEXT.not_sent;
+            relation.noteKind = 'error';
+        }
+        render();
+    }
+
+    // Draws the pair form: type, affinity, the two texts, the pair's own lock and Save Relationship.
+    function renderRelationForm(box, data) {
+        if (!relation.form) { relation.form = relationFormOf(data); }
+        var grid = el('div', 'form-grid two-columns');
+        grid.appendChild(relationInput('Type', 'type', 0, {maxLength: 50, placeholder: 'friend, rival, liege...'}));
+        grid.appendChild(relationInput('Affinity (-100 to 100)', 'affinity', 0, {number: true}));
+        box.appendChild(grid);
+        box.appendChild(relationInput('Relation Detail', 'relationDetail', 3));
+        box.appendChild(relationInput('Custom Info', 'customInfo', 5));
+        var lock = el('label', 'check-field');
+        var check = el('input');
+        check.type = 'checkbox';
+        check.id = 'relation-locked';
+        check.checked = relation.form.locked;
+        check.disabled = !canSave || !!relation.saving;
+        check.addEventListener('change', function () {
+            relation.form.locked = check.checked;
+            relation.note = '';
+            markRelationForm();
+        });
+        lock.appendChild(check);
+        lock.appendChild(el('span', '', 'Lock automatic updates of this pair'));
+        box.appendChild(lock);
+        var bar = el('div', 'relation-save');
+        var noteNode = el('span', 'save-note');
+        noteNode.id = 'relation-save-note';
+        noteNode.setAttribute('role', 'status');
+        bar.appendChild(noteNode);
+        var undo = el('button', 'button secondary compact', 'Undo changes');
+        undo.type = 'button';
+        undo.id = 'relation-undo';
+        undo.disabled = !!relation.saving;
+        undo.addEventListener('click', function () {
+            relation.form = relationFormOf(data);
+            relation.note = '';
+            render();
+        });
+        bar.appendChild(undo);
+        var button = el('button', 'button primary', 'Save Relationship');
+        button.type = 'button';
+        button.id = 'relation-save-button';
+        button.addEventListener('click', saveRelation);
+        bar.appendChild(button);
+        box.appendChild(bar);
+        markRelationForm();
+    }
+
     // Draws the Relationships tab: the list to pick from, the direction line and the pair.
     function renderRelation(npc) {
         var name = npc.name || 'NPC ' + npc.id;
@@ -1297,8 +1435,8 @@
         var to = relation.other && relation.reversed ? name : relation.other ? relation.other.name : '';
         byId('relation-direction-label').textContent = relation.other ? 'How ' + from + ' sees ' + to
             : 'Choose another NPC to see how ' + name + ' sees them.';
-        byId('relation-switch').disabled = !relation.other || pair.status === 'loading';
-        byId('relation-reload').disabled = !relation.other || pair.status === 'loading';
+        byId('relation-switch').disabled = !relation.other || pair.status === 'loading' || !!relation.saving;
+        byId('relation-reload').disabled = !relation.other || pair.status === 'loading' || !!relation.saving;
         var box = byId('relation-view');
         clear(box);
         if (pair.status === 'loading') {
@@ -1324,12 +1462,18 @@
             if (gone.length) {
                 box.appendChild(el('p', 'field-note error', 'Kept on the server, but no longer stored there: ' + gone.join(', ') + '.'));
             }
-            var grid = el('div', 'form-grid two-columns');
-            grid.appendChild(relationField('Type', data.type, 0));
-            grid.appendChild(relationField('Affinity (-100 to 100)', data.affinity, 0));
-            box.appendChild(grid);
-            box.appendChild(relationField('Relation Detail', data.relationDetail, 3));
-            box.appendChild(relationField('Custom Info', data.customInfo, 5));
+            if (data.editable && canSave) {
+                renderRelationForm(box, data);
+            } else {
+                var grid = el('div', 'form-grid two-columns');
+                grid.appendChild(relationField('Type', data.type, 0));
+                grid.appendChild(relationField('Affinity (-100 to 100)', data.affinity, 0));
+                box.appendChild(grid);
+                box.appendChild(relationField('Relation Detail', data.relationDetail, 3));
+                box.appendChild(relationField('Custom Info', data.customInfo, 5));
+                box.appendChild(el('p', 'field-note', canSave ? 'This pair cannot be saved from here: a stored value is malformed. ' + WEB_NOTE
+                    : READ_ONLY_NOTE));
+            }
         }
     }
 
@@ -1344,7 +1488,10 @@
         return typeof data.stored === 'boolean' && !!data.exists && typeof data.exists.playthrough === 'boolean'
             && typeof data.exists.source === 'boolean' && typeof data.exists.target === 'boolean'
             && isText(data.relationDetail) && isText(data.customInfo) && isText(data.type)
-            && (data.affinity === null || typeof data.affinity === 'number');
+            && (data.affinity === null || typeof data.affinity === 'number')
+            && typeof data.editable === 'boolean' && (data.locked === null || typeof data.locked === 'boolean')
+            && (!data.editable || (typeof data.type === 'string' && typeof data.affinity === 'number' && typeof data.locked === 'boolean'
+                && typeof data.relationDetail === 'string' && typeof data.customInfo === 'string'));
     }
 
     // Takes the answer of a Relationships read. Only the newest read of its kind in this opening is
@@ -1352,6 +1499,10 @@
     window.chim4ConfigSetRelation = function (json) {
         var answer;
         try { answer = JSON.parse(json); } catch (error) { return; }
+        if (answer && active && !retired && answer.opening === opening && answer.what === 'pairSave') {
+            takeRelationSave(answer);
+            return;
+        }
         if (!answer || !active || retired || answer.opening !== opening || !editorNpc
             || ['npcs', 'pair', 'history'].indexOf(answer.what) < 0 || answer.request !== relationReceipts[answer.what]
             || ['ready', 'missing', 'malformed', 'error'].indexOf(answer.status) < 0) {
@@ -1377,6 +1528,25 @@
         }
         render();
     };
+
+    // How a relationship save ended. Only a confirmed save reads the pair again, which brings its new
+    // revision; any other outcome keeps the form as typed and says why.
+    function takeRelationSave(answer) {
+        if (!relation.saving || answer.request !== relation.saving || typeof answer.status !== 'string') { return; }
+        relation.saving = '';
+        if (answer.status === 'saved') {
+            readRelationPair();
+            relation.note = 'Relationship saved.';
+            relation.noteKind = 'ok';
+            render();
+            return;
+        }
+        relation.note = 'Not saved. ' + (answer.status === 'conflict'
+            ? 'It changed on the server meanwhile. Press Read again, check the values and save again.'
+            : OUTCOME_TEXT[answer.status] || OUTCOME_TEXT.unknown);
+        relation.noteKind = 'error';
+        render();
+    }
 
     // ---- Navigation ----------------------------------------------------------------------------
 
