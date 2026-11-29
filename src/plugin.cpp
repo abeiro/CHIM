@@ -14,9 +14,11 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglEconomyRpc.h"
+#include "features/bgl/BglNearbyRpc.h"
 #include "features/rpc/ScheduleClockRpc.h"
 #include "features/schedule/ScheduleTask.h"
 #include "features/rpc/BglPositionRpc.h"
+#include "features/rpc/GameStateRpc.h"
 #include "features/rpc/InventoryRpc.h"
 #include "features/rpc/BookLookupRpc.h"
 #include "features/rpc/QuestProgressRpc.h"
@@ -64,10 +66,12 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::InventoryRpc::install();
     chim::BookLookupRpc::install();
     chim::BglPositionRpc::install();
+    chim::GameStateRpc::install();
     chim::QuestProgressRpc::install();
     chim::ActiveQuestsRpc::install();
     chim::BglDrive::installRpc();
     chim::BglEconomyRpc::install();
+    chim::BglNearbyRpc::install();
     // The schedule clock and task calls stay unanswered by the game until a generated CHIM.esp qualifies.
     chim::ScheduleClockRpc::install();
     chim::ScheduleTask::installRpc();

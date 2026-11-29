@@ -15,6 +15,7 @@
 
 #include "core/LoadEpoch.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/quests/ObjectiveTransition.h"
 #include "features/quests/QuestCommentQueue.h"
 
 #include <nlohmann/json.hpp>
@@ -62,8 +63,8 @@ namespace chim {
 
         // From the GameEvents sink, inside the engine's callback. Classifies the change with ObjectiveTransition
         // and, for one the player could notice, copies its quest FormID and objective index while the event's
-        // pointer is valid, queues them for the ready load and asks for one game-thread task. Off the game
-        // thread nothing in the game is read and the change is dropped.
+        // pointer is valid, queues them for the ready load and asks for one game-thread task. When the engine
+        // sends the event from another thread, those two numbers are handed to one GameTask that records them.
         static void onObjectiveChanged(const RE::ObjectiveState::Event& argEvent);
 
         // Any thread: drops every queued change and the armed comment and forgets which objectives were prepared,
@@ -81,6 +82,11 @@ namespace chim {
         static nlohmann::json requestOf(const Prepared& argPrepared);
 
     private:
+        // Game thread: queues one noticed change of argEpoch and asks for the drain task. Called directly from
+        // the event on the game thread, or once from the task the event queued from another thread.
+        static void record(std::uint64_t argEpoch, RE::FormID argQuestFormId, std::uint32_t argObjectiveIndex,
+            ObjectiveTransition::Kind argKind);
+
         // Game thread, from the queued task: prepares every change still current and hands it on.
         static void drain();
 

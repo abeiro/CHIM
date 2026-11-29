@@ -126,6 +126,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
 		src/features/rpc/BglPositionRpc.cpp src/features/rpc/BglPositionRpc.h
+		src/features/rpc/GameStateRpc.cpp src/features/rpc/GameStateRpc.h
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
 		src/features/rpc/ActiveQuestsRpc.cpp src/features/rpc/ActiveQuestsRpc.h
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
@@ -137,6 +138,7 @@ add_commonlibsse_plugin(
 		src/features/schedule/ScheduleTask.cpp src/features/schedule/ScheduleTask.h
 		src/features/rpc/ScheduleClockRpc.cpp src/features/rpc/ScheduleClockRpc.h
 		src/features/bgl/BglEconomyRpc.cpp src/features/bgl/BglEconomyRpc.h
+		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
