@@ -10,7 +10,7 @@
     var MAX_NAME_LENGTH = 80;
     var MAX_PROFILE_LENGTH = 64;
     // The LLM modes CHIM Actions offers, as the player sees them.
-    var MODE_TEXT = {standard: 'Standard', fast: 'Fast', powerful: 'Powerful', experimental: 'Experimental'};
+    var MODE_TEXT = {standard: 'Standard', fast: 'Fast', powerful: 'Powerful', experimental: 'Experimental', rotate: 'Rotate'};
     // What the registration of the targeted actor means to the player.
     var REGISTRATION_TEXT = {
         active: 'AI enabled',

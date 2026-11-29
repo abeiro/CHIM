@@ -302,11 +302,11 @@ namespace chim {
                 if (!current()) {
                     return;
                 }
-                // Only the four mode words CHIM Actions offers are shown; anything else shows nothing.
+                // Only the five mode words CHIM Actions offers are shown; anything else shows nothing.
                 const auto item = argMode.status == 200 && argMode.body.is_object() ? argMode.body.value("item", nlohmann::json()) : nlohmann::json();
                 const auto value = textOf(item, "value");
                 const bool known = textOf(item, "key") == MODE_KEY &&
-                    (value == "standard" || value == "fast" || value == "powerful" || value == "experimental");
+                    (value == "standard" || value == "fast" || value == "powerful" || value == "experimental" || value == "rotate");
                 serverFacts.mode = known ? value : std::string();
                 if (argCharacter <= 0 || serverFacts.character != argCharacter) {
                     finish();

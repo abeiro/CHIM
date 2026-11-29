@@ -60,7 +60,7 @@ namespace chim {
 
         constexpr std::int64_t MAX_RECORD_ID = 2147483647;
         constexpr auto EDIT_PATH = "/api/v1/edit/";
-        constexpr std::array<const char*, 4> MODES = {"standard", "fast", "powerful", "experimental"};
+        constexpr std::array<const char*, 5> MODES = {"standard", "fast", "powerful", "experimental", "rotate"};
 
         // Keep the SDK type out of the public header.
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
@@ -92,7 +92,7 @@ namespace chim {
             return id > 0 && id <= MAX_RECORD_ID ? std::optional(id) : std::nullopt;
         }
 
-        // True for one of the four chat model modes the server accepts.
+        // True for one of the chat model modes CHIM Actions offers: the four fixed ones and rotate.
         bool isMode(const std::string& argMode) {
             for (const auto* known : MODES) {
                 if (argMode == known) {

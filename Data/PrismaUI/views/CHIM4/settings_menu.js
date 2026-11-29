@@ -43,7 +43,7 @@
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
-    var MODES = ['standard', 'fast', 'powerful', 'experimental'];
+    var MODES = ['standard', 'fast', 'powerful', 'experimental', 'rotate'];
     var DEFAULT_HELP = 'Hover or focus any option to see details';
     var NO_SAVE_REASON = 'Shown from the server. Changing it here needs a plugin update that can save settings.';
     var STALE_REASON = 'Close and reopen the menu to see what is stored.';
@@ -72,6 +72,7 @@
         busy: 'Not saved: another save is still running.',
         invalid: 'Not saved: the plugin did not accept the change.'
     };
+    var ROTATE_REFUSED_TEXT = 'Not saved: the server refused Rotate. An older CHIM server may not offer NPC role rotation.';
 
     var modal = document.getElementById('settings-modal');
     var closeButton = document.getElementById('menu-close');
@@ -342,7 +343,9 @@
         // Only a confirmed save changes what is shown. An unknown outcome also stops further saves.
         stale = result.outcome === 'unknown' || result.outcome === 'unreconciled' || result.outcome === 'conflict';
         render();
-        announce(OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.unknown, true);
+        // A server without role rotation refuses Rotate like any other value it does not know.
+        var rotateRefused = result.outcome === 'refused' && finished.kind === 'mode' && finished.value === 'rotate';
+        announce(rotateRefused ? ROTATE_REFUSED_TEXT : OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.unknown, true);
     };
 
     // Starts one save. The button shows it is working; nothing else changes until the result arrives.
