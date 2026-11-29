@@ -4,7 +4,8 @@
 // opening, read, page and game it was asked for before anything reaches the page. The Relationships
 // tab reads GET /api/v1/edit/playthrough/{id}/relationships/{source}/{target} the same way and saves
 // one pair with PUT on that path and its expected_revision, and the
-// History tab GET /api/v1/edit/npc-history/{playthrough_id}/{character_id}.
+// History tab GET /api/v1/edit/npc-history/{playthrough_id}/{character_id}, and the Schedules tab
+// GET /api/v1/edit/npc-schedules/{playthrough_id}/{character_id}.
 
 #include "ui/ConfigManagerView.h"
 
@@ -61,6 +62,11 @@ namespace chim {
         constexpr std::array<std::string_view, 9> HISTORY_TYPES = {"dialogue", "ambient_dialogue", "menu_dialogue", "location",
             "npc.action", "player.action", "book.read", "time.skip", "editor.event"};
         constexpr std::size_t MAX_TIME_LENGTH = 40;
+        // Limits of a schedule as the server stores it (managers/ScheduleManager/README.md).
+        constexpr std::size_t SCHEDULE_NAME_CHARACTERS = 80;
+        constexpr std::size_t MAX_DESTINATION_KEY_LENGTH = 300;
+        constexpr std::int64_t MINUTES_PER_DAY = 1440;
+        constexpr std::int64_t MAX_TRAVEL_MINUTES = 720;
         // Longest relationship texts the server stores, in characters (Unicode code points).
         constexpr std::size_t RELATION_DETAIL_CHARACTERS = 512;
         constexpr std::size_t RELATION_INFO_CHARACTERS = 4096;
@@ -184,6 +190,15 @@ namespace chim {
         bool isRelationType(std::string_view argType) {
             return !argType.empty() && argType.size() <= RELATION_TYPE_LENGTH && argType[0] >= 'a' && argType[0] <= 'z' &&
                 argType.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string_view::npos;
+        }
+
+        // A positive whole number the server writes as decimal text, such as a schedule ID.
+        bool isDecimalId(const Json& argValue) {
+            if (!argValue.is_string()) {
+                return false;
+            }
+            const auto& text = argValue.get_ref<const std::string&>();
+            return !text.empty() && text.size() <= 19 && text[0] != '0' && text.find_first_not_of("0123456789") == std::string::npos;
         }
 
         // Percent-encodes search text for a query string.
@@ -923,6 +938,8 @@ namespace chim {
             kind = SideRead::PAIR;
         } else if (what == "history") {
             kind = SideRead::HISTORY;
+        } else if (what == "schedules") {
+            kind = SideRead::SCHEDULES;
         } else if (what != "npcs") {
             spdlog::warn("config_manager_command_ignored reason=unknown_relation_read");
             return;
@@ -952,6 +969,8 @@ namespace chim {
             readRelationPair(argCommand, next);
         } else if (kind == SideRead::HISTORY) {
             readHistory(argCommand, next);
+        } else if (kind == SideRead::SCHEDULES) {
+            readSchedules(next);
         } else {
             readRelationNpcs(argCommand, next);
         }
@@ -961,6 +980,9 @@ namespace chim {
         // Each kind keeps its own number, so a newer read of one kind never retires another kind.
         if (argKind == SideRead::PAIR) {
             return relationPairRequest;
+        }
+        if (argKind == SideRead::SCHEDULES) {
+            return schedulesRequest;
         }
         return argKind == SideRead::HISTORY ? historyRequest : relationListRequest;
     }
@@ -1161,6 +1183,56 @@ namespace chim {
             {"what", "pairSave"}, {"status", argOutcome}, {"data", nullptr}}
                                 .dump(-1, ' ', false, Json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_RELATION_FUNCTION, answer.c_str());
+    }
+
+    void ConfigManagerView::readSchedules(std::uint64_t argRequest) {
+        // Read only: chevo accepts schedule writes from its own web pages only (SameOriginRequest,
+        // npc-schedules), so the plugin never adds, changes or switches off a schedule.
+        if (!isUuid(session.playthroughId)) {
+            sendRelation(SideRead::SCHEDULES, argRequest, "error");
+            return;
+        }
+        const auto npc = loaded.id;
+        const auto path = std::string(EDIT_PATH) + "npc-schedules/" + session.playthroughId + "/" + std::to_string(npc);
+        fetchRelation(path, SideRead::SCHEDULES, [npc, playthrough = session.playthroughId](const ApiResponse& argResponse) {
+            const auto& body = argResponse.body;
+            const auto& items = member(body, "items");
+            const auto most = wholeNumber(member(body, "max"));
+            if (argResponse.status != 200 || !body.is_object()) {
+                sendRelation(SideRead::SCHEDULES, schedulesRequest, "error");
+                return;
+            }
+            // The answer must be of exactly this playthrough and NPC.
+            if (textOf(body, "playthrough_id") != playthrough || recordId(member(body, "character_id")) != npc || !items.is_array() ||
+                items.size() > MAX_SCHEDULES || !most || *most < 0 || *most > static_cast<std::int64_t>(MAX_SCHEDULES)) {
+                sendRelation(SideRead::SCHEDULES, schedulesRequest, "malformed");
+                return;
+            }
+            // Each schedule is copied field by field and checked against the server's own limits.
+            auto schedules = Json::array();
+            for (const auto& item : items) {
+                const auto& name = member(item, "name");
+                const auto kind = textOf(item, "kind");
+                const auto destination = textOf(item, "destination_key");
+                const auto arrive = wholeNumber(member(item, "arrive_minute"));
+                const auto travel = wholeNumber(member(item, "travel_minutes"));
+                const auto duration = wholeNumber(member(item, "duration_minutes"));
+                const auto& enabled = member(item, "enabled");
+                const bool isValid = isDecimalId(member(item, "schedule_id")) && name.is_string() &&
+                    characterCount(name.get_ref<const std::string&>()) <= SCHEDULE_NAME_CHARACTERS &&
+                    name.get_ref<const std::string&>().size() <= SCHEDULE_NAME_CHARACTERS * 4 && (kind == "visit" || kind == "stay") &&
+                    !destination.empty() && destination.size() <= MAX_DESTINATION_KEY_LENGTH && arrive && *arrive >= 0 &&
+                    *arrive < MINUTES_PER_DAY && travel && *travel >= 0 && *travel <= MAX_TRAVEL_MINUTES && duration && *duration >= 1 &&
+                    *travel + *duration <= MINUTES_PER_DAY && enabled.is_boolean();
+                if (!isValid) {
+                    sendRelation(SideRead::SCHEDULES, schedulesRequest, "malformed");
+                    return;
+                }
+                schedules.push_back({{"id", member(item, "schedule_id")}, {"name", name}, {"kind", kind}, {"destination", destination},
+                    {"arrive", *arrive}, {"travel", *travel}, {"duration", *duration}, {"enabled", enabled}});
+            }
+            sendRelation(SideRead::SCHEDULES, schedulesRequest, "ready", {{"schedules", std::move(schedules)}, {"max", *most}});
+        });
     }
 
     void ConfigManagerView::readHistory(const nlohmann::json& argCommand, std::uint64_t argRequest) {
@@ -1574,6 +1646,8 @@ namespace chim {
             what = "pair";
         } else if (argKind == SideRead::HISTORY) {
             what = "history";
+        } else if (argKind == SideRead::SCHEDULES) {
+            what = "schedules";
         }
         const auto answer = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(argRequest)},
             {"what", what}, {"status", argStatus}, {"data", argData}}
@@ -1606,6 +1680,7 @@ namespace chim {
         relationListRequest = 0;
         relationPairRequest = 0;
         historyRequest = 0;
+        schedulesRequest = 0;
         shownPair = {};
         // The page counts relationship saves from 1 again after a close or reload.
         relationWrite = 0;

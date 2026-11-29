@@ -3,7 +3,7 @@
 // server request. The page only names what to read or save from a fixed list, and receives values
 // picked field by field from the server's answer, never an answer as a whole. The NPC editor also
 // shows and edits how its NPC and one other NPC see each other in the playthrough being played,
-// and shows the NPC's recent history in that playthrough.
+// and shows the NPC's recent history and daily schedules in that playthrough.
 // PrismaUI stays in src/ui.
 
 #pragma once
@@ -34,7 +34,7 @@ namespace chim {
         // Native -> web answer of a Relationships or History read, kept apart from the state of the main read.
         static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "5";
+        static constexpr auto PAGE_VERSION = "6";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -54,6 +54,8 @@ namespace chim {
         // History tab only shows events, so a longer text is cut for display.
         static constexpr std::size_t HISTORY_PAGE_SIZE = 25;
         static constexpr std::size_t HISTORY_TEXT_LENGTH = 4000;
+        // Most schedules accepted in one answer; the server keeps at most 12 per NPC and playthrough.
+        static constexpr std::size_t MAX_SCHEDULES = 32;
         static constexpr std::size_t MAX_PROFILES = 100;
         static constexpr std::size_t MAX_SETTINGS = 300;
         static constexpr std::size_t MAX_OPTIONS = 200;
@@ -78,8 +80,9 @@ namespace chim {
         // Called with any answer of a side read, on the game thread, while that read is current.
         using AnswerHandler = std::function<void(const ApiResponse&)>;
         // The reads of the NPC editor's tabs that never replace the NPC read: the NPCs to pick the
-        // other NPC of a relationship from, one directed pair, and one page of the NPC's history.
-        enum class SideRead { NPCS, PAIR, HISTORY };
+        // other NPC of a relationship from, one directed pair, one page of the NPC's history and the
+        // NPC's schedules.
+        enum class SideRead { NPCS, PAIR, HISTORY, SCHEDULES };
 
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
@@ -87,8 +90,8 @@ namespace chim {
         // "relationSave", "opening", ...}. Commands of an earlier opening, page or game do nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
         // Starts the side read named by a "relation" command: {"read", "what": "npcs", "offset",
-        // "search"}, {"read", "what": "pair", "source", "target"} or {"read", "what": "history",
-        // "offset"}. "read" must name the
+        // "search"}, {"read", "what": "pair", "source", "target"}, {"read", "what": "history",
+        // "offset"} or {"read", "what": "schedules"}. "read" must name the
         // completed, current read of the NPC the editor shows; a command of an earlier read is
         // ignored before it takes a number. The NPC read is never replaced. argCurrent is false when
         // the window lost its game or its focus; the page is then told the read failed.
@@ -106,6 +109,8 @@ namespace chim {
         // Tells the page how relationship save argWrite ended: "saved", "conflict", "refused",
         // "not_sent", "unknown", "busy" or "invalid".
         static void sendRelationSave(std::uint64_t argWrite, const char* argOutcome);
+        // The editor NPC's daily schedules in the playthrough being played, read only.
+        static void readSchedules(std::uint64_t argRequest);
         // One page of the editor NPC's recent history in the playthrough being played, newest first.
         static void readHistory(const nlohmann::json& argCommand, std::uint64_t argRequest);
         // The number of the newest side read of one kind in this opening.
@@ -223,6 +228,7 @@ namespace chim {
         static inline std::uint64_t relationListRequest = 0;
         static inline std::uint64_t relationPairRequest = 0;
         static inline std::uint64_t historyRequest = 0;
+        static inline std::uint64_t schedulesRequest = 0;
         static inline std::set<std::int64_t> relationCandidates;
         static inline std::int64_t  relationOther = 0;
         // The pair the newest pair read showed, as a relationship save needs it: the read's number,

@@ -52,7 +52,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 5;
+    window.chim4ConfigVersion = 6;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -121,7 +121,9 @@
     // the direction and the pair read for them. receipts holds the number of the newest read of each
     // kind in this opening; an answer with any other number is ignored.
     var relation = newRelation();
-    var relationReceipts = {npcs: '', pair: '', history: ''};
+    var relationReceipts = {npcs: '', pair: '', history: '', schedules: ''};
+    // The Schedules tab of the NPC editor: the NPC's schedules as last read.
+    var schedulesTab = {status: 'idle', data: null};
     // The number of the last relationship save sent; it is not reset with an opening, because the
     // plugin forgets it only on a close or page reload, after which this page starts again too.
     var relationWrite = '';
@@ -1104,6 +1106,7 @@
         if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
         renderRelation(npc);
         renderHistory();
+        renderSchedules();
     }
 
     // ---- Relationships -------------------------------------------------------------------------
@@ -1121,6 +1124,7 @@
         byId('relation-search').value = '';
         historyTab = newHistory();
         byId('history-type').value = '';
+        schedulesTab = {status: 'idle', data: null};
     }
 
     // Sends one read of the Relationships tab with the next number of its kind. It names the NPC
@@ -1162,6 +1166,83 @@
         var isLoaded = editorNpc && store.npc && store.npc.id === editorNpc && view.status === 'ready' && view.what === 'npc';
         if (isLoaded && editorTab === 'relationships' && relation.list.status === 'idle') { readRelationNpcs(); }
         if (isLoaded && editorTab === 'history' && historyTab.status === 'idle') { readHistory(); }
+        if (isLoaded && editorTab === 'schedules' && schedulesTab.status === 'idle') { readSchedules(); }
+    }
+
+    // ---- Schedules -----------------------------------------------------------------------------
+
+    // Reads the NPC's schedules. What was shown leaves the screen.
+    function readSchedules() {
+        if (!editorNpc) { return; }
+        schedulesTab = {status: sendRelationRead('schedules', {}) ? 'loading' : 'error', data: null};
+        render();
+    }
+
+    // A minute of the game day as a 24-hour clock time.
+    function clockOf(minute) {
+        var hours = Math.floor(minute / 60);
+        var minutes = minute % 60;
+        return (hours < 10 ? '0' : '') + hours + ':' + (minutes < 10 ? '0' : '') + minutes;
+    }
+
+    // A length in game minutes, in hours and minutes.
+    function lengthOf(minutes) {
+        var hours = Math.floor(minutes / 60);
+        var rest = minutes % 60;
+        return hours ? hours + ' h' + (rest ? ' ' + rest + ' min' : '') : rest + ' min';
+    }
+
+    // A destination key as the server writes it: "game:<plugin>:<form>", "curated:<id>" or "player:<id>".
+    function destinationOf(key) {
+        var parts = key.split(':');
+        if (parts[0] === 'game' && parts.length === 3) { return parts[1] + ' ' + parts[2]; }
+        if (parts[0] === 'curated' && parts.length === 2) { return 'Named place #' + parts[1]; }
+        if (parts[0] === 'player' && parts.length === 2) { return 'Player place #' + parts[1]; }
+        return key;
+    }
+
+    // Draws the Schedules tab: one card per schedule, in the order the server keeps them.
+    function renderSchedules() {
+        var list = byId('schedules-list');
+        clear(list);
+        var data = schedulesTab.status === 'ready' ? schedulesTab.data : null;
+        byId('schedules-count').textContent = data ? data.schedules.length + ' of at most ' + data.max + ' schedules' : 'Schedules';
+        byId('schedules-refresh').disabled = schedulesTab.status === 'loading';
+        if (schedulesTab.status === 'loading' || schedulesTab.status === 'idle') {
+            list.appendChild(el('p', 'loading-row', 'Loading schedules...'));
+            return;
+        }
+        if (!data) {
+            list.appendChild(el('p', 'field-note error', schedulesTab.status === 'malformed' ? 'Malformed: the server\'s answer cannot be shown.'
+                : 'The schedules could not be read. Press Refresh to try again.'));
+            return;
+        }
+        if (!data.schedules.length) {
+            list.appendChild(el('p', 'field-note', 'This NPC has no schedules in this playthrough.'));
+        }
+        data.schedules.forEach(function (schedule) {
+            var row = el('article', 'history-event');
+            row.setAttribute('role', 'listitem');
+            row.id = 'schedule-' + schedule.id;
+            var head = el('div', 'history-event-head');
+            head.appendChild(el('span', 'pill' + (schedule.enabled ? ' good' : ''), schedule.enabled ? 'On' : 'Off'));
+            head.appendChild(el('span', 'pill nearby', schedule.kind === 'stay' ? 'Stay' : 'Visit'));
+            head.appendChild(el('strong', '', schedule.name));
+            row.appendChild(head);
+            var start = (schedule.arrive - schedule.travel + 1440) % 1440;
+            row.appendChild(el('p', 'history-event-text', 'Arrives at ' + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination)
+                + ', stays ' + lengthOf(schedule.duration) + '. Leaves at ' + clockOf(start) + ' (' + lengthOf(schedule.travel) + ' of travel).'));
+            list.appendChild(row);
+        });
+    }
+
+    // True when data has the parts the Schedules tab draws.
+    function isValidSchedules(data) {
+        return !!data && Array.isArray(data.schedules) && typeof data.max === 'number' && data.schedules.every(function (schedule) {
+            return schedule && typeof schedule.id === 'string' && typeof schedule.name === 'string' && typeof schedule.destination === 'string'
+                && (schedule.kind === 'visit' || schedule.kind === 'stay') && typeof schedule.enabled === 'boolean'
+                && [schedule.arrive, schedule.travel, schedule.duration].every(function (value) { return typeof value === 'number' && value >= 0; });
+        });
     }
 
     // ---- History -------------------------------------------------------------------------------
@@ -1504,11 +1585,15 @@
             return;
         }
         if (!answer || !active || retired || answer.opening !== opening || !editorNpc
-            || ['npcs', 'pair', 'history'].indexOf(answer.what) < 0 || answer.request !== relationReceipts[answer.what]
+            || ['npcs', 'pair', 'history', 'schedules'].indexOf(answer.what) < 0 || answer.request !== relationReceipts[answer.what]
             || ['ready', 'missing', 'malformed', 'error'].indexOf(answer.status) < 0) {
             return;
         }
-        if (answer.what === 'history') {
+        if (answer.what === 'schedules') {
+            if (schedulesTab.status !== 'loading') { return; }
+            var isSchedules = answer.status === 'ready' && isValidSchedules(answer.data);
+            schedulesTab = {status: answer.status === 'ready' && !isSchedules ? 'malformed' : answer.status, data: isSchedules ? answer.data : null};
+        } else if (answer.what === 'history') {
             if (historyTab.status !== 'loading') { return; }
             var isPage = answer.status === 'ready' && isValidHistory(answer.data) && answer.data.offset === historyTab.offset;
             historyTab.status = answer.status === 'ready' && !isPage ? 'malformed' : answer.status;
@@ -1782,7 +1867,7 @@
             captions = {};
             hideUnsaved(false);
             resetRelation();
-            relationReceipts = {npcs: '', pair: '', history: ''};
+            relationReceipts = {npcs: '', pair: '', history: '', schedules: ''};
             byId('search-input').value = '';
             ['globals', 'profile:0', 'npc:0'].forEach(function (scope) { note(scope, '', ''); });
             byId('tab-globals').focus();
@@ -1934,6 +2019,7 @@
     // History: the type filter only redraws; Refresh, Newer and Older read a page.
     byId('history-type').addEventListener('change', function () { render(); });
     byId('history-refresh').addEventListener('click', readHistory);
+    byId('schedules-refresh').addEventListener('click', readSchedules);
     byId('history-previous').addEventListener('click', function () {
         historyTab.offset = Math.max(0, historyTab.offset - historyTab.data.pageSize);
         readHistory();
