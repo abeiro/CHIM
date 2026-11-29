@@ -90,9 +90,9 @@ of which six are written now and the rest stay free for later packages:
   +4 CHIM_BglSleep{n}   PACK  Sleep in a bed within 2048 units of alias 1. Runs only while the mode is 3.
   +5 CHIM_BglEat{n}     PACK  Eat (at a chair when one is free) within 2048 units of alias 1. Mode 4.
 
-Slot 1 starts at 0x81B, slot n at 0x81B + BGL_BLOCK * (n - 1); the header's next object ID follows
-the last block. The quest has priority BGL_QUEST_PRIORITY, below the order quest, so a companion order
-always wins. The four packages are copied the same way from four more stock packages:
+Slot 1 starts at 0x81B, slot n at 0x81B + BGL_BLOCK * (n - 1). The quest has priority
+BGL_QUEST_PRIORITY, below the order quest, so a companion order always wins. The four packages are
+copied the same way from four more stock packages:
 
   DA05RunilStart  (00035EBB) for Travel (Travel template), with its location changed to alias 1.
   HildeLoiter8x12 (0008B828) for Stay (Sandbox template), with its location changed to alias 1, radius 512.
@@ -100,6 +100,24 @@ always wins. The four packages are copied the same way from four more stock pack
                   selector (any bed furniture, object type 1A) is kept.
   EmbryEat7x1     (0008AFC5) for Eat (Eat template), location alias 1, radius 2048. Its food and chair
                   selectors (object types 0F and 1B) are kept.
+
+Consolidated mode also writes one schedule quest after every record already allocated. The last of
+those is an order Sleep package at local ID 0x879, so the schedule starts at 0x87A. No earlier
+FormID moves, and legacy output does not contain the quest:
+
+  0x87A CHIM_ScheduleMode1   GLOB  0 off, 1 travel, 2 stay. chim.dll sets it.
+  0x87B CHIM_ScheduleQuest1  QUST  Priority 99, the same as Background Life and below the order
+                                  quests. Alias 0 "ScheduleActor" carries Travel then Stay.
+                                  Alias 1 "ScheduleTarget" holds the marker and has no package.
+  0x87C CHIM_ScheduleTravel1 PACK  Travel to alias 1, radius 0, while the mode is 1.
+  0x87D CHIM_ScheduleStay1   PACK  Sandbox within 512 units of alias 1 while the mode is 2.
+
+The header's next object ID is 0x87E. Travel and Stay are the same stock copies as the Background
+Life Travel and Stay packages, owned by this quest and gated on this global. Before the plugin is
+written, the script checks that those two packages keep their template and input count (PKCU),
+that the location input (PLDT) is alias 1 with radius 0 or 512, that neither package has a target
+selector (PTDA), that each names this quest, and that alias 0 lists exactly these two packages
+in this order.
 
 Usage: python build_companion_orders.py <Skyrim.esm> <output .esp> (--base <CHIM.esp> | --legacy)
 """
@@ -170,12 +188,41 @@ def bgl_slot(number):
 
 
 BGL_SET = [bgl_slot(number) for number in range(1, BGL_SLOTS + 1)]
-# The next object ID of CHIM.esp: after the Sleep packages of the last order slot. Follow-actor
-# packages start at the first ID after the Background Life block (0x86B) and take one ID each.
-# Each slot then takes two more IDs, exact Sleep then nearby Sleep.
+# Follow-actor packages start at the first ID after the Background Life block (0x86B). Each order
+# slot then takes two Sleep IDs, through local 0x879. The schedule quest is the next four IDs.
 FOLLOW_ACTOR_FIRST = CONSOLIDATED.follow_actor
 SLEEP_FIRST = FOLLOW_ACTOR_FIRST + SLOTS
-CONSOLIDATED_NEXT_OBJECT_ID = (SLEEP_FIRST + 2 * SLOTS) & 0xFFFFFF
+# Pinned: the first free local ID after the records this script already writes.
+SCHEDULE_FIRST = 0x87A
+
+
+def schedule_form(local):
+    # A CHIM.esp FormID. Skyrim.esm is master 00, so index 01 is CHIM.esp itself.
+    # The high byte is that index and the low bytes are one light local ID.
+    return 0x01000000 | local
+
+
+class ScheduleSet(NamedTuple):
+    # The four records of the one schedule quest in CHIM.esp.
+    mode: int
+    quest: int
+    travel: int
+    stay: int
+    suffix: str
+
+
+SCHEDULE = ScheduleSet(
+    schedule_form(SCHEDULE_FIRST),
+    schedule_form(SCHEDULE_FIRST + 1),
+    schedule_form(SCHEDULE_FIRST + 2),
+    schedule_form(SCHEDULE_FIRST + 3),
+    "1",
+)
+CONSOLIDATED_NEXT_OBJECT_ID = SCHEDULE_FIRST + 4
+# The schedule modes, and the Stay radius. Travel uses radius 0, the same location shape as
+# Background Life Travel. Stay uses the same 512-unit sandbox.
+SCHEDULE_TRAVEL_MODE, SCHEDULE_STAY_MODE = 1, 2
+SCHEDULE_STAY_RADIUS = 512
 # The Background Life modes each package runs in, and the Stay radius.
 BGL_TRAVEL_MODE, BGL_STAY_MODE, BGL_SLEEP_MODE, BGL_EAT_MODE = 1, 2, 3, 4
 BGL_STAY_RADIUS = 512
@@ -486,12 +533,50 @@ def bgl_ids():
     return found
 
 
+def schedule_records(stock):
+    # The one schedule quest, appended after the order and Background Life records. Travel and Stay
+    # are the stock copies, pointed at this quest's alias 1 and gated on this quest's own global.
+    ids = SCHEDULE
+    mode = text(b"EDID", "CHIM_ScheduleMode" + ids.suffix) + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
+    quest = (text(b"EDID", "CHIM_ScheduleQuest" + ids.suffix)
+             + field(b"DNAM", struct.pack("<HBBII", 8, BGL_QUEST_PRIORITY, 0, 0, 0))
+             + field(b"NEXT", b"") + field(b"ANAM", struct.pack("<I", 2))
+             + alias(0, "ScheduleActor", ACTOR_ALIAS_FLAGS, ids.travel, ids.stay)
+             + alias(1, "ScheduleTarget", MARKER_ALIAS_FLAGS))
+    return {
+        b"GLOB": record(b"GLOB", ids.mode, mode),
+        b"PACK": (record(b"PACK", ids.travel, bgl_package(stock[TRAVEL_TEMPLATE], ids, "CHIM_ScheduleTravel" + ids.suffix, SCHEDULE_TRAVEL_MODE, 0))
+                  + record(b"PACK", ids.stay, bgl_package(stock[STAY_TEMPLATE], ids, "CHIM_ScheduleStay" + ids.suffix, SCHEDULE_STAY_MODE, SCHEDULE_STAY_RADIUS))),
+        b"QUST": record(b"QUST", ids.quest, quest),
+    }
+
+
+def schedule_ids():
+    # The four FormIDs of the schedule quest, by record type.
+    ids = SCHEDULE
+    return {ids.mode: b"GLOB", ids.quest: b"QUST", ids.travel: b"PACK", ids.stay: b"PACK"}
+
+
+def assert_schedule_follows_current_records():
+    # The schedule block stays at 0x87A only while every older record still ends at 0x879.
+    prior = (SLEEP_FIRST + 2 * SLOTS) & 0xFFFFFF
+    locals_now = [form_id & 0xFFFFFF for form_id in owned_ids(CONSOLIDATED_SLOTS)]
+    locals_now.extend(form_id & 0xFFFFFF for form_id in bgl_ids())
+    schedule_locals = [form_id & 0xFFFFFF for form_id in schedule_ids()]
+    if (prior != SCHEDULE_FIRST or SCHEDULE_FIRST != 0x87A or CONSOLIDATED_NEXT_OBJECT_ID != 0x87E
+            or max(locals_now) != SCHEDULE_FIRST - 1 or min(schedule_locals) != SCHEDULE_FIRST
+            or set(locals_now) & set(schedule_locals) or schedule_locals != [0x87A, 0x87B, 0x87C, 0x87D]):
+        raise ValueError("The schedule quest must occupy 0x87A to 0x87D and no earlier FormID")
+
+
 def consolidated_records(stock):
-    # Every record CHIM.esp adds to the base: the order slots, then the Background Life slots, by group.
+    # Every record CHIM.esp adds to the base: order slots, Background Life slots, then the schedule quest.
     joined = slot_records(stock, CONSOLIDATED_SLOTS)
     for ids in BGL_SET:
         for label, raw in bgl_records(stock, ids).items():
             joined[label] = joined.get(label, b"") + raw
+    for label, raw in schedule_records(stock).items():
+        joined[label] = joined.get(label, b"") + raw
     return joined
 
 
@@ -641,11 +726,12 @@ def build_consolidated(stock, base):
         raise ValueError("The base CHIM.esp is no longer a light plugin")
     if count != len(groups) + len(base_ids):
         raise ValueError("The base CHIM.esp header count does not match its records")
-    owned = owned_ids(CONSOLIDATED_SLOTS) + list(bgl_ids())
+    assert_schedule_follows_current_records()
+    owned = owned_ids(CONSOLIDATED_SLOTS) + list(bgl_ids()) + list(schedule_ids())
     local_ids = [form_id & 0xFFFFFF for form_id in owned]
     if (len(owned) != len(set(owned)) or any(local < 0x800 or local >= LIGHT_ID_LIMIT for local in local_ids)
             or base_ids & set(owned) or next_id > min(local_ids) or CONSOLIDATED_NEXT_OBJECT_ID > LIGHT_ID_LIMIT):
-        raise ValueError("The order and Background Life FormIDs are not free light IDs in the base CHIM.esp")
+        raise ValueError("The order, Background Life and schedule FormIDs are not free light IDs in the base CHIM.esp")
     if b"QUST" not in labels or b"GLOB" in labels or b"PACK" in labels:
         raise ValueError("The base CHIM.esp groups differ from the ones this script can extend")
     added = consolidated_records(stock)
@@ -868,6 +954,59 @@ def verify_bgl_slot(found, ids):
         raise ValueError("The Background Life quest aliases differ")
 
 
+def verify_schedule_slot(found):
+    # The four schedule records: names, package inputs, owner quest and alias package list.
+    ids = SCHEDULE
+    mode = found[ids.mode][1]
+    if only(mode, b"EDID") != b"CHIM_ScheduleMode1\0" or only(mode, b"FNAM") != b"f" or only(mode, b"FLTV") != bytes(4):
+        raise ValueError("The schedule mode global differs")
+    expected_packages = (
+        (ids.travel, SCHEDULE_TRAVEL_MODE, TRAVEL_PKCU, 0, b"CHIM_ScheduleTravel1\0"),
+        (ids.stay, SCHEDULE_STAY_MODE, STAY_PKCU, SCHEDULE_STAY_RADIUS, b"CHIM_ScheduleStay1\0"),
+    )
+    for package_id, mode_value, pkcu, radius, editor_id in expected_packages:
+        values = found[package_id][1]
+        if not {tag for tag, _ in values} <= PACKAGE_FIELDS:
+            raise ValueError("A schedule package holds an unexpected field")
+        if only(values, b"EDID") != editor_id:
+            raise ValueError("A schedule package name differs")
+        if [value for tag, value in values if tag == b"PTDA"]:
+            raise ValueError("A schedule package has a target selector")
+        pkdt = only(values, b"PKDT")
+        if len(pkdt) != 12 or struct.unpack_from("<I", pkdt)[0] != 0 or pkdt[4] != 0x12 or struct.unpack_from("<H", pkdt, 8)[0] != 0:
+            raise ValueError("Schedule package flags are not neutral")
+        if only(values, b"PSDT") != ANY_TIME or only(values, b"QNAM") != struct.pack("<I", ids.quest):
+            raise ValueError("A schedule package schedule or owner differs")
+        if [value for tag, value in values if tag == b"CTDA"] != gates(ids, mode_value):
+            raise ValueError("Schedule package conditions differ")
+        if any(value != bytes(len(value)) for tag, value in values if tag in (b"INAM", b"PDTO")):
+            raise ValueError("A schedule package runs an idle or a topic")
+        if only(values, b"PKCU") != pkcu or only(values, b"PLDT") != struct.pack("<III", 8, 1, radius):
+            raise ValueError("A schedule package template, input count or location differs")
+    quest = found[ids.quest][1]
+    if only(quest, b"EDID") != b"CHIM_ScheduleQuest1\0" or only(quest, b"DNAM")[2] != BGL_QUEST_PRIORITY:
+        raise ValueError("The schedule quest name or priority differs")
+    if b"VMAD" in {tag for tag, _ in quest} or only(quest, b"ANAM") != struct.pack("<I", 2):
+        raise ValueError("The schedule quest has a script or other aliases")
+    if [value for tag, value in quest if tag == b"ALID"] != [b"ScheduleActor\0", b"ScheduleTarget\0"]:
+        raise ValueError("The schedule alias names differ")
+    aliases = []
+    for tag, value in quest:
+        if tag == b"ALST":
+            aliases.append({"id": value, "ALPC": []})
+        elif aliases and tag == b"FNAM":
+            aliases[-1]["flags"] = value
+        elif aliases and tag == b"ALPC":
+            aliases[-1]["ALPC"].append(value)
+    expected = [
+        {"id": struct.pack("<I", 0), "ALPC": [struct.pack("<I", ids.travel), struct.pack("<I", ids.stay)],
+         "flags": struct.pack("<I", ACTOR_ALIAS_FLAGS)},
+        {"id": struct.pack("<I", 1), "ALPC": [], "flags": struct.pack("<I", MARKER_ALIAS_FLAGS)},
+    ]
+    if aliases != expected:
+        raise ValueError("The schedule quest aliases differ")
+
+
 def verify_legacy(plugin):
     # CHIM_CompanionOrders.esp must hold the five order records and count them and its groups.
     verify(plugin, [LEGACY])
@@ -883,18 +1022,21 @@ def verify_consolidated(plugin, base, stock):
     base_header, base_groups = parse(base)
     header, groups = parse(plugin)
     base_records = {form_id: (tag, raw) for _, _, entries in base_groups for tag, form_id, raw, _ in entries}
-    verify(plugin, CONSOLIDATED_SLOTS, {**{form_id: tag for form_id, (tag, _) in base_records.items()}, **bgl_ids()})
-    found = records(plugin, CONSOLIDATED_SLOTS, {**{form_id: tag for form_id, (tag, _) in base_records.items()}, **bgl_ids()})
+    extra = {**{form_id: tag for form_id, (tag, _) in base_records.items()}, **bgl_ids(), **schedule_ids()}
+    assert_schedule_follows_current_records()
+    verify(plugin, CONSOLIDATED_SLOTS, extra)
+    found = records(plugin, CONSOLIDATED_SLOTS, extra)
     for ids in BGL_SET:
         verify_bgl_slot(found, ids)
+    verify_schedule_slot(found)
     (base_version, base_count, _), base_hedr = header_counts(base_header)
     (version, count, next_id), hedr = header_counts(header)
     changed = [index for index in range(len(header[2])) if index >= len(base_header[2]) or header[2][index] != base_header[2][index]]
     if len(header[2]) != len(base_header[2]) or hedr != base_hedr or version != base_version or any(index < hedr + 4 or index >= hedr + 12 for index in changed):
         raise ValueError("The CHIM.esp header differs from the base beyond its counts")
-    # Eight order records per order slot (the earlier six plus exact and nearby Sleep), six per
-    # Background Life slot and the two new groups (GLOB and PACK).
-    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 8 * SLOTS + 6 * BGL_SLOTS + 2:
+    # Eight order records per order slot, six per Background Life slot, four schedule records
+    # and the two new groups (GLOB and PACK).
+    if count != len(groups) + sum(len(entries) for _, _, entries in groups) or count != base_count + 8 * SLOTS + 6 * BGL_SLOTS + 4 + 2:
         raise ValueError("The CHIM.esp header count is wrong")
     if next_id != CONSOLIDATED_NEXT_OBJECT_ID:
         raise ValueError("The CHIM.esp next object ID is wrong")

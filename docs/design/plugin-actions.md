@@ -176,6 +176,82 @@ handler's work. A disconnect or a load drops the attempt with no post.
 
 `examples/plugin-dialogue/` is source only. The CHIM build does not compile it into the mod.
 
+## Server compositions
+
+A server that sends `interact_compositions` as the JSON boolean `true` can offer living-actor
+compositions. The plugin fetches `GET /api/v1/interact/compositions` for that connection. It keeps
+the rows whose target is `living`. The chooser reads the rows already stored when it opens and adds
+a row for each living composition the aimed actor can accept. That read also asks for the list
+again when this connection offers compositions and no list request for it is already outstanding,
+so a recipe added after the last stored list can appear the next time the chooser opens. The read
+does not start a run. An older server adds none, so the registered actions stay as they were.
+
+A run answer of HTTP 409 is a catalog repair only when it was not withdrawn and its JSON object is
+exactly `{"error":"stale_rev"}`, `{"error":"unknown_composition"}` or
+`{"error":"target_kind_mismatch"}`. When the same load and connection still own that attempt, and
+no effect has been admitted from it, the plugin drops the attempt and fetches the list again
+through the same catalog token. That fetch does not review a receipt and does not report connection
+status. Any other run answer that is not HTTP 200, including a different 409, still drops the
+attempt and leaves the list as it was. The dropped attempt is not posted again.
+
+`InteractCompositions::begin` captures one living actor handle and posts one run. The only effects
+it will run are `heal`, `restore_stamina` and `restore_magicka`, values 1 through 100. It checks
+the returned steps itself: at most five, in order, depending only on earlier steps. Those steps
+must also be the same effects and amounts, in the same order, as the list row chosen for the run.
+A different count, order, name or amount is dropped and is not scheduled. Each step is
+one game-thread task. The actor value is read, `RestoreActorValue` adds that literal amount, and
+the value is read again. The actor is the handle captured at the start. A restore runs only when that
+handle still resolves to the same form in the current load. Each step runs at most once. The server
+expiry is read once at admission. A wall clock up to five minutes behind the server can still admit
+that expiry. An expiry further ahead than five steps of 15 seconds plus those five minutes is not
+admitted. The steady receipt deadline is the earlier of the server expiry and the validated step
+count times 15 seconds. When the time the run request was queued is known, that product is measured
+from then. A missing start is measured from the admission sample. The effect cutoff is that receipt
+deadline minus one second, so the receipt can be sealed and posted while the expiry is still open.
+That second is a bound. It does not make a post arrive while the connection is down. A step is not
+given a new 15 seconds of its own. The receipt stays open only while both the wall-clock expiry and
+the steady deadline are still open. Setting the wall clock back cannot move the steady deadline
+later. Setting it forward ends the receipt early. Those stored instants are not moved later.
+An admission that is already past the server expiry, or past that step budget, is dropped, and no
+effect starts.
+Steps that the cutoff skips or expires are sealed into the one receipt and posted while the expiry
+is still open when the load still matches. The expiry is not moved later. A receipt answer that is
+already past that expiry, and is not a recorded acceptance, is terminal and is not sent again.
+A load change or new game drops the run.
+On disconnect, the native peer holds the confirmed results for the original load. It closes any
+remaining work and records an unstarted step as `unknown` with reason `interrupted`.
+
+The plugin seals one `POST /api/v1/interact/receipt` body. It can resend that same body after a
+transport failure or HTTP 502, 503, or 504 on a compatible connection in the original load before
+expiry, and at most once more per connection. Those three proxy statuses are the ones ApiClient
+treats as the API being down. A receipt answer with `connected` false, other than a withdrawal,
+arms a health recheck on that same stop-aware wait. The waits are one second, then two, then four,
+and only while that instant is still strictly before the receipt deadline. Three probes is the cap
+for that sealed receipt, including after the connection generation changes. The handshake owns each
+probe. A receipt probe from an older generation does not change the current handshake. A failed
+receipt probe leaves the API marked down, so the next ordinary request that reaches the server
+still asks for health. That failure may arm the next wait until the cap or the deadline. A refusal
+while the handshake is still pending does not arm another wait. When that ordinary recovery probe
+then fails and the handshake goes from pending to offline, the existing sealed-receipt wait is told
+once, after the handshake lock is released. The same cap, open socket and original load still apply.
+Requests that are not this receipt are left as they were. When a recovered generation is compatible, that
+exact sealed body is posted again and the effects are not applied again. A withdrawn send that is
+no longer current does not spend the live generation's retry and does not clear a newer send. A
+withdrawn current send gives its attempt back. It is posted again when the connection generation
+changed, or when its run gate changed and the stored gate is the live one. The same gate and
+generation are not posted from that callback. HTTP 400
+and 409 are final. A callback from an older send cannot clear a newer send or report that newer
+send's refusal. A recorded or duplicate answer for the original load is still accepted. No
+acknowledgement does not restore an effect again. One stop-aware deadline wait bounds the run
+answer and the sealed receipt. When that deadline passes, the action slot is released and the
+chooser is told once, including when no handshake returns.
+An accepted or duplicate response can include narration for the
+chooser. `observe()` keeps the step outcomes and receipt status. A plugin
+completion is not turned into this receipt, and this receipt is not written into the plugin
+completion. While the run is open, a player or dialogue plugin action is refused as busy, and a
+plugin attempt that is already open refuses the composition. The plugin completion path itself is
+unchanged.
+
 ## Not checked in game
 
 A compile of this plugin does not show that the ready event, the handler event or the completion

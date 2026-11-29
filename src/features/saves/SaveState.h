@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <string>
 
 namespace chim {
@@ -64,6 +65,10 @@ namespace chim {
 
         // Current in-game time as gamets, or 0 before the calendar exists.
         static std::int64_t currentGamets();
+
+        // Game thread. The current gamets when GameDaysPassed names a real moment, otherwise nothing.
+        // currentGamets() is unchanged; this only refuses a missing or unusable calendar.
+        static std::optional<std::int64_t> exactGamets();
 
     private:
         // Co-save callbacks, called by SKSE on the main thread while the game saves, loads, or

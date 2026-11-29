@@ -93,13 +93,13 @@ body {
     max-height: calc(52vh - 20px);
 }
 
+/* Titles and labels are written in sentence case and shown as written. */
 .panel-title {
     flex: 0 0 auto;
     padding: 10px 14px;
-    font-size: 0.9em;
-    text-transform: uppercase;
+    font-size: 0.95em;
     font-weight: 600;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.3px;
     color: rgb(242, 124, 17);
     text-shadow: 0 0 10px rgba(242, 124, 17, 0.3);
     background: linear-gradient(180deg, rgba(242, 124, 17, 0.2), rgba(242, 124, 17, 0.05));
@@ -135,12 +135,23 @@ body {
 .group-title {
     margin: 10px 0 4px;
     padding-top: 6px;
-    font-size: 0.78em;
+    font-size: 0.82em;
     font-weight: 700;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
+    letter-spacing: 0.3px;
     color: #999;
     border-top: 1px solid rgba(242, 124, 17, 0.2);
+}
+
+/* The Profile & LLMs title carries its fold mark on the right, as the CHIM menu foldouts did. */
+.group-title-fold {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.group-fold {
+    min-width: 12px;
+    text-align: center;
 }
 
 /* Label and value rows */
@@ -175,10 +186,9 @@ body {
 .rows-stacked .row-label {
     display: block;
     max-width: none;
-    font-size: 0.78em;
+    font-size: 0.82em;
     font-weight: 700;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
+    letter-spacing: 0.3px;
 }
 
 .rows-stacked .row-value {
@@ -270,8 +280,13 @@ body {
     border: 0;
 }
 
-.group .rows {
+.group .rows,
+.group > .rows-note {
     padding: 4px 8px;
+}
+
+.group > .rows-note {
+    margin: 0;
 }
 
 #identity-rows {

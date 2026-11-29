@@ -91,6 +91,34 @@ NPC, not only the party, because time passes for everyone. A stop whose start wa
 load, or one under a game minute, is dropped and logged. A wait seen while the player sleeps is left to
 the sleep. Fast travel stays a `player.action` with `hours`.
 
+A completed, uninterrupted skip that actually writes `request_id` and `session_id` may also carry
+root `diary_nearby` when the compatible health answer has `server.capabilities.time_skip_nearby`
+as the JSON boolean `true`. The field is an observation. It does not change `party` or
+`characters_present`, and it does not register an NPC or grant a diary. The server already chooses
+authors: a wait uses the party for `party_wait` and anyone else in this list for `nearby_wait`; a
+sleep has no party author, so an NPC writes only from this list under `nearby_sleep`. An older
+server, a missing capability, `false`, `1` or `"true"` leaves the field off and the skip is sent
+as before. A load epoch that has moved on still withdraws the whole queued event.
+
+The list is read once, on the game thread, at the stop. It does not reuse the one-second witness
+cache. Each entry is an object with only `rid`. At most 24 unique canonical rids, nearest first,
+and the same distance keeps the lower rid. The radius is `[Context] ListenDistance`. A candidate
+is a loaded, living, enabled, not-deleted actor other than the player, admitted by
+`NpcRegistration::allowsDiscovery` (managed kind, or Always, and never a definite Excluded or
+uncertain activation). A sleep also keeps an active follower (`PlayerFollowers::Standing::ACTIVE`)
+who is not Excluded or uncertain, because that follower would otherwise have no sleep author.
+Nobody is registered, mutated or granted.
+
+Validation gates:
+
+- Interrupted, too short, or a start from another load: no `diary_nearby`.
+- No session, or the identity is not written on the body: the field is omitted. That is not an empty list.
+- No `time_skip_nearby` generation: the field is omitted and the actors are not scanned.
+- The high-actor list is missing or the caller is off the game thread: the field is omitted (`scan_unavailable`).
+- A finished scan with nobody in range sends `diary_nearby: []`.
+- More than 24 candidates, a repeated rid, or a rid that does not round-trip through `ReferenceResolver` is not sent. Only the first 24 unique canonical rids remain, each as `{"rid"}`.
+- On the API worker, immediately before the POST, `ApiClient::PrepareBody` removes `diary_nearby` when the captured connection generation is no longer `timeSkipNearbyGeneration()` or the captured session no longer matches. `request_id` and `session_id` stay. The rest of the event is still sent.
+
 ## Group 2: easy in the plugin, needs a filter decision
 
 | Action | Old type | Game source | Why it needs care |

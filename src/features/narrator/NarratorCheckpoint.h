@@ -30,6 +30,10 @@ namespace chim {
             // True only when the server sent a valid narrator_context object, an empty one included: that server
             // stores the narrator prompt texts. A server from before them sends none, and this stays false.
             bool promptTexts = false;
+            // True only when the server sent read_all_history_supported exactly true with a valid
+            // narrator_history_access object, an empty one included. A server from before that pair sends
+            // neither, and this stays false.
+            bool readAllHistory = false;
         };
 
         struct Operation {
@@ -75,6 +79,7 @@ namespace chim {
                 return std::nullopt;
             }
             exclusive = argExclusive;
+            busy = true;
             return Operation{*session, generation, token, manifest};
         }
 
@@ -98,6 +103,7 @@ namespace chim {
                 return std::nullopt;
             }
             exclusive = true;
+            busy = true;
             return Operation{*session, generation, token, manifest};
         }
 
@@ -110,6 +116,7 @@ namespace chim {
                 manifest->narratorId != argNarrator || manifest->definitionId != argDefinition || !advance()) {
                 return std::nullopt;
             }
+            busy = true;
             return Operation{*session, generation, token, manifest};
         }
 
@@ -118,6 +125,16 @@ namespace chim {
         static std::optional<Operation> witness(const LoadSession& argSession) {
             std::lock_guard lock(mutex);
             if (!session || *session != argSession || recordState == State::Invalid || exclusive ||
+                generation == std::numeric_limits<std::uint64_t>::max()) {
+                return std::nullopt;
+            }
+            return Operation{*session, generation, token, manifest};
+        }
+
+        // The witnessed checkpoint only while no turn, edit, welcome or other operation is still open.
+        static std::optional<Operation> idle(const LoadSession& argSession) {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || recordState == State::Invalid || exclusive || busy ||
                 generation == std::numeric_limits<std::uint64_t>::max()) {
                 return std::nullopt;
             }
@@ -138,6 +155,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             if (matches(argOperation)) {
                 exclusive = false;
+                busy = false;
                 advance();
             }
         }
@@ -147,6 +165,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             if (session && *session == argSession) {
                 exclusive = false;
+                busy = false;
                 advance();
             }
         }
@@ -158,6 +177,7 @@ namespace chim {
             if (!session || *session != argSession || generation != argGeneration || exclusive) {
                 return false;
             }
+            busy = false;
             return advance();
         }
 
@@ -170,6 +190,7 @@ namespace chim {
             }
             manifest = std::move(resolved);
             exclusive = false;
+            busy = false;
             return true;
         }
 
@@ -186,11 +207,21 @@ namespace chim {
             }
             previous = std::exchange(manifest, std::move(refreshed));
             exclusive = false;
+            busy = false;
             return true;
         }
 
+        // Drops the open mark when this operation is still current and nothing further will apply it.
+        static void finish(const Operation& argOperation) {
+            std::lock_guard lock(mutex);
+            if (matches(argOperation)) {
+                busy = false;
+            }
+        }
+
         // Apply a server-prepared immutable child only while its exact parent is still current.
-        static bool apply(const Operation& argOperation, Manifest argChild) {
+        // argRelease is false when the caller continues with that same operation, such as input into generate.
+        static bool apply(const Operation& argOperation, Manifest argChild, bool argRelease = true) {
             if (!Uuid::isValid(argChild.token) || argChild.token == argOperation.parent) {
                 return false;
             }
@@ -204,6 +235,28 @@ namespace chim {
             previous = std::exchange(manifest, std::move(child));
             recordState = State::Present;
             exclusive = false;
+            if (argRelease) {
+                busy = false;
+            }
+            return true;
+        }
+
+        // Apply an authored child while argSession's generation and parent are still the witnessed ones.
+        // The generation is left as it is, so an armed welcome keeps its witness until its parent is retargeted.
+        static bool applyIdleChild(const LoadSession& argSession, std::uint64_t argGeneration, std::string_view argParent, Manifest argChild) {
+            if (!Uuid::isValid(argChild.token) || argChild.token == argParent) {
+                return false;
+            }
+            auto child = std::make_shared<const Manifest>(std::move(argChild));
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession || generation != argGeneration ||
+                generation == std::numeric_limits<std::uint64_t>::max() || token != argParent || exclusive || busy ||
+                recordState == State::Invalid || (recordState == State::Present && !manifest)) {
+                return false;
+            }
+            token = child->token;
+            manifest = std::move(child);
+            recordState = State::Present;
             return true;
         }
 
@@ -233,6 +286,8 @@ namespace chim {
         static void invalidate() {
             std::lock_guard lock(mutex);
             session.reset();
+            exclusive = false;
+            busy = false;
         }
 
         static void reset() {
@@ -242,6 +297,7 @@ namespace chim {
             previous = std::move(manifest);
             token.clear();
             recordState = State::Missing;
+            busy = false;
         }
 
         static void enableSerialization() {
@@ -257,6 +313,7 @@ namespace chim {
             session = argSession;
             generation = 0;
             exclusive = false;
+            busy = false;
         }
 
         // Take exactly one owned copy before writing any co-save record.
@@ -305,6 +362,8 @@ namespace chim {
         static inline std::optional<LoadSession> session;
         static inline std::uint64_t generation = 0;
         static inline bool exclusive = false;
+        // True from a successful begin until that operation applies, is abandoned, or is finished.
+        static inline bool busy = false;
         static inline std::string token;
         static inline std::shared_ptr<const Manifest> manifest;
         static inline State recordState = State::Missing;

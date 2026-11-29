@@ -348,7 +348,8 @@ namespace chim {
     }
 
     void ContextEvents::sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
-        std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId, const std::optional<EventIdentity>& argIdentity) {
+        std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId, const std::optional<EventIdentity>& argIdentity,
+        std::optional<nlohmann::json> argDiaryNearby, ApiClient::PrepareBody argPrepareBody) {
         // The server refuses events for a playthrough it does not follow (409), so nothing is sent
         // while a save is still loading or the caller's epoch is no longer ready. That epoch is never
         // replaced, so a later revoke still withdraws the queued event, and the answer is used only
@@ -364,15 +365,26 @@ namespace chim {
             body["chain_id"] = argChainId;
         }
         // The identity is written only for the session the event began in, so a server never pairs this
-        // request_id with another load or playthrough. ApiClient sends the body once and never rebuilds it.
+        // request_id with another load or playthrough. diary_nearby follows that identity: without it the
+        // list is left off, which is not the same as an empty street. argPrepareBody may still remove
+        // the list on the worker if the load session or the server capability has moved on.
+        bool identityWritten = false;
         if (argIdentity) {
             const auto& session = argIdentity->session;
             if (Uuid::isValid(argIdentity->requestId) && session.localEpoch == originEpoch && session.playthroughId == SaveState::playthroughId() &&
                 LoadEpoch::matches(session)) {
                 body["request_id"] = argIdentity->requestId;
                 body["session_id"] = session.sessionId;
+                identityWritten = true;
             } else {
                 spdlog::info("context_event_identity_omitted event_type={} reason=session_changed", argEventType);
+            }
+        }
+        if (argDiaryNearby && argDiaryNearby->is_array()) {
+            if (identityWritten) {
+                body[DIARY_NEARBY_FIELD] = std::move(*argDiaryNearby);
+            } else {
+                spdlog::info("time_skip_nearby_omitted reason=identity request_id={}", argIdentity ? argIdentity->requestId : "");
             }
         }
         const std::string eventType = argEventType;
@@ -381,7 +393,7 @@ namespace chim {
                 onRecorded(argResponse);
             }
         };
-        if (ApiClient::get().post(EVENT_PATH, std::move(body), onAnswer, originEpoch)) {
+        if (ApiClient::get().post(EVENT_PATH, std::move(body), onAnswer, originEpoch, {}, std::move(argPrepareBody))) {
             spdlog::info("context_event_queued event_type={}", eventType);
         }
     }
@@ -436,18 +448,43 @@ namespace chim {
     }
 
     void ContextEvents::onRecorded(const ApiResponse& argResponse) {
-        // The event is stored even when some actors are unknown; registering them afterwards lets
-        // the server link them on its own. Actor lookups must run on the game thread.
+        // A stored event may name actors the server does not know yet; registering them afterwards lets
+        // the server link them. An ignored event stored nothing, so it never starts that registration.
+        // A 200 that is neither shape is only logged. Actor lookups must run on the game thread.
         if (argResponse.status != 200 || !argResponse.body.is_object()) {
             spdlog::warn("context_event_failed status={} error={} answer={}", argResponse.status, argResponse.error, argResponse.body.dump());
             return;
         }
-        spdlog::info("context_event_recorded event_id={} event_type={}", argResponse.body.value("event_id", nlohmann::json()).dump(),
-            argResponse.body.value("event_type", nlohmann::json()).dump());
+        const auto& body = argResponse.body;
+        const auto type = body.find("type");
+        const auto eventType = body.find("event_type");
+        if (type != body.end() && type->is_string() && type->get_ref<const std::string&>() == "context.event.ignored") {
+            // event_type is a string and may be empty when an extension drops the event. Nothing was stored.
+            if (eventType != body.end() && eventType->is_string()) {
+                spdlog::info("context_event_ignored event_type={}", eventType->dump());
+                return;
+            }
+        }
+        const auto eventId = body.find("event_id");
+        const auto unresolved = body.find("unresolved_references");
+        // A positive id that fits in a signed 64-bit integer. A float, zero, or a larger unsigned value is not one.
+        bool eventIdOk = false;
+        if (eventId != body.end() && eventId->is_number_integer() &&
+            (!eventId->is_number_unsigned() || eventId->get<std::uint64_t>() <= static_cast<std::uint64_t>(INT64_MAX))) {
+            eventIdOk = eventId->is_number_unsigned() ? eventId->get<std::uint64_t>() > 0 : eventId->get<std::int64_t>() > 0;
+        }
+        const bool eventTypeOk = eventType != body.end() && eventType->is_string() && !eventType->get_ref<const std::string&>().empty();
+        // Missing unresolved_references means every reference was known. Any other shape is not a receipt.
+        const bool unresolvedOk = unresolved == body.end() || unresolved->is_array();
+        if (type == body.end() || !type->is_string() || type->get_ref<const std::string&>() != "context.event.recorded" || !eventIdOk || !eventTypeOk ||
+            !unresolvedOk) {
+            spdlog::warn("context_event_malformed status={} error={} answer={}", argResponse.status, argResponse.error, body.dump());
+            return;
+        }
+        spdlog::info("context_event_recorded event_id={} event_type={}", eventId->dump(), eventType->dump());
 
         std::vector<RE::FormID> unknown;
-        const auto unresolved = argResponse.body.find("unresolved_references");
-        if (unresolved != argResponse.body.end() && unresolved->is_array()) {
+        if (unresolved != body.end()) {
             for (const auto& reference : *unresolved) {
                 const auto rid = reference.is_object() ? reference.value("rid", nlohmann::json()) : nlohmann::json();
                 const auto reason = reference.is_object() ? reference.value("reason", nlohmann::json()) : nlohmann::json();

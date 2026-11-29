@@ -3,6 +3,8 @@
 #include "features/interact/PluginActions.h"
 #include "skyrim/GameTask.h"
 
+#include "features/interact/InteractCompositions.h"
+
 #include "core/AgentRegistry.h"
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
@@ -461,6 +463,10 @@ namespace chim {
         if (LoadEpoch::ready() == 0) {
             return refuse(BeginResult::Code::NOT_READY, "not_ready");
         }
+        // A composition run uses the same single slot. This read is outside the registry lock.
+        if (InteractCompositions::get().busy()) {
+            return refuse(BeginResult::Code::BUSY, "busy");
+        }
         const auto id = canonicalActionId(argActionId);
         Descriptor descriptor;
         {
@@ -819,6 +825,11 @@ namespace chim {
         if (!actorLive) {
             spdlog::info("plugin_action_refused action={} reason=actors_unavailable", argCall.id);
             settle({"refused", "actors_unavailable"}, false);
+            return;
+        }
+        if (InteractCompositions::get().busy()) {
+            spdlog::info("plugin_action_refused action={} reason=busy", argCall.id);
+            settle({"refused", "busy"}, false);
             return;
         }
         Descriptor descriptor;

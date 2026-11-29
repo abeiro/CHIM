@@ -56,8 +56,9 @@ namespace chim {
         // argOnRecorded, when set, runs on the game thread only after a 2xx body whose status is "recorded"
         // and whose follow_up is the integer 1. Any other answer, including an older server that omits the
         // field, does not call it. The call is scheduled once. A load that wins before that task runs skips it.
+        // argFields, when an object, adds only the known-spell selection keys. Other actions leave it empty.
         void report(const ActionReceipt& argReceipt, Outcome argOutcome, const char* argReason,
-            std::function<void()> argOnRecorded = {});
+            std::function<void()> argOnRecorded = {}, const nlohmann::json& argFields = nlohmann::json::object());
 
         // Any thread: true when argReceipt was created for the drop generation that is still current.
         bool current(const ActionReceipt& argReceipt) const;

@@ -7,7 +7,6 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
-#include "features/npcs/NpcActivation.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -21,7 +20,6 @@
 #include <format>
 #include <string>
 #include <thread>
-#include <unordered_set>
 #include <vector>
 
 namespace chim {
@@ -43,10 +41,6 @@ namespace chim {
 
         // Only touched on the game thread.
         std::vector<PendingActor> pendingActors;
-        // Rids whose "excluded" refusal was already followed by one new npc.add in excludedRetrySession.
-        // Game thread only; one entry per placed NPC met, cleared with the session.
-        std::unordered_set<std::string> excludedRetries;
-        std::string                     excludedRetrySession;
         // Set by the worker when it queues periodicCheck and cleared by the task, so a stalled game
         // thread never gets a pile of them.
         std::atomic<bool> checkQueued = false;
@@ -66,10 +60,8 @@ namespace chim {
             registerActor(argActor);
             return;
         }
-        if (argActor->IsPlayerRef() || argActor->IsDead() || !allowsDiscovery(argActor)) {
-            return;
-        }
-        if (const auto known = AgentRegistry::get().find(ReferenceResolver::toRid(argActor->GetFormID())); known && !mayRetryExcluded(*known, argActor)) {
+        if (argActor->IsPlayerRef() || argActor->IsDead() || !isAllowedKind(argActor) ||
+            AgentRegistry::get().find(ReferenceResolver::toRid(argActor->GetFormID()))) {
             return;
         }
         const auto handle = argActor->GetHandle();
@@ -96,19 +88,12 @@ namespace chim {
         }
         if (agent && remember(*agent) && SaveState::isTimelineReady()) {
             send(*agent);
-            return;
-        }
-        if (agent && SaveState::isTimelineReady()) {
-            retryExcluded(argActor, agent->rid);
         }
     }
 
     void NpcRegistration::scanLoadedActors() {
-        // The session's saved choices are read once, after the plugin manifest the ready handler queued
-        // first. A list holding an Always enabled NPC scans again, so one the [Npcs] policy skipped is found.
         // highActorHandles lists the actors the game fully processes, those near the player.
         // Resolving a handle gives a counted pointer, which keeps the actor alive while it is read.
-        NpcActivation::requestList(scanLoadedActors);
         auto* processLists = RE::ProcessLists::GetSingleton();
         if (!processLists) {
             spdlog::warn("npc_scan_skipped reason=no_process_lists");
@@ -142,7 +127,6 @@ namespace chim {
     void NpcRegistration::clearPending() {
         // Handles of the previous game must not be resolved in the next one.
         pendingActors.clear();
-        excludedRetries.clear();
     }
 
     bool NpcRegistration::isWithinAddDistance(RE::Actor* argActor) {
@@ -385,7 +369,7 @@ namespace chim {
         const auto* base = argActor->GetActorBase();
         const char* name = argActor->GetDisplayFullName();
         const auto plugin = runtime ? std::string() : ReferenceResolver::owningPlugin(formId);
-        if (!base || (!runtime && plugin.empty()) || !name || !*name || (!argAnyKind && !allowsDiscovery(argActor))) {
+        if (!base || (!runtime && plugin.empty()) || !name || !*name || (!argAnyKind && !isAllowedKind(argActor))) {
             return std::nullopt;
         }
 
@@ -454,96 +438,6 @@ namespace chim {
         return false;
     }
 
-    bool NpcRegistration::allowsDiscovery(RE::Actor* argActor) {
-        // The saved choice comes first; an actor without one follows the [Npcs] policy exactly as before.
-        // A choice whose change is on its way, or ended without a known outcome, waits for the read that settles it.
-        const auto saved = NpcActivation::savedFor(argActor);
-        if (saved.uncertain || saved.value == NpcActivation::Preference::EXCLUDED) {
-            return false;
-        }
-        return saved.value == NpcActivation::Preference::ALWAYS || isAllowedKind(argActor);
-    }
-
-    bool NpcRegistration::allowsListener(RE::Actor* argActor) {
-        // Only Automatic keeps the [Npcs] policy path. Always enabled, whatever the actor's kind, needs the
-        // server's approval on the live connection, as readiness() reports it.
-        const auto saved = NpcActivation::savedFor(argActor);
-        if (saved.uncertain || saved.value == NpcActivation::Preference::EXCLUDED) {
-            return false;
-        }
-        if (saved.value == NpcActivation::Preference::ALWAYS) {
-            return readiness(argActor).ready;
-        }
-        return isAllowedKind(argActor);
-    }
-
-    bool NpcRegistration::mayRetryExcluded(const Agent& argKnown, RE::Actor* argActor) {
-        // Only a definite "excluded" refusal of this session, for a placed NPC whose choice this session read
-        // or saved as no longer Excluded and certain, and only once per session. A SENT attempt, a failure or
-        // any other refusal keeps its outcome.
-        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        if (!session || argKnown.state != Agent::State::REJECTED || argKnown.reason != EXCLUDED_REASON || argKnown.sessionId != session->sessionId ||
-            ReferenceResolver::isRuntimeForm(argActor->GetFormID()) || argKnown.rid != ReferenceResolver::toRid(argActor->GetFormID())) {
-            return false;
-        }
-        if (excludedRetrySession == session->sessionId && excludedRetries.contains(argKnown.rid)) {
-            return false;
-        }
-        const auto saved = NpcActivation::savedFor(argActor);
-        return saved.known && !saved.uncertain && saved.value != NpcActivation::Preference::EXCLUDED && allowsDiscovery(argActor);
-    }
-
-    void NpcRegistration::retryExcluded(RE::Actor* argActor, const std::string& argRid) {
-        // The new attempt gets a new request_id from send(), so the refused one, or any reply to it, can no
-        // longer change the agent; readiness() still puts an Excluded or uncertain choice first.
-        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        auto&      registry = AgentRegistry::get();
-        const auto known = registry.find(argRid);
-        if (!session || !known || !mayRetryExcluded(*known, argActor) || !registry.markUnsent(known->rid, known->sessionId, known->requestId)) {
-            return;
-        }
-        if (excludedRetrySession != session->sessionId) {
-            excludedRetries.clear();
-            excludedRetrySession = session->sessionId;
-        }
-        excludedRetries.insert(known->rid);
-        spdlog::info("npc_activation_retry_excluded rid={} request_id={}", known->rid, known->requestId);
-        send(*known, known->previousName);
-    }
-
-    void NpcRegistration::refreshRegistration(RE::Actor* argActor) {
-        // 1. Only an actor the plugin would register now, in a ready session, is sent; readActor applies
-        // the new saved choice. 2. A new actor goes through registerActor. 3. A known one gets a new request
-        // only when its last attempt never left, was answered managed but inactive in this session, or was a
-        // definite "excluded" refusal (retryExcluded). A SENT attempt may still be applied and a "failed" one
-        // may have been partly written, so neither, nor any other refusal, is replayed; Numpad 3 still can.
-        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        const auto agent = readActor(argActor, false);
-        if (!session || !agent) {
-            return;
-        }
-        auto&      registry = AgentRegistry::get();
-        const auto known = registry.find(agent->rid);
-        if (!known) {
-            registerActor(argActor);
-            return;
-        }
-        if (mayRetryExcluded(*known, argActor)) {
-            retryExcluded(argActor, known->rid);
-            return;
-        }
-        const bool inactive = known->sessionId == session->sessionId && known->state == Agent::State::MANAGED && !known->active;
-        if (known->state != Agent::State::UNSENT && !inactive) {
-            spdlog::info("npc_activation_refresh_skipped rid={} state={} active={} reason={}", known->rid, static_cast<int>(known->state), known->active,
-                known->reason);
-            return;
-        }
-        if (known->state != Agent::State::UNSENT && !registry.markUnsent(known->rid, known->sessionId, known->requestId)) {
-            return;
-        }
-        send(*known, known->previousName);
-    }
-
     NpcReadiness NpcRegistration::readiness(RE::Actor* argActor) {
         // Game thread. The checks go from the game to the actor to the server answer, and the first
         // that fails is the reason reported. The agent is one locked registry copy, so its state,
@@ -562,15 +456,6 @@ namespace chim {
         }
         readiness.rid = ReferenceResolver::toRid(argActor->GetFormID());
         readiness.actorHandle = argActor->GetHandle().native_handle();
-        // The saved choice overrides any registration answer, also one that arrives after it was made.
-        if (const auto key = NpcActivation::keyOf(argActor)) {
-            readiness.preferenceKey = key->key;
-            const auto saved = NpcActivation::savedFor(key->key);
-            if (saved.uncertain || saved.value == NpcActivation::Preference::EXCLUDED) {
-                readiness.reason = saved.uncertain ? NpcReadiness::Reason::PREFERENCE_UNKNOWN : NpcReadiness::Reason::EXCLUDED;
-                return readiness;
-            }
-        }
         const auto agent = AgentRegistry::get().find(readiness.rid);
         if (!agent) {
             readiness.reason = NpcReadiness::Reason::NOT_REGISTERED;
@@ -639,13 +524,6 @@ namespace chim {
         if (!argReadiness.ready || !LoadEpoch::matches(argReadiness.session)) {
             return false;
         }
-        // A saved choice made since then that excludes the NPC, or leaves it uncertain, ends it too.
-        if (!argReadiness.preferenceKey.empty()) {
-            const auto saved = NpcActivation::savedFor(argReadiness.preferenceKey);
-            if (saved.uncertain || saved.value == NpcActivation::Preference::EXCLUDED) {
-                return false;
-            }
-        }
         const auto agent = AgentRegistry::get().findRequest(argReadiness.rid, argReadiness.session.sessionId, argReadiness.requestId);
         return agent && agent->state == Agent::State::MANAGED && agent->active && agent->characterId > 0 &&
             agent->characterId == argReadiness.characterId && agent->requestConnection == argReadiness.connectionEpoch &&
@@ -684,10 +562,6 @@ namespace chim {
                 return "not_active";
             case NpcReadiness::Reason::INVALID_CHARACTER:
                 return "invalid_character";
-            case NpcReadiness::Reason::EXCLUDED:
-                return "excluded";
-            case NpcReadiness::Reason::PREFERENCE_UNKNOWN:
-                return "preference_unknown";
         }
         return "unknown";
     }

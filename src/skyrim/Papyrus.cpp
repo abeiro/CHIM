@@ -18,6 +18,7 @@
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
 #include "features/trading/CarriageTravel.h"
+#include "features/actions/CastSpellExecute.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
@@ -187,6 +188,8 @@ namespace {
     constexpr ReadableSetting<float> NUMBER_SETTINGS[] = {
         {"Chat.ToggleKey", [](const chim::Config& argConfig) { return argConfig.chatToggleKey; }},
         {"Utilities.ToggleKey", [](const chim::Config& argConfig) { return argConfig.utilitiesToggleKey; }},
+        {"Menu.ToggleKey", [](const chim::Config& argConfig) { return argConfig.menuToggleKey; }},
+        {"Chat.ContextKey", [](const chim::Config& argConfig) { return argConfig.chatContextKey; }},
         {"Voice.PushToTalkKey", [](const chim::Config& argConfig) { return argConfig.voice.pushToTalkKey; }},
         {"Soulgaze.Key", [](const chim::Config& argConfig) { return argConfig.soulgazeKey; }},
         {"Npcs.ActivateKey", [](const chim::Config& argConfig) { return argConfig.npcActivateKey; }},
@@ -354,6 +357,8 @@ namespace chim {
         argVm->RegisterFunction("beginResistArrest", SCRIPT_NAME, beginResistArrest, false);
         argVm->RegisterFunction("noteResistArrest", SCRIPT_NAME, noteResistArrest, false);
         argVm->RegisterFunction("noteEquipGear", SCRIPT_NAME, noteEquipGear, false);
+        argVm->RegisterFunction("beginCastSpell", SCRIPT_NAME, beginCastSpell, false);
+        argVm->RegisterFunction("noteCastSpell", SCRIPT_NAME, noteCastSpell, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
         // state, so they run without waiting for the main thread and a page opens without delay.
         argVm->RegisterFunction("getConfigNumber", SCRIPT_NAME, getConfigNumber, true);
@@ -558,6 +563,33 @@ namespace chim {
         std::string argToken) {
         // The helper calls this immediately after StartCombat returns.
         ArrestPlayer::get().noteResist(argGuard, argPlayer, argFaction, argToken);
+    }
+
+    bool Papyrus::castOwnedSpell(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken) {
+        // The helper accepts the token and only then calls Spell.Cast. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argCaster || !argSpell || !argTarget || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argCaster), std::move(argSpell), std::move(argTarget), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "CastOwnedSpell", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=CastOwnedSpell", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::beginCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
+        std::string argToken) {
+        // Registered on the game thread so the claim is the last check before Spell.Cast.
+        return CastSpellExecute::get().begin(argCaster, argSpell, argTarget, argToken);
+    }
+
+    void Papyrus::noteCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
+        std::string argToken) {
+        // The helper calls this immediately after Spell.Cast returns, before a later cast can be credited.
+        CastSpellExecute::get().note(argCaster, argSpell, argTarget, argToken);
     }
 
     void Papyrus::noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {

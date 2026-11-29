@@ -1,8 +1,10 @@
 /*
  * CHIM 4 menu: the rules of the original CHIM master menu (master_menu.css) that utilities.css does
- * not already hold. These are the Menu Select button row and its large buttons, with the original's
- * values; the row has two columns because CHIM 4 offers two panels there. The last rules are CHIM 4
- * additions: the On/Off mark of the Context Window switch.
+ * not already hold. These are the Menu Select rows and their large buttons, with the original's
+ * values: three large windows on top and the reading pages below them, as the original orders them.
+ * The later rules are CHIM 4 additions: the small Settings button beside the title, the Displays row
+ * that gathers the passive displays, the Tools row that replaces the original's foldout, and their
+ * On/Off mark. Headings and marks are written in sentence case and shown as written.
  */
 
 .prisma-panels-layout {
@@ -17,7 +19,7 @@
 
 .primary-actions-row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(220px, 260px));
+    grid-template-columns: repeat(3, minmax(200px, 240px));
     justify-content: center;
     gap: 12px;
     width: 100%;
@@ -33,10 +35,61 @@
 /* Place the supported secondary panels side by side when they fit. */
 .secondary-actions-row {
     width: 100%;
-    max-width: 520px;
+    max-width: 744px;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
+}
+
+/* CHIM 4: Settings beside the Menu Select title, smaller than the panel buttons, as in the original. */
+.menu-settings-btn {
+    padding: 6px 14px;
+    font-size: 0.85em;
+}
+
+/* CHIM 4: the passive displays, under a quiet heading at the bottom of the panels. */
+.displays-block {
+    width: 100%;
+    max-width: 744px;
+    margin-top: 6px;
+}
+
+.displays-title {
+    margin: 0 0 8px;
+    font-size: 0.85em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #999;
+}
+
+#master-modal .displays-title {
+    font-family: var(--chim-font-display);
+}
+
+/* Four or five displays: the Profile & LLMs switch is shown only when the plugin offers it. */
+.displays-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    gap: 8px;
+}
+
+/* The Tools row keeps the width of one display button, so Utilities reads as a peer of them. */
+.tools-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.displays-row .setting-btn,
+.tools-row .setting-btn {
+    padding: 10px 8px;
+}
+
+@media (max-width: 760px) {
+    .displays-row,
+    .tools-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 @media (max-width: 640px) {
@@ -52,10 +105,9 @@
  */
 .panel-state {
     margin-left: 8px;
-    font-size: 0.78em;
+    font-size: 0.8em;
     font-weight: 700;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
+    letter-spacing: 0.3px;
     color: #999;
 }
 
@@ -65,4 +117,23 @@
 
 .setting-btn[aria-pressed="true"] .panel-state {
     color: rgb(242, 124, 17);
+}
+
+/*
+ * CHIM 4 addition: the plugin version under the help line, small and quiet so the help stays the
+ * footer's main text. The line takes no room until the plugin has sent a version.
+ */
+#master-modal .menu-footer {
+    flex-direction: column;
+    gap: 4px;
+}
+
+.menu-version {
+    font-size: 0.75em;
+    color: #777;
+    letter-spacing: 0.3px;
+}
+
+.menu-version:empty {
+    display: none;
 }

@@ -5,13 +5,16 @@
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/PlayerFollowers.h"
 
 #include <algorithm>
 #include <cctype>
@@ -19,6 +22,8 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -190,10 +195,106 @@ namespace chim {
         } else {
             spdlog::info("time_skip_identity_omitted cause={} reason=no_session", argCause);
         }
+        // The scan runs only while this load's identity and the advertised capability are both current.
+        // An interrupted skip never reaches here. A missing scan stays off the body; an empty list does not.
+        const auto nearbyGeneration = identity ? ServerHandshake::get().timeSkipNearbyGeneration() : std::nullopt;
+        std::optional<nlohmann::json> diaryNearby;
+        if (identity && nearbyGeneration) {
+            diaryNearby = scanDiaryNearby(std::string_view(argCause) == "sleep");
+        }
+        if (identity && diaryNearby) {
+            spdlog::info("time_skip_nearby_observed cause={} count={} request_id={}", argCause, diaryNearby->size(), identity->requestId);
+        } else if (identity) {
+            spdlog::info("time_skip_nearby_omitted cause={} reason={} request_id={}", argCause,
+                nearbyGeneration ? "scan_unavailable" : "no_capability", identity->requestId);
+        }
+        ApiClient::PrepareBody prepare;
+        if (identity && diaryNearby && nearbyGeneration) {
+            const auto session = identity->session;
+            const auto generation = *nearbyGeneration;
+            prepare = [generation, session](nlohmann::json& argBody) {
+                // Asked again on the worker, with no game objects. A stale session or capability drops only the list.
+                if (!argBody.is_object() || !argBody.contains(ContextEvents::DIARY_NEARBY_FIELD)) {
+                    return;
+                }
+                const bool sessionCurrent = LoadEpoch::matches(session);
+                const bool generationCurrent = ServerHandshake::get().timeSkipNearbyGeneration() == generation;
+                if (sessionCurrent && generationCurrent) {
+                    return;
+                }
+                argBody.erase(ContextEvents::DIARY_NEARBY_FIELD);
+                spdlog::info("time_skip_nearby_omitted reason={} {}", sessionCurrent ? "capability_changed" : "stale_session",
+                    Log::correlation(argBody).format());
+            };
+        }
         auto characters = nlohmann::json::array();
         characters.push_back({{"rid", ReferenceResolver::toRid(player->GetFormID())}, {"role", "actor"}});
         ContextEvents::sendCaptured("time.skip", std::move(characters), ContextEvents::party(), std::move(payload), start.epoch,
-            ContextEvents::currentGametm(), {}, identity);
+            ContextEvents::currentGametm(), {}, identity, std::move(diaryNearby), std::move(prepare));
+    }
+
+    std::optional<nlohmann::json> ActionEvents::scanDiaryNearby(bool argSleep) {
+        // Read the current high-process actors directly because the witness cache can still hold
+        // the actors seen before the skip.
+        if (!ActorCondition::onMainThread()) {
+            return std::nullopt;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        if (!player || !processLists) {
+            return std::nullopt;
+        }
+        const auto origin = player->GetPosition();
+        const auto radius = Config::get().listenDistance;
+        struct Candidate {
+            float       distance = 0.0f;
+            std::string rid;
+        };
+        std::vector<Candidate> candidates;
+        for (auto& handle : processLists->highActorHandles) {
+            auto actor = handle.get();
+            if (!actor || actor->IsPlayerRef() || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead() || !actor->Is3DLoaded()) {
+                continue;
+            }
+            const auto distance = origin.GetDistance(actor->GetPosition());
+            if (!std::isfinite(distance) || distance > radius) {
+                continue;
+            }
+            // The [Npcs] policy decides who is listed. Sleep has no party author, so an active follower
+            // stays in the list whatever its kind.
+            const bool discovered = NpcRegistration::isAllowedKind(actor.get());
+            if (!discovered && (!argSleep || PlayerFollowers::standingOf(*actor) != PlayerFollowers::Standing::ACTIVE)) {
+                continue;
+            }
+            const auto formId = actor->GetFormID();
+            if (formId == 0) {
+                continue;
+            }
+            const auto rid = ReferenceResolver::toRid(formId);
+            const auto parsed = ReferenceResolver::parseRid(rid);
+            if (!parsed || *parsed != formId) {
+                continue;
+            }
+            candidates.push_back({distance, rid});
+        }
+        std::ranges::sort(candidates, [](const Candidate& argLeft, const Candidate& argRight) {
+            if (argLeft.distance != argRight.distance) {
+                return argLeft.distance < argRight.distance;
+            }
+            return argLeft.rid < argRight.rid;
+        });
+        nlohmann::json list = nlohmann::json::array();
+        std::unordered_set<std::string> seen;
+        for (const auto& candidate : candidates) {
+            if (list.size() >= DIARY_NEARBY_LIMIT) {
+                break;
+            }
+            if (!seen.insert(candidate.rid).second) {
+                continue;
+            }
+            list.push_back(nlohmann::json::object({{"rid", candidate.rid}}));
+        }
+        return list;
     }
 
     void ActionEvents::onSpellCast(RE::Actor* argCaster, RE::FormID argSpellId) {
@@ -266,18 +367,6 @@ namespace chim {
                                           : std::format("The player dismounts the horse '{}'. The party does not ride anymore.", mountName);
         sendAction(player, mounting ? "mount" : "dismount", description,
             {{"mount_name", mountName}, {"mount_rid", ReferenceResolver::toRid(mount->GetFormID())}});
-    }
-
-    void ActionEvents::onLockChanged(RE::TESObjectREFR* argObject) {
-        // The event does not say who changed the lock; an object that is now open within reach of the
-        // player was opened by the player (lockpick or key).
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!argObject || !player || argObject->IsLocked() || player->GetPosition().GetDistance(argObject->GetPosition()) > LOCK_REACH) {
-            return;
-        }
-        const auto objectName = nameOf(argObject);
-        sendAction(player, "unlock", objectName.empty() ? "The player opens a lock." : std::format("The player unlocks the {}.", objectName),
-            {{"target_name", objectName}, {"target_rid", ReferenceResolver::toRid(argObject->GetFormID())}});
     }
 
     void ActionEvents::onFastTravel(float argHours) {

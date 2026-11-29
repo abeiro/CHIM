@@ -1,7 +1,13 @@
-/* Read-only Terminator View rendering. Native code pushes state in; the page sends nothing out and stores nothing. */
+/*
+ * Read-only Terminator View rendering. Native code pushes state in; the page sends nothing out and stores nothing.
+ * Native -> web:
+ *   window.chim4NpcViewSetState(json) {"opening", "request", "status", "data"}  what the view shows
+ *   window.chim4NpcViewSetLayout(json) {"profile"}  whether the Profile & LLMs group is unfolded;
+ *     the CHIM menu switch changes it, so the passive view never needs the mouse or the keyboard.
+ */
 (function () {
     'use strict';
-    window.chim4NpcViewVersion = 1;
+    window.chim4NpcViewVersion = 2;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var STATUSES = ['loading', 'none', 'unavailable', 'ready', 'closed'];
@@ -26,6 +32,9 @@
     var panels = ['config-panel', 'settings-panel', 'bio-panel'].map(function (id) {
         return document.getElementById(id);
     });
+    var profileBody = document.getElementById('profile-group-body');
+    var profileFold = document.getElementById('profile-fold');
+    var profileFolded = document.getElementById('profile-folded');
 
     // Decimal receipts stay exact even beyond JavaScript's integer precision.
     function newer(left, right) {
@@ -100,7 +109,7 @@
         statusLine.textContent = STATUS_TEXT[status] || '';
         statusLine.hidden = status !== 'loading' && status !== 'unavailable';
         targetBar.hidden = status === 'closed';
-        nameLine.textContent = data && typeof data.name === 'string' ? clip(data.name, MAX_NAME_LENGTH) : (status === 'none' ? 'No NPC Targeted' : '');
+        nameLine.textContent = data && typeof data.name === 'string' ? clip(data.name, MAX_NAME_LENGTH) : (status === 'none' ? 'No NPC targeted' : '');
         if (!ready) { return; }
         targetMeta.textContent = [data.identity.Race, data.identity.RefID].filter(function (value) {
             return typeof value === 'string' && value !== 'Unavailable';
@@ -109,6 +118,23 @@
             fillRows(mapName, data[mapName], mapName === 'bio' ? MAX_BIO_LENGTH : MAX_VALUE_LENGTH);
         });
     }
+
+    // Folds or unfolds the Profile & LLMs group. Its rows are still filled while it is folded, so
+    // unfolding shows the current NPC at once.
+    function showProfile(shown) {
+        profileBody.hidden = !shown;
+        profileFolded.hidden = shown;
+        profileFold.textContent = shown ? '-' : '+';
+    }
+
+    // Native layout entry point: {"profile": true | false}. Anything else is ignored, so the group
+    // keeps its last state.
+    window.chim4NpcViewSetLayout = function (json) {
+        var layout;
+        if (typeof json !== 'string' || json.length > 256) { return; }
+        try { layout = JSON.parse(json); } catch (error) { return; }
+        if (layout && typeof layout.profile === 'boolean') { showProfile(layout.profile); }
+    };
 
     // Native state entry point. An older opening or request is ignored, and once an opening is
     // closed nothing more from that opening is shown, even if it arrives late.

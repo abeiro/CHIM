@@ -46,9 +46,10 @@ namespace chim {
         };
 
         // One classified health answer. version and the protocol numbers are set only for Compatible
-        // and Mismatch. actorPowerObservation, nearbyEquippedItems and combatBark are true only for
-        // Compatible with server.capabilities.actor_power_observation, nearby_equipped_items or
-        // combat_bark respectively exactly JSON true. dialogueTargetEquipment follows the same rule for
+        // and Mismatch. actorPowerObservation, nearbyEquippedItems, nearbyActorFactions and combatBark
+        // are true only for Compatible with server.capabilities.actor_power_observation,
+        // nearby_equipped_items, nearby_actor_factions or combat_bark respectively exactly JSON true.
+        // dialogueTargetEquipment follows the same rule for
         // server.capabilities.dialogue_target_equipment, independently of the others.
         // inlineNarrationParts is server.capabilities.inline_narration_parts and
         // inlineNarrationPartReceipts is server.capabilities.inline_narration_part_receipts.
@@ -71,11 +72,14 @@ namespace chim {
         // giveGoldTo is server.capabilities.give_gold_to, JSON true on its own.
         // giveItemTo is server.capabilities.give_item_to, JSON true on its own.
         // followActor is server.capabilities.follow_actor, JSON true on its own.
+        // castSpell is server.capabilities.cast_spell, JSON true on its own. It does not turn on listener_spells.
         // takeGoldFromPlayer and rentRoom are separate JSON boolean capabilities.
         // hireCarriage is server.capabilities.hire_carriage, JSON true on its own.
         // arrestPlayer is server.capabilities.arrest_player, JSON true on its own.
         // training is server.capabilities.training, JSON true on its own.
         // useSoulGaze is server.capabilities.use_soulgaze, JSON true on its own.
+        // timeSkipNearby is server.capabilities.time_skip_nearby, JSON true on its own.
+        // narratorSyncAuthored is server.capabilities.narrator_sync_authored, JSON true on its own.
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
@@ -83,6 +87,8 @@ namespace chim {
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
             bool        nearbyEquippedItems = false;
+            // server.capabilities.nearby_actor_factions, JSON true on its own.
+            bool        nearbyActorFactions = false;
             bool        combatBark = false;
             bool        dialogueTargetEquipment = false;
             bool        directorSceneNotes = false;
@@ -109,6 +115,7 @@ namespace chim {
             bool        giveGoldTo = false;
             bool        giveItemTo = false;
             bool        followActor = false;
+            bool        castSpell = false;
             bool        takeGoldFromPlayer = false;
             bool        rentRoom = false;
             bool        hireCarriage = false;
@@ -119,10 +126,25 @@ namespace chim {
             bool        sleepOrders = false;
             bool        training = false;
             bool        useSoulGaze = false;
+            // server.capabilities.time_skip_nearby, JSON true on its own. A finished wait or sleep may
+            // then carry diary_nearby. It does not change party or characters_present.
+            bool        timeSkipNearby = false;
             // server.capabilities.dialogue_plugin_actions, JSON true on its own.
             bool        dialoguePluginActions = false;
             // server.capabilities.interact_compositions, JSON true on its own.
             bool        interactCompositions = false;
+            bool        narratorSyncAuthored = false;
+        };
+
+        // Whether this connection can apply web-authored narrator edits.
+        // Pending: the health answer is not kept yet. Offline: no open socket, or the API is down.
+        // Enabled: narrator_sync_authored is JSON true. Disabled: JSON false, a non-boolean, or a
+        // missing key, legacy, mismatch or malformed answer. Only explicit true enables sync.
+        enum class NarratorAuthoredSync {
+            Pending,
+            Offline,
+            Enabled,
+            Disabled,
         };
 
         // Returns the shared instance. It lives for the whole process.
@@ -177,6 +199,11 @@ namespace chim {
         // accepts nearby_equipped_items, else nothing. Asked before reading equipment and again right
         // before sending, as actorPowerObservationGeneration().
         std::optional<std::uint64_t> nearbyEquippedItemsGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts nearby_actor_factions, else nothing. Asked before reading factions and again right
+        // before sending, as nearbyEquippedItemsGeneration(). A changed load drops the field too.
+        std::optional<std::uint64_t> nearbyActorFactionsGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts dialogue.combat_bark, else nothing. CombatBark asks before it looks for a speaker, at
@@ -307,6 +334,11 @@ namespace chim {
         std::optional<std::uint64_t> followActorGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.cast_spell as JSON true, else nothing. A direct line asks before it
+        // sets cast_spell and again right before the request is written.
+        std::optional<std::uint64_t> castSpellGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.take_gold_from_player as JSON true, else nothing. A direct line asks
         // before it sets take_gold_from_player and again right before the request is written.
         std::optional<std::uint64_t> takeGoldFromPlayerGeneration() const;
@@ -341,6 +373,14 @@ namespace chim {
         // it sets use_soulgaze and again right before the request is written.
         std::optional<std::uint64_t> useSoulGazeGeneration() const;
 
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.time_skip_nearby as JSON true, else nothing. A finished wait or sleep
+        // asks before it reads diary_nearby and again right before the event is written.
+        std::optional<std::uint64_t> timeSkipNearbyGeneration() const;
+
+        // Any thread: how narrator_sync_authored stands on the health answer kept for this connection.
+        NarratorAuthoredSync narratorAuthoredSync() const;
+
         // Name of argState as written in the log.
         static const char* stateName(State argState);
 
@@ -360,6 +400,7 @@ namespace chim {
 
         // API worker: a reachable recovery probe did not reach the server. Clears the down mark only
         // when that probe still owns the failure it just raised. A receipt-owned mark is left set.
+        // When that failure moved Pending to Offline, the sealed receipt is told after the lock is released.
         void onRecheckFailed(std::uint64_t argGeneration);
 
         // Writes argResult to the log when it differs from what was logged before. stateMutex held.
@@ -379,6 +420,8 @@ namespace chim {
         std::uint64_t      apiRecheckGeneration = 0;
         // Probe generation that last marked the API down. Zero when an ordinary request did, or the mark is clear.
         std::uint64_t      apiDownProbe = 0;
+        // Reachable probe that moved Pending to Offline and has not yet told the sealed receipt. Zero otherwise.
+        std::uint64_t      pendingRecoveryProbe = 0;
         // True when apiDownProbe was stored by a receipt-owned probe. A reachable callback does not clear that mark.
         bool               apiDownFromReceipt = false;
         Result             current;

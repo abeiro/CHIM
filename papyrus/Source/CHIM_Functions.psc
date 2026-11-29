@@ -25,6 +25,12 @@ bool function beginEquipGear(Actor npc, Form item, String token) Global Native
 ; EquipOwnedItem calls this immediately after EquipItem returns. This is the worn read that can
 ; report that call. An equip event before this return is not that result.
 function noteEquipGear(Actor npc, Form item, String token) Global Native
+; CastOwnedSpell calls this immediately before Spell.Cast. True only once, for the token,
+; caster, knownSpell and target chim.dll passed. A false result must not cast.
+bool function beginCastSpell(Actor caster, Spell knownSpell, Actor target, String token) Global Native
+; CastOwnedSpell calls this immediately after Spell.Cast returns. This records that return.
+; It does not by itself mean the cast was witnessed on the target.
+function noteCastSpell(Actor caster, Spell knownSpell, Actor target, String token) Global Native
 ; OpenInventoryMenu calls this immediately before the donor menu. True only once, for the token,
 ; npc and kind chim.dll passed. kind 2 is the gift, kind 1 the follower inventory, kind 0 barter.
 ; A false result must not open a menu.

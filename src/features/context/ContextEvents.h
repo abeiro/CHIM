@@ -26,6 +26,8 @@ namespace chim {
     class ContextEvents {
     public:
         static constexpr auto EVENT_PATH = "/api/v1/context/event";
+        // Optional root list on a finished identified time.skip. Objects are {"rid"} only.
+        static constexpr const char* DIARY_NEARBY_FIELD = "diary_nearby";
         // Longest dialogue line sent; the request body limit is 64 KB.
         static constexpr std::size_t MAX_TEXT_LENGTH = 4000;
 
@@ -92,10 +94,13 @@ namespace chim {
         // it began with. Same readiness rules as send(); game thread, because gamets is read here.
         // argIdentity, when set, adds request_id and session_id at the root of the body, but only while
         // its session is still the ready one of argOriginEpoch and of the playthrough sent; otherwise the
-        // event is sent without them, exactly as before. The body is built once and never changed after.
+        // event is sent without them, exactly as before. argDiaryNearby, when it is an array, is written
+        // as diary_nearby only after that identity is written. argPrepareBody runs on the API worker
+        // immediately before the body is sent and may remove diary_nearby. Party and characters stay.
         static void sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
             std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId = {},
-            const std::optional<EventIdentity>& argIdentity = std::nullopt);
+            const std::optional<EventIdentity>& argIdentity = std::nullopt, std::optional<nlohmann::json> argDiaryNearby = std::nullopt,
+            ApiClient::PrepareBody argPrepareBody = {});
 
     private:
 

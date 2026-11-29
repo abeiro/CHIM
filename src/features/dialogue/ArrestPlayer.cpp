@@ -24,6 +24,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <random>
 #include <system_error>
 #include <utility>
 
@@ -752,6 +753,7 @@ namespace chim {
             return;
         }
         const auto before = readJail(*player, *faction);
+        const auto guardName = Text::limit(Text::from(actor->GetDisplayFullName()), 48);
         spdlog::info("arrest_player_submit message_id={} npc={:08X} faction={:08X}", argPending.messageId, argPending.actorId, argPending.factionId);
         faction->SendPlayerToJail(true, true);
         if (!LoadEpoch::matches(argPending.session)) {
@@ -791,6 +793,19 @@ namespace chim {
         if (after.inFactionJail && !before.inFactionJail) {
             spdlog::info("arrest_player_applied message_id={} npc={:08X} reason=jailed", argPending.messageId, argPending.actorId);
             finish(receipt, ActionReceipts::Outcome::APPLIED, "jailed");
+            // The offer and prompt are one-shot. Roll only after witnessing this submit move the player.
+            // Use a local notice so the guard can be identified after the player leaves the guard's cell.
+            try {
+                static std::mt19937 generator{std::random_device{}()};
+                std::uniform_int_distribution<int> roll(1, 20);
+                if (roll(generator) == 1) {
+                    std::string line = guardName.empty() ? std::string{} : guardName + ": ";
+                    line += "I thought for sure you would resist, after the stories I've heard";
+                    RE::DebugNotification(line.c_str(), nullptr, false);
+                }
+            } catch (const std::exception& argError) {
+                spdlog::warn("arrest_player_submit_line message_id={} error={}", argPending.messageId, argError.what());
+            }
             return;
         }
         spdlog::info("arrest_player_unknown message_id={} reason=not_observed", argPending.messageId);

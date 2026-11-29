@@ -113,7 +113,9 @@ endFunction
 ; Keys that open CHIM's windows and tools, and the keys that act on the NPC under the crosshair.
 function ShowControls()
 	AddHeaderOption("Chat & Tools")
+	AddKey("CHIM Menu", "Menu.ToggleKey", "Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.")
 	AddKey("Chat", "Chat.ToggleKey", "Opens the CHIM chat window.")
+	AddKey("Context Window", "Chat.ContextKey", "Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.")
 	AddKey("Utilities", "Utilities.ToggleKey", "Opens the Utilities window, such as Export game voices.")
 	AddKey("Push-to-Talk", "Voice.PushToTalkKey", "Hold while speaking to the NPC under the crosshair or the nearest one.")
 	AddKey("Soulgaze", "Soulgaze.Key", "Captures the game window for the server to look at.")

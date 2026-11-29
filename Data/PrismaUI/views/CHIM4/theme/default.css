@@ -54,6 +54,10 @@
     --chim-danger-fill: rgba(112, 32, 26, 0.38);
     --chim-danger-border-hover: rgba(226, 124, 110, 0.82);
     --chim-danger-fill-hover: rgba(140, 40, 32, 0.56);
+    /* The purchase dialog's Cancel: a quieter dark red than danger, so it never looks like Resist. */
+    --chim-cancel-border: rgba(150, 64, 56, 0.5);
+    --chim-cancel-fill: rgba(70, 18, 16, 0.62);
+    --chim-cancel-fill-hover: rgba(92, 24, 20, 0.74);
     --chim-stop-border: rgba(210, 80, 68, 0.7);
     --chim-stop-fill: rgba(128, 24, 20, 0.52);
     --chim-stop-fill-hover: rgba(156, 32, 26, 0.66);
@@ -485,6 +489,12 @@
     background: var(--chim-primary-fill-hover);
 }
 
+/* Direct while Director Mode armed it: drawn like the button Enter presses, which it now is. */
+#focus-chatbox-shell .focus-btn.is-armed {
+    border-color: var(--chim-frame-bright);
+    background: var(--chim-primary-fill);
+}
+
 #focus-chatbox-shell .focus-btn-danger {
     border-color: var(--chim-danger-border);
     background: var(--chim-danger-fill);
@@ -690,12 +700,19 @@
     color: var(--chim-text-strong);
 }
 
+/* Headings are written in sentence case, so they keep only a light spacing. */
 #master-modal .group-title,
 #utilities-modal .group-title,
 #settings-modal .group-title {
     color: var(--chim-heading);
     font-family: var(--chim-font-display);
-    letter-spacing: 0.16em;
+    letter-spacing: 0.04em;
+}
+
+#settings-modal .group-subtitle {
+    color: var(--chim-text-muted);
+    font-family: var(--chim-font-display);
+    letter-spacing: 0.04em;
 }
 
 #master-modal .group-title-row,
@@ -898,10 +915,6 @@
     color: var(--chim-text-muted);
 }
 
-#utilities-modal .tools-activity {
-    color: var(--chim-text-strong);
-}
-
 #utilities-modal .tool-progress {
     border-color: var(--chim-frame);
     border-radius: 3px;
@@ -947,12 +960,12 @@
     background: var(--chim-divider-image) no-repeat center bottom / 114px 22px;
 }
 
+/* The title is written in sentence case and shown as written. */
 #chim-confirmation .confirmation-title {
     color: var(--chim-heading);
     font-family: var(--chim-font-display);
     font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 #chim-confirmation .confirmation-close {
@@ -992,6 +1005,16 @@
 
 #chim-confirmation .confirmation-button-accept:hover {
     background: var(--chim-primary-fill-hover);
+}
+
+/* A purchase's Cancel: the quiet dark red, distinct from Buy and from the arrest's Resist. */
+#chim-confirmation[data-kind="purchase"] .confirmation-button-cancel {
+    border-color: var(--chim-cancel-border);
+    background: var(--chim-cancel-fill);
+}
+
+#chim-confirmation[data-kind="purchase"] .confirmation-button-cancel:hover {
+    background: var(--chim-cancel-fill-hover);
 }
 
 /* The focused button is the one Enter presses, so its ring is the strongest mark on the panel. */
@@ -1230,7 +1253,7 @@
     background: var(--chim-backdrop-band);
     color: var(--chim-heading);
     font-family: var(--chim-font-display);
-    letter-spacing: 0.14em;
+    letter-spacing: 0.04em;
     text-shadow: none;
 }
 
@@ -1357,6 +1380,17 @@
 #settings-shell .button.secondary,
 #editor-modal .button.secondary {
     background: var(--chim-button-fill);
+}
+
+/* Discard and close in the unsaved-changes question: the theme's danger tint. */
+#settings-shell .button.danger {
+    border-color: var(--chim-danger-border);
+    background: var(--chim-danger-fill);
+}
+
+#settings-shell .button.danger:hover:enabled {
+    border-color: var(--chim-danger-border-hover);
+    background: var(--chim-danger-fill-hover);
 }
 
 #settings-shell .icon-button,

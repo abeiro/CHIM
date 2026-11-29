@@ -1,8 +1,10 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
 // context events: weapons, shouts, deaths, combat, bleedout, going to sleep, spells, furniture,
-// locks, mounting and dismounting, levers and pull chains, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
+// mounting and dismounting, levers and pull chains, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
 // by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
+// A wait or sleep that runs to its end may also carry diary_nearby when the connected server
+// advertises time_skip_nearby. That list is who was nearby at the end. It is not the party.
 
 #pragma once
 
@@ -26,8 +28,6 @@ namespace chim {
         static constexpr auto FURNITURE_REPEAT = std::chrono::seconds(30);
         static constexpr auto PICK_UP_REPEAT = std::chrono::seconds(2);
         static constexpr auto LEVER_REPEAT = std::chrono::seconds(3);
-        // A lock that changes this close to the player is taken as opened by the player.
-        static constexpr float LOCK_REACH = 300.0f;
 
         // argActor finished drawing (argDrawn) or sheathing argWeapon.
         static void onWeapon(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn);
@@ -46,6 +46,8 @@ namespace chim {
 
         // Shortest skip worth reporting, in game hours: a wait closed before any time passed is none.
         static constexpr double MIN_SKIP_HOURS = 1.0 / 60.0;
+        // Most {"rid"} objects a finished time.skip may put in diary_nearby.
+        static constexpr std::size_t DIARY_NEARBY_LIMIT = 24;
 
         // The player went to sleep (argStarted) or woke up; argInterrupted when woken early. Going to
         // sleep is a player.action; waking up sends the hours slept as a time.skip.
@@ -60,9 +62,6 @@ namespace chim {
 
         // argActor started (argEntered) or stopped using argFurniture (chair, bed, workbench...).
         static void onFurniture(RE::Actor* argActor, RE::TESObjectREFR* argFurniture, bool argEntered);
-
-        // argObject's lock changed; reported when it is now open and next to the player.
-        static void onLockChanged(RE::TESObjectREFR* argObject);
 
         // The player fast-travelled for argHours of game time.
         static void onFastTravel(float argHours);
@@ -108,8 +107,15 @@ namespace chim {
         // Sends a time.skip for argCause ("wait" or "sleep") from argStart to now and clears argStart.
         // Nothing is sent when the start was not seen in this load, or when almost no time passed. A wait
         // or a sleep that was not interrupted also carries a new request_id and its load's session_id at
-        // the root.
+        // the root. diary_nearby is added only when that identity is actually written and time_skip_nearby
+        // is current. The worker drops the list if that generation or session is stale before the send.
         static void endSkip(SkipStart& argStart, const char* argCause, bool argInterrupted);
+
+        // Game thread. The loaded living allowed actors within ListenDistance, nearest first, as a
+        // diary_nearby array of {"rid"} only. Nothing when the actor list cannot be read. An empty
+        // array means the street was read and nobody qualified. argSleep also keeps an active follower
+        // who is not explicitly excluded. Reads only: nobody is registered or granted.
+        static std::optional<nlohmann::json> scanDiaryNearby(bool argSleep);
 
         // True for the player and for NPCs the plugin manages within [Context] ListenDistance of the
         // player: actions of NPCs the player cannot see are not worth the server's context.

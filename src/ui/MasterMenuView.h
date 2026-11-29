@@ -1,7 +1,7 @@
 // The CHIM menu, a PrismaUI web view (Data/PrismaUI/views/CHIM4/master_menu.html) laid out like the
-// original CHIM master menu. It has no key of its own: the title of the chat or of the Utilities
-// window opens it. It offers the chat, the Recent Context switch and the Utilities window, and runs
-// nothing itself. Everything PrismaUI-specific stays in src/ui.
+// original CHIM master menu. The title of the chat or of the Utilities window opens it, and so does
+// [Menu] ToggleKey when set. It hands over to the other CHIM windows and displays, shows the Recent
+// Context switch, and runs nothing itself. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
 
@@ -21,21 +21,26 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "6";
+        static constexpr auto PAGE_VERSION = "7";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Longest command the page may send; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
 
-        // Creates the hidden view. Called once at kDataLoaded, after the chat and the Utilities window.
-        static void init();
+        // Creates the hidden view and listens to argToggleKey ([Menu] ToggleKey, DirectInput code; 0 = no
+        // key). Called once at kDataLoaded, after the chat and the Utilities window.
+        static void init(std::uint32_t argToggleKey);
 
         // True while the menu is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
 
         // Opens the menu for a CHIM window that had the keyboard and closed itself just before this
-        // call. Nothing else may call it: the caller's own focus is the proof that no game menu is open.
-        // Does nothing when the menu is already open; a refused focus leaves the game running.
+        // call, or for the menu key. It refuses while a game menu blocks play, the game is paused or
+        // any PrismaUI view has focus. Does nothing when the menu is already open; a refused focus
+        // leaves the game running.
         static void openFromWindow();
+
+        // [Menu] ToggleKey (game thread): closes an open menu, otherwise opens it as openFromWindow() does.
+        static void toggleFromKey();
 
         // Closes an open menu and says whether it still owned focus in this game. A child may open only
         // after a true result, and must still check for another focus owner or game menu.
@@ -48,15 +53,18 @@ namespace chim {
         // The page was loaded or reloaded (game thread): closes an open menu and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
 
-        // A command from the page (game thread): {"action": "chat" | "utilities" | "context" | "close",
-        // "opening"}. argOriginEpoch is LoadEpoch::current() and argGeneration the newest page load when
-        // PrismaUI delivered it. A command of an earlier opening, page or game does nothing.
+        // A command from the page (game thread): {"action": "chat" | "utilities" | "context" |
+        // "npcViewProfile" | "close" | another window or display, "opening"}. argOriginEpoch is
+        // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it. A
+        // command of an earlier opening, page or game does nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
         // Gives the keyboard back to the game and hides the page.
         static void close();
 
-        // Tells the page its opening and whether the Recent Context is shown.
+        // Tells the page its opening, whether the Recent Context, the Status Bar, the MiniHUD and
+        // Terminator View are shown, whether Terminator View unfolds Profile & LLMs, and the plugin
+        // version for the footer.
         static void sendState();
 
         static inline void*         prisma = nullptr;
@@ -74,5 +82,7 @@ namespace chim {
         static inline std::uint64_t openingSequence = 0;
         // The game being played when the menu opened; its buttons do nothing for another game.
         static inline std::uint64_t openEpoch = 0;
+        // [Menu] ToggleKey as DirectInput code; 0 when no key is set.
+        static inline std::uint32_t toggleKey = 0;
     };
 }

@@ -56,6 +56,12 @@ namespace chim {
         // [Chat] ShowRecentContext: whether the passive Recent Context viewer is shown when the game starts.
         // The CHIM menu switch still shows or hides it until the game is closed.
         bool chatShowRecentContext = true;
+        // [Chat] ContextKey: shows or hides the passive Recent Context viewer during play, like the CHIM menu
+        // switch (0 = no key).
+        float chatContextKey = 0.0f;
+        // [Menu] ToggleKey: opens or closes the CHIM menu during play (0 = no key; the chat and Utilities
+        // titles still open it).
+        float menuToggleKey = 0.0f;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
@@ -63,9 +69,6 @@ namespace chim {
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
-        // [Npcs] ChoiceKey: opens the box that saves, for this playthrough, whether the NPC under the crosshair
-        // is Automatic, Always enabled or Excluded (76 = Numpad 5; 0 = no key). It gives way to every other key.
-        float npcChoiceKey = 76.0f;
 
         // [Dialogue] RechatMode: off, tight or conversational.
         std::string rechatMode = "off";

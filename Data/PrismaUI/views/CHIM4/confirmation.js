@@ -27,7 +27,7 @@
     // dismiss is what Cancel, Escape and the close control send; effectful answers wait for the arm delay.
     var KINDS = {
         purchase: {
-            title: 'Confirm Purchase',
+            title: 'Confirm purchase',
             closeLabel: 'Cancel purchase',
             dismiss: 'cancel',
             shown: [acceptButton],
@@ -67,9 +67,11 @@
         message.textContent = '';
     }
 
-    // Shows only the buttons of nextKind and names the dialog for it.
-    function applyKind(nextKind) {
+    // Shows only the buttons of nextKind and names the dialog for it. data-kind lets the stylesheet
+    // give the purchase's Cancel its own tint without changing the other questions.
+    function applyKind(nextKind, kindName) {
         kind = nextKind;
+        root.setAttribute('data-kind', kindName);
         title.textContent = kind.title;
         closeButton.setAttribute('aria-label', kind.closeLabel);
         closeButton.title = kind.closeLabel + ' (Esc)';
@@ -105,7 +107,7 @@
             || typeof state.message !== 'string' || state.message.length === 0
             || state.message.length > MAX_MESSAGE_LENGTH) { return; }
         opening = state.opening;
-        applyKind(KINDS[state.kind]);
+        applyKind(KINDS[state.kind], state.kind);
         message.textContent = state.message;
         root.hidden = false;
         active = true;
