@@ -1,6 +1,7 @@
 /*
  * CHIM 4 Utilities window behaviour. The window is laid out like the original CHIM master menu:
- * a Tools foldout holds the two exports and Save this place, and the footer shows help for the control in use.
+ * the two exports and Save this place are shown at once, and the footer shows help for the control in
+ * use; a compact tip beside the control repeats it.
  * The footer keeps one height: a longer help text scrolls inside it one line at a time, with
  * Page Up / Page Down from any control but the name field and the size picker, with the mouse wheel
  * over the footer, or with the arrow keys once Tab reaches the footer.
@@ -56,10 +57,6 @@
 
     var modal = document.getElementById('utilities-modal');
     var closeButton = document.getElementById('tools-close');
-    var toolsToggle = document.getElementById('tools-toggle');
-    var toolsIndicator = document.getElementById('tools-indicator');
-    var toolsActivity = document.getElementById('tools-activity');
-    var toolsDropdown = document.getElementById('tools-dropdown');
     var helpFooter = document.getElementById('help-footer');
     var footerHelp = document.getElementById('hover-description');
     var exportButton = document.getElementById('voices-export');
@@ -103,10 +100,8 @@
     var REMOVE_CONFIRM_LABEL = 'Confirm remove';
     var REMOVE_CONFIRM_DELAY_MS = 400;
 
-    // The foldout is open when the window first shows: this window is where the tools are.
-    var toolsExpanded = true;
-    var voicesRunning = false;
-    var locationsRunning = false;
+    // The compact help beside the control; help_tip.js is missing only in a broken install.
+    var helpTip = typeof window.ChimHelpTip === 'function' ? new window.ChimHelpTip(modal) : null;
     // The control with keyboard focus. It stays recorded while focus is on the footer itself, so
     // the help being read there is not lost.
     var focusedControl = null;
@@ -131,27 +126,6 @@
         return typeof value === 'number' && value >= 0 ? Math.floor(value) : 0;
     }
 
-    // Opens or closes the Tools foldout and keeps its "+" / "-" sign and spoken state in step.
-    function setToolsExpanded(expanded) {
-        toolsExpanded = expanded === true;
-        toolsToggle.setAttribute('aria-expanded', toolsExpanded ? 'true' : 'false');
-        toolsDropdown.hidden = !toolsExpanded;
-        toolsIndicator.textContent = toolsExpanded ? '-' : '+';
-    }
-
-    // Records whether each export runs, after the plugin reported it.
-    // The Tools bar says so while one runs, and a closed foldout reopens when a run ends, so the
-    // result of an export is never left hidden.
-    function noteRunning(voices, locations) {
-        var ended = (voicesRunning && !voices) || (locationsRunning && !locations);
-        voicesRunning = voices;
-        locationsRunning = locations;
-        toolsActivity.textContent = voicesRunning || locationsRunning ? 'Export running' : '';
-        if (ended && !toolsExpanded) {
-            setToolsExpanded(true);
-        }
-    }
-
     // Finds the help text of an element: its own, or that of the nearest element around it.
     function helpFor(element) {
         while (element && element !== document) {
@@ -165,14 +139,35 @@
         return '';
     }
 
+    // The control the compact tip sits beside: the button, field or label the help came from, else the
+    // tool card around it.
+    function tipAnchor(element) {
+        var control = element && element.closest ? element.closest('button, input, select, label') : null;
+        while (!control && element && element !== document) {
+            if (element.getAttribute && element.getAttribute('data-help-id')) {
+                return element;
+            }
+            element = element.parentNode;
+        }
+        return control;
+    }
+
     // Shows help for the given element in the footer, as the original menu does. An element without
     // help falls back to the control with keyboard focus, and only then to the resting line, so
     // moving the mouse away never hides the help of the focused control. The state classes give the
     // line its colour from the theme, which a theme pack can change.
     function showHelpFor(element) {
         var text = helpFor(element);
+        var anchor = element;
         if (text === '') {
             text = helpFor(focusedControl);
+            anchor = focusedControl;
+        }
+        if (helpTip) {
+            var control = text !== '' ? tipAnchor(anchor) : null;
+            var owner = control && control.closest('[data-help-id]');
+            var description = owner ? document.getElementById(owner.getAttribute('data-help-id')) : null;
+            helpTip.show(control, description && description.getAttribute('data-tip') || text);
         }
         var shown = text !== '' ? text : DEFAULT_HELP;
         if (footerHelp.textContent !== shown) {
@@ -239,7 +234,6 @@
         status.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
         exportButton.disabled = state.running === true;
         stopButton.disabled = state.running !== true;
-        noteRunning(state.running === true, locationsRunning);
     };
 
     // Shows the location export progress, like the voice export.
@@ -262,7 +256,6 @@
         locationsStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
         locationsExportButton.disabled = state.running === true;
         locationsStopButton.disabled = state.running !== true;
-        noteRunning(voicesRunning, state.running === true);
     };
 
     // Shows the named place at the player's spot and the last answer, and which place buttons can be used.
@@ -399,11 +392,6 @@
         sendCommand({action: 'menu'});
     });
 
-    // The Tools bar opens and closes the foldout. Nothing is sent to the plugin and nothing is saved.
-    toolsToggle.addEventListener('click', function () {
-        setToolsExpanded(!toolsExpanded);
-    });
-
     // Footer help follows the mouse over the whole panel. The footer itself is skipped: the text
     // shown there stays while the mouse is on it, so it can be scrolled and read.
     modal.addEventListener('mouseover', function (event) {
@@ -496,6 +484,4 @@
             event.preventDefault();
         }
     });
-
-    setToolsExpanded(true);
 }());

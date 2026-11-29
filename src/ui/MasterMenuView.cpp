@@ -200,6 +200,7 @@ namespace chim {
             {"overlayVisible", StatusHudView::isOverlayVisible()},
             {"statusVisible", StatusHudView::isStatusVisible()},
             {"npcViewVisible", NpcView::isVisible()},
+            {"npcViewProfileVisible", NpcView::isProfileShown()},
             {"version", version}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
@@ -264,6 +265,10 @@ namespace chim {
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
+            sendState();
+        } else if (action == "npcViewProfile") {
+            // Folds or unfolds Terminator View's Profile & LLMs group; the menu stays open, as above.
+            NpcView::setProfileShown(!NpcView::isProfileShown());
             sendState();
         } else {
             spdlog::warn("master_menu_command_ignored reason=unknown_action");

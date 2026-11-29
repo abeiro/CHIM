@@ -2,7 +2,9 @@
 <!--
     CHIM 4 Utilities window: maintenance tools kept apart from the chat. The window follows the
     original CHIM master menu: the same centred panel, header (icon and title in the middle, close on
-    the right), Tools foldout and footer help line. CHIM 4 has three tools: the location export, saving
+    the right) and footer help line. The original's Tools foldout is left out: this window exists for
+    its tools, so they are shown at once under the Utilities heading. A compact tip beside the control
+    repeats its help (help_tip.js). CHIM 4 has three tools: the location export, saving
     the place the player stands on, and the game voice export. The progress, counts, status line and Stop button under each tool are CHIM 4
     additions: the original menu closed and showed no progress. The title is a button that opens the
     CHIM menu, also a CHIM 4 addition. Behaviour is in utilities.js; the element IDs are part of its
@@ -14,6 +16,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CHIM Utilities</title>
     <link rel="stylesheet" href="utilities.css">
+    <link rel="stylesheet" href="help_tip.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
 </head>
@@ -39,83 +42,71 @@
                     <h2 id="utilities-group-title" class="group-title">Utilities</h2>
                 </div>
 
-                <div class="layout-collapsible">
-                    <button type="button" class="layout-toggle-btn" id="tools-toggle"
-                            aria-expanded="true" aria-controls="tools-dropdown"
-                            aria-describedby="tools-help" data-help-id="tools-help">
-                        <span>Tools</span>
-                        <span class="tools-activity" id="tools-activity"></span>
-                        <span class="layout-toggle-indicator" id="tools-indicator" aria-hidden="true">-</span>
-                    </button>
-
-                    <div class="layout-dropdown" id="tools-dropdown">
-                        <div class="tools-grid">
-                            <section class="layout-card" aria-labelledby="locations-export" data-help-id="locations-help">
-                                <button type="button" class="setting-btn" id="locations-export"
-                                        aria-describedby="locations-help">Send locations</button>
-                                <div class="tool-readback" role="group" aria-labelledby="locations-readback-label">
-                                    <div class="tool-readback-head">
-                                        <span class="layout-label" id="locations-readback-label">CHIM 4 progress: locations</span>
-                                        <button type="button" id="locations-stop" class="layout-reset-btn"
-                                                aria-label="Stop sending locations" aria-describedby="locations-stop-help"
-                                                data-help-id="locations-stop-help" disabled>Stop</button>
-                                    </div>
-                                    <div class="tool-progress" aria-hidden="true"><div id="locations-bar" class="tool-progress-bar"></div></div>
-                                    <p id="locations-counts" class="tool-counts"></p>
-                                    <p id="locations-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
-                                </div>
-                            </section>
-
-                            <section class="layout-card" aria-labelledby="place-create" data-help-id="place-help">
-                                <label class="layout-label" for="place-name">Place name</label>
-                                <input type="text" id="place-name" class="tool-input" maxlength="80" autocomplete="off"
-                                       placeholder="Hunter's Camp" aria-describedby="place-help" data-help-id="place-name-help">
-                                <div class="tool-row">
-                                    <label class="tool-row-label" for="place-size">Size</label>
-                                    <select id="place-size" class="tool-input" data-help-id="place-size-help">
-                                        <option value="512">Small (a camp)</option>
-                                        <option value="1024" selected>Medium (a farm)</option>
-                                        <option value="2048">Large (a village)</option>
-                                        <option value="4096">Very large (a valley)</option>
-                                    </select>
-                                </div>
-                                <label class="tool-check" data-help-id="place-shared-help">
-                                    <input type="checkbox" id="place-shared"> Keep for every playthrough
-                                </label>
-                                <button type="button" class="setting-btn" id="place-create"
-                                        aria-describedby="place-help">Save this place</button>
-                                <div class="tool-readback" role="group" aria-labelledby="place-readback-label">
-                                    <div class="tool-readback-head">
-                                        <span class="layout-label" id="place-readback-label">You are at</span>
-                                        <span class="tool-actions">
-                                            <button type="button" id="place-rename" class="layout-toggle-btn tool-small-btn"
-                                                    data-help-id="place-rename-help" disabled>Rename</button>
-                                            <button type="button" id="place-remove" class="layout-reset-btn"
-                                                    data-help-id="place-remove-help" disabled>Remove</button>
-                                        </span>
-                                    </div>
-                                    <p id="place-here" class="tool-counts">No saved place here.</p>
-                                    <p id="place-status" class="tool-status" role="status" aria-live="polite"></p>
-                                </div>
-                            </section>
-
-                            <section class="layout-card" aria-labelledby="voices-export" data-help-id="voices-help">
-                                <button type="button" class="setting-btn" id="voices-export"
-                                        aria-describedby="voices-help">Export game voices</button>
-                                <div class="tool-readback" role="group" aria-labelledby="voices-readback-label">
-                                    <div class="tool-readback-head">
-                                        <span class="layout-label" id="voices-readback-label">CHIM 4 progress: game voices</span>
-                                        <button type="button" id="voices-stop" class="layout-reset-btn"
-                                                aria-label="Stop exporting game voices" aria-describedby="voices-stop-help"
-                                                data-help-id="voices-stop-help" disabled>Stop</button>
-                                    </div>
-                                    <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
-                                    <p id="voices-counts" class="tool-counts"></p>
-                                    <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
-                                </div>
-                            </section>
+                <div class="tools-grid" id="tools-list">
+                    <section class="layout-card" aria-labelledby="locations-export" data-help-id="locations-help">
+                        <button type="button" class="setting-btn" id="locations-export"
+                                aria-describedby="locations-help">Send locations</button>
+                        <div class="tool-readback" role="group" aria-labelledby="locations-readback-label">
+                            <div class="tool-readback-head">
+                                <span class="layout-label" id="locations-readback-label">CHIM 4 progress: locations</span>
+                                <button type="button" id="locations-stop" class="layout-reset-btn"
+                                        aria-label="Stop sending locations" aria-describedby="locations-stop-help"
+                                        data-help-id="locations-stop-help" disabled>Stop</button>
+                            </div>
+                            <div class="tool-progress" aria-hidden="true"><div id="locations-bar" class="tool-progress-bar"></div></div>
+                            <p id="locations-counts" class="tool-counts"></p>
+                            <p id="locations-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
                         </div>
-                    </div>
+                    </section>
+
+                    <section class="layout-card" aria-labelledby="place-create" data-help-id="place-help">
+                        <label class="layout-label" for="place-name">Place name</label>
+                        <input type="text" id="place-name" class="tool-input" maxlength="80" autocomplete="off"
+                               placeholder="Hunter's Camp" aria-describedby="place-help" data-help-id="place-name-help">
+                        <div class="tool-row">
+                            <label class="tool-row-label" for="place-size">Size</label>
+                            <select id="place-size" class="tool-input" data-help-id="place-size-help">
+                                <option value="512">Small (a camp)</option>
+                                <option value="1024" selected>Medium (a farm)</option>
+                                <option value="2048">Large (a village)</option>
+                                <option value="4096">Very large (a valley)</option>
+                            </select>
+                        </div>
+                        <label class="tool-check" data-help-id="place-shared-help">
+                            <input type="checkbox" id="place-shared"> Keep for every playthrough
+                        </label>
+                        <button type="button" class="setting-btn" id="place-create"
+                                aria-describedby="place-help">Save this place</button>
+                        <div class="tool-readback" role="group" aria-labelledby="place-readback-label">
+                            <div class="tool-readback-head">
+                                <span class="layout-label" id="place-readback-label">You are at</span>
+                                <span class="tool-actions">
+                                    <button type="button" id="place-rename" class="layout-toggle-btn tool-small-btn"
+                                            data-help-id="place-rename-help" disabled>Rename</button>
+                                    <button type="button" id="place-remove" class="layout-reset-btn"
+                                            data-help-id="place-remove-help" disabled>Remove</button>
+                                </span>
+                            </div>
+                            <p id="place-here" class="tool-counts">No saved place here.</p>
+                            <p id="place-status" class="tool-status" role="status" aria-live="polite"></p>
+                        </div>
+                    </section>
+
+                    <section class="layout-card" aria-labelledby="voices-export" data-help-id="voices-help">
+                        <button type="button" class="setting-btn" id="voices-export"
+                                aria-describedby="voices-help">Export game voices</button>
+                        <div class="tool-readback" role="group" aria-labelledby="voices-readback-label">
+                            <div class="tool-readback-head">
+                                <span class="layout-label" id="voices-readback-label">CHIM 4 progress: game voices</span>
+                                <button type="button" id="voices-stop" class="layout-reset-btn"
+                                        aria-label="Stop exporting game voices" aria-describedby="voices-stop-help"
+                                        data-help-id="voices-stop-help" disabled>Stop</button>
+                            </div>
+                            <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
+                            <p id="voices-counts" class="tool-counts"></p>
+                            <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                        </div>
+                    </section>
                 </div>
             </div>
         </div>
@@ -130,21 +121,21 @@
 
         <!-- Help texts: shown in the footer by utilities.js and read out with their control. -->
         <div class="visually-hidden">
-            <p id="tools-help">Show or hide the tools that send game data to the CHIM server.</p>
-            <p id="locations-help">Sends every location of your load order (cities, dungeons, houses and the places inside them) to the CHIM server, with the markers that place them on the map. NPCs then know where they are. Run it once, and again after adding mods with new places. The game keeps running while locations are sent.</p>
+            <p id="locations-help" data-tip="Send map locations to the server so NPCs know the places in your load order.">Sends every location of your load order (cities, dungeons, houses and the places inside them) to the CHIM server, with the markers that place them on the map. NPCs then know where they are. Run it once, and again after adding mods with new places. The game keeps running while locations are sent.</p>
             <p id="locations-stop-help">Stops the location export that is running.</p>
-            <p id="place-help">Saves the spot where you stand as a place with a name, such as a camp or a courtyard. NPCs then know when you are there, and which saved place is near when you are in the wilds. Only outdoors.</p>
-            <p id="place-name-help">The name NPCs will use, up to 80 characters. To rename the saved place you are at, type the new name here and press Rename.</p>
+            <p id="place-help" data-tip="Name this outdoor spot so NPCs can recognize it.">Saves the spot where you stand as a place with a name, such as a camp or a courtyard. NPCs then know when you are there, and which saved place is near when you are in the wilds. Only outdoors.</p>
+            <p id="place-name-help" data-tip="Enter the name NPCs will use for this place.">The name NPCs will use, up to 80 characters. To rename the saved place you are at, type the new name here and press Rename.</p>
             <p id="place-size-help">How far around this spot still counts as the place.</p>
-            <p id="place-shared-help">Ticked: every playthrough knows the place. Not ticked: only this playthrough, like your character's own camp.</p>
+            <p id="place-shared-help" data-tip="Share this saved place across all playthroughs.">Ticked: every playthrough knows the place. Not ticked: only this playthrough, like your character's own camp.</p>
             <p id="place-rename-help">Gives the saved place you are at the name typed above.</p>
             <p id="place-remove-help">Forgets the saved place you are at. NPCs no longer know it.</p>
-            <p id="voices-help">Sends one sample of every voice type in your load order to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
+            <p id="voices-help" data-tip="Send one sample of each game voice for voice cloning.">Sends one sample of every voice type in your load order to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
             <p id="voices-stop-help">Stops the game voice export that is running.</p>
             <p id="menu-help">Open the CHIM menu. A running export goes on.</p>
             <p id="close-help">Close the Utilities window (Esc). A running export goes on.</p>
         </div>
     </main>
+    <script src="help_tip.js"></script>
     <script src="utilities.js"></script>
 </body>
 </html>

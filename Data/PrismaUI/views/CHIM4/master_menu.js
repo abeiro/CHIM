@@ -25,6 +25,8 @@
  *   {"action": "settings", "opening"}   the Settings button: the menu closes and Settings opens
  *   {"action": "context", "opening"}   the Context Window switch: shows or hides the passive Recent
  *                                       Context viewer; the menu stays open
+ *   {"action": "npcViewProfile", "opening"}  the Profile & LLMs switch: folds or unfolds that group of
+ *                                       Terminator View; the menu stays open
  *   {"action": "close", "opening"}      Esc or the close button
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
@@ -33,7 +35,9 @@
  *     "statusVisible", "npcViewVisible", "version"}  sent when the menu opens and after the switch
  *     changed; opening is a whole number above 0 as text, the four flags say whether the Recent
  *     Context, the Status Bar, the MiniHUD and Terminator View are shown, and version is the plugin
- *     version for the footer. A malformed state, or one of an earlier opening, is ignored.
+ *     version for the footer. "npcViewProfileVisible", when present, says whether Terminator View
+ *     shows its Profile & LLMs group; without it (an older plugin) that switch stays hidden. A
+ *     malformed state, or one of an earlier opening, is ignored.
  */
 (function () {
     'use strict';
@@ -54,10 +58,6 @@
     var historyButton = document.getElementById('history-button');
     var contextState = document.getElementById('context-window-state');
     var contextHelp = document.getElementById('context-help');
-    var toolsToggle = document.getElementById('tools-toggle');
-    var toolsIndicator = document.getElementById('tools-indicator');
-    var toolsDropdown = document.getElementById('tools-dropdown');
-    var toolsHelp = document.getElementById('tools-help');
     var utilitiesButton = document.getElementById('utilities-button');
     var footerHelp = document.getElementById('hover-description');
     var versionLine = document.getElementById('plugin-version');
@@ -90,6 +90,11 @@
     var handedOver = false;
     // The control with keyboard focus, whose help shows when the mouse is not on another control.
     var focusedControl = null;
+    // The Profile & LLMs switch of Terminator View, shown only when the plugin reports its state.
+    var profileButton = document.getElementById('npc-view-profile-button');
+    var profileState = document.getElementById('npc-view-profile-state');
+    // The compact help beside the control; help_tip.js is missing only in a broken install.
+    var helpTip = typeof window.ChimHelpTip === 'function' ? new window.ChimHelpTip(modal) : null;
 
     // Sends one action of this opening to the plugin. Outside the game (a browser preview) the
     // plugin's function is missing and the action is only logged.
@@ -126,14 +131,6 @@
         return newOpening > current;
     }
 
-    // Opens or closes the Tools foldout and keeps its "+" / "-" sign, spoken state and help in step.
-    function setToolsExpanded(expanded) {
-        toolsToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        toolsDropdown.hidden = !expanded;
-        toolsIndicator.textContent = expanded ? '-' : '+';
-        toolsHelp.textContent = (expanded ? 'Collapse' : 'Expand') + ' Tools: location and voice exports';
-    }
-
     // Shows whether the passive Recent Context viewer is on, as the plugin reported it.
     function showContextVisible(visible) {
         contextButton.setAttribute('aria-pressed', visible ? 'true' : 'false');
@@ -149,31 +146,41 @@
         display.help.textContent = (visible ? 'Hide' : 'Show') + ' the ' + display.name;
     }
 
-    // Finds the help text of an element: its own, or that of the nearest element around it.
-    function helpFor(element) {
+    // Shows whether Terminator View shows its Profile & LLMs group. An older plugin does not report it,
+    // and the switch is then left out, as it would do nothing.
+    function showProfileVisible(visible) {
+        profileButton.hidden = typeof visible !== 'boolean';
+        profileButton.setAttribute('aria-pressed', visible === false ? 'false' : 'true');
+        profileState.textContent = visible === false ? 'Off' : 'On';
+    }
+
+    // Finds the element that owns the help of an element: itself, or the nearest element around it.
+    function helpOwner(element) {
         while (element && element !== document) {
             var helpId = element.getAttribute ? element.getAttribute('data-help-id') : null;
-            var help = helpId ? document.getElementById(helpId) : null;
-            if (help) {
-                return help.textContent;
+            if (helpId && document.getElementById(helpId)) {
+                return element;
             }
             element = element.parentNode;
         }
-        return '';
+        return null;
     }
 
-    // Shows help for the given element in the footer, as the original menu does. An element without
-    // help falls back to the control with keyboard focus, and only then to the resting line. The
-    // state classes give the line its colour from the theme, which a theme pack can change.
+    // Shows help for the given element in the footer, as the original menu does, and in the compact tip
+    // beside its control. An element without help falls back to the control with keyboard focus, and
+    // only then to the resting line. The state classes give the line its colour from the theme, which a
+    // theme pack can change.
     function showHelpFor(element) {
-        var text = helpFor(element) || helpFor(focusedControl);
+        var owner = helpOwner(element) || helpOwner(focusedControl);
+        var text = owner ? document.getElementById(owner.getAttribute('data-help-id')).textContent : '';
+        if (helpTip) { helpTip.show(owner, text); }
         footerHelp.textContent = text || DEFAULT_HELP;
         footerHelp.classList.toggle('is-help-active', !!text);
         footerHelp.classList.toggle('is-help-idle', !text);
     }
 
     // Takes the state the plugin sends. A newer opening starts the menu afresh: the panel buttons work
-    // again, the Tools foldout is closed as in the original and the first button has the keyboard.
+    // again and the first button has the keyboard.
     window.chim4MasterMenuSetState = function (json) {
         var data;
         try {
@@ -190,7 +197,6 @@
         if (isNewerOpening(data.opening, opening)) {
             opening = data.opening;
             handedOver = false;
-            setToolsExpanded(false);
             chatButton.focus();
         } else if (data.opening !== opening) {
             return;
@@ -199,6 +205,7 @@
         showDisplayVisible(displayButtons.overlay, data.overlayVisible);
         showDisplayVisible(displayButtons.statusHud, data.statusVisible);
         showDisplayVisible(displayButtons.npcView, data.npcViewVisible);
+        showProfileVisible(data.npcViewProfileVisible);
         // Shown as text only; an empty or over-long value leaves the line blank.
         versionLine.textContent = data.version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'CHIM ' + data.version : '';
         showHelpFor(focusedControl);
@@ -237,14 +244,15 @@
         }
     });
 
-    closeButton.addEventListener('click', function () {
-        sendCommand('close');
+    // Like the context switch, Profile & LLMs keeps the menu open and waits for the plugin's answer.
+    profileButton.addEventListener('click', function () {
+        if (!handedOver) {
+            sendCommand('npcViewProfile');
+        }
     });
 
-    // The Tools bar opens and closes the foldout. Nothing is sent to the plugin and nothing is saved.
-    toolsToggle.addEventListener('click', function () {
-        setToolsExpanded(toolsDropdown.hidden);
-        showHelpFor(toolsToggle);
+    closeButton.addEventListener('click', function () {
+        sendCommand('close');
     });
 
     // Footer help follows the mouse over the panel and the control with keyboard focus.
@@ -277,6 +285,4 @@
             sendCommand('close');
         }
     });
-
-    setToolsExpanded(false);
 }());
