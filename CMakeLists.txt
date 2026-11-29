@@ -133,6 +133,7 @@ add_commonlibsse_plugin(
 		src/features/quests/ObjectiveTransition.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
+		src/features/bgl/BglAssignmentScope.cpp src/features/bgl/BglAssignmentScope.h
 		src/features/schedule/ScheduleTask.cpp src/features/schedule/ScheduleTask.h
 		src/features/rpc/ScheduleClockRpc.cpp src/features/rpc/ScheduleClockRpc.h
 		src/features/bgl/BglEconomyRpc.cpp src/features/bgl/BglEconomyRpc.h
@@ -260,6 +261,18 @@ target_include_directories(chim_consume_selection_accept PRIVATE src)
 target_link_libraries(chim_consume_selection_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_consume_selection_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_consume_selection_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks ordinary Background Life assignment scope without the game or chim.dll. Not deployed.
+add_executable(chim_bgl_assignment_accept EXCLUDE_FROM_ALL
+	tools/bgl_assignment_accept.cpp
+	src/features/bgl/BglAssignmentScope.cpp
+	src/features/bgl/BglAssignmentScope.h
+	src/core/Uuid.h)
+target_compile_features(chim_bgl_assignment_accept PRIVATE cxx_std_23)
+target_include_directories(chim_bgl_assignment_accept PRIVATE src)
+target_link_libraries(chim_bgl_assignment_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_bgl_assignment_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_bgl_assignment_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Checks dialogue plugin-action offer, parse and receipt words without the game or chim.dll. Not deployed.
 add_executable(chim_plugin_dialogue_accept EXCLUDE_FROM_ALL
