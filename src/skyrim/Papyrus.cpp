@@ -188,10 +188,13 @@ namespace {
     constexpr ReadableSetting<float> NUMBER_SETTINGS[] = {
         {"Chat.ToggleKey", [](const chim::Config& argConfig) { return argConfig.chatToggleKey; }},
         {"Utilities.ToggleKey", [](const chim::Config& argConfig) { return argConfig.utilitiesToggleKey; }},
+        {"Menu.ToggleKey", [](const chim::Config& argConfig) { return argConfig.menuToggleKey; }},
+        {"Chat.ContextKey", [](const chim::Config& argConfig) { return argConfig.chatContextKey; }},
         {"Voice.PushToTalkKey", [](const chim::Config& argConfig) { return argConfig.voice.pushToTalkKey; }},
         {"Soulgaze.Key", [](const chim::Config& argConfig) { return argConfig.soulgazeKey; }},
         {"Npcs.ActivateKey", [](const chim::Config& argConfig) { return argConfig.npcActivateKey; }},
         {"Npcs.ResetKey", [](const chim::Config& argConfig) { return argConfig.npcResetKey; }},
+        {"Npcs.ChoiceKey", [](const chim::Config& argConfig) { return argConfig.npcChoiceKey; }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
