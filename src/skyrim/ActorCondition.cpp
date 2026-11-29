@@ -94,6 +94,12 @@ namespace chim {
     //   the other helpers use the same pattern.
     // - SKSE's game-safe dispatch can also run on an engine job thread (see GameTask.h), which is why GameTask needed
     //   its own exception; other mods that move work between threads hit the same wall.
+    // - The same check already froze the game on load twice on such a setup: InteractView::onGameEnding and
+    //   CarriageDestinations::noteStockFerryActivity re-queued themselves through AddTask whenever it returned false,
+    //   and since it was also false inside the task the SKSE queue never emptied (fixed by 30c0a72 and 07a7399,
+    //   which added the GameTask mark). Any caller that re-queues itself on false can hang the game the same way,
+    //   and a later freeze right after a menu opened is still unexplained. Never re-queue on false.
+    // - ActorEffects, ActorSpells and GuardBounty still test Main::threadID directly and always refuse on such setups.
     // There are ~200 call sites. Before adding more, evaluate how much of this is really needed:
     // - A Papyrus native already runs while the VM holds the engine in a state where vanilla natives read and write
     //   actors, so a read from that context is no less safe than what Papyrus itself does. That context should count.
