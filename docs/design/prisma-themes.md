@@ -21,15 +21,15 @@ as `default.css` does, so it never reaches another page:
 | Page | Root IDs |
 | --- | --- |
 | CHIM Chat (`chat.html`) | `#chim-chatbox` (idle viewer), `#focus-chatbox-shell` (focused window), `#narrator-panel` (private narrator popover, inside the window), `#narrator-cue` (narrator line above the viewer) |
-| CHIM menu (`master_menu.html`) | `#master-modal` |
-| Utilities (`utilities.html`) | `#utilities-modal` |
-| CHIM Actions (`settings_menu.html`) | `#settings-modal` |
+| CHIM menu (`master_menu.html`) | `#master-modal`, `#master-modal-help-tip` (compact help tip) |
+| Utilities (`utilities.html`) | `#utilities-modal`, `#utilities-modal-help-tip` (compact help tip) |
+| CHIM Actions (`settings_menu.html`) | `#settings-modal`, `#settings-modal-help-tip` (compact help tip) |
 | Purchase confirmation (`confirmation.html`) | `#chim-confirmation` |
 | Mini HUD (`status_hud.html`) | `#chim-status-hud` |
 | Status card (`overlay.html`) | `#chim-overlay` |
 | Conversation History (`history.html`) | `#chim-history-panel` |
 | Terminator View (`aiview.html`) | `#npc-view` |
-| CHIM Settings (`config_manager.html`) | `#settings-shell` (the window), `#editor-backdrop` (the dimmed layer behind the NPC editor), `#editor-modal` (the NPC editor, inside the backdrop) |
+| CHIM Settings (`config_manager.html`) | `#settings-shell` (the window, including the unsaved-changes question `#unsaved-dialog`), `#editor-backdrop` (the dimmed layer behind the NPC editor), `#editor-modal` (the NPC editor, inside the backdrop) |
 | Server browser (`browser.html`) | `#browser-container` |
 
 ## Install tree
@@ -75,11 +75,11 @@ default below is the shipped value, so a pack that leaves a token unset keeps th
 | Surfaces | `--chim-surface`, `--chim-surface-strong`, `--chim-surface-sunken`, `--chim-surface-popover`, `--chim-surface-raised`, `--chim-surface-raised-hover`, `--chim-backdrop-band`, `--chim-option-fill` |
 | Lines | `--chim-frame`, `--chim-frame-dim`, `--chim-frame-bright` |
 | Text | `--chim-text`, `--chim-text-strong`, `--chim-text-muted`, `--chim-text-dim`, `--chim-heading`, `--chim-speaker-player`, `--chim-speaker-npc` |
-| Footer help line | `--chim-help-idle` (resting line, `#999`), `--chim-help-active` (help or a status, `#e8e8e8`), `--chim-help-error` (CHIM Actions' refused action or save, `var(--chim-text-muted)`) |
+| Footer help line | `--chim-help-idle` (resting line, `#999`), `--chim-help-active` (help or a status, `#e8e8e8`; also the text of the compact help tip), `--chim-help-error` (CHIM Actions' refused action or save, `var(--chim-text-muted)`) |
 | Focus | `--chim-focus`, `--chim-focus-halo`, `--chim-input-focus-ring` (the Chat message box's quieter inset line) |
 | Buttons | `--chim-button-fill`, `--chim-button-fill-hover`, `--chim-primary-fill`, `--chim-primary-fill-hover`, `--chim-chat-button-fill`, `--chim-chat-button-fill-hover` (Chat's own neutral buttons) |
 | Switches, open tabs | `--chim-toggle-on-border`, `--chim-toggle-on-fill`, `--chim-toggle-on-fill-hover` |
-| Meaning | `--chim-danger-border`, `--chim-danger-fill`, `--chim-danger-border-hover`, `--chim-danger-fill-hover`, `--chim-stop-border`, `--chim-stop-fill`, `--chim-stop-fill-hover`, `--chim-stop-border-hover`, `--chim-soulgaze-border`, `--chim-soulgaze-fill`, `--chim-soulgaze-border-hover`, `--chim-soulgaze-fill-hover`, `--chim-good-border`, `--chim-good-fill`, `--chim-good-text`, `--chim-bad-border`, `--chim-bad-fill`, `--chim-bad-text`, `--chim-progress-fill` |
+| Meaning | `--chim-danger-border`, `--chim-danger-fill`, `--chim-danger-border-hover`, `--chim-danger-fill-hover`, `--chim-cancel-border`, `--chim-cancel-fill`, `--chim-cancel-fill-hover` (the purchase dialog's quieter dark-red Cancel), `--chim-stop-border`, `--chim-stop-fill`, `--chim-stop-fill-hover`, `--chim-stop-border-hover`, `--chim-soulgaze-border`, `--chim-soulgaze-fill`, `--chim-soulgaze-border-hover`, `--chim-soulgaze-fill-hover`, `--chim-good-border`, `--chim-good-fill`, `--chim-good-text`, `--chim-bad-border`, `--chim-bad-fill`, `--chim-bad-text`, `--chim-progress-fill` |
 | Small washes | `--chim-wash-faint` (mini HUD squares, status card target box), `--chim-wash` (Chat distance badge), `--chim-wash-ring` (Chat's chosen target), `--chim-paused-fill` (Chat's paused badge) |
 | Mini HUD | `--chim-hud-surface`, `--chim-hud-good-fill`, `--chim-hud-bad-fill`, `--chim-badge-fill` |
 | CHIM Settings | `--chim-panel-soft`, `--chim-mark-edited` (green edge of a changed field), `--chim-mark-error` (red edge of a refused field) |
@@ -157,9 +157,10 @@ follow the pages; a hook not listed here may change in a later CHIM version.
 | --- | --- |
 | Panels (frame, fill) | `#focus-chatbox-shell .focus-chatbox-panel`, `#focus-chatbox-shell .chatbox-targets-window`, `#chim-chatbox`, `#narrator-panel`, `#narrator-cue`, `#master-modal`, `#utilities-modal`, `#settings-modal`, `#chim-confirmation .confirmation-panel`, `#chim-status-hud`, `#chim-overlay`, `#chim-history-panel`, `#npc-view .corner-panel`, `#npc-view .target-bar`, `#settings-shell`, `#editor-backdrop`, `#editor-modal`, `#browser-container`, `#browser-container #confirm section` |
 | Headers and titles | `.focus-chatbox-header`, `.focus-chatbox-context-header`, `.chatbox-side-header`, `.modal-header`, `.breadcrumb`, `.group-title`, `.confirmation-header`, `.confirmation-title`, `.overlay-header`, `.overlay-title`, `.panel-header`, `.panel-title`, `#settings-shell h1`, `h2`, `h3`, `#browser-container header` |
-| Buttons | Chat: `.focus-btn`, `.focus-btn-primary`, `.focus-btn-danger`, `.focus-btn-stop`, `.focus-btn-soulgaze`, `.focus-btn-close`, `.chatbox-profile-menu-toggle`, `.focus-chatbox-position-btn`. Menus: `.setting-btn`, `.setting-btn[aria-pressed="true"]`, `.layout-toggle-btn`, `.layout-reset-btn`, `.close-btn`. Others: `.confirmation-button-accept`, `.confirmation-button-cancel`, `.confirmation-close`, `.panel-controls button`, `.button.primary`, `.button.secondary`, `.icon-button`, `#browser-container button`, `#browser-container #discard` |
+| Buttons | Chat: `.focus-btn`, `.focus-btn-primary`, `.focus-btn-danger`, `.focus-btn-stop`, `.focus-btn-soulgaze`, `.focus-btn-close`, `.chatbox-profile-menu-toggle`, `.focus-chatbox-position-btn`. Menus: `.setting-btn`, `.setting-btn[aria-pressed="true"]`, `.layout-toggle-btn`, `.layout-reset-btn`, `.close-btn`. Others: `.confirmation-button-accept`, `.confirmation-button-cancel`, `#chim-confirmation[data-kind="purchase"] .confirmation-button-cancel`, `.confirmation-close`, `.panel-controls button`, `.button.primary`, `.button.secondary`, `.button.danger`, `.icon-button`, `#browser-container button`, `#browser-container #discard` |
 | Fields | `.focus-chatbox-input`, `.profile-menu-select`, `.narrator-form input`, `.narrator-form textarea`, `#settings-shell select`, `#editor-modal select` |
 | Footer help line | `.menu-footer`, `.hint-text`, and its states `.hint-text.is-help-idle`, `.hint-text.is-help-active`, `#settings-modal .hint-text.error` |
+| Compact help tip | `#master-modal-help-tip`, `#utilities-modal-help-tip`, `#settings-modal-help-tip` (each `.chim-help-tip`, shown beside the control under the mouse or with keyboard focus; it never takes the mouse) |
 | Chat text | `.story-entry`, `.story-entry.player`, `.story-entry.npc`, `.story-entry.system`, `.story-entry-speaker`, `.story-entry-time` |
 | Status | `#chim-status-hud .status-icon`, `.status-icon.active`, `.status-icon.offline`, `.badge`, `.badge.on`, `.badge.offline`, `#chim-overlay .toggle-indicator.on`, `.toggle-indicator.offline`, `#utilities-modal .tool-progress`, `.tool-progress-bar` |
 | Icon | `#master-modal .master-menu-icon`, `#utilities-modal .master-menu-icon` |

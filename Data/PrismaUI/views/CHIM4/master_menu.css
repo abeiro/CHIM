@@ -3,7 +3,8 @@
  * not already hold. These are the Menu Select rows and their large buttons, with the original's
  * values: three large windows on top and the reading pages below them, as the original orders them.
  * The later rules are CHIM 4 additions: the small Settings button beside the title, the Displays row
- * that gathers the passive displays, and their On/Off mark.
+ * that gathers the passive displays, the Tools row that replaces the original's foldout, and their
+ * On/Off mark. Headings and marks are written in sentence case and shown as written.
  */
 
 .prisma-panels-layout {
@@ -55,10 +56,9 @@
 
 .displays-title {
     margin: 0 0 8px;
-    font-size: 0.8em;
+    font-size: 0.85em;
     font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
     color: #999;
 }
 
@@ -66,18 +66,28 @@
     font-family: var(--chim-font-display);
 }
 
+/* Four or five displays: the Profile & LLMs switch is shown only when the plugin offers it. */
 .displays-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    gap: 8px;
+}
+
+/* The Tools row keeps the width of one display button, so Utilities reads as a peer of them. */
+.tools-row {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
 }
 
-.displays-row .setting-btn {
+.displays-row .setting-btn,
+.tools-row .setting-btn {
     padding: 10px 8px;
 }
 
 @media (max-width: 760px) {
-    .displays-row {
+    .displays-row,
+    .tools-row {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
@@ -95,10 +105,9 @@
  */
 .panel-state {
     margin-left: 8px;
-    font-size: 0.78em;
+    font-size: 0.8em;
     font-weight: 700;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
+    letter-spacing: 0.3px;
     color: #999;
 }
 

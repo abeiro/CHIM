@@ -2,7 +2,8 @@
  * CHIM 4 confirmation: the original CHIM confirmation panel, centred over a dimmed game, asking a
  * purchase (Cancel, Buy) or an arrest (Cancel, Submit, Resist). Cancel is the resting choice; Buy and
  * Submit are the accented ones and Resist carries the theme's danger tint, so the two arrest answers
- * never look alike. Focus is always visible, because the keyboard is the main way to answer.
+ * never look alike. A purchase's Cancel has a quiet dark red, so it reads as "do not buy" beside the
+ * light Buy button without looking like a warning. Focus is always visible, because the keyboard is the main way to answer.
  */
 
 * {
@@ -161,6 +162,21 @@ body {
 .confirmation-button-resist:hover {
     border-color: var(--chim-danger-border-hover, rgba(226, 124, 110, 0.82));
     background: var(--chim-danger-fill-hover, rgba(140, 40, 32, 0.86));
+}
+
+/* The purchase's Cancel: a dark red that stays quieter than Resist's danger tint. */
+.confirmation-root[data-kind="purchase"] .confirmation-button-cancel {
+    border-color: var(--chim-cancel-border, rgba(150, 64, 56, 0.5));
+    background: var(--chim-cancel-fill, rgba(70, 18, 16, 0.62));
+}
+
+.confirmation-root[data-kind="purchase"] .confirmation-button-cancel:hover {
+    background: var(--chim-cancel-fill-hover, rgba(92, 24, 20, 0.74));
+}
+
+/* The tint never hides the focus edge: Enter presses the focused button. */
+.confirmation-root[data-kind="purchase"] .confirmation-button-cancel:focus {
+    border-color: #ffffff;
 }
 
 @media (max-width: 420px) {

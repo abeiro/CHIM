@@ -1,5 +1,7 @@
 <!doctype html>
-<!-- Read-only Terminator View. A passive overlay: native code supplies every value and owns open and close. -->
+<!-- Read-only Terminator View. A passive overlay: native code supplies every value and owns open and close.
+     The Profile & LLMs group folds and unfolds from the CHIM menu, so this view never takes the mouse
+     or the keyboard from the game. -->
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -20,10 +22,16 @@
             <h2 id="config-title" class="panel-title">Config</h2>
             <div class="state-message" aria-hidden="true" hidden></div>
             <div class="panel-body">
-                <div class="group">
-                    <h3 class="group-title">Profile &amp; LLMs</h3>
-                    <div id="profile-rows" class="rows"></div>
-                    <div id="models-rows" class="rows"></div>
+                <div class="group" id="profile-group">
+                    <h3 class="group-title group-title-fold">
+                        <span>Profile &amp; LLMs</span>
+                        <span class="group-fold" id="profile-fold" aria-hidden="true">-</span>
+                    </h3>
+                    <div id="profile-group-body">
+                        <div id="profile-rows" class="rows"></div>
+                        <div id="models-rows" class="rows"></div>
+                    </div>
+                    <p id="profile-folded" class="rows-note" hidden>Folded. Profile &amp; LLMs in the CHIM menu unfolds it.</p>
                 </div>
                 <div class="group">
                     <h3 class="group-title">Identity</h3>
@@ -41,7 +49,7 @@
         </section>
 
         <section id="bio-panel" class="corner-panel corner-bottom-right" aria-labelledby="bio-title" hidden>
-            <h2 id="bio-title" class="panel-title">Roleplay Info</h2>
+            <h2 id="bio-title" class="panel-title">Roleplay info</h2>
             <div class="state-message" aria-hidden="true" hidden></div>
             <div class="panel-body">
                 <div id="bio-rows" class="rows rows-stacked"></div>

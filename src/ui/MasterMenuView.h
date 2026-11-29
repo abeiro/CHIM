@@ -53,16 +53,18 @@ namespace chim {
         // The page was loaded or reloaded (game thread): closes an open menu and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
 
-        // A command from the page (game thread): {"action": "chat" | "utilities" | "context" | "close",
-        // "opening"}. argOriginEpoch is LoadEpoch::current() and argGeneration the newest page load when
-        // PrismaUI delivered it. A command of an earlier opening, page or game does nothing.
+        // A command from the page (game thread): {"action": "chat" | "utilities" | "context" |
+        // "npcViewProfile" | "close" | another window or display, "opening"}. argOriginEpoch is
+        // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it. A
+        // command of an earlier opening, page or game does nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
         // Gives the keyboard back to the game and hides the page.
         static void close();
 
         // Tells the page its opening, whether the Recent Context, the Status Bar, the MiniHUD and
-        // Terminator View are shown, and the plugin version for the footer.
+        // Terminator View are shown, whether Terminator View unfolds Profile & LLMs, and the plugin
+        // version for the footer.
         static void sendState();
 
         static inline void*         prisma = nullptr;

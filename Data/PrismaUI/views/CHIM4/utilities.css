@@ -147,13 +147,13 @@ body {
     margin-bottom: 0;
 }
 
+/* Headings and labels are written in sentence case and shown as written. */
 .group-title {
     font-size: 1.2em;
     font-weight: 600;
     color: rgb(242, 124, 17);
     margin: 0;
-    text-transform: uppercase;
-    letter-spacing: 1px;
+    letter-spacing: 0.3px;
 }
 
 .group-title-row {
@@ -212,8 +212,7 @@ body {
     color: #e8e8e8;
     font-size: 0.95em;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
+    letter-spacing: 0.3px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -245,7 +244,7 @@ body {
     gap: 10px;
 }
 
-#tools-dropdown .setting-btn {
+.tools-grid .setting-btn {
     width: 100%;
 }
 
@@ -263,8 +262,7 @@ body {
     color: #ddd;
     font-size: 0.85em;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.3px;
 }
 
 /* The original's red button, used here for Stop. */
@@ -397,16 +395,6 @@ body {
     font: inherit;
     letter-spacing: inherit;
     cursor: pointer;
-}
-
-/* "Export running" note on the Tools bar, so a running export shows while the foldout is closed. */
-.tools-activity {
-    margin-left: auto;
-    margin-right: 12px;
-    font-size: 0.85em;
-    font-weight: 600;
-    letter-spacing: 0.5px;
-    color: rgb(242, 124, 17);
 }
 
 /* Progress readback of one tool: label and Stop, the bar, the counts and the status line. */

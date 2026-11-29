@@ -34,6 +34,28 @@
             <button id="reload-button" class="button secondary compact" type="button">Reload</button>
         </div>
 
+        <!--
+            Asked when the window is closed with unsaved edits or while a save runs: the first three
+            changed fields, the rest behind Show more, then Keep editing or Discard and close.
+            Esc or Keep editing goes back to the field that had the keyboard. Behaviour is in
+            config_manager.js (Closing with unsaved edits).
+        -->
+        <div id="unsaved-backdrop" class="unsaved-backdrop" hidden>
+            <section id="unsaved-dialog" class="unsaved-dialog" role="alertdialog" aria-modal="true"
+                     aria-labelledby="unsaved-title" aria-describedby="unsaved-summary">
+                <h2 id="unsaved-title">Discard unsaved changes?</h2>
+                <p id="unsaved-summary" class="unsaved-summary"></p>
+                <ul id="unsaved-first" class="unsaved-list"></ul>
+                <ul id="unsaved-rest" class="unsaved-list" hidden></ul>
+                <button id="unsaved-more" class="unsaved-more" type="button" aria-expanded="false"
+                        aria-controls="unsaved-rest" hidden>Show more</button>
+                <div class="unsaved-actions">
+                    <button id="unsaved-keep" class="button primary" type="button">Keep editing</button>
+                    <button id="unsaved-discard" class="button danger" type="button">Discard and close</button>
+                </div>
+            </section>
+        </div>
+
         <section id="globals-page" class="page active" role="tabpanel" aria-labelledby="tab-globals">
             <p id="save-notice" class="notice" hidden><strong>Read only.</strong> This plugin version cannot save settings yet, so
                 everything here shows what the server holds. Change it in the CHIM web settings.</p>

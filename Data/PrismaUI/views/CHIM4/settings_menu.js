@@ -80,7 +80,11 @@
     var llmNote = document.getElementById('llm-note');
     var assignGroup = document.getElementById('npc-settings');
     var assignNote = document.getElementById('assign-note');
-    var roleplayGroup = document.getElementById('roleplay-npc-actions');
+    // The rows of Companions, Diaries and Dynamic profiles that act on the NPC under the crosshair.
+    var targetRows = Array.prototype.slice.call(document.querySelectorAll('[data-target-only]'));
+    var targetNames = Array.prototype.slice.call(document.querySelectorAll('.target-name'));
+    // The compact help beside the control; help_tip.js is missing only in a broken install.
+    var helpTip = typeof window.ChimHelpTip === 'function' ? new window.ChimHelpTip(modal) : null;
     var modeButtons = Array.prototype.slice.call(document.querySelectorAll('[data-mode]'));
     var slotButtons = Array.prototype.slice.call(document.querySelectorAll('[data-slot]'));
     var commandButtons = Array.prototype.slice.call(document.querySelectorAll('[data-command]'));
@@ -167,9 +171,12 @@
     }
 
     // Shows help for the element under the mouse, else for the focused control, else the resting line.
-    // The state classes give the line its colour from the theme, which a theme pack can change.
+    // The state classes give the line its colour from the theme, which a theme pack can change. The
+    // same text shows in the compact tip beside the control it belongs to.
     function showHelpFor(element) {
-        var text = helpFor(element) || helpFor(focusedControl);
+        var own = helpFor(element);
+        var text = own || helpFor(focusedControl);
+        if (helpTip) { helpTip.show(own ? element.closest('[data-help]') : focusedControl, text); }
         footer.textContent = text || DEFAULT_HELP;
         footer.classList.toggle('is-help-active', !!text);
         footer.classList.toggle('is-help-idle', !text);
@@ -231,12 +238,12 @@
         llmNote.classList.toggle('error', status === 'error');
 
         assignGroup.hidden = !target;
-        roleplayGroup.hidden = !target;
+        targetRows.forEach(function (row) { row.hidden = !target; });
         if (!target) {
             return;
         }
         document.getElementById('npc-name').textContent = target.name;
-        document.getElementById('roleplay-npc-name').textContent = target.name;
+        targetNames.forEach(function (name) { name.textContent = target.name; });
         assignNote.hidden = target.registered && !target.locked;
         assignNote.textContent = !target.registered ? target.name + ' is not a CHIM NPC in this game.'
             : 'This NPC\'s profile is locked. Unlock it in Settings, CHIM NPCs.';
