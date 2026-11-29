@@ -45,6 +45,7 @@ Error codes: `unknown_method`, `bad_params`, `actor_not_found`, `not_in_game`
 | `bgl.position.get` | game thread | `BglPositionRpc` → `ReferenceResolver::findActor` + `ActorPosition` |
 | `game.state` | game thread | `GameStateRpc` → `{paused, menus}` from `UI::GameIsPaused`; it times out while the system pauses the game, which the server also reads as paused (Background Life runs wait) |
 | `bgl.merchant.get` | game thread | `BglEconomyRpc` → vendor faction, merchant container + `ActorInventory` (see `docs/design/bgl-economy.md`) |
+| `bgl.merchant.list` | game thread | `BglEconomyRpc` → every merchant in the form map with its home location, hours and buy flags, paged (see `docs/design/bgl-economy.md`) |
 | `bgl.transfer` | game thread | `BglEconomyRpc` → checked item and gold moves of one deal (see `docs/design/bgl-economy.md`) |
 | `bgl.nearby.get` | game thread | `BglNearbyRpc` → people near an NPC from every process list, low process included (see `docs/design/bgl-conversations.md`) |
 | `bgl.npc.register` | game thread | `BglNearbyRpc` → `NpcRegistration::registerActor` at any distance (see `docs/design/bgl-conversations.md`) |

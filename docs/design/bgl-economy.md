@@ -19,6 +19,34 @@ already decided. Both calls live in `src/features/bgl/BglEconomyRpc` and run on 
   `actor.inventory.get` (at most 200 stacks; `ActorInventory::read` now takes any reference).
 - **Errors:** `bad_params`, `actor_not_found`, `not_a_merchant`.
 
+## `bgl.merchant.list`
+
+Lists every merchant the game holds, loaded or not, so the server can keep a catalog of who sells where.
+
+- **Params:** `limit` (1 to 500, default 300) and `offset` (default 0), both optional.
+- **Merchants:** every actor reference in the game's form map (`TESForm::GetAllForms`, read under its
+  lock; persistent NPCs of cells far from the player are there too) whose vendor faction has a merchant
+  container, by the same rule as `bgl.merchant.get`. The player and deleted references are left out; dead
+  and disabled merchants are listed with a flag. Ordered by FormID, so `offset` pages the same way every time.
+- **Answer:** `{"merchants": [...], "truncated", "total", "offset", "next_offset"}` (`next_offset` null on the
+  last page). Each merchant:
+
+```json
+{"actor": {"plugin": "Skyrim.esm", "refid": "0001A67C"},
+ "name": "Adrianne Avenicci",
+ "faction": {"rid": "<faction rid>", "name": "<faction name>"},
+ "container": {"rid": "<container rid>"},
+ "location": {"plugin": "Skyrim.esm", "baseid": "<location FormID>", "name": "Warmaiden's"},
+ "hours": {"start": 8, "end": 20},
+ "buys_stolen": false, "buys_non_stolen": true,
+ "loaded": false, "dead": false, "disabled": false}
+```
+
+  `actor` is `{"rid": "FF..."}` for a reference made at run time. `location` is the actor's editor location
+  (where its persistent reference was placed), or else its current location, or null; it is keyed by plugin
+  and local FormID like the location catalog. Runs on the game thread in one pass; RpcDispatcher answers
+  `not_in_game` before a save is loaded. Errors: `bad_params`. Log line: `bgl_merchant_list`.
+
 ## `bgl.transfer`
 
 ```json
