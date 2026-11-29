@@ -78,6 +78,11 @@ namespace chim {
         return enqueue({argPath, std::move(argBody), std::move(argCallback), Method::PUT, argOriginEpoch, std::move(argCanSend)});
     }
 
+    bool ApiClient::del(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, std::function<bool()> argCanSend) {
+        // Same FIFO and immediate pre-send admission as PATCH; the request carries no body.
+        return enqueue({argPath, nullptr, std::move(argCallback), Method::DELETE_, argOriginEpoch, std::move(argCanSend)});
+    }
+
     bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, LinkHandler argLink) {
         // Same queue as the POSTs, so a GET never overtakes an earlier request.
         // argLink replaces the process handler for this request only.
@@ -213,6 +218,9 @@ namespace chim {
         const auto send = [&]() {
             if (argRequest.method == Method::GET) {
                 return argClient.Get(path);
+            }
+            if (argRequest.method == Method::DELETE_) {
+                return argClient.Delete(path);
             }
             const auto body = argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             if (argRequest.method == Method::PATCH) {

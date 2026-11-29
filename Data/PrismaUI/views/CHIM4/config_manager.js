@@ -52,7 +52,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 6;
+    window.chim4ConfigVersion = 7;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -129,6 +129,11 @@
     var relationWrite = '';
     // Relationship type as the server stores it: a known type, an alias or an author's own type.
     var RELATION_TYPE_PATTERN = /^[a-z][a-z0-9_-]{0,49}$/;
+    // Profile actions: the number of the last one sent and of the one awaited, what box is open
+    // ("new", "delete", "presetSave", "presetOverwrite", "copy"), the reviewed copy, the presets as
+    // last listed, and the line that says how the last action ended.
+    var profileWrite = '';
+    var profileAct = newProfileAct();
     // The History tab of the NPC editor: one page of events and the type shown. The filter only hides
     // events of the page already read; the server is asked for every type.
     var historyTab = newHistory();
@@ -551,6 +556,16 @@
         box.appendChild(control.node);
         box.appendChild(el('small', '', spec.note || spec.description || ''));
         row.appendChild(box);
+        if (scope.indexOf('profile:') === 0 && typeof setting.revision === 'string') {
+            // Copies the stored override (or its absence) of this profile to every other profile.
+            var copy = el('button', 'button secondary compact override-copy', 'Copy to all profiles');
+            copy.type = 'button';
+            copy.setAttribute('data-copy', setting.key);
+            copy.disabled = !canSave || !!saving || !!profileAct.pending || count(drafts, scope) > 0;
+            copy.title = count(drafts, scope) > 0 ? 'Save or undo this profile\'s edits first.' : 'Copies the saved value, not an unsaved edit.';
+            copy.addEventListener('click', function () { startProfileAction('copyPreview', {key: setting.key}); });
+            box.appendChild(copy);
+        }
         toggle.addEventListener('change', function () {
             row.classList.toggle('disabled', !toggle.checked);
             control.node.disabled = !toggle.checked;
@@ -900,7 +915,250 @@
             if (!data.complete) { list.appendChild(el('p', 'field-note', 'Only the first 100 profiles are listed.')); }
         }
         renderProfile();
+        renderProfileActions();
     }
+
+    // ---- Profile actions -----------------------------------------------------------------------
+
+    // The profile actions before anything was asked.
+    function newProfileAct() {
+        return {pending: '', op: '', mode: '', copy: null, presets: null, presetsStatus: 'idle', note: '', noteKind: '', presetNote: '', presetKind: '', draftName: ''};
+    }
+
+    // The profile the editor shows after a completed read, or null.
+    function shownProfile() {
+        return store.profile && store.profile.id === selectedProfile && view.status === 'ready' && view.what === 'profile' ? store.profile : null;
+    }
+
+    // Sends one profile action with the next number; the answer comes to chim4ConfigProfileResult.
+    function startProfileAction(op, extra) {
+        if (profileAct.pending || saving || !canSave) { return; }
+        var profile = shownProfile();
+        var command = {action: 'profileAction', op: op, write: nextNumber(profileWrite)};
+        if (profile) { command.id = profile.id; }
+        Object.keys(extra || {}).forEach(function (key) { command[key] = extra[key]; });
+        profileWrite = command.write;
+        profileAct.pending = command.write;
+        profileAct.op = op;
+        if (op !== 'presets') {
+            profileAct.note = 'Working...';
+            profileAct.noteKind = '';
+        }
+        if (!sendCommand(command)) {
+            profileAct.pending = '';
+            profileAct.note = OUTCOME_TEXT.not_sent;
+            profileAct.noteKind = 'error';
+        }
+        render();
+    }
+
+    // Lists the presets once the Profiles page shows a profile; Apply and the others need it.
+    function startPresets() {
+        if (page === 'profiles' && shownProfile() && canSave && profileAct.presetsStatus === 'idle' && !profileAct.pending && !saving) {
+            profileAct.presetsStatus = 'loading';
+            startProfileAction('presets');
+        }
+    }
+
+    // A one-line name box with a confirm and a cancel button, for New and Save as new.
+    function nameBox(box, label, maxLength, confirmText, onConfirm) {
+        var field = el('label', 'form-field');
+        field.appendChild(el('span', '', label));
+        var input = el('input');
+        input.type = 'text';
+        input.maxLength = maxLength;
+        input.id = box.id + '-name';
+        // What was typed survives a redraw of the box.
+        input.value = profileAct.draftName;
+        field.appendChild(input);
+        box.appendChild(field);
+        var buttons = el('div', 'profile-action-buttons');
+        var cancel = el('button', 'button secondary compact', 'Cancel');
+        cancel.type = 'button';
+        cancel.addEventListener('click', function () { profileAct.mode = ''; render(); });
+        var confirm = el('button', 'button primary compact', confirmText);
+        confirm.type = 'button';
+        confirm.id = box.id + '-confirm';
+        confirm.disabled = input.value.trim() === '';
+        input.addEventListener('input', function () {
+            profileAct.draftName = input.value;
+            confirm.disabled = input.value.trim() === '';
+        });
+        input.addEventListener('keydown', function (event) {
+            if ((event.key === 'Enter' || event.keyCode === 13) && input.value.trim() !== '') {
+                event.preventDefault();
+                onConfirm(input.value.trim());
+            }
+        });
+        confirm.addEventListener('click', function () { onConfirm(input.value.trim()); });
+        buttons.appendChild(cancel);
+        buttons.appendChild(confirm);
+        box.appendChild(buttons);
+    }
+
+    // A question with a confirm and a cancel button, for Delete, Overwrite and Copy.
+    function confirmBox(box, text, confirmText, isDanger, onConfirm) {
+        box.appendChild(el('p', '', text));
+        var buttons = el('div', 'profile-action-buttons');
+        var cancel = el('button', 'button secondary compact', 'Cancel');
+        cancel.type = 'button';
+        cancel.addEventListener('click', function () { profileAct.mode = ''; profileAct.copy = null; render(); });
+        var confirm = el('button', 'button compact ' + (isDanger ? 'danger' : 'primary'), confirmText);
+        confirm.type = 'button';
+        confirm.id = box.id + '-confirm';
+        confirm.addEventListener('click', onConfirm);
+        buttons.appendChild(cancel);
+        buttons.appendChild(confirm);
+        box.appendChild(buttons);
+    }
+
+    // Draws New, Delete, the preset row and the copy question from the current state.
+    function renderProfileActions() {
+        var profile = shownProfile();
+        var busy = !!profileAct.pending || !!saving;
+        var listReady = !!store.profiles && !isLoading('profiles') && !isBroken('profiles');
+        byId('profile-new').disabled = !canSave || busy || !listReady;
+        byId('profile-delete').disabled = !canSave || busy || !profile || profile.isDefault;
+        byId('profile-delete').title = profile && profile.isDefault ? 'The default profile cannot be deleted.' : '';
+        var note = byId('profile-action-note');
+        note.textContent = canSave ? profileAct.note : READ_ONLY_NOTE;
+        note.className = 'field-note ' + profileAct.noteKind;
+
+        var box = byId('profile-action-box');
+        clear(box);
+        box.hidden = profileAct.mode !== 'new' && profileAct.mode !== 'delete';
+        if (profileAct.mode === 'new') {
+            nameBox(box, 'New profile name', 128, 'Create', function (name) { startProfileAction('create', {label: name}); });
+        } else if (profileAct.mode === 'delete' && profile) {
+            confirmBox(box, 'Delete the profile "' + profile.label.value + '"? NPCs that use it go back to the default profile. This cannot be undone here.',
+                'Delete', true, function () { startProfileAction('delete'); });
+        }
+
+        var select = byId('profile-preset-select');
+        var presets = profileAct.presets || [];
+        var chosen = select.value;
+        clear(select);
+        if (!presets.length) {
+            select.appendChild(el('option', '', profileAct.presetsStatus === 'loading' ? 'Loading presets...' : 'No presets'));
+        }
+        presets.forEach(function (preset) {
+            var option = el('option', '', preset.name);
+            option.value = String(preset.id);
+            select.appendChild(option);
+        });
+        if (presets.some(function (preset) { return String(preset.id) === chosen; })) { select.value = chosen; }
+        var hasPreset = presets.length > 0;
+        var unsaved = profile && count(drafts, 'profile:' + profile.id) > 0;
+        select.disabled = !hasPreset || busy;
+        byId('profile-preset-apply').disabled = !canSave || busy || !profile || !hasPreset || unsaved;
+        byId('profile-preset-overwrite').disabled = !canSave || busy || !profile || !hasPreset || unsaved;
+        byId('profile-preset-save').disabled = !canSave || busy || !profile || unsaved;
+        var status = byId('profile-preset-status');
+        status.textContent = profileAct.presetNote || (unsaved ? 'Save or undo this profile\'s edits before using presets.'
+            : 'Presets hold a profile\'s setting overrides. Export and Import need a file, which the game window cannot open.');
+        status.className = 'profile-preset-status ' + profileAct.presetKind;
+        var presetBox = byId('profile-preset-box');
+        clear(presetBox);
+        presetBox.hidden = !profile || (profileAct.mode !== 'presetSave' && profileAct.mode !== 'presetOverwrite');
+        var presetName = (presets.filter(function (preset) { return String(preset.id) === select.value; })[0] || {}).name;
+        if (profile && profileAct.mode === 'presetSave') {
+            nameBox(presetBox, 'New preset name', 60, 'Save preset', function (name) { startProfileAction('presetSave', {name: name}); });
+        } else if (profile && profileAct.mode === 'presetOverwrite' && presetName) {
+            confirmBox(presetBox, 'Replace the preset "' + presetName + '" with the saved overrides of "' + profile.label.value + '"?', 'Overwrite', true,
+                function () { startProfileAction('presetOverwrite', {preset: Number(select.value)}); });
+        }
+
+        var copyBox = byId('profile-copy-box');
+        clear(copyBox);
+        copyBox.hidden = !(profile && profileAct.mode === 'copy' && profileAct.copy);
+        if (!copyBox.hidden) {
+            var copy = profileAct.copy;
+            var names = copy.names.join(', ') + (copy.count > copy.names.length ? ' and ' + (copy.count - copy.names.length) + ' more' : '');
+            confirmBox(copyBox, (copy.present ? 'Copy the saved value of ' : 'Remove the override of ') + labelOf(copy.key) + ' (' + copy.key + ') '
+                + (copy.present ? 'to ' : 'from ') + copy.count + (copy.count === 1 ? ' profile' : ' profiles') + (names ? ': ' + names : '') + '.',
+                copy.present ? 'Copy to all' : 'Remove from all', false, function () { startProfileAction('copy', {key: copy.key}); });
+        }
+    }
+
+    // Takes how a profile action ended. Only the action awaited counts.
+    window.chim4ConfigProfileResult = function (json) {
+        var result;
+        try { result = JSON.parse(json); } catch (error) { return; }
+        if (!result || !active || retired || result.opening !== opening || !profileAct.pending || result.write !== profileAct.pending
+            || typeof result.outcome !== 'string') {
+            return;
+        }
+        var op = profileAct.op;
+        var data = result.data && typeof result.data === 'object' ? result.data : {};
+        var message = typeof result.message === 'string' && result.message ? ' ' + result.message : '';
+        profileAct.pending = '';
+        if (result.outcome !== 'done') {
+            var why = (result.outcome === 'conflict' ? 'It changed on the server meanwhile. Press Reload and try again.'
+                : OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.unknown) + message;
+            if (op === 'presets') {
+                profileAct.presetsStatus = 'error';
+                profileAct.presetNote = 'The presets could not be listed.' + message;
+                profileAct.presetKind = 'error';
+            } else if (op.indexOf('preset') === 0) {
+                profileAct.presetNote = 'Not done. ' + why;
+                profileAct.presetKind = 'error';
+            } else {
+                profileAct.note = 'Not done. ' + why;
+                profileAct.noteKind = 'error';
+            }
+            profileAct.mode = '';
+            profileAct.copy = null;
+            render();
+            return;
+        }
+        profileAct.mode = '';
+        if (op === 'presets') {
+            var list = Array.isArray(data.presets) ? data.presets.filter(function (preset) {
+                return preset && typeof preset.id === 'number' && typeof preset.name === 'string';
+            }) : [];
+            profileAct.presets = list;
+            profileAct.presetsStatus = 'ready';
+            profileAct.note = '';
+        } else if (op === 'create') {
+            profileAct.note = 'Profile created.';
+            profileAct.noteKind = 'ok';
+            if (typeof data.id === 'number') { selectedProfile = data.id; }
+            requestRead('profiles');
+        } else if (op === 'delete') {
+            profileAct.note = 'Profile deleted.';
+            profileAct.noteKind = 'ok';
+            delete drafts['profile:' + selectedProfile];
+            selectedProfile = 0;
+            requestRead('profiles');
+        } else if (op === 'copyPreview') {
+            if (typeof data.count === 'number' && Array.isArray(data.names) && typeof data.key === 'string' && typeof data.present === 'boolean') {
+                profileAct.copy = data;
+                profileAct.mode = 'copy';
+                profileAct.note = '';
+            } else {
+                profileAct.note = 'Not done. ' + OUTCOME_TEXT.unknown;
+                profileAct.noteKind = 'error';
+            }
+        } else if (op === 'copy') {
+            profileAct.copy = null;
+            profileAct.note = 'Copied to ' + data.destinations + (data.destinations === 1 ? ' profile' : ' profiles') + ' (' + data.changed + ' changed).';
+            profileAct.noteKind = 'ok';
+            requestRead('profile', {id: selectedProfile});
+        } else {
+            profileAct.presetNote = op === 'presetApply' ? 'Preset applied: ' + data.updated + ' settings updated.'
+                : op === 'presetSave' ? 'Preset saved.' : 'Preset overwritten.';
+            profileAct.presetKind = 'ok';
+            profileAct.presetsStatus = 'idle';
+            if (op === 'presetApply') { requestRead('profile', {id: selectedProfile}); }
+        }
+        render();
+        // The copy question appears at the top of the overrides; bring it into view with its button focused.
+        if (op === 'copyPreview' && profileAct.mode === 'copy' && byId('profile-copy-box-confirm')) {
+            byId('profile-copy-box').scrollIntoView({block: 'center'});
+            byId('profile-copy-box-confirm').focus();
+        }
+        startPresets();
+    };
 
     // The profile editor: name, slot, prompt, connector choices and setting overrides.
     function renderProfile() {
@@ -1871,6 +2129,7 @@
             hideUnsaved(false);
             resetRelation();
             relationReceipts = {npcs: '', pair: '', history: '', schedules: ''};
+            profileAct = newProfileAct();
             byId('search-input').value = '';
             ['globals', 'profile:0', 'npc:0'].forEach(function (scope) { note(scope, '', ''); });
             byId('tab-globals').focus();
@@ -1908,6 +2167,7 @@
         render();
         // An NPC read that ended while its Relationships tab is shown is followed by the list there.
         startRelation();
+        startPresets();
         // The profile list is followed by the selected profile, so the editor never shows old values.
         if (view.status === 'ready' && view.what === 'profiles' && page === 'profiles' && selectedProfile) {
             var exists = store.profiles.profiles.some(function (profile) { return profile.id === selectedProfile; });
@@ -2056,6 +2316,20 @@
         event.preventDefault();
         if (editorNpc) { startSave('npc:' + editorNpc); }
     });
+
+    byId('profile-new').addEventListener('click', function () { profileAct.mode = profileAct.mode === 'new' ? '' : 'new'; profileAct.draftName = ''; profileAct.note = ''; render();
+        if (byId('profile-action-box-name')) { byId('profile-action-box-name').focus(); }
+    });
+    byId('profile-delete').addEventListener('click', function () { profileAct.mode = profileAct.mode === 'delete' ? '' : 'delete'; profileAct.note = ''; render(); });
+    byId('profile-preset-apply').addEventListener('click', function () {
+        var preset = Number(byId('profile-preset-select').value);
+        if (preset) { profileAct.presetNote = ''; startProfileAction('presetApply', {preset: preset}); }
+    });
+    byId('profile-preset-save').addEventListener('click', function () { profileAct.mode = 'presetSave'; profileAct.draftName = ''; profileAct.presetNote = ''; render();
+        if (byId('profile-preset-box-name')) { byId('profile-preset-box-name').focus(); }
+    });
+    byId('profile-preset-overwrite').addEventListener('click', function () { profileAct.mode = 'presetOverwrite'; profileAct.presetNote = ''; render(); });
+    byId('profile-preset-select').addEventListener('change', function () { profileAct.mode = ''; render(); });
 
     byId('refresh-button').addEventListener('click', function () { if (!saving) { readNpcs(); } });
     byId('previous-page').addEventListener('click', function () {

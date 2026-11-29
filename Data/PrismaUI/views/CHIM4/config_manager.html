@@ -87,10 +87,11 @@
             <div class="profiles-layout">
                 <aside class="profile-sidebar">
                     <div class="sidebar-actions">
-                        <button class="button primary" type="button" disabled title="Unavailable: create profiles in the CHIM web settings.">New</button>
-                        <button class="button danger" type="button" disabled title="Unavailable: delete profiles in the CHIM web settings.">Delete</button>
+                        <button id="profile-new" class="button primary" type="button">New</button>
+                        <button id="profile-delete" class="button danger" type="button" disabled>Delete</button>
                     </div>
-                    <p class="field-note">New and Delete are unavailable here. Use the CHIM web settings.</p>
+                    <div id="profile-action-box" class="profile-action-box" hidden></div>
+                    <p id="profile-action-note" class="field-note" role="status" aria-live="polite"></p>
                     <section class="profile-slot-panel">
                         <h2>Profile Slots</h2>
                         <div id="profile-slot-summary" class="profile-slot-summary"></div>
@@ -108,15 +109,16 @@
                     </header>
                     <div id="profile-preset-row" class="profile-preset-row">
                         <span id="profile-preset-label" class="profile-preset-label">Profile Preset</span>
-                        <select class="profile-preset-select" aria-labelledby="profile-preset-label" aria-describedby="profile-preset-status" disabled><option>No presets</option></select>
+                        <select id="profile-preset-select" class="profile-preset-select" aria-labelledby="profile-preset-label" aria-describedby="profile-preset-status" disabled><option>No presets</option></select>
                         <div class="profile-preset-actions">
-                            <button class="button profile-preset-apply" type="button" disabled>Apply</button>
-                            <button class="button" type="button" disabled>Save as new&hellip;</button>
-                            <button class="button" type="button" disabled>Overwrite&hellip;</button>
-                            <button class="button" type="button" disabled>Export</button>
-                            <button class="button" type="button" disabled>Import</button>
+                            <button id="profile-preset-apply" class="button profile-preset-apply" type="button" disabled>Apply</button>
+                            <button id="profile-preset-save" class="button" type="button" disabled>Save as new&hellip;</button>
+                            <button id="profile-preset-overwrite" class="button" type="button" disabled>Overwrite&hellip;</button>
+                            <button class="button" type="button" disabled title="Needs a file, which the game window cannot save.">Export</button>
+                            <button class="button" type="button" disabled title="Needs a file, which the game window cannot open.">Import</button>
                         </div>
-                        <p id="profile-preset-status" class="profile-preset-status">Unavailable: the CHIM 4 server has no profile presets.</p>
+                        <div id="profile-preset-box" class="profile-action-box" hidden></div>
+                        <p id="profile-preset-status" class="profile-preset-status" role="status" aria-live="polite"></p>
                     </div>
                     <div id="profile-body" hidden>
                         <section class="settings-section">
@@ -132,6 +134,7 @@
                         <details class="settings-section profile-overrides" open>
                             <summary>Global Settings Overrides</summary>
                             <p>Enable only the settings this profile should override.</p>
+                            <div id="profile-copy-box" class="profile-action-box" hidden></div>
                             <div id="profile-override-sections" class="settings-grid"></div>
                         </details>
                         <details class="settings-section advanced-metadata">

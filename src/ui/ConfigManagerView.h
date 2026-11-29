@@ -1,5 +1,7 @@
 // The Settings window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/config_manager.html) laid out
-// like the original CHIM Settings hub: Global Settings, Profiles and CHIM NPCs. Native code owns every
+// like the original CHIM Settings hub: Global Settings, Profiles and CHIM NPCs. Profiles can also be
+// created and deleted, one saved override copied to every profile, and profile presets applied, saved
+// and overwritten. Native code owns every
 // server request. The page only names what to read or save from a fixed list, and receives values
 // picked field by field from the server's answer, never an answer as a whole. The NPC editor also
 // shows and edits how its NPC and one other NPC see each other in the playthrough being played,
@@ -31,10 +33,12 @@ namespace chim {
         static constexpr auto COMMAND_FUNCTION = "chim4ConfigCommand";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfigSetState";
         static constexpr auto SAVE_RESULT_FUNCTION = "chim4ConfigSaveResult";
+        // Native -> web outcome of a profile action (create, delete, copy, presets).
+        static constexpr auto PROFILE_RESULT_FUNCTION = "chim4ConfigProfileResult";
         // Native -> web answer of a Relationships or History read, kept apart from the state of the main read.
         static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "6";
+        static constexpr auto PAGE_VERSION = "7";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -56,6 +60,11 @@ namespace chim {
         static constexpr std::size_t HISTORY_TEXT_LENGTH = 4000;
         // Most schedules accepted in one answer; the server keeps at most 12 per NPC and playthrough.
         static constexpr std::size_t MAX_SCHEDULES = 32;
+        // Most profile presets listed, as the server stores at most 500, and the longest preset name in
+        // characters. Most destination names shown before a copy to every profile.
+        static constexpr std::size_t MAX_PRESETS = 500;
+        static constexpr std::size_t PRESET_NAME_CHARACTERS = 60;
+        static constexpr std::size_t COPY_NAMES_SHOWN = 12;
         static constexpr std::size_t MAX_PROFILES = 100;
         static constexpr std::size_t MAX_SETTINGS = 300;
         static constexpr std::size_t MAX_OPTIONS = 200;
@@ -87,7 +96,8 @@ namespace chim {
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
         // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation" |
-        // "relationSave", "opening", ...}. Commands of an earlier opening, page or game do nothing.
+        // "relationSave" | "profileAction", "opening", ...}. Commands of an earlier opening, page or game
+        // do nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
         // Starts the side read named by a "relation" command: {"read", "what": "npcs", "offset",
         // "search"}, {"read", "what": "pair", "source", "target"}, {"read", "what": "history",
@@ -109,6 +119,16 @@ namespace chim {
         // Tells the page how relationship save argWrite ended: "saved", "conflict", "refused",
         // "not_sent", "unknown", "busy" or "invalid".
         static void sendRelationSave(std::uint64_t argWrite, const char* argOutcome);
+        // Runs one action of the Profiles page named by a "profileAction" command: {"op", "write", ...}
+        // with op "create" {"label"}, "delete" {"id"}, "copyPreview" or "copy" {"id", "key"},
+        // "presets", "presetApply" or "presetOverwrite" {"id", "preset"}, or "presetSave" {"id",
+        // "name"}. A profile it names must be the one the completed read shows; a preset one the last
+        // preset list showed. argCurrent is false when the window lost its game or its focus.
+        static void profileAction(const nlohmann::json& argCommand, bool argCurrent);
+        // Tells the page how profile action argWrite ended: "done", "conflict", "refused", "not_sent",
+        // "unknown", "busy" or "invalid", with argMessage (the server's refusal) and argData.
+        static void sendProfileResult(std::uint64_t argWrite, const std::string& argOp, const char* argOutcome,
+            const std::string& argMessage = {}, const nlohmann::json& argData = nullptr);
         // The editor NPC's daily schedules in the playthrough being played, read only.
         static void readSchedules(std::uint64_t argRequest);
         // One page of the editor NPC's recent history in the playthrough being played, newest first.
@@ -153,6 +173,9 @@ namespace chim {
             std::set<std::int64_t> profileIds;
             // Voice filter IDs an NPC may be given; empty while its voice filter is read only.
             std::set<std::string> voiceFilters;
+            // For a profile: every override revision its settings read showed, by key, as preset
+            // actions must name them. Empty when one of them was malformed.
+            std::map<std::string, std::string> overrideRevisions;
         };
         // One save as it was checked: where it goes, what it sends and what its answer must confirm.
         struct WriteIntent;
@@ -248,6 +271,15 @@ namespace chim {
         // is awaited (0 when none). Only one relationship save is in flight at a time, also across a close.
         static inline std::uint64_t relationWrite = 0;
         static inline std::uint64_t pendingRelationWrite = 0;
+        // Profile actions: the newest number the page sent in this opening, the one whose answer is
+        // awaited (0 when none), the presets the last list showed with their revisions, and the copy
+        // the last preview reviewed (profile, key and digest), which only that copy may apply.
+        static inline std::uint64_t profileWrite = 0;
+        static inline std::uint64_t pendingProfileWrite = 0;
+        static inline std::map<std::int64_t, std::int64_t> presetRevisions;
+        static inline std::int64_t  copyProfile = 0;
+        static inline std::string   copyKey;
+        static inline std::string   copyDigest;
         // Records whose last save has an unknown outcome, each with the read that was current when the
         // save was queued. Kept across closing and loading: only a later read that ends well lifts one.
         static inline std::map<std::string, std::uint64_t> fences;
