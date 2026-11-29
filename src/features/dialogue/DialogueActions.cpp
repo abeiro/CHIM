@@ -578,8 +578,10 @@ namespace chim {
         // Reserve even for a near target. The Papyrus helper may see a larger gap when it starts.
         // A near inspection can look without touching an offset held by Come Closer.
         const bool willWalk = ActorApproach::distance(npc, target) > ActorApproach::NEAR_DISTANCE;
+        const auto npcHandle = npc->GetHandle();
+        const auto targetHandle = target->GetHandle();
         const auto claimed = ActorApproach::grant(ActorApproach::Request{helperToken, ActorApproach::Purpose::Inspect, argSession,
-            argChainId, *npcId, *targetId, npc->GetHandle().native_handle(), target->GetHandle().native_handle()});
+            argChainId, *npcId, *targetId, npcHandle.native_handle(), targetHandle.native_handle()});
         if (willWalk && claimed == ActorApproach::Grant::Rejected) {
             spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=movement_held", argMessageId);
             if (argReceipt) {
@@ -601,10 +603,15 @@ namespace chim {
                 }
                 entry = pending.erase(entry);
             }
-            pending[actionId] = Pending{argMessageId, argSession, *npcId, *targetId,
+            pending[actionId] = Pending{argMessageId, argSession, *npcId, *targetId, npcHandle, targetHandle,
+                reinterpret_cast<std::uintptr_t>(npc), reinterpret_cast<std::uintptr_t>(target),
                 argTargetName.empty() ? Text::from(target->GetDisplayFullName()) : argTargetName, argChainId, helperToken, {},
                 std::move(argReceipt), false, Clock::now() + ACTION_LIFETIME, argScene};
+            if (!expiryWorker.joinable()) {
+                expiryWorker = std::jthread([this](std::stop_token stop) { expireInspects(stop); });
+            }
         }
+        wake.notify_one();
         for (const auto& receipt : replaced) {
             ActionReceipts::get().report(receipt, ActionReceipts::Outcome::CANCELLED, "replaced");
         }
@@ -873,9 +880,102 @@ namespace chim {
         spdlog::info("dialogue_action_follow_up message_id={} action=check_inventory sent={}", argMessageId, sent);
     }
 
-    bool DialogueActions::sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId) {
+    void DialogueActions::completeInspect(RE::Actor* argNpc, RE::Actor* argTarget, std::string argActionId,
+        std::string argHelperToken) {
+        // Read only VM argument identity and CHIM state here. Resolve handles and recheck the token
+        // in the same task that reads the target and requests the follow-up.
+        RE::ActorHandle npcHandle;
+        RE::ActorHandle targetHandle;
+        std::uint64_t epoch = 0;
+        {
+            std::lock_guard lock(mutex);
+            const auto found = pending.find(argActionId);
+            if (found == pending.end() || found->second.helperToken != argHelperToken ||
+                !argNpc || found->second.npcIdentity != reinterpret_cast<std::uintptr_t>(argNpc)) {
+                spdlog::info("dialogue_action_completion_refused action_id={} reason=inspect_binding", argActionId);
+                return;
+            }
+            npcHandle = found->second.npcHandle;
+            epoch = found->second.session.localEpoch;
+            if (argTarget && found->second.targetIdentity == reinterpret_cast<std::uintptr_t>(argTarget)) {
+                targetHandle = found->second.targetHandle;
+            }
+        }
+        const auto complete = [this, npcHandle, targetHandle, epoch, actionId = argActionId, token = argHelperToken] {
+            if (!LoadEpoch::isReady(epoch)) {
+                return;
+            }
+            const auto npc = npcHandle.get();
+            const auto target = targetHandle.get();
+            if (!npc || !target || !npc->Is3DLoaded() || !target->Is3DLoaded()) {
+                notifyInspectFailed(npc.get(), actionId, token, "actors_unavailable");
+            } else if (npc->IsDead() || npc->IsInCombat()) {
+                notifyInspectFailed(npc.get(), actionId, token, "interrupted");
+            } else if (const auto distance = ActorApproach::distance(npc.get(), target.get());
+                distance < 0.0f || distance > ActorApproach::ARRIVED_DISTANCE) {
+                notifyInspectFailed(npc.get(), actionId, token, "out_of_reach");
+            } else if (sendObservation(npc.get(), target.get(), actionId, token)) {
+                requestDialogue(npc.get(), actionId, token);
+            }
+        };
+        if (ActorCondition::onMainThread()) {
+            complete();
+        } else if (const auto* tasks = SKSE::GetTaskInterface()) {
+            GameTask::add(tasks, complete);
+        } else {
+            notifyInspectFailed(argNpc, argActionId, argHelperToken, "not_game_thread");
+        }
+    }
+
+    void DialogueActions::releaseInspectApproach(RE::FormID argNpcId, const std::string& argToken) {
+        // The clear rechecks the slot token in Papyrus. A late clear cannot touch its successor.
+        if (const auto release = ActorApproach::releaseOrDrop(argToken)) {
+            const auto epoch = LoadEpoch::ready();
+            const auto clear = [argNpcId, epoch, token = *release] {
+                if (LoadEpoch::isReady(epoch)) {
+                    if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(argNpcId)) {
+                        Papyrus::releaseOwnedApproach(actor, token);
+                    }
+                }
+            };
+            if (ActorCondition::onMainThread()) {
+                clear();
+            } else {
+                GameTask::add(SKSE::GetTaskInterface(), clear);
+            }
+        }
+    }
+
+    void DialogueActions::expireInspects(std::stop_token argStop) {
+        // One worker waits for the earliest deadline. Claim and erase under the same mutex as
+        // the helper, then release the approach and report without holding that mutex.
+        std::unique_lock lock(mutex);
+        while (wake.wait(lock, argStop, [this] { return !pending.empty(); }) && !argStop.stop_requested()) {
+            const auto next = std::ranges::min_element(pending, {}, [](const auto& entry) { return entry.second.expires; });
+            const auto deadline = next->second.expires;
+            if (deadline > Clock::now()) {
+                wake.wait_until(lock, argStop, deadline, [] { return false; });
+                continue;
+            }
+            auto action = std::move(next->second);
+            pending.erase(next);
+            lock.unlock();
+            releaseInspectApproach(action.npcId, action.helperToken);
+            if (auto receipt = takeReceipt(action)) {
+                if (LoadEpoch::matches(action.session)) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::EXPIRED, "lifetime");
+                } else {
+                    ActionReceipts::get().discard(*receipt);
+                }
+            }
+            lock.lock();
+        }
+    }
+
+    bool DialogueActions::sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId,
+        std::string_view argHelperToken) {
         // Game thread (Papyrus native). Reads the target now, as the NPC stands by it.
-        if (!argNpc || !argTarget) {
+        if (!ActorCondition::onMainThread() || !argNpc || !argTarget) {
             return false;
         }
         std::optional<ActionReceipt> receipt;
@@ -884,7 +984,9 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             const auto found = pending.find(argActionId);
-            const bool sameActors = found != pending.end() && found->second.npcId == argNpc->GetFormID() && found->second.targetId == argTarget->GetFormID();
+            const bool sameActors = found != pending.end() && (argHelperToken.empty() || found->second.helperToken == argHelperToken) &&
+                found->second.npcHandle == argNpc->GetHandle() &&
+                found->second.targetHandle == argTarget->GetHandle();
             const bool current = sameActors && LoadEpoch::matches(found->second.session);
             const bool expired = current && Clock::now() >= found->second.expires;
             if (!current || expired) {
@@ -898,6 +1000,8 @@ namespace chim {
                 if (!receipt) {
                     return false;
                 }
+            } else if (!found->second.observation.empty()) {
+                return false;
             } else {
                 found->second.observation = describe(argTarget, found->second.targetName);
                 spdlog::info("dialogue_action_observed action_id={} target={:08X} dead={} bytes={}", argActionId, argTarget->GetFormID(),
@@ -911,9 +1015,9 @@ namespace chim {
         return outcome == ActionReceipts::Outcome::APPLIED;
     }
 
-    bool DialogueActions::requestDialogue(RE::Actor* argNpc, const std::string& argActionId) {
-        // Game thread (Papyrus native). The action ends here, sent or not.
-        if (!argNpc) {
+    bool DialogueActions::requestDialogue(RE::Actor* argNpc, const std::string& argActionId, std::string_view argHelperToken) {
+        // The action ends here, sent or not. The engine snapshot requires a qualified context.
+        if (!ActorCondition::onMainThread() || !argNpc) {
             return false;
         }
         Pending action;
@@ -922,6 +1026,11 @@ namespace chim {
             const auto found = pending.find(argActionId);
             if (found == pending.end()) {
                 spdlog::info("dialogue_action_follow_up_dropped action_id={} reason=not_running", argActionId);
+                return false;
+            }
+            if ((!argHelperToken.empty() && found->second.helperToken != argHelperToken) ||
+                found->second.npcHandle != argNpc->GetHandle()) {
+                spdlog::info("dialogue_action_follow_up_dropped action_id={} reason=inspect_binding", argActionId);
                 return false;
             }
             action = std::move(found->second);
@@ -956,27 +1065,28 @@ namespace chim {
 
     bool DialogueActions::isInspectCurrent(RE::Actor* actor, const std::string& actionId, const std::string& token) {
         // A replacement observation or a load ends the old helper's movement.
-        if (!ActorCondition::onMainThread() || !actor) {
+        if (!actor) {
             return false;
         }
         std::lock_guard lock(mutex);
         const auto found = pending.find(actionId);
         return found != pending.end() && found->second.helperToken == token &&
-            found->second.npcId == actor->GetFormID() && LoadEpoch::matches(found->second.session) &&
+            found->second.npcIdentity == reinterpret_cast<std::uintptr_t>(actor) && LoadEpoch::matches(found->second.session) &&
             Clock::now() < found->second.expires;
     }
 
     bool DialogueActions::notifyInspectFailed(RE::Actor* argNpc, const std::string& argActionId, const std::string& argHelperToken,
         const std::string& argReason) {
-        // Game thread. The helper stopped before sendActionObservation. The row stays until the token,
-        // the NPC and the session all match, and only when nothing was observed yet.
-        const bool known = argReason == "actors_unavailable" || argReason == "out_of_reach" || argReason == "interrupted";
+        // Claim only the exact unobserved inspect. Cleanup dispatches any engine work separately.
+        const bool known = argReason == "actors_unavailable" || argReason == "out_of_reach" ||
+            argReason == "interrupted" || argReason == "not_game_thread";
         if (!known || argHelperToken.empty()) {
             spdlog::info("dialogue_action_failure_ignored action_id={} reason=unrecognized", argActionId);
             return false;
         }
         std::optional<ActionReceipt> receipt;
-        ActionReceipts::Outcome outcome = ActionReceipts::Outcome::FAILED;
+        ActionReceipts::Outcome outcome = argReason == "not_game_thread"
+            ? ActionReceipts::Outcome::REFUSED : ActionReceipts::Outcome::FAILED;
         const char* reason = argReason.c_str();
         bool discard = false;
         RE::FormID npcId = 0;
@@ -984,7 +1094,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             const auto found = pending.find(argActionId);
             if (found == pending.end() || found->second.helperToken != argHelperToken ||
-                (argNpc ? found->second.npcId != argNpc->GetFormID() : argReason != "actors_unavailable") ||
+                (argNpc ? found->second.npcIdentity != reinterpret_cast<std::uintptr_t>(argNpc) : argReason != "actors_unavailable") ||
                 !found->second.observation.empty() || found->second.receiptSettled) {
                 spdlog::info("dialogue_action_failure_ignored action_id={}", argActionId);
                 return false;
@@ -1004,12 +1114,7 @@ namespace chim {
                 pending.erase(found);
             }
         }
-        // A missing script actor can still release a reservation through the exact helper token.
-        if (const auto release = ActorApproach::releaseOrDrop(argHelperToken)) {
-            if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(npcId)) {
-                Papyrus::releaseOwnedApproach(actor, *release);
-            }
-        }
+        releaseInspectApproach(npcId, argHelperToken);
         spdlog::info("dialogue_action_failed action_id={} reason={}", argActionId, discard ? "load_or_disconnect" : reason);
         if (!receipt) {
             return !discard;

@@ -71,7 +71,7 @@ namespace chim {
 
         // True when the helper's reason is one this action understands.
         bool knownReason(const std::string& argReason) {
-            return argReason == "dispatched" || argReason == "cancelled" || argReason == "idle_missing";
+            return argReason == "dispatched" || argReason == "cancelled" || argReason == "idle_missing" || argReason == "not_game_thread";
         }
     }
 
@@ -852,9 +852,13 @@ namespace chim {
             finishRechat(*pose, ActionReceipts::Outcome::CANCELLED, "stale");
             return;
         }
-        if (reason == "idle_missing") {
-            spdlog::info("toast_rejected message_id={} npc={:08X} reason=idle_missing", pose->messageId, pose->actorId);
-            finishRechat(*pose, ActionReceipts::Outcome::REFUSED, "idle_missing");
+        if (reason == "idle_missing" || reason == "not_game_thread") {
+            // A helper that switched threads can stop after the stock start idle was requested.
+            const bool started = reason == "not_game_thread" &&
+                (pose->currentIdle != 0 || (actor && ownsStartIdle(*actor)));
+            spdlog::info("toast_stopped message_id={} npc={:08X} reason={} started={}", pose->messageId, pose->actorId, reason, started);
+            const auto outcome = started ? ActionReceipts::Outcome::CANCELLED : ActionReceipts::Outcome::REFUSED;
+            finishRechat(*pose, outcome, reason.c_str());
             return;
         }
         if (reason == "cancelled") {

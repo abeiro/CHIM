@@ -336,6 +336,7 @@ namespace chim {
 
     void EquipGear::finish(Ended argEnded) {
         // Applied requires worn or equipped proof. A current unproven outcome is unknown. An old load drops its receipt.
+        // A token taken off the game thread is refused. Stale and load keep their own endings.
         if (!argEnded.taken) {
             return;
         }
@@ -350,6 +351,14 @@ namespace chim {
             return;
         }
         const auto reason = std::string_view(argEnded.reason);
+        // Taken under the lock with the exact unissued token. A later watch is not this refusal.
+        if (reason == "not_game_thread") {
+            spdlog::info("equip_gear_rejected message_id={} reason=not_game_thread", argEnded.messageId);
+            if (argEnded.receipt) {
+                ActionReceipts::get().report(*argEnded.receipt, ActionReceipts::Outcome::REFUSED, argEnded.reason);
+            }
+            return;
+        }
         if (!argEnded.receipt) {
             if (reason != "helper_unavailable" && reason != "superseded") {
                 labelUnknown(argEnded.messageId, argEnded.reason);
@@ -688,9 +697,41 @@ namespace chim {
     }
 
     bool EquipGear::begin(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken) {
-        // Game thread. One token, one acceptance. The helper's next call is EquipItem only when this
+        // Qualified thread. One token, one acceptance. The helper's next call is EquipItem only when this
         // returns true. Handle, character, chain, connection, load and the live stack are read here.
-        if (argToken.empty() || !ActorCondition::onMainThread()) {
+        // An unqualified call does not read them. It takes this exact unissued token under the lock.
+        // A stale line or an old load is unchanged. A current token is refused as not_game_thread after the unlock.
+        if (argToken.empty()) {
+            return false;
+        }
+        if (!ActorCondition::onMainThread()) {
+            Ended dropped;
+            {
+                std::lock_guard lock(mutex);
+                if (!watch || watch->token != argToken || watch->issued || watch->returned) {
+                    return false;
+                }
+                const auto generation = ServerHandshake::get().equipGearGeneration();
+                const bool loaded = LoadEpoch::matches(watch->session);
+                const bool bound = loaded && activeChain == watch->chainId && activeConnection &&
+                    *activeConnection == watch->connection && generation && *generation == watch->connection && capturedOffer &&
+                    capturedOffer->chainId == watch->chainId && capturedOffer->connection == watch->connection &&
+                    capturedOffer->actorId == watch->actorId && capturedOffer->characterId == watch->characterId &&
+                    capturedOffer->session == watch->session;
+                const char* reason = "superseded";
+                if (!loaded) {
+                    reason = "load";
+                } else if (bound) {
+                    reason = "not_game_thread";
+                }
+                dropped.taken = true;
+                dropped.messageId = watch->messageId;
+                dropped.actorId = watch->actorId;
+                dropped.reason = reason;
+                dropped.receipt = std::move(watch->receipt);
+                releaseWatchLocked();
+            }
+            finish(std::move(dropped));
             return false;
         }
         Watch armed;
@@ -781,8 +822,13 @@ namespace chim {
     }
 
     void EquipGear::note(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken) {
-        // Game thread. EquipItem has returned. Events that fired before this are not proof.
-        if (argToken.empty()) {
+        // Qualified thread. EquipItem has returned. Events that fired before this are not proof.
+        // An unqualified call leaves the watch. A window that has already ended is the existing expiry,
+        // not a longer wait and not worn proof. Papyrus queues one hop, and this return is not worn proof.
+        if (argToken.empty() || !ActorCondition::onMainThread()) {
+            if (!argToken.empty()) {
+                spdlog::warn("equip_gear_note_refused reason=not_game_thread");
+            }
             return;
         }
         Ended ended;
@@ -792,7 +838,7 @@ namespace chim {
             if (!watch || watch->token != argToken || !watch->issued || watch->returned) {
                 return;
             }
-            const bool readable = ActorCondition::onMainThread() && argNpc && argItem && LoadEpoch::matches(watch->session) &&
+            const bool readable = argNpc && argItem && LoadEpoch::matches(watch->session) &&
                 argNpc->GetFormID() == watch->actorId && argNpc->GetHandle().native_handle() == watch->nativeHandle &&
                 argItem->GetFormID() == watch->formId;
             if (!readable) {
@@ -803,9 +849,13 @@ namespace chim {
                 ended.receipt = std::move(watch->receipt);
                 releaseWatchLocked();
             } else {
-                watch->returned = true;
-                watch->until = Clock::now() + OBSERVATION_WINDOW;
-                messageId = watch->messageId;
+                // Same ending as the player update: a closed window is not_observed or load, and is not moved forward.
+                ended = expireLocked(Clock::now());
+                if (!ended.taken && watch && watch->token == argToken && watch->issued && !watch->returned) {
+                    watch->returned = true;
+                    watch->until = Clock::now() + OBSERVATION_WINDOW;
+                    messageId = watch->messageId;
+                }
             }
         }
         finish(std::move(ended));

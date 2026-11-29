@@ -96,8 +96,8 @@ endFunction
 
 function InspectTarget(Actor npc, Actor target, String actionId, String helperToken) global
 	; Called by chim.dll for a dialogue.action "inspect": npc walks to target, kneels by a dead one,
-	; looks, then reports what it saw so the server makes npc comment on it. helperToken is echoed
-	; only when this call stops before that look, so chim.dll can match the failure to this call.
+	; looks, then reports what it saw so the server makes npc comment on it. helperToken binds
+	; the completion or failure to this exact helper.
 	; The walk uses the shared approach slot. Clear happens only inside ReleaseOwnedApproach.
 	if (!npc || !target || npc.IsDead() || npc.IsInCombat())
 		CHIM_Helpers.ReleaseOwnedApproach(npc, helperToken)
@@ -108,6 +108,7 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 	Debug.Trace("[CHIM] InspectTarget " + actionId + ": start, distance " + npc.GetDistance(target))
 	if (!CHIM_Functions.inspectApproachCurrent(npc, actionId, helperToken))
 		CHIM_Helpers.ReleaseOwnedApproach(npc, helperToken)
+		CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "interrupted")
 		return
 	endIf
 
@@ -140,6 +141,7 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 		if (released)
 			npc.ClearLookAt()
 		endIf
+		CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, "interrupted")
 		return
 	endIf
 	if (npc.GetDistance(target) > 512.0)
@@ -164,13 +166,9 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 		Utility.Wait(1.0)
 	endIf
 
-	bool observed = CHIM_Functions.sendActionObservation(npc, target, actionId)
+	CHIM_Functions.completeInspect(npc, target, actionId, helperToken)
 	Debug.SendAnimationEvent(npc, "IdleForceDefaultState")
 	npc.ClearLookAt()
-	Debug.Trace("[CHIM] InspectTarget " + actionId + ": observed " + observed)
-	if (observed)
-		CHIM_Functions.requestActionDialogue(npc, actionId)
-	endIf
 endFunction
 
 function GiveGoldApproach(Actor npc, Actor recipient, String token) global
@@ -214,6 +212,7 @@ function GiveGoldApproach(Actor npc, Actor recipient, String token) global
 	endWhile
 	if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
 		Debug.Trace("[CHIM] GiveGoldApproach " + token + ": offset no longer ours")
+		CHIM_Functions.notifyGiveGold(npc, token, "interrupted")
 		return
 	endIf
 	if (npc.IsDead() || npc.IsInCombat() || recipient.IsDead())
@@ -264,6 +263,7 @@ function ComeCloser(Actor npc, Actor player, String token) global
 	endWhile
 	if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
 		Debug.Trace("[CHIM] ComeCloser " + token + ": offset no longer ours")
+		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
 		return
 	endIf
 	if (npc.IsDead() || npc.IsInCombat())

@@ -1,7 +1,7 @@
 // Enumerates Skyrim's effective spells without changing the actor or retaining engine pointers.
 #include "skyrim/ActorSpells.h"
 
-#include <Windows.h>
+#include "skyrim/ActorCondition.h"
 #include <cstring>
 #include <optional>
 #include <unordered_set>
@@ -131,8 +131,7 @@ namespace chim {
         if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
             return std::nullopt;
         }
-        const auto* main = RE::Main::GetSingleton();
-        if (!main || main->threadID != ::GetCurrentThreadId() || !argActor || argActor->IsPlayerRef() ||
+        if (!ActorCondition::onMainThread() || !argActor || argActor->IsPlayerRef() ||
             argActor->IsDeleted() || argActor->IsDisabled() || argActor->IsDead() || !argActor->Is3DLoaded() ||
             !argActor->GetActorRuntimeData().currentProcess) {
             return std::nullopt;

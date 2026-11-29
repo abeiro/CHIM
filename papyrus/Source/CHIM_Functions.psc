@@ -15,8 +15,10 @@ bool function sendActionObservation(Actor npc, Actor target, String actionId) Gl
 ; Sends that observation to the server, so npc comments on it, and ends the action. False when
 ; nothing was sent.
 bool function requestActionDialogue(Actor npc, String actionId) Global Native
+; Reads the exact Inspect target and requests its comment in one game task when needed.
+function completeInspect(Actor npc, Actor target, String actionId, String helperToken) Global Native
 ; InspectTarget stopped before it looked. helperToken is the token chim.dll passed into that call.
-; reason is "actors_unavailable", "out_of_reach" or "interrupted". Any other call is ignored.
+; reason is "actors_unavailable", "out_of_reach", "interrupted" or "not_game_thread".
 ; False when no matching inspect was waiting.
 bool function notifyInspectFailed(Actor npc, String actionId, String helperToken, String reason) Global Native
 ; EquipOwnedItem calls this immediately before EquipItem. True only once, for the token chim.dll
@@ -46,6 +48,7 @@ bool function beginResistArrest(Actor guard, Actor player, Faction crimeFaction,
 Function noteResistArrest(Actor guard, Actor player, Faction crimeFaction, String token) Global Native
 
 ; Shared KeepOffset slot. True only when token may call KeepOffsetFromActor on actor toward target.
+; The native reports a refusal if it cannot safely check the live actors.
 bool function beginApproachIssue(Actor actor, Actor target, String token, String actionId) Global Native
 ; Call immediately after KeepOffsetFromActor so a later clear can prove this token issued it.
 bool function noteApproachIssued(Actor actor, String token) Global Native
@@ -65,7 +68,7 @@ bool function giveGoldCurrent(Actor npc, String token) Global Native
 ; toastMayRelease is the gap before the second idle. toastStopOwned is a cancelled toast that may
 ; still request the release idle. noteToastIdle records one PlayIdle request. accepted is that
 ; call's return value and is not proof the idle finished. notifyToast reason is "dispatched",
-; "cancelled" or "idle_missing". "dispatched" means both requests were made.
+; "cancelled", "idle_missing" or "not_game_thread". "dispatched" means both requests were made.
 bool function toastCurrent(Actor npc, String token) Global Native
 bool function toastMayRelease(Actor npc, String token) Global Native
 bool function toastStopOwned(Actor npc, String token) Global Native

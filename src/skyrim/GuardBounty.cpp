@@ -1,13 +1,12 @@
 // Reads the player's crime gold for the selected guard's effective crime faction.
 #include "skyrim/GuardBounty.h"
 
-#include <Windows.h>
+#include "skyrim/ActorCondition.h"
 
 namespace chim {
     std::optional<GuardBountyReading> GuardBounty::read(RE::Actor* selectedListener, RE::FormID listenerId) {
         // Check thread affinity before resolving the handle or examining either actor.
-        const auto* main = RE::Main::GetSingleton();
-        if (!main || main->threadID != ::GetCurrentThreadId() || !selectedListener || !listenerId) {
+        if (!ActorCondition::onMainThread() || !selectedListener || !listenerId) {
             return std::nullopt;
         }
 
@@ -39,8 +38,7 @@ namespace chim {
 
     std::optional<CrimeGoldPools> GuardBounty::pools(const RE::TESFaction* faction) {
         // Both getters are player crime gold for this faction. A missing player must not look like zero.
-        const auto* main = RE::Main::GetSingleton();
-        if (!main || main->threadID != ::GetCurrentThreadId() || !faction || faction->IsDeleted()) {
+        if (!ActorCondition::onMainThread() || !faction || faction->IsDeleted()) {
             return std::nullopt;
         }
         const auto* player = RE::PlayerCharacter::GetSingleton();

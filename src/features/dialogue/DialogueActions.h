@@ -3,11 +3,10 @@
 // ("dialogue_actions": 1). Companion orders are taken as from a reply line (CompanionOrders). A
 // confirmed sale is taken the same way when the line also offered confirmed_trading_two_step
 // (ConfirmedTrading); it still waits until that reply is accepted for playback. An inspect action
-// walks the NPC to the target through Papyrus (CHIM_Helpers.InspectTarget), which then calls the two
-// CHIM_Functions natives below: sendActionObservation reads what the NPC sees, and
-// requestActionDialogue asks the server for the NPC's comment (dialogue/observe, input_mode
-// "action_result"). A look-around action (inspect_surroundings) uses that same comment request after
-// a fresh NPC-relative scan, with no target and no walk. A check of the answering NPC's own inventory
+// walks the NPC to the target through Papyrus (CHIM_Helpers.InspectTarget). The completion native
+// reads the target and asks the server for the NPC's comment (dialogue/observe, input_mode
+// "action_result") in a qualified game context. A look-around action (inspect_surroundings) uses
+// that same comment request after a fresh NPC-relative scan, with no target and no walk. A check of the answering NPC's own inventory
 // (check_inventory) uses that same comment request after one ActorInventory read of that NPC. It does
 // not read another actor and does not change the inventory. When the current connection's health
 // answer has check_inventory_detail, that one read keeps equipped stacks first and the comment
@@ -52,10 +51,13 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <unordered_map>
 
 namespace chim {
@@ -88,18 +90,21 @@ namespace chim {
         // Game thread (CHIM_Functions.sendActionObservation): reads what argNpc sees of argTarget for the
         // started action argActionId: the worn gear of a living target, everything a dead one carries.
         // Returns false when no such action is running for these actors.
-        bool sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId);
+        bool sendObservation(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId, std::string_view argHelperToken = {});
 
         // Game thread (CHIM_Functions.requestActionDialogue): sends the observation of argActionId to the
         // server so argNpc comments on it, and ends the action. Returns false when there is nothing to send.
-        bool requestDialogue(RE::Actor* argNpc, const std::string& argActionId);
+        bool requestDialogue(RE::Actor* argNpc, const std::string& argActionId, std::string_view argHelperToken = {});
 
-        // Game thread (CHIM_Functions.notifyInspectFailed): the inspect helper stopped before it could look.
+        // Captures a bound inspection, then reads and submits its result in one qualified dispatch.
+        void completeInspect(RE::Actor* argNpc, RE::Actor* argTarget, std::string argActionId, std::string argHelperToken);
+
+        // Papyrus callback (CHIM_Functions.notifyInspectFailed): the inspect helper stopped before it could look.
         // argHelperToken must be the token passed into that helper call. The pending inspect is removed only
         // after the token, the NPC and the session match, and only when no observation was stored yet.
         bool notifyInspectFailed(RE::Actor* argNpc, const std::string& argActionId, const std::string& argHelperToken, const std::string& argReason);
 
-        // Game thread. Checks whether this exact Inspect helper still owns the pending action.
+        // Checks whether this exact Inspect helper still owns the pending action.
         bool isInspectCurrent(RE::Actor* actor, const std::string& actionId, const std::string& token);
 
         // Game thread: the actor died, entered bleedout or entered combat. Drops an inspect that has
@@ -134,6 +139,10 @@ namespace chim {
             LoadSession session;
             RE::FormID npcId = 0;
             RE::FormID targetId = 0;
+            RE::ActorHandle npcHandle;
+            RE::ActorHandle targetHandle;
+            std::uintptr_t npcIdentity = 0;
+            std::uintptr_t targetIdentity = 0;
             std::string targetName;
             std::string chainId;
             std::string helperToken;
@@ -169,7 +178,15 @@ namespace chim {
         // Describes argTarget as argNpc sees it now; bounded by OBSERVATION_BYTES.
         static std::string describe(RE::Actor* argTarget, const std::string& argTargetName);
 
+        // Expires a dispatched inspect even if its helper never calls back.
+        void expireInspects(std::stop_token argStop);
+
+        // Drops an unused reservation immediately and dispatches a live offset's clear.
+        static void releaseInspectApproach(RE::FormID argNpcId, const std::string& argToken);
+
         std::mutex mutex;
         std::unordered_map<std::string, Pending> pending;
+        std::condition_variable_any wake;
+        std::jthread expiryWorker;
     };
 }

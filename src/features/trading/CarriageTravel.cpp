@@ -49,6 +49,8 @@ namespace chim {
                     return "cancelled";
                 case CarriageTravel::Result::UNKNOWN:
                     return "unknown";
+                case CarriageTravel::Result::NOT_GAME_THREAD:
+                    return "not_game_thread";
             }
             return "unknown";
         }
@@ -497,8 +499,37 @@ namespace chim {
     }
 
     bool CarriageTravel::beginHireCarriageTravel(RE::Actor* argDriver, RE::TESObjectREFR* argDestination, const std::string& argToken) {
-        // Game thread. The reads happen before the lock. The lock only accepts the frozen trip once.
-        if (!ActorCondition::onMainThread() || argToken.empty() || !argDriver || !argDestination) {
+        // Qualified thread. The live reads happen before the lock. The lock only accepts the frozen trip once.
+        // An unqualified call does not read the driver or marker. It closes this exact unissued token.
+        if (argToken.empty()) {
+            return false;
+        }
+        if (!ActorCondition::onMainThread()) {
+            Result result = Result::NOT_GAME_THREAD;
+            {
+                std::lock_guard lock(mutex);
+                if (!trip || trip->token != argToken || trip->beginDecided || trip->closing || trip->begun) {
+                    return false;
+                }
+                if (trip->cancelled) {
+                    result = Result::CANCELLED;
+                } else if (!LoadEpoch::matches(trip->session)) {
+                    result = Result::REFUSED;
+                }
+                trip->beginDecided = true;
+                trip->closing = true;
+            }
+            const char* reason = "not_game_thread";
+            if (result == Result::CANCELLED) {
+                reason = "cancelled";
+            } else if (result == Result::REFUSED) {
+                reason = "load";
+            }
+            spdlog::info("hire_carriage_begin_refused token={} reason={}", argToken, reason);
+            finish(argToken, result);
+            return false;
+        }
+        if (!argDriver || !argDestination) {
             return false;
         }
         const auto driverId = argDriver->GetFormID();
@@ -629,7 +660,12 @@ namespace chim {
 
     void CarriageTravel::noteHireCarriageTravel(RE::Actor* argDriver, RE::TESObjectREFR* argDestination, const std::string& argToken) {
         // One correlation for this token, driver and marker. A second call does not start another trip.
-        if (!ActorCondition::onMainThread() || !argDriver || !argDestination) {
+        // An unqualified call does not mark the trip issued and does not take gold. The helper's return is not payment.
+        const bool qualified = ActorCondition::onMainThread();
+        if (!qualified || !argDriver || !argDestination) {
+            if (!qualified && !argToken.empty()) {
+                spdlog::warn("hire_carriage_note_refused token={} reason=not_game_thread", argToken);
+            }
             return;
         }
         const auto driverId = argDriver->GetFormID();
