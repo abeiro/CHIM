@@ -164,6 +164,29 @@ As with every queued request, the check happens before the write: a connection t
 the body is already being written is not recalled, and the next connect raises the number for
 every later bark.
 
+`nearby_actor_factions` allows the `nearby_actor_factions` field of an ordinary direct typed or
+spoken `dialogue.request`. It is independent of `nearby_equipped_items`, of the listener faction
+snapshot, and of every other capability. The field uses the same stamps as nearby equipped items:
+`owner_rid`, `session_id`, `chain_id`, `gamets`, `gametm` and `targets`. Each target is
+`{rid, factions:[local form ID, ...]}`. The IDs are integers for original Skyrim.esm factions only:
+College of Winterhold `127577` (`0x1F259`), Whiterun Guard `179769` (`0x2BE39`), Imperial Legion
+`180122` (`0x2BF9A`), Stormcloaks `180123` (`0x2BF9B`), Greybeards `181960` (`0x2C6C8`) and
+Companions `295778` (`0x48362`). A membership is sent only when the actor is in that faction and the
+current rank is from 0 through 127. The rank itself is not sent. No faction ID or rank is logged.
+
+- It is read by the same rule as `actor_power_observation` (`compatible`, `capabilities` an object,
+  `nearby_actor_factions` exactly JSON `true`). `ServerHandshake::nearbyActorFactionsGeneration()`
+  returns the connection number under the same conditions.
+- `DialogueRequests` asks before it reads, on the game thread, and only for a direct `standard` or
+  `voice` line whose load is still current. The read is the existing `actors.present` pass: at most
+  eight attempted live named NPC actors, excluding the player, the listener and a reference already
+  attempted. A reference that appears twice in `actors.present` adds no row. An actor with no
+  confirmed membership adds no row.
+- The prepare step on the `ApiClient` worker removes only this field when the capability number
+  changed or the captured load no longer matches (`nearby_actor_factions_dropped reason=server_capability_changed`
+  or `load_changed`). The line is still sent. A replaced load epoch withdraws the queued line before
+  that step, as it does for every other request of that load.
+
 `dialogue_target_equipment` allows the `dialogue_target_equipment` field of an original typed or
 spoken direct `dialogue.request`: the items the addressed NPC (the line's `listener_rid`) has equipped,
 read with `NearbyEquippedItems` as `{name, base_rid, base_plugin}` with the line's `owner_rid`,
@@ -356,7 +379,7 @@ in the event's prepare step; a different generation, or a session that no longer
 only `diary_nearby`. The skip, its identity, party and audience stay. The list contract and its
 gates are in [Context events](context-events-plan.md#time-skips-timeskip).
 
-The compatible log line also shows `actor_power_observation=true|false`, `combat_bark=true|false`,
+The compatible log line also shows `actor_power_observation=true|false`, `nearby_actor_factions=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,
 `come_closer=true|false`, `equip_gear=true|false`, `consume=true|false`, `toast=true|false`,

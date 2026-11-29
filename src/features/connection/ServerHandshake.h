@@ -46,9 +46,10 @@ namespace chim {
         };
 
         // One classified health answer. version and the protocol numbers are set only for Compatible
-        // and Mismatch. actorPowerObservation, nearbyEquippedItems and combatBark are true only for
-        // Compatible with server.capabilities.actor_power_observation, nearby_equipped_items or
-        // combat_bark respectively exactly JSON true. dialogueTargetEquipment follows the same rule for
+        // and Mismatch. actorPowerObservation, nearbyEquippedItems, nearbyActorFactions and combatBark
+        // are true only for Compatible with server.capabilities.actor_power_observation,
+        // nearby_equipped_items, nearby_actor_factions or combat_bark respectively exactly JSON true.
+        // dialogueTargetEquipment follows the same rule for
         // server.capabilities.dialogue_target_equipment, independently of the others.
         // inlineNarrationParts is server.capabilities.inline_narration_parts and
         // inlineNarrationPartReceipts is server.capabilities.inline_narration_part_receipts.
@@ -86,6 +87,8 @@ namespace chim {
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
             bool        nearbyEquippedItems = false;
+            // server.capabilities.nearby_actor_factions, JSON true on its own.
+            bool        nearbyActorFactions = false;
             bool        combatBark = false;
             bool        dialogueTargetEquipment = false;
             bool        directorSceneNotes = false;
@@ -196,6 +199,11 @@ namespace chim {
         // accepts nearby_equipped_items, else nothing. Asked before reading equipment and again right
         // before sending, as actorPowerObservationGeneration().
         std::optional<std::uint64_t> nearbyEquippedItemsGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer
+        // accepts nearby_actor_factions, else nothing. Asked before reading factions and again right
+        // before sending, as nearbyEquippedItemsGeneration(). A changed load drops the field too.
+        std::optional<std::uint64_t> nearbyActorFactionsGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts dialogue.combat_bark, else nothing. CombatBark asks before it looks for a speaker, at

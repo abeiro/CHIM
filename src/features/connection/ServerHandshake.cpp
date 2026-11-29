@@ -90,15 +90,18 @@ namespace chim {
         const bool compatible = result.protocol >= MIN_SERVER_PROTOCOL && result.minClientProtocol <= CLIENT_PROTOCOL;
         result.state = compatible ? State::Compatible : State::Mismatch;
         // An older server keeps unknown dialogue fields and would treat an unknown request type as
-        // ordinary dialogue, so actor levels, nearby equipment and combat barks are sent only to a
-        // compatible server that names each capability with JSON true. A missing, false, 1, "true" or
-        // non-object capabilities value leaves it off without changing the state.
+        // ordinary dialogue, so actor levels, nearby equipment, nearby factions and combat barks are
+        // sent only to a compatible server that names each capability with JSON true. A missing, false,
+        // 1, "true" or non-object capabilities value leaves it off without changing the state.
         const auto capabilities = server->find("capabilities");
         if (compatible && capabilities != server->end() && capabilities->is_object()) {
             const auto power = capabilities->find("actor_power_observation");
             result.actorPowerObservation = power != capabilities->end() && power->is_boolean() && power->get<bool>();
             const auto equipment = capabilities->find("nearby_equipped_items");
             result.nearbyEquippedItems = equipment != capabilities->end() && equipment->is_boolean() && equipment->get<bool>();
+            // Nearby faction membership is its own boolean. nearby_equipped_items does not turn it on.
+            const auto factions = capabilities->find("nearby_actor_factions");
+            result.nearbyActorFactions = factions != capabilities->end() && factions->is_boolean() && factions->get<bool>();
             const auto bark = capabilities->find("combat_bark");
             result.combatBark = bark != capabilities->end() && bark->is_boolean() && bark->get<bool>();
             // The addressed NPC's own equipment is a separate field with its own flag.
@@ -473,6 +476,15 @@ namespace chim {
         // The same rule as actorPowerObservationGeneration(), for the nearby_equipped_items capability.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.nearbyEquippedItems) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::nearbyActorFactionsGeneration() const {
+        // The same rule as nearbyEquippedItemsGeneration(), for the nearby_actor_factions capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.nearbyActorFactions) {
             return std::nullopt;
         }
         return generation;
@@ -872,7 +884,8 @@ namespace chim {
         // mismatch is a warning because features may then fail in ways the server cannot explain.
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
-            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.combatBark == argResult.combatBark
+            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems
+            && logged.nearbyActorFactions == argResult.nearbyActorFactions && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
             && logged.directorSceneSleep == argResult.directorSceneSleep
             && logged.inlineNarrationParts == argResult.inlineNarrationParts
@@ -917,11 +930,11 @@ namespace chim {
         switch (argResult.state) {
             case State::Compatible:
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
-                             "nearby_equipped_items={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
+                             "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
                              "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
-                    argResult.nearbyEquippedItems, argResult.combatBark, argResult.dialogueTargetEquipment,
+                    argResult.nearbyEquippedItems, argResult.nearbyActorFactions, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
                     argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
