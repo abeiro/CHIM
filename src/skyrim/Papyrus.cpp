@@ -70,6 +70,50 @@ namespace {
         });
     }
 
+    // Form id and pointer identity for one proof hop. The engine pointer is not kept across the task.
+    struct ProofForm {
+        RE::FormID formId = 0;
+        std::uintptr_t identity = 0;
+    };
+
+    // Copies the scalars the VM argument still has during this native call.
+    ProofForm proofForm(const RE::TESForm* argForm) {
+        if (!argForm) {
+            return {};
+        }
+        return ProofForm{argForm->GetFormID(), reinterpret_cast<std::uintptr_t>(argForm)};
+    }
+
+    // Looks the form up on the qualified thread and keeps it only when it is still that object.
+    // The feature then checks the native handle. A reused form id is not admitted.
+    template <typename T>
+    T* admitProofForm(ProofForm argForm) {
+        if (argForm.formId == 0) {
+            return nullptr;
+        }
+        auto* found = RE::TESForm::LookupByID<T>(argForm.formId);
+        if (reinterpret_cast<std::uintptr_t>(static_cast<const RE::TESForm*>(found)) != argForm.identity) {
+            return nullptr;
+        }
+        return found;
+    }
+
+    // Queues argWork once. argWork must not queue another hop or replay the stock mutation.
+    // A missing task interface or an ended load drops the proof hop.
+    void queueProofHop(const char* argFunction, std::function<void()> argWork) {
+        const auto epoch = chim::LoadEpoch::ready();
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::warn("papyrus_proof_refused function={} reason=no_task_interface", argFunction);
+            return;
+        }
+        chim::GameTask::add(tasks, [epoch, work = std::move(argWork)] {
+            if (chim::LoadEpoch::isReady(epoch)) {
+                work();
+            }
+        });
+    }
+
     // The registered-query order matches CHIM_Helpers.CaptureSkyrimStats.
     constexpr std::array<const char*, 79> SKYRIM_STAT_LABELS = {
         "Mauls",
@@ -312,8 +356,17 @@ namespace {
     }
 
     // Records the exact actor's return from the stock follower call for verification.
+    // An unqualified call queues one hop. The owner checks the native handle. This does not recruit again.
     void noteMakeFollower(RE::StaticFunctionTag*, RE::Actor* argActor, std::string argToken) {
-        chim::MakeFollower::get().note(argActor, argToken);
+        if (chim::ActorCondition::onMainThread()) {
+            chim::MakeFollower::get().note(argActor, argToken);
+            return;
+        }
+        const auto actor = proofForm(argActor);
+        queueProofHop("noteMakeFollower", [actor, token = std::move(argToken)] {
+            auto* resolved = admitProofForm<RE::Actor>(actor);
+            chim::MakeFollower::get().note(resolved, token);
+        });
     }
 
     // Authorizes exactly one travel call for a confirmed carriage trip in the current save.
@@ -322,8 +375,19 @@ namespace {
     }
 
     // Associates completion of the helper call with its exact departure request.
+    // An unqualified call queues one hop. Issued is still not payment, and FastTravel is not called again.
     void noteHireCarriageTravel(RE::StaticFunctionTag*, RE::Actor* argDriver, RE::TESObjectREFR* argDestination, std::string argToken) {
-        chim::CarriageTravel::get().noteHireCarriageTravel(argDriver, argDestination, argToken);
+        if (chim::ActorCondition::onMainThread()) {
+            chim::CarriageTravel::get().noteHireCarriageTravel(argDriver, argDestination, argToken);
+            return;
+        }
+        const auto driver = proofForm(argDriver);
+        const auto destination = proofForm(argDestination);
+        queueProofHop("noteHireCarriageTravel", [driver, destination, token = std::move(argToken)] {
+            auto* resolvedDriver = admitProofForm<RE::Actor>(driver);
+            auto* resolvedDestination = admitProofForm<RE::TESObjectREFR>(destination);
+            chim::CarriageTravel::get().noteHireCarriageTravel(resolvedDriver, resolvedDestination, token);
+        });
     }
 
 }
@@ -592,7 +656,20 @@ namespace chim {
     void Papyrus::noteResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
         std::string argToken) {
         // The helper calls this immediately after StartCombat returns.
-        ArrestPlayer::get().noteResist(argGuard, argPlayer, argFaction, argToken);
+        // An unqualified call queues one hop. The owner reads hostility only after that, and combat is not started again.
+        if (ActorCondition::onMainThread()) {
+            ArrestPlayer::get().noteResist(argGuard, argPlayer, argFaction, argToken);
+            return;
+        }
+        const auto guard = proofForm(argGuard);
+        const auto player = proofForm(argPlayer);
+        const auto faction = proofForm(argFaction);
+        queueProofHop("noteResistArrest", [guard, player, faction, token = std::move(argToken)] {
+            auto* resolvedGuard = admitProofForm<RE::Actor>(guard);
+            auto* resolvedPlayer = admitProofForm<RE::Actor>(player);
+            auto* resolvedFaction = admitProofForm<RE::TESFaction>(faction);
+            ArrestPlayer::get().noteResist(resolvedGuard, resolvedPlayer, resolvedFaction, token);
+        });
     }
 
     bool Papyrus::castOwnedSpell(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken) {
@@ -619,12 +696,36 @@ namespace chim {
     void Papyrus::noteCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
         std::string argToken) {
         // The helper calls this immediately after Spell.Cast returns, before a later cast can be credited.
-        CastSpellExecute::get().note(argCaster, argSpell, argTarget, argToken);
+        // An unqualified call queues one hop. The return is not a witnessed cast, and Spell.Cast is not called again.
+        if (ActorCondition::onMainThread()) {
+            CastSpellExecute::get().note(argCaster, argSpell, argTarget, argToken);
+            return;
+        }
+        const auto caster = proofForm(argCaster);
+        const auto spell = proofForm(argSpell);
+        const auto target = proofForm(argTarget);
+        queueProofHop("noteCastSpell", [caster, spell, target, token = std::move(argToken)] {
+            auto* resolvedCaster = admitProofForm<RE::Actor>(caster);
+            auto* resolvedSpell = admitProofForm<RE::SpellItem>(spell);
+            auto* resolvedTarget = admitProofForm<RE::Actor>(target);
+            CastSpellExecute::get().note(resolvedCaster, resolvedSpell, resolvedTarget, token);
+        });
     }
 
     void Papyrus::noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken) {
         // The helper calls this immediately after EquipItem returns, before any later event can be credited.
-        EquipGear::get().note(argNpc, argItem, argToken);
+        // An unqualified call queues one hop. The owner checks the worn stack, and EquipItem is not called again.
+        if (ActorCondition::onMainThread()) {
+            EquipGear::get().note(argNpc, argItem, argToken);
+            return;
+        }
+        const auto actor = proofForm(argNpc);
+        const auto item = proofForm(argItem);
+        queueProofHop("noteEquipGear", [actor, item, token = std::move(argToken)] {
+            auto* resolvedActor = admitProofForm<RE::Actor>(actor);
+            auto* resolvedItem = admitProofForm<RE::TESForm>(item);
+            EquipGear::get().note(resolvedActor, resolvedItem, token);
+        });
     }
 
     void Papyrus::releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken) {
@@ -667,39 +768,47 @@ namespace chim {
         if (argValues.size() != SKYRIM_STAT_LABELS.size()) {
             return;
         }
-        std::lock_guard lock(statsMutex);
-        if (statsRequestId.empty() || argRequestId != statsRequestId) {
-            return;
-        }
-        const auto session = LoadEpoch::sessionOf(statsEpoch);
-        statsRequestId.clear();
-        if (!session) {
-            return;
-        }
-        nlohmann::json counters = nlohmann::json::object();
-        for (std::size_t index = 0; index < argValues.size(); ++index) {
-            const std::string_view label = SKYRIM_STAT_LABELS[index];
-            if (label.starts_with("Favorite ")) {
-                counters[label] = favoriteStat(label, argValues[index]);
-            } else {
-                if (argValues[index] < 0) {
-                    return;
+        // Favorite spell and shout names require form lookup. The captured counters are plain values.
+        auto report = [requestId = std::move(argRequestId), values = std::move(argValues)] {
+            std::lock_guard lock(statsMutex);
+            if (statsRequestId.empty() || requestId != statsRequestId) {
+                return;
+            }
+            const auto session = LoadEpoch::sessionOf(statsEpoch);
+            statsRequestId.clear();
+            if (!session) {
+                return;
+            }
+            nlohmann::json counters = nlohmann::json::object();
+            for (std::size_t index = 0; index < values.size(); ++index) {
+                const std::string_view label = SKYRIM_STAT_LABELS[index];
+                if (label.starts_with("Favorite ")) {
+                    counters[label] = favoriteStat(label, values[index]);
+                } else {
+                    if (values[index] < 0) {
+                        return;
+                    }
+                    counters[label] = values[index];
                 }
-                counters[label] = argValues[index];
             }
-        }
-        for (const auto* label : UNSOURCED_SKYRIM_STATS) {
-            counters[label] = nullptr;
-        }
-        nlohmann::json body = {{"type", "skyrim.stats"}, {"playthrough_id", session->playthroughId},
-            {"session_id", session->sessionId}, {"counters", std::move(counters)}};
-        const bool queued = ApiClient::get().post("/api/v1/skyrim/stats", std::move(body), [](const ApiResponse& argResponse) {
-            if (!argResponse.withdrawn && argResponse.status != 200 && argResponse.status != 404) {
-                spdlog::warn("skyrim_stats_report_failed status={}", argResponse.status);
+            for (const auto* label : UNSOURCED_SKYRIM_STATS) {
+                counters[label] = nullptr;
             }
-        }, statsEpoch);
-        if (!queued) {
-            spdlog::warn("skyrim_stats_report_not_queued");
+            nlohmann::json body = {{"type", "skyrim.stats"}, {"playthrough_id", session->playthroughId},
+                {"session_id", session->sessionId}, {"counters", std::move(counters)}};
+            const bool queued = ApiClient::get().post("/api/v1/skyrim/stats", std::move(body), [](const ApiResponse& argResponse) {
+                if (!argResponse.withdrawn && argResponse.status != 200 && argResponse.status != 404) {
+                    spdlog::warn("skyrim_stats_report_failed status={}", argResponse.status);
+                }
+            }, statsEpoch);
+            if (!queued) {
+                spdlog::warn("skyrim_stats_report_not_queued");
+            }
+        };
+        if (ActorCondition::onMainThread()) {
+            report();
+        } else {
+            queueProofHop("reportSkyrimStats", std::move(report));
         }
     }
 

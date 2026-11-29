@@ -61,10 +61,13 @@ namespace chim {
         // requested base can prove this request.
         void onEquipEvent(RE::FormID argActorId, std::uint32_t argNativeHandle, RE::FormID argBaseId);
 
-        // Game thread. Last check for this one-shot token. True only when EquipItem may be the next call.
+        // Qualified thread. Last check for this one-shot token. True only when EquipItem may be the next call.
+        // An unqualified call settles the exact unissued token and does not read the actor or the stack.
         bool begin(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken);
 
-        // Game thread. EquipItem returned for this token. The first worn read that can report it.
+        // Qualified thread. EquipItem returned for this token. The first worn read that can report it.
+        // An unqualified call is ignored here. A window that has already ended is not extended and is not worn proof.
+        // Papyrus queues one proof hop, and this return is not worn proof.
         void note(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken);
 
         // Game thread, from the existing player update. Expires a watch whose proof window has ended.
@@ -204,6 +207,7 @@ namespace chim {
         static void labelUnknown(std::int64_t argMessageId, const char* argReason);
 
         // Posts argReceipt when it is set. A load uses discard instead. applied uses gear_equipped.
+        // not_game_thread is refused. A stale line stays cancelled.
         static void finish(Ended argEnded);
 
         std::mutex mutex;

@@ -113,12 +113,15 @@ namespace chim {
         // Any thread, from the payment dialog or the game's box. Queues the answer for the next player update.
         void queueAnswer(std::uint64_t argToken, std::uint64_t argEpoch, std::int32_t argAnswer);
 
-        // Game thread. Last check before CHIM_Helpers.RentRoomGrant changes the bed. True only once,
-        // for this token, this innkeeper, this bed and this save. A false result must not change the bed.
+        // Last check before CHIM_Helpers.RentRoomGrant changes the bed. True only once, on the game
+        // thread, for this token, this innkeeper, this bed and this save. A false result must not change
+        // the bed. A call off the game thread records that refusal for this exact unstarted token and
+        // does not read the innkeeper or the bed. A grant that has already started is left as it is.
         bool beginRentRoomGrant(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken);
 
-        // Any thread. Queues the helper's grant report. The bed owner and Variable09 are read later
-        // on the game thread. This does not take gold.
+        // Any thread. Queues one helper grant report. The bed owner and Variable09 are read later
+        // on the game thread after the grant has started. A false report before that start is settled
+        // on the next player update. This does not take gold.
         void noteRentRoomGrant(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken, bool argProved);
 
         // Game thread. Last check before CHIM_Helpers.RentRoomRollback restores the captured owner.
@@ -189,6 +192,8 @@ namespace chim {
             Clock::time_point proofBy{};
             bool grantDecided = false;
             bool grantBegun = false;
+            // The matching unstarted begin was refused because the caller was not on the game thread.
+            bool grantAffinityRefused = false;
             bool rollbackDecided = false;
             bool rollbackBegun = false;
             bool charged = false;
@@ -288,6 +293,7 @@ namespace chim {
         void answer(const Answer& argAnswer, RE::PlayerCharacter& argPlayer);
 
         // Game thread. Reads the bed the helper just changed and either charges, rolls back, or stops.
+        // A false note before the grant starts settles that attempt on this update without reading the bed.
         void verifyGrant();
 
         // Game thread. One takeGold of the snapshots captured when the player agreed. A proven no-op rolls back.

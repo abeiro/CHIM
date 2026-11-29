@@ -329,7 +329,8 @@ namespace chim {
             outcome = ActionReceipts::Outcome::CANCELLED;
         } else if (std::string_view(reason) == "throttled" || std::string_view(reason) == "pending" ||
             std::string_view(reason) == "menu_busy" || std::string_view(reason) == "out_of_reach" ||
-            std::string_view(reason) == "binding_mismatch" || std::string_view(reason) == "actors_unavailable") {
+            std::string_view(reason) == "binding_mismatch" || std::string_view(reason) == "actors_unavailable" ||
+            std::string_view(reason) == "not_game_thread") {
             outcome = ActionReceipts::Outcome::REFUSED;
         }
         ActionReceipts::get().report(*argEnded.receipt, outcome, reason);
@@ -559,9 +560,36 @@ namespace chim {
     }
 
     bool OpenInventory::begin(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken) {
-        // Game thread. One token, one acceptance. The helper's next call is the donor menu only when this
+        // Qualified thread. One token, one acceptance. The helper's next call is the donor menu only when this
         // returns true. Reach, the busy menus and the throttle are read here and the stamp moves only then.
-        if (argToken.empty() || !ActorCondition::onMainThread()) {
+        // An unqualified call does not read them. It settles this exact unissued token and does not move the stamp.
+        if (argToken.empty()) {
+            return false;
+        }
+        if (!ActorCondition::onMainThread()) {
+            Ended ended;
+            {
+                std::lock_guard lock(mutex);
+                if (!watch || watch->token != argToken || watch->issued) {
+                    return false;
+                }
+                const bool loaded = LoadEpoch::matches(watch->session);
+                const auto generation = generationFor(watch->gift);
+                const auto& offer = watch->gift ? giftOffer : openOffer;
+                const auto& activeConnection = watch->gift ? activeGiftConnection : activeOpenConnection;
+                const bool scene = loaded && generation && *generation == watch->connection &&
+                    DirectorSceneActions::holds(watch->chainId, watch->connection, watch->actorId, watch->characterId, watch->session);
+                const bool bound = loaded && generation && *generation == watch->connection &&
+                    (scene || (activeChain == watch->chainId && activeConnection && *activeConnection == watch->connection && offer &&
+                        offer->chainId == watch->chainId && offer->connection == watch->connection && offer->actorId == watch->actorId &&
+                        offer->characterId == watch->characterId && offer->session == watch->session && offer->gift == watch->gift));
+                const char* reason = bound ? "not_game_thread" : "superseded";
+                if (!loaded) {
+                    reason = "load";
+                }
+                takeLocked(ended, reason);
+            }
+            finish(std::move(ended));
             return false;
         }
         const auto* state = argNpc ? argNpc->AsActorState() : nullptr;

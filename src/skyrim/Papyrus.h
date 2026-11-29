@@ -187,11 +187,12 @@ namespace chim {
             std::string argToken);
 
         // CHIM_Functions.noteResistArrest: SetPlayerEnemy and StartCombat have returned.
-        // Reads faction hostility and whether this guard is fighting the player.
+        // Reads faction hostility and whether this guard is fighting the player. An unqualified call queues one hop.
         static void noteResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
             std::string argToken);
 
         // CHIM_Functions.noteEquipGear: EquipItem has returned. The worn read that can report this call.
+        // An unqualified call queues one hop and does not call EquipItem again.
         static void noteEquipGear(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::TESForm* argItem, std::string argToken);
 
         // CHIM_Functions.beginCastSpell: last check before the helper calls Spell.Cast. True once per token.
@@ -200,6 +201,7 @@ namespace chim {
             std::string argToken);
 
         // CHIM_Functions.noteCastSpell: Spell.Cast has returned. This is the first moment that return can be witnessed.
+        // An unqualified call queues one hop. The return itself is not the witnessed cast.
         static void noteCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
             std::string argToken);
 

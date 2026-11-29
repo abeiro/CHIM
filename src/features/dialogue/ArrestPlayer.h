@@ -81,10 +81,14 @@ namespace chim {
         // Game thread. The arrest dialog answered. Dismiss, a stale token, or a failed recheck changes nothing.
         static void onAnswer(std::uint64_t argToken, std::uint64_t argEpoch, ConfirmationView::ArrestAnswer argAnswer);
 
-        // Game thread. Last check before SetPlayerEnemy and StartCombat. True only once for this token.
+        // Qualified thread. Last check before SetPlayerEnemy and StartCombat. True only once for this token.
+        // An unqualified call settles the exact unclaimed token, closes the dialog, and does not read the actors.
         bool beginResist(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken);
 
-        // Game thread. SetPlayerEnemy and StartCombat have returned. Reads hostility and the guard's target.
+        // Qualified thread. SetPlayerEnemy and StartCombat have returned. Reads hostility and the guard's target
+        // only when that guard, the player and the faction are the prompt's handles and form ids.
+        // An unqualified call returns before those reads. A stale load is dropped before them.
+        // Papyrus queues one proof hop and does not start combat again.
         void noteResist(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken);
 
         // Any thread: a load or a new game drops the offer and a prompt that has not been handed to the
