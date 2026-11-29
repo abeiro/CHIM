@@ -9,10 +9,17 @@
 namespace chim {
     class BrowserView {
     public:
+        // The only server pages this view opens. Each maps to one fixed chevo path in serverUrl; there is
+        // no way to ask for any other path.
+        enum class Page { HOME, REQUEST_LOGS, BACKGROUND_LIFE, DIARIES, QUEST_MANAGER };
+        // Page version checked against window.chim4BrowserVersion before the view is used.
+        static constexpr auto PAGE_VERSION = "2";
         // Creates only the local shell; no server page is loaded until an explicit open.
         static void init();
-        // The menu releases focus before this view loads Home or recorded Request Logs.
-        static void openFromMenu(bool argRequestLogs = false);
+        // The CHIM menu releases focus before this view loads one of the fixed pages.
+        static void openFromMenu(Page argPage);
+        // For a window that has already closed itself and given up focus, such as CHIM Actions.
+        static void openAfterHandoff(Page argPage);
         // A game transition discards the page, including drafts; submitted saves are not rolled back.
         static void onGameEnding();
         // Admission checks run on the game thread.
@@ -23,8 +30,10 @@ namespace chim {
         static void onDomReady(std::uint64_t argGeneration);
         // Only the current local document may close its current opening.
         static void onCommand(std::string argJson, std::uint64_t argGeneration);
-        // Constructs one of two fixed paths from a strictly checked configured HTTP base.
-        static std::string serverUrl(bool argRequestLogs);
+        // Shared admission checks and opening, after the caller has released its own focus.
+        static void open(Page argPage);
+        // Constructs one of the fixed paths from a strictly checked configured HTTP base.
+        static std::string serverUrl(Page argPage);
         // No script source is constructed from a URL or server content.
         static void sendState(const char* argStatus, const std::string& argUrl = "");
         // Clears remote content, releases focus and retires the opening.

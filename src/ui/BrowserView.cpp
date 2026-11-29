@@ -18,6 +18,25 @@ namespace chim {
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
+
+        // The allow-list: the server-relative path of each page, as chevo routes it (ui/public/index.php,
+        // the Control and Roleplay tab tables). Anything not listed here is never opened. browser.js
+        // checks the same list again before it loads a frame.
+        const char* pagePath(BrowserView::Page argPage) {
+            switch (argPage) {
+            case BrowserView::Page::HOME:
+                return "/ui/";
+            case BrowserView::Page::REQUEST_LOGS:
+                return "/ui/?section=control&tab=requests";
+            case BrowserView::Page::BACKGROUND_LIFE:
+                return "/ui/?section=roleplay&tab=backgroundlife";
+            case BrowserView::Page::DIARIES:
+                return "/ui/?section=roleplay&tab=diaries";
+            case BrowserView::Page::QUEST_MANAGER:
+                return "/ui/?section=roleplay&tab=questgen";
+            }
+            return nullptr;
+        }
     }
 
     void BrowserView::init() {
@@ -55,7 +74,7 @@ namespace chim {
         const auto check = "String(window.chim4BrowserVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
             ViewSupport::onGameThread([result = Text::from(argResult)]() {
-                const auto expected = "1/" + std::to_string(generation);
+                const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
                     compatible = true;
                 }
@@ -63,8 +82,12 @@ namespace chim {
         });
     }
 
-    std::string BrowserView::serverUrl(bool argRequestLogs) {
+    std::string BrowserView::serverUrl(Page argPage) {
         // Match the HTTP-only native client. Reject credentials, encoded separators and ambiguous paths.
+        const auto* page = pagePath(argPage);
+        if (!page) {
+            return {};
+        }
         auto base = Config::get().apiUrl;
         if (base.size() > 2048) {
             return {};
@@ -99,14 +122,23 @@ namespace chim {
         if (base.ends_with("/api/v1")) {
             base.resize(base.size() - 7);
         }
-        return base + (argRequestLogs ? "/ui/?section=control&tab=requests" : "/ui/");
+        return base + page;
     }
 
-    void BrowserView::openFromMenu(bool argRequestLogs) {
+    void BrowserView::openFromMenu(Page argPage) {
         // Failed handoffs stay closed and do not steal focus back from another menu.
         if (!MasterMenuView::releaseFocus()) {
             return;
         }
+        open(argPage);
+    }
+
+    void BrowserView::openAfterHandoff(Page argPage) {
+        // The caller has already closed its own window and checked that it owned the keyboard.
+        open(argPage);
+    }
+
+    void BrowserView::open(Page argPage) {
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
@@ -118,7 +150,7 @@ namespace chim {
             RE::DebugNotification("Load a game before opening server pages.", nullptr, false);
             return;
         }
-        const auto url = serverUrl(argRequestLogs);
+        const auto url = serverUrl(argPage);
         if (url.empty()) {
             RE::DebugNotification("Server browser needs a valid HTTP server address.", nullptr, false);
             return;

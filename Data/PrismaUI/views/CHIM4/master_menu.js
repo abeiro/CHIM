@@ -14,6 +14,9 @@
  *                                       home page opens
  *   {"action": "requestLogs", "opening"}  the Request Logs button: the menu closes and the server's
  *                                       request logs open
+ *   {"action": "diaries" | "backgroundLife" | "questManager", "opening"}  the Diaries, Background
+ *                                       Life and AI Quest Manager buttons: the menu closes and that
+ *                                       server page opens in the Server browser
  *   {"action": "overlay", "opening"}    the Status Bar button: the menu closes and the passive
  *                                       Status Bar is shown or hidden
  *   {"action": "statusHud", "opening"}  the MiniHUD button: the menu closes and the passive MiniHUD
@@ -43,7 +46,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 7;
+    window.chim4MasterMenuVersion = 8;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -228,6 +231,10 @@
     // Server Home and Request Logs are server pages, handed over once per opening like the panels above.
     document.getElementById('browser-home-button').addEventListener('click', function () { handOver('browserHome'); });
     document.getElementById('request-logs-button').addEventListener('click', function () { handOver('requestLogs'); });
+    // Diaries, Background Life and AI Quest Manager are the server's own pages, opened the same way.
+    document.getElementById('diaries-button').addEventListener('click', function () { handOver('diaries'); });
+    document.getElementById('background-life-button').addEventListener('click', function () { handOver('backgroundLife'); });
+    document.getElementById('quest-manager-button').addEventListener('click', function () { handOver('questManager'); });
     // The Status Bar and MiniHUD are passive overlays, handed over once per opening like Terminator View.
     document.getElementById('overlay-button').addEventListener('click', function () { handOver('overlay'); });
     document.getElementById('status-hud-button').addEventListener('click', function () { handOver('statusHud'); });

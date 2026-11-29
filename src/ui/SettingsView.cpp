@@ -388,6 +388,17 @@ namespace chim {
                 handoffChatMode = ChatView::OpenMode::DIRECTOR;
             }
             handOff(action != "soulgaze", owned);
+        } else if (action == "questManager" || action == "backgroundLife") {
+            // AI Quest Manager and Background Life are the server's own pages in the Server browser.
+            // The menu closes first and gives up the keyboard; the browser then runs its own checks.
+            const bool owned = argEpoch == session.localEpoch && LoadEpoch::matches(session) && api(prisma)->HasFocus(view) &&
+                !ViewSupport::isGameMenuBlocking();
+            close();
+            if (!owned) {
+                RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+                return;
+            }
+            BrowserView::openAfterHandoff(action == "questManager" ? BrowserView::Page::QUEST_MANAGER : BrowserView::Page::BACKGROUND_LIFE);
         } else {
             spdlog::warn("actions_menu_command_ignored reason=unknown_action");
         }

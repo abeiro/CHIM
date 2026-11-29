@@ -1,14 +1,28 @@
 # Server browser
 
-This slice supplies a local browser shell for the configured server's existing
-Home and Request Logs pages. It does not implement Diaries, AI Quest Manager,
-Background Life or the packaged debugger. The native module requires the shared
-integration hooks below before a player can open it.
+This slice supplies a local browser shell for a fixed set of the configured
+server's existing pages: Home, Request Logs, and the Roleplay pages for Diaries,
+Background Life and AI Quest Manager. Those three are the server's own pages,
+not native CHIM 4 windows; the packaged debugger is not offered.
 
 ## Supported destinations
 
-`BrowserView::openFromMenu(false)` opens `/ui/` below the configured HTTP base.
-`BrowserView::openFromMenu(true)` opens `/ui/?section=control&tab=requests`.
+`BrowserView::Page` is the allow-list. Each value maps to one fixed path below
+the configured HTTP base, as chevo routes it in `ui/public/index.php`:
+
+| Page | Path | Opened from |
+| --- | --- | --- |
+| `HOME` | `/ui/` | CHIM menu > Server Home |
+| `REQUEST_LOGS` | `/ui/?section=control&tab=requests` | CHIM menu > Request Logs |
+| `DIARIES` | `/ui/?section=roleplay&tab=diaries` | CHIM menu > Diaries |
+| `BACKGROUND_LIFE` | `/ui/?section=roleplay&tab=backgroundlife` | CHIM menu and CHIM Actions > Background Life |
+| `QUEST_MANAGER` | `/ui/?section=roleplay&tab=questgen` | CHIM menu and CHIM Actions > AI Quest Manager |
+
+`openFromMenu(page)` first takes focus from the CHIM menu. `openAfterHandoff(page)`
+is for a window that already closed itself after checking that it owned the
+keyboard (CHIM Actions). Neither accepts a path: an action name that is not on
+the list is ignored by the calling menu, and `browser.js` refuses any URL whose
+query is not one of the same five before it creates a frame.
 A trailing `/api/v1` is removed from the base, matching the native API client.
 Credentials, query strings, fragments, encoded separators, dot segments and
 invalid ports are refused. No address is accepted from the page. No server URL
@@ -52,19 +66,22 @@ The shared integration owner must apply these together:
 1. Add `src/ui/BrowserView.cpp` and `.h` to the plugin target in CMakeLists.
 2. Include BrowserView in GameEvents; initialize with the other Prisma views
    and call `onGameEnding()` from the existing game-ending/load invalidation path.
-3. Add menu actions for Server Home and Request Logs, calling `openFromMenu(false)`
-   and `openFromMenu(true)`. Update the paired master-menu page version.
+3. Add menu actions for each page, calling `openFromMenu(page)` from the CHIM
+   menu or `openAfterHandoff(page)` from a window that closed itself. Update the
+   paired page versions.
 4. Include `BrowserView::isVisible()` wherever existing modal-view admission
    checks prevent competing input, particularly ConfirmedTrading.
 5. Package `browser.html`, `browser.css`, `browser.js` through the existing Data
    copy. No new shortcut, configuration key, route or database change is needed.
 
-Do not add enabled Diary, Quest, Background Life or Debugger controls for this
-slice. Native iframe loading, typing, scrolling, sandbox enforcement, modal
+Do not add a Debugger control or any page outside the list. Native iframe loading, typing, scrolling, sandbox enforcement, modal
 dialogs, focus release and game-load teardown still require game validation.
 Desktop browser receipts are simulated and cannot establish those behaviors.
 
-## Remaining menu prerequisites
+## Remaining native page prerequisites
+
+The server pages above stand in for the original's native windows. A native
+CHIM 4 window for each still needs:
 
 | Original page | Missing current service |
 | --- | --- |
