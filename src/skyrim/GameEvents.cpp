@@ -37,7 +37,6 @@
 #include "features/interact/PluginActions.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
-#include "features/npcs/NpcActivationChoice.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
@@ -210,7 +209,7 @@ namespace chim {
             return true;
         }
 
-        // Game-thread task of an NPC key ([Npcs] ActivateKey, ResetKey or ChoiceKey): the actor under the crosshair,
+        // Game-thread task of an NPC key ([Npcs] ActivateKey or ResetKey): the actor under the crosshair,
         // or nullptr while a menu pauses the game or a confirmation is open. argKeyName is logged, so a
         // press that did nothing can be told apart from one that never arrived.
         RE::Actor* crosshairActorForKey(const char* argKeyName) {
@@ -275,15 +274,6 @@ namespace chim {
                 const std::string name = actor->GetDisplayFullName();
                 const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
                 RE::DebugNotification(notice.c_str(), nullptr, false);
-            }
-        }
-
-        // [Npcs] ChoiceKey on the game thread: opens the saved activation choice of the actor under the crosshair.
-        void chooseForCrosshairActor() {
-            auto* actor = crosshairActorForKey("choice");
-            auto* ui = RE::UI::GetSingleton();
-            if (actor || (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible())) {
-                NpcActivationChoice::open(actor);
             }
         }
 
@@ -796,13 +786,7 @@ namespace chim {
         if (resetKey != 0 && input) {
             addNpcKeySink(*input, resetKey, "reset", resetCrosshairActor);
         }
-        // [Npcs] ChoiceKey: a key-down outside menus opens the box that saves whether the NPC under the
-        // crosshair is Automatic, Always enabled or Excluded in this playthrough.
-        const auto choiceKey = static_cast<std::uint32_t>(Config::get().npcChoiceKey);
-        if (choiceKey != 0 && input) {
-            addNpcKeySink(*input, choiceKey, "choice", chooseForCrosshairActor);
-        }
-        spdlog::info("npc_keys_registered activate={} reset={} choice={} input={}", activateKey, resetKey, choiceKey, input != nullptr);
+        spdlog::info("npc_keys_registered activate={} reset={} input={}", activateKey, resetKey, input != nullptr);
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.

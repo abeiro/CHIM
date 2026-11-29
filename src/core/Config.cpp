@@ -103,8 +103,6 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "npcs" && key == "resetkey") {
                 number(key, value, 0.0f, 255.0f, config.npcResetKey);
-            } else if (section == "npcs" && key == "choicekey") {
-                number(key, value, 0.0f, 255.0f, config.npcChoiceKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
             } else if (section == "chat" && key == "showrecentcontext") {
@@ -187,24 +185,12 @@ namespace chim {
             spdlog::warn("config_ignored key=soulgaze.key reason=key_conflict");
             config.soulgazeKey = 0.0f;
         }
-        // The choice key came after the keys above, so it alone gives way when it shares a key with one of
-        // them; those keys keep working exactly as before.
-        const auto choiceKey = static_cast<std::uint32_t>(config.npcChoiceKey);
-        if (choiceKey != 0 && (choiceKey == static_cast<std::uint32_t>(config.chatToggleKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.utilitiesToggleKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.npcActivateKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.npcResetKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.voice.pushToTalkKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.soulgazeKey))) {
-            spdlog::warn("config_ignored key=npcs.choicekey value={} reason=key_conflict", choiceKey);
-            config.npcChoiceKey = 0.0f;
-        }
-        // The menu and Recent Context keys came last, so like the choice key they give way to every
+        // The menu and Recent Context keys came last, so they give way to every
         // earlier key, and the Recent Context key also to the menu key.
         const auto takenBefore = [&config](std::uint32_t argKey) {
             return argKey == static_cast<std::uint32_t>(config.chatToggleKey) || argKey == static_cast<std::uint32_t>(config.utilitiesToggleKey) ||
                 argKey == static_cast<std::uint32_t>(config.npcActivateKey) || argKey == static_cast<std::uint32_t>(config.npcResetKey) ||
-                argKey == static_cast<std::uint32_t>(config.npcChoiceKey) || argKey == static_cast<std::uint32_t>(config.voice.pushToTalkKey) ||
+                argKey == static_cast<std::uint32_t>(config.voice.pushToTalkKey) ||
                 argKey == static_cast<std::uint32_t>(config.soulgazeKey);
         };
         const auto menuKey = static_cast<std::uint32_t>(config.menuToggleKey);

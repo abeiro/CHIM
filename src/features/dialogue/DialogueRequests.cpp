@@ -217,10 +217,9 @@ namespace chim {
             return player ? player->GetPosition().GetDistance(argActor->GetPosition()) : INFINITY;
         }
 
-        // True for a living, loaded NPC the plugin manages (not the player) whose saved activation choice
-        // lets it answer; see NpcRegistration::allowsListener.
+        // True for a living, loaded NPC the plugin manages (not the player).
         bool canListen(RE::Actor* argActor) {
-            return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::allowsListener(argActor) &&
+            return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::isAllowedKind(argActor) &&
                 !EndConversation::get().unavailable(argActor);
         }
 
