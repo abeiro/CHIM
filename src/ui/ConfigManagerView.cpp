@@ -11,7 +11,10 @@
 
 #include "ui/ConfigManagerView.h"
 
+#include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "features/npcs/NpcTravel.h"
+#include "features/references/ReferenceResolver.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -575,6 +578,8 @@ namespace chim {
             saveRelation(command, current);
         } else if (action == "profileAction") {
             profileAction(command, current);
+        } else if (action == "npcMove") {
+            moveNpc(command, current);
         } else {
             spdlog::warn("config_manager_command_ignored reason=unknown_action");
         }
@@ -944,7 +949,11 @@ namespace chim {
                         }
                         loaded = std::move(next);
                         reconcile(loaded.owner);
+                        // Whether the NPC is in this game for Visit and Teleport, and has a place to return to.
+                        auto* actor = editorActor(argId);
+                        const Json travel = {{"present", actor != nullptr}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}};
                         sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
+                            {"travel", travel},
                             {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
                             {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
                             {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},
@@ -1428,6 +1437,95 @@ namespace chim {
             {"outcome", argOutcome}, {"message", argMessage}, {"data", argData}}
                                 .dump(-1, ' ', false, Json::error_handler_t::replace);
         api(prisma)->InteropCall(view, PROFILE_RESULT_FUNCTION, result.c_str());
+    }
+
+    RE::Actor* ConfigManagerView::editorActor(std::int64_t argCharacterId) {
+        // The registry is the plugin's own list of the NPCs it met in this game: only an agent the
+        // server managed in this session, whose actor still has the handle it was read with, counts.
+        RE::Actor* found = nullptr;
+        for (const auto& agent : AgentRegistry::get().withState(Agent::State::MANAGED)) {
+            if (agent.characterId != argCharacterId || agent.sessionId != session.sessionId) {
+                continue;
+            }
+            const auto formId = ReferenceResolver::parseRid(agent.rid);
+            auto* actor = formId ? RE::TESForm::LookupByID<RE::Actor>(*formId) : nullptr;
+            if (!actor || actor->IsDeleted() || actor->IsPlayerRef() ||
+                (agent.actorHandle != 0 && agent.actorHandle != actor->GetHandle().native_handle()) ||
+                (ReferenceResolver::isRuntimeForm(*formId) && agent.name != Text::from(actor->GetDisplayFullName()))) {
+                continue;
+            }
+            if (found && found != actor) {
+                // Two actors share this character: none is chosen, so nobody is moved by mistake.
+                return nullptr;
+            }
+            found = actor;
+        }
+        return found;
+    }
+
+    void ConfigManagerView::moveNpc(const nlohmann::json& argCommand, bool argCurrent) {
+        // Game thread, like every move. Every number taken in gets an answer. The NPC is the one the
+        // completed read shows; nothing the page sends but its ID and the kind of move is used.
+        const auto serial = LoadEpoch::parseToken(textOf(argCommand, "write"));
+        if (serial <= moveWrite) {
+            return;
+        }
+        moveWrite = serial;
+        const auto op = textOf(argCommand, "op");
+        if (!argCurrent) {
+            sendMoveResult(serial, op, "not_sent");
+            return;
+        }
+        if (pendingWrite != 0 && pendingOpening == opening) {
+            sendMoveResult(serial, op, "busy");
+            return;
+        }
+        const auto id = recordId(member(argCommand, "id"));
+        const bool isShown = id && loaded.request != 0 && loaded.request == request && loaded.id == *id &&
+            loaded.owner == "npc:" + std::to_string(*id);
+        if (!isShown || (op != "visit" && op != "teleport" && op != "return")) {
+            sendMoveResult(serial, op, "invalid");
+            return;
+        }
+        auto* actor = editorActor(*id);
+        if (!actor) {
+            sendMoveResult(serial, op, "absent");
+            return;
+        }
+        if (op == "visit") {
+            // The player arrives with the window closed, as after the console command. The window is
+            // told first, while it is still open.
+            const auto handle = actor->GetHandle();
+            sendMoveResult(serial, op, "done");
+            close();
+            if (auto* npc = handle.get().get(); npc && npc->As<RE::Actor>()) {
+                NpcTravel::visit(*npc->As<RE::Actor>());
+            }
+            return;
+        }
+        const auto outcome = op == "teleport" ? NpcTravel::teleport(*actor) : NpcTravel::returnBack(*actor);
+        const char* word = "done";
+        if (outcome == NpcTravel::Outcome::BLOCKED) {
+            word = "blocked";
+        } else if (outcome == NpcTravel::Outcome::NO_RETURN) {
+            word = "no_return";
+        } else if (outcome == NpcTravel::Outcome::FULL) {
+            word = "full";
+        }
+        sendMoveResult(serial, op, word);
+    }
+
+    void ConfigManagerView::sendMoveResult(std::uint64_t argWrite, const std::string& argOp, const char* argOutcome) {
+        // The page matches the outcome to the move it sent by the opening and the move's number, and
+        // learns whether a place to return to is kept now.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        auto* actor = loaded.id > 0 ? editorActor(loaded.id) : nullptr;
+        const auto result = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(argWrite)}, {"op", argOp},
+            {"outcome", argOutcome}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, MOVE_RESULT_FUNCTION, result.c_str());
     }
 
     void ConfigManagerView::readSchedules(std::uint64_t argRequest) {
@@ -1930,6 +2028,7 @@ namespace chim {
         // The page counts relationship saves and profile actions from 1 again after a close or reload.
         relationWrite = 0;
         profileWrite = 0;
+        moveWrite = 0;
         presetRevisions.clear();
         copyProfile = 0;
         copyKey.clear();

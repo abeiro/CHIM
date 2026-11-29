@@ -5,7 +5,8 @@
 // server request. The page only names what to read or save from a fixed list, and receives values
 // picked field by field from the server's answer, never an answer as a whole. The NPC editor also
 // shows and edits how its NPC and one other NPC see each other in the playthrough being played,
-// and shows the NPC's recent history and daily schedules in that playthrough.
+// and shows the NPC's recent history and daily schedules in that playthrough. Its Actions tab moves
+// the player to the NPC, or the NPC to the player and back.
 // PrismaUI stays in src/ui.
 
 #pragma once
@@ -33,12 +34,14 @@ namespace chim {
         static constexpr auto COMMAND_FUNCTION = "chim4ConfigCommand";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfigSetState";
         static constexpr auto SAVE_RESULT_FUNCTION = "chim4ConfigSaveResult";
+        // Native -> web outcome of a Visit, Teleport or Return of the NPC editor.
+        static constexpr auto MOVE_RESULT_FUNCTION = "chim4ConfigMoveResult";
         // Native -> web outcome of a profile action (create, delete, copy, presets).
         static constexpr auto PROFILE_RESULT_FUNCTION = "chim4ConfigProfileResult";
         // Native -> web answer of a Relationships or History read, kept apart from the state of the main read.
         static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "7";
+        static constexpr auto PAGE_VERSION = "8";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -96,8 +99,8 @@ namespace chim {
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
         // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation" |
-        // "relationSave" | "profileAction", "opening", ...}. Commands of an earlier opening, page or game
-        // do nothing.
+        // "relationSave" | "profileAction" | "npcMove", "opening", ...}. Commands of an earlier opening,
+        // page or game do nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
         // Starts the side read named by a "relation" command: {"read", "what": "npcs", "offset",
         // "search"}, {"read", "what": "pair", "source", "target"}, {"read", "what": "history",
@@ -129,6 +132,17 @@ namespace chim {
         // "unknown", "busy" or "invalid", with argMessage (the server's refusal) and argData.
         static void sendProfileResult(std::uint64_t argWrite, const std::string& argOp, const char* argOutcome,
             const std::string& argMessage = {}, const nlohmann::json& argData = nullptr);
+        // Runs a Visit, Teleport or Return named by an "npcMove" command: {"op": "visit" | "teleport" |
+        // "return", "id", "write"}. The NPC must be the one the completed read shows, registered in
+        // this game and placed in the world. A Visit closes the window first. argCurrent is false when
+        // the window lost its game or its focus.
+        static void moveNpc(const nlohmann::json& argCommand, bool argCurrent);
+        // Tells the page how move argWrite ended: "done", "absent", "blocked", "no_return", "full",
+        // "not_sent", "busy" or "invalid".
+        static void sendMoveResult(std::uint64_t argWrite, const std::string& argOp, const char* argOutcome);
+        // The actor of the editor's NPC in this game: the one placed actor the plugin registered with
+        // argCharacterId in this session, or nullptr when there is none or more than one.
+        static RE::Actor* editorActor(std::int64_t argCharacterId);
         // The editor NPC's daily schedules in the playthrough being played, read only.
         static void readSchedules(std::uint64_t argRequest);
         // One page of the editor NPC's recent history in the playthrough being played, newest first.
@@ -277,6 +291,8 @@ namespace chim {
         // awaited (0 when none), the presets the last list showed with their revisions, and the copy
         // the last preview reviewed (profile, key and digest), which only that copy may apply.
         static inline std::uint64_t profileWrite = 0;
+        // The newest Visit, Teleport or Return number the page sent in this opening.
+        static inline std::uint64_t moveWrite = 0;
         static inline std::uint64_t pendingProfileWrite = 0;
         static inline std::map<std::int64_t, std::int64_t> presetRevisions;
         static inline std::int64_t  copyProfile = 0;

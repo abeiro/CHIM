@@ -52,7 +52,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 7;
+    window.chim4ConfigVersion = 8;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -133,6 +133,17 @@
     // ("new", "delete", "presetSave", "presetOverwrite", "copy"), the reviewed copy, the presets as
     // last listed, and the line that says how the last action ended.
     var profileWrite = '';
+    // Visit, Teleport and Return: the number of the last one sent, the one awaited and its outcome.
+    var moveWrite = '';
+    var npcMove = {pending: '', note: '', kind: ''};
+    // What is said for each way a move can end.
+    var MOVE_TEXT = {
+        absent: 'This NPC is not in the world of this game right now, or the plugin has not met it yet.',
+        blocked: 'This NPC cannot be moved now: it is disabled or not placed in the world.',
+        no_return: 'Nothing to return to: this NPC was not teleported in this save, or its place no longer exists.',
+        full: 'Too many NPCs are away from home. Return some of them first.',
+        busy: 'A save is still running. Try again in a moment.'
+    };
     var profileAct = newProfileAct();
     // The History tab of the NPC editor: one page of events and the type shown. The filter only hides
     // events of the page already read; the server is asked for every type.
@@ -1370,6 +1381,7 @@
         if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
         renderRelation(npc);
         renderHistory();
+        renderMoves(npc);
         renderSchedules();
     }
 
@@ -1388,6 +1400,7 @@
         byId('relation-search').value = '';
         historyTab = newHistory();
         byId('history-type').value = '';
+        npcMove = {pending: '', note: '', kind: ''};
         schedulesTab = {status: 'idle', data: null};
     }
 
@@ -1432,6 +1445,47 @@
         if (isLoaded && editorTab === 'history' && historyTab.status === 'idle') { readHistory(); }
         if (isLoaded && editorTab === 'schedules' && schedulesTab.status === 'idle') { readSchedules(); }
     }
+
+    // ---- Visit, Teleport and Return -------------------------------------------------------------
+
+    // Sends one move of the NPC the editor shows.
+    function startMove(op) {
+        if (npcMove.pending || saving || !editorNpc || !store.npc || store.npc.id !== editorNpc) { return; }
+        var command = {action: 'npcMove', op: op, id: editorNpc, write: nextNumber(moveWrite)};
+        moveWrite = command.write;
+        npcMove = {pending: command.write, note: 'Working...', kind: ''};
+        if (!sendCommand(command)) {
+            npcMove = {pending: '', note: OUTCOME_TEXT.not_sent, kind: 'error'};
+        }
+        render();
+    }
+
+    // Draws the three move buttons and the line that says how the last move ended.
+    function renderMoves(npc) {
+        var travel = npc.travel;
+        var busy = !!npcMove.pending || !!saving;
+        byId('npc-visit').disabled = busy || !travel.present;
+        byId('npc-teleport').disabled = busy || !travel.present;
+        byId('npc-return').disabled = busy || !travel.present || !travel.canReturn;
+        var status = byId('npc-move-status');
+        status.textContent = npcMove.note || (travel.present ? '' : MOVE_TEXT.absent);
+        status.className = 'action-status ' + npcMove.kind;
+    }
+
+    // Takes how a move ended. Only the move awaited counts.
+    window.chim4ConfigMoveResult = function (json) {
+        var result;
+        try { result = JSON.parse(json); } catch (error) { return; }
+        if (!result || !active || retired || result.opening !== opening || !npcMove.pending || result.write !== npcMove.pending
+            || typeof result.outcome !== 'string') {
+            return;
+        }
+        if (store.npc && typeof result.canReturn === 'boolean') { store.npc.travel.canReturn = result.canReturn; }
+        var done = {visit: 'The player was moved to this NPC.', teleport: 'This NPC was moved to the player.', 'return': 'This NPC was moved back.'};
+        npcMove = result.outcome === 'done' ? {pending: '', note: done[result.op] || 'Done.', kind: 'ok'}
+            : {pending: '', note: 'Not moved. ' + (MOVE_TEXT[result.outcome] || OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.invalid), kind: 'error'};
+        render();
+    };
 
     // ---- Schedules -----------------------------------------------------------------------------
 
@@ -2213,6 +2267,7 @@
         if (what === 'npc') {
             return data.id === id && hasSettings && hasProfiles && typeof data.name === 'string' && !!data.shown && !!data.texts
                 && typeof data.favorite === 'boolean' && typeof data.locked === 'boolean'
+                && !!data.travel && typeof data.travel.present === 'boolean' && typeof data.travel.canReturn === 'boolean'
                 && !!data.voiceFilter && typeof data.voiceFilter.value === 'string' && typeof data.voiceFilter.editable === 'boolean'
                 && isList(data.voiceFilter.options) && data.voiceFilter.options.every(function (option) {
                     return option && typeof option.value === 'string' && typeof option.label === 'string';
@@ -2289,6 +2344,9 @@
     byId('history-type').addEventListener('change', function () { render(); });
     byId('history-refresh').addEventListener('click', readHistory);
     byId('schedules-refresh').addEventListener('click', readSchedules);
+    byId('npc-visit').addEventListener('click', function () { startMove('visit'); });
+    byId('npc-teleport').addEventListener('click', function () { startMove('teleport'); });
+    byId('npc-return').addEventListener('click', function () { startMove('return'); });
     byId('history-previous').addEventListener('click', function () {
         historyTab.offset = Math.max(0, historyTab.offset - historyTab.data.pageSize);
         readHistory();

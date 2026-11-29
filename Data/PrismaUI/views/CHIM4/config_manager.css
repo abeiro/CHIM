@@ -198,6 +198,7 @@ textarea { resize: vertical; line-height: 1.35; }
 .npc-action-card.inception-card { grid-template-columns: minmax(220px, .8fr) minmax(280px, 1.2fr) auto; }
 .action-status { min-height: 1.1rem; color: var(--muted); font-size: .75rem; }
 .action-status.error { color: #ef8f96; }
+.action-status.ok { color: #8de1ab; }
 .editor-actions { justify-content: flex-end; gap: 9px; padding: 9px 14px; border-top: 1px solid #444; background: #202024; }
 #save-status { flex: 1; color: var(--muted); font-size: .74rem; }
 

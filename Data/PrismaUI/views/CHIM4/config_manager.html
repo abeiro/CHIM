@@ -281,15 +281,19 @@
                     <section class="tab-panel" data-panel="actions" hidden>
                         <div class="npc-action-list">
                             <article class="npc-action-card">
-                                <div class="npc-action-copy"><h3>Visit</h3><p>Move the player to this NPC's current position.</p></div>
-                                <button class="button secondary" type="button" disabled>Visit</button>
+                                <div class="npc-action-copy"><h3>Visit</h3><p>Move the player to this NPC's current position. The window closes.</p></div>
+                                <button id="npc-visit" class="button secondary" type="button" disabled>Visit</button>
                             </article>
                             <article class="npc-action-card">
-                                <div class="npc-action-copy"><h3>Teleport</h3><p>Move this NPC to the player's current position.</p></div>
-                                <button class="button secondary" type="button" disabled>Teleport</button>
+                                <div class="npc-action-copy"><h3>Teleport</h3><p>Move this NPC to the player's current position. Its own place is kept with this save.</p></div>
+                                <button id="npc-teleport" class="button secondary" type="button" disabled>Teleport</button>
+                            </article>
+                            <article class="npc-action-card">
+                                <div class="npc-action-copy"><h3>Return</h3><p>Move this NPC back to where it stood before it was first teleported.</p></div>
+                                <button id="npc-return" class="button secondary" type="button" disabled>Return</button>
                             </article>
                         </div>
-                        <p class="action-status">Unavailable: CHIM 4 has no command that moves the player or an NPC.</p>
+                        <p id="npc-move-status" class="action-status" role="status" aria-live="polite"></p>
                     </section>
 
                     <section class="tab-panel" data-panel="schedules" hidden>
