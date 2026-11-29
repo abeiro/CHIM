@@ -31,7 +31,6 @@ own windows.
 - Follow, Wait, Sit and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
 - Two-step inspect, look-around, own-inventory check, companion-order outcomes, and the optional Add Bounty or Pay Bounty comment, when a direct line asks and the action message opts in: [docs/design/dialogue-actions.md](docs/design/dialogue-actions.md).
 - Load-scoped Papyrus plugin actions and the unconnected player entry that can start one of them: [docs/design/plugin-actions.md](docs/design/plugin-actions.md).
-- Saving Automatic, Always enabled or Excluded for one NPC in one playthrough ([Npcs] ChoiceKey): [docs/design/npc-activation.md](docs/design/npc-activation.md).
 - Buying one item from the NPC the player speaks to, after a Yes/Cancel box: [docs/design/confirmed-trading.md](docs/design/confirmed-trading.md).
 - CHIM status displays and the purchase dialog: [docs/design/prisma-overlays.md](docs/design/prisma-overlays.md).
 - The shared look of the CHIM pages and how to make a theme pack: [docs/design/prisma-themes.md](docs/design/prisma-themes.md).

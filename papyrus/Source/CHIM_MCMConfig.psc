@@ -123,7 +123,6 @@ function ShowControls()
 	SetCursorPosition(1)
 	AddHeaderOption("NPC Controls")
 	AddKey("Activate NPC", "Npcs.ActivateKey", "Makes the actor under the crosshair AI-driven.")
-	AddKey("NPC Activation Choice", "Npcs.ChoiceKey", "Opens a box for the placed NPC under the crosshair that saves, for this playthrough only, whether it is Automatic, Always enabled or Excluded.")
 	AddKey("Release CHIM Orders", "Npcs.ResetKey", "Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.")
 endFunction
 

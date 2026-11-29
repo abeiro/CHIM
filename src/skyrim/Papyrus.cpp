@@ -194,7 +194,6 @@ namespace {
         {"Soulgaze.Key", [](const chim::Config& argConfig) { return argConfig.soulgazeKey; }},
         {"Npcs.ActivateKey", [](const chim::Config& argConfig) { return argConfig.npcActivateKey; }},
         {"Npcs.ResetKey", [](const chim::Config& argConfig) { return argConfig.npcResetKey; }},
-        {"Npcs.ChoiceKey", [](const chim::Config& argConfig) { return argConfig.npcChoiceKey; }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},

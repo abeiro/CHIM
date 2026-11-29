@@ -10,7 +10,6 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
-#include "features/npcs/NpcActivation.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
@@ -261,17 +260,11 @@ namespace chim {
             if (!std::isfinite(distance) || distance > radius) {
                 continue;
             }
-            // allowsDiscovery keeps a managed kind or an Always choice, and refuses Excluded or uncertain.
-            // Sleep has no party author, so an active follower who is not excluded stays in the list.
-            const bool discovered = NpcRegistration::allowsDiscovery(actor.get());
-            if (!discovered) {
-                if (!argSleep || PlayerFollowers::standingOf(*actor) != PlayerFollowers::Standing::ACTIVE) {
-                    continue;
-                }
-                const auto saved = NpcActivation::savedFor(actor.get());
-                if (saved.uncertain || saved.value == NpcActivation::Preference::EXCLUDED) {
-                    continue;
-                }
+            // The [Npcs] policy decides who is listed. Sleep has no party author, so an active follower
+            // stays in the list whatever its kind.
+            const bool discovered = NpcRegistration::isAllowedKind(actor.get());
+            if (!discovered && (!argSleep || PlayerFollowers::standingOf(*actor) != PlayerFollowers::Standing::ACTIVE)) {
+                continue;
             }
             const auto formId = actor->GetFormID();
             if (formId == 0) {
