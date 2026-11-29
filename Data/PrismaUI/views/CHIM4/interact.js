@@ -5,7 +5,9 @@
 (function () {
     'use strict';
 
-    var VIEW_VERSION = 1;
+    // The page version the plugin checks before opening, apart from the version of the messages below.
+    var VIEW_VERSION = 2;
+    var PROTOCOL_VERSION = 1;
     var COMMAND_FUNCTION = 'chim4InteractCommand';
     var TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
     var MAX_JSON_LENGTH = 16384;
@@ -33,7 +35,6 @@
     var outcomeMessage = document.getElementById('interact-outcome-message');
     var hintText = root.querySelector('.interact-hint');
     var cancelButton = document.getElementById('interact-cancel');
-    var closeButton = document.getElementById('interact-close');
 
     var requestId = '';
     var viewState = 'closed';
@@ -91,7 +92,7 @@
             if (input.length > MAX_JSON_LENGTH) { return null; }
             try { model = JSON.parse(input); } catch (error) { return null; }
         }
-        if (!model || typeof model !== 'object' || model.v !== VIEW_VERSION) { return null; }
+        if (!model || typeof model !== 'object' || model.v !== PROTOCOL_VERSION) { return null; }
         if (typeof model.requestId !== 'string' || !TOKEN.test(model.requestId)) { return null; }
         if (typeof model.state !== 'string' || !KNOWN_STATES.hasOwnProperty(model.state)) { return null; }
         var actions = readActions(model.actions);
@@ -112,7 +113,7 @@
     // Sends one small message to native code through the PrismaUI listener it registered.
     function send(kind, actionId) {
         if (typeof window[COMMAND_FUNCTION] !== 'function') { return; }
-        var message = {v: VIEW_VERSION, requestId: requestId, kind: kind};
+        var message = {v: PROTOCOL_VERSION, requestId: requestId, kind: kind};
         if (actionId) { message.actionId = actionId; }
         window[COMMAND_FUNCTION](JSON.stringify(message));
     }
@@ -199,7 +200,6 @@
         outcomeMessage.textContent = '';
         actionList.hidden = true;
         cancelButton.textContent = 'Cancel';
-        closeButton.setAttribute('aria-label', 'Cancel');
 
         if (model.state === 'opening') {
             statusText.textContent = model.message || 'Finding what you can do…';
@@ -211,7 +211,6 @@
             statusText.textContent = model.message || 'Interact actions are not available right now.';
             hintText.textContent = 'Enter or Esc close';
             cancelButton.textContent = 'Close';
-            closeButton.setAttribute('aria-label', 'Close');
             cancelButton.focus();
             return;
         }
@@ -222,7 +221,6 @@
                 statusText.textContent = model.message || 'No actions are available for this target.';
                 hintText.textContent = 'Enter or Esc close';
                 cancelButton.textContent = 'Close';
-                closeButton.setAttribute('aria-label', 'Close');
                 cancelButton.focus();
                 return;
             }
@@ -241,7 +239,6 @@
                 || (label ? label + '…' : 'Working…') + ' Closing this will not stop the action.';
             hintText.textContent = 'Esc close';
             cancelButton.textContent = 'Close';
-            closeButton.setAttribute('aria-label', 'Close');
             if (previousState !== 'awaiting') { cancelButton.focus(); }
             return;
         }
@@ -258,7 +255,6 @@
         statusText.textContent = (label ? label + ' — ' : '') + outcomeWord + '.';
         hintText.textContent = 'Enter or Esc close';
         cancelButton.textContent = 'Close';
-        closeButton.setAttribute('aria-label', 'Close');
         cancelButton.focus();
     }
 
@@ -321,18 +317,17 @@
         if (option && document.activeElement !== option) { focusOption(option); }
     });
     cancelButton.addEventListener('click', cancel);
-    closeButton.addEventListener('click', cancel);
 
     // A click beside the panel must not take the keyboard away from the chooser.
     root.addEventListener('mousedown', function (event) {
         var target = event.target;
-        if (target !== cancelButton && target !== closeButton && !(target.closest && target.closest('.interact-action'))) {
+        if (target !== cancelButton && !(target.closest && target.closest('.interact-action'))) {
             event.preventDefault();
         }
     });
 
     // Escape always closes; before a choice is sent that is a true cancel. Arrows, Home and End move through
-    // the list; Tab cycles list, the footer button and Close without leaving the panel; Enter and Space press
+    // the list; Tab moves between the list and the footer button without leaving the panel; Enter and Space press
     // whatever has focus. While the panel is opening or waiting on an action Enter does nothing, and a key
     // repeat or a press within the arm delay of a new state is ignored, so a held select cannot close the
     // outcome it produced.
@@ -351,7 +346,7 @@
             if (viewState === 'opening' || viewState === 'awaiting') { return; }
             if (event.repeat || Date.now() - armedAt < SELECT_ARM_DELAY_MS) { return; }
             if (focusedIndex >= 0) { choose(focusedIndex); }
-            else if (document.activeElement === cancelButton || document.activeElement === closeButton) { cancel(); }
+            else if (document.activeElement === cancelButton) { cancel(); }
             else if (viewState !== 'choosing') { cancel(); }
             return;
         }
@@ -367,7 +362,7 @@
         if (key === 'Tab') {
             event.preventDefault();
             var current = all.filter(function (option) { return option.tabIndex === 0; })[0] || all[0];
-            var stops = (current ? [current] : []).concat([cancelButton, closeButton]);
+            var stops = (current ? [current] : []).concat([cancelButton]);
             var index = stops.indexOf(document.activeElement);
             var target = stops[index < 0 ? 0 : (index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length];
             if (all.indexOf(target) >= 0) { focusOption(target); } else { target.focus(); }

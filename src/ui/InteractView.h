@@ -27,7 +27,7 @@ namespace chim {
         // The page calls this listener. Native code calls window.chimInteract.setModel.
         static constexpr auto COMMAND_FUNCTION = "chim4InteractCommand";
         // interact.js sets window.chim4InteractVersion. Only a page with this version is opened.
-        static constexpr auto PAGE_VERSION = "1";
+        static constexpr auto PAGE_VERSION = "2";
         // Longest command accepted from the page, and longest model sent to it, in bytes.
         static constexpr std::size_t MAX_COMMAND_BYTES = 512;
         static constexpr std::size_t MAX_MODEL_BYTES = 16384;

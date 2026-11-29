@@ -114,7 +114,7 @@ Master Menu. The chooser holds that specific reference and shows eligible plugin
 accept zero as their value and do not require an inventory item.
 
 A selection rechecks the current load, game focus, reference, distance and registration before
-dispatch. Escape or the close button cancels a pending choice that has not been sent. If the
+dispatch. Escape or Cancel cancels a pending choice that has not been sent. If the
 action was already sent, closing the window leaves that attempt with its handler. The attempt
 stays open until the handler reports or 15 seconds of real time end, including while the game
 is paused and including when the target becomes unusable first. Do not leave the window paused

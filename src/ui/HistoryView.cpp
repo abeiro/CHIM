@@ -57,7 +57,7 @@ namespace chim {
         const auto check = "String(window.chim4HistoryVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
             ViewSupport::onGameThread([result = Text::from(argResult)]() {
-                const auto expected = "1/" + std::to_string(generation);
+                const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
                     compatible = true;
                 }
@@ -107,8 +107,9 @@ namespace chim {
     }
 
     void HistoryView::refresh(std::uint64_t argRequest, bool argQuiet) {
-        // A Refresh clears old rows immediately; a live update keeps them until the answer replaces
-        // them. Each read, including a refused enqueue, retires the last one.
+        // A Refresh shows "loading", which the page answers by dimming the rows it shows (or showing
+        // Loading when it has none); a live update sends nothing until the answer replaces them. Each
+        // read, including a refused enqueue, retires the last one.
         request = argRequest == 0 ? request + 1 : argRequest;
         reading = true;
         if (!argQuiet) {
