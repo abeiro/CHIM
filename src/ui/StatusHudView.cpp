@@ -138,12 +138,12 @@ namespace chim {
     }
 
     void StatusHudView::toggleOverlayFromMenu() {
-        // The card and the mini HUD are independent; see toggle().
+        // The card and the mini HUD show the same facts, so only one is on at a time; see toggle().
         toggle(overlay);
     }
 
     void StatusHudView::toggleStatusFromMenu() {
-        // The card and the mini HUD are independent; see toggle().
+        // The card and the mini HUD show the same facts, so only one is on at a time; see toggle().
         toggle(status);
     }
 
@@ -169,6 +169,9 @@ namespace chim {
             closeAll();
             session = *load;
         }
+        // The other display shows the same facts, so it is turned off rather than shown beside this one.
+        auto& other = &argPanel == &overlay ? status : overlay;
+        hide(other);
         // It starts masked, so the first refresh fills the page before the view is shown and asks the
         // server for the mode and profile once.
         ++argPanel.opening;
@@ -257,9 +260,8 @@ namespace chim {
                 }
                 continue;
             }
-            // The mini HUD moves aside while the card uses the same corner. A game name that is not
-            // valid UTF-8 is sent with replacement characters instead of failing the whole state.
-            facts["besideOverlay"] = panel == &status && overlay.shown;
+            // A game name that is not valid UTF-8 is sent with replacement characters instead of
+            // failing the whole state.
             push(*panel, facts.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
             if (panel->masked) {
                 api(prisma)->Show(panel->view);
