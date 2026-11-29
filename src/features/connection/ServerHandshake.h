@@ -77,6 +77,7 @@ namespace chim {
         // arrestPlayer is server.capabilities.arrest_player, JSON true on its own.
         // training is server.capabilities.training, JSON true on its own.
         // useSoulGaze is server.capabilities.use_soulgaze, JSON true on its own.
+        // timeSkipNearby is server.capabilities.time_skip_nearby, JSON true on its own.
         // narratorSyncAuthored is server.capabilities.narrator_sync_authored, JSON true on its own.
         struct Result {
             State       state = State::Offline;
@@ -122,6 +123,9 @@ namespace chim {
             bool        sleepOrders = false;
             bool        training = false;
             bool        useSoulGaze = false;
+            // server.capabilities.time_skip_nearby, JSON true on its own. A finished wait or sleep may
+            // then carry diary_nearby. It does not change party or characters_present.
+            bool        timeSkipNearby = false;
             // server.capabilities.dialogue_plugin_actions, JSON true on its own.
             bool        dialoguePluginActions = false;
             // server.capabilities.interact_compositions, JSON true on its own.
@@ -360,6 +364,11 @@ namespace chim {
         // server.capabilities.use_soulgaze as JSON true, else nothing. A direct line asks before
         // it sets use_soulgaze and again right before the request is written.
         std::optional<std::uint64_t> useSoulGazeGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.time_skip_nearby as JSON true, else nothing. A finished wait or sleep
+        // asks before it reads diary_nearby and again right before the event is written.
+        std::optional<std::uint64_t> timeSkipNearbyGeneration() const;
 
         // Any thread: how narrator_sync_authored stands on the health answer kept for this connection.
         NarratorAuthoredSync narratorAuthoredSync() const;
