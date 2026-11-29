@@ -41,8 +41,15 @@ load or a closed display is dropped. Until an answer is known the pages show a d
 | `connected` | `ServerSocket::clientId()` is not empty | The server welcomed this connection. Only the fact is sent, never the id. |
 | `speaking` | `AudioManager::playingId() != 0` | A voice line is playing |
 | `besideOverlay` | Mini HUD only: the card is shown too | Layout only: the HUD moves left of the card, or to the bottom right corner in a view narrower than 580 px, where it does not fit beside the card |
-| `mode` | `llm.conversation_mode`, accepted only as `standard`, `fast`, `powerful` or `experimental` | The LLM mode CHIM Actions shows; `null` while unknown |
+| `mode` | `llm.conversation_mode`, accepted only as `standard`, `fast`, `powerful`, `experimental` or `rotate` | The LLM mode CHIM Actions shows (`rotate` shows as Rotate); `null` while unknown |
 | `profile` | The registered target's `profile_id`, then that profile's `label` cut to 64 bytes; `Default` for no profile of its own | The profile the NPC answers with; `null` without a registered target or while unknown |
+
+CHIM Actions offers the same five words as LLM Profiles buttons, Rotate LLM last. Under `rotate`, an ordinary player exchange with an opted-in NPC uses one of its configured roles.
+The switch defaults to Off in web Settings. Other dialogue uses Standard, and Rechat keeps the role chosen
+for the exchange. The config read
+does not list the accepted words, so an older server that does not know `rotate` refuses its save with 400 and
+the menu says so; the four fixed modes save as before. A stored word outside the five still shows nothing on the
+displays and an error in CHIM Actions.
 
 A state is `{"opening", "status": "shown" | "hidden", "facts"}`. Its only free text is the target
 name, cut to 128 bytes, and the profile label, cut to 64 bytes, before JSON escaping; a page refuses
