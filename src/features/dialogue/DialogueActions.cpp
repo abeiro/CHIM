@@ -325,11 +325,25 @@ namespace chim {
             }
             return;
         }
+        if (action == Toast::ACTION && (result.contains("rechat_parent_request_id") || argPayload.contains("action_receipt"))) {
+            const auto flag = result.find(Toast::RESULT_FIELD);
+            if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
+                !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The continuation offer is separate from the direct line. The receipt follows the native result.
+                Toast::get().onRechatAction(argMessageId, *session, argPayload, receipt);
+            } else {
+                spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+                }
+            }
+            return;
+        }
         if (action == Toast::ACTION) {
             const auto flag = result.find(Toast::RESULT_FIELD);
             if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
                 !result.contains(CompanionOrders::RESULT_FIELD)) {
-                // Both idles are requested on the game thread. A receipt is not posted for this action.
+                // Both idles are requested on the game thread. A direct receipt is not posted for this action.
                 Toast::get().onAction(argMessageId, *session, argPayload);
             } else {
                 spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);

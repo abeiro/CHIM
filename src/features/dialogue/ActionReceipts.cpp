@@ -85,6 +85,8 @@ namespace chim {
                 "transition_timeout",
                 "transition_ended",
                 "helper_unavailable",
+                "idle_missing",
+                "idles_dispatched",
                 "out_of_reach",
                 "interrupted",
                 "apply_failed",

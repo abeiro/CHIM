@@ -1,6 +1,7 @@
 // Toast. The helper is CHIM_Helpers.Toast. It requests idle 0x0010528A and, if this action still
 // owns the actor, idle 0x00103656. The gap follows the existing speaking window and can be cancelled.
 // PlayIdle's return is logged as accepted or refused. It is never logged as the animation finishing.
+// A Rechat continuation keeps its own offer and posts its receipt from that same native result.
 
 #include "features/dialogue/Toast.h"
 #include "skyrim/GameTask.h"
@@ -16,6 +17,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <string_view>
 #include <utility>
 
@@ -213,7 +215,7 @@ namespace chim {
                 ++entry;
             }
         }
-        for (const auto& pose : dropped) {
+        for (auto& pose : dropped) {
             const char* reason = "cancelled";
             if (!LoadEpoch::matches(pose.session)) {
                 reason = "load";
@@ -221,6 +223,7 @@ namespace chim {
                 reason = "superseded";
             }
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason={}", pose.messageId, pose.actorId, reason);
+            finishRechat(pose, ActionReceipts::Outcome::CANCELLED, reason);
         }
     }
 
@@ -232,13 +235,213 @@ namespace chim {
         }
     }
 
+    bool Toast::offerRechat(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,
+        const std::string& argParentRequestId, std::int64_t argCharacterId, std::uint64_t argGeneration) {
+        // The continuation already chose this responder. The fence is read before the gate so a reset
+        // during the checks cannot stamp this offer with the newer fence.
+        const auto ticket = rechatFence.load();
+        if (argChainId.empty() || argParentRequestId.empty() || argCharacterId <= 0 || argGeneration == 0) {
+            return false;
+        }
+        Block block = Block::Unavailable;
+        const auto opened = gate(argActor, argSession, argCharacterId, block);
+        if (!opened) {
+            const char* reason = "unavailable";
+            if (block == Block::Seated) {
+                reason = "seated";
+            } else if (block == Block::Ineligible) {
+                reason = "actor_not_eligible";
+            }
+            spdlog::info("rechat_toast_not_offered npc={:08X} reason={}", argActor.GetFormID(), reason);
+            return false;
+        }
+        const auto formId = argActor.GetFormID();
+        const auto rid = ReferenceResolver::toRid(formId);
+        std::lock_guard lock(mutex);
+        if (rechatFence.load() != ticket || !LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        const auto running = poses.find(formId);
+        if (running != poses.end() && running->second.helper && running->second.session == argSession &&
+            running->second.nativeHandle == opened->nativeHandle) {
+            spdlog::info("rechat_toast_not_offered npc={:08X} reason=toast_already_running", formId);
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        std::erase_if(rechatOffers, [&](const RechatOffer& argOffer) { return now >= argOffer.expires; });
+        const auto sameParent = std::find_if(rechatOffers.begin(), rechatOffers.end(), [&](const RechatOffer& argOffer) {
+            return argOffer.chainId == argChainId && argOffer.parentRequestId == argParentRequestId;
+        });
+        // A parent that is already waiting keeps the fence it was stored with.
+        if (sameParent != rechatOffers.end()) {
+            return sameParent->fence == ticket && sameParent->generation == argGeneration && sameParent->characterId == argCharacterId &&
+                sameParent->ownerRid == rid && sameParent->nativeHandle == opened->nativeHandle;
+        }
+        if (rechatOffers.size() >= RECHAT_OFFER_LIMIT) {
+            spdlog::info("rechat_toast_not_offered npc={:08X} reason=offer_limit", formId);
+            return false;
+        }
+        rechatOffers.push_back(RechatOffer{argChainId, argParentRequestId, argSession, formId, opened->nativeHandle, rid, opened->characterId,
+            argGeneration, ticket, now + RECHAT_OFFER_LIFETIME});
+        return true;
+    }
+
+    bool Toast::withdrawRechat(const std::string& argChainId, const std::string& argParentRequestId) {
+        // A named parent drops only that offer. An empty parent also stops a toast that was scheduled
+        // for this chain and has not started its helper.
+        std::vector<Pose> dropped;
+        bool removed = false;
+        {
+            std::lock_guard lock(mutex);
+            if (argParentRequestId.empty()) {
+                ++rechatFence;
+                dropped = takeUnappliedRechat(argChainId);
+            }
+            const auto before = rechatOffers.size();
+            std::erase_if(rechatOffers, [&](const RechatOffer& argOffer) {
+                if (argOffer.chainId != argChainId) {
+                    return false;
+                }
+                return argParentRequestId.empty() || argOffer.parentRequestId == argParentRequestId;
+            });
+            removed = rechatOffers.size() != before || !dropped.empty();
+        }
+        for (auto& pose : dropped) {
+            spdlog::info("toast_cancelled message_id={} npc={:08X} reason=cancelled", pose.messageId, pose.actorId);
+            finishRechat(pose, ActionReceipts::Outcome::CANCELLED, "cancelled");
+        }
+        return removed;
+    }
+
+    void Toast::clearRechatOffers() {
+        // The exchange may already be gone. A helper that has started is left to its own result.
+        std::vector<Pose> dropped;
+        {
+            std::lock_guard lock(mutex);
+            ++rechatFence;
+            rechatOffers.clear();
+            dropped = takeUnappliedRechat({});
+        }
+        for (auto& pose : dropped) {
+            spdlog::info("toast_cancelled message_id={} npc={:08X} reason=cancelled", pose.messageId, pose.actorId);
+            finishRechat(pose, ActionReceipts::Outcome::CANCELLED, "cancelled");
+        }
+    }
+
+    bool Toast::rechatPending(const std::string& argChainId, const std::string& argParentRequestId, std::uint64_t argGeneration) {
+        // The queued continuation may send toast only while this exact offer is still current.
+        std::lock_guard lock(mutex);
+        const auto now = std::chrono::steady_clock::now();
+        const auto ticket = rechatFence.load();
+        return std::any_of(rechatOffers.begin(), rechatOffers.end(), [&](const RechatOffer& argOffer) {
+            return argOffer.chainId == argChainId && argOffer.parentRequestId == argParentRequestId && argOffer.generation == argGeneration &&
+                argOffer.fence == ticket && LoadEpoch::matches(argOffer.session) && now < argOffer.expires;
+        });
+    }
+
+    void Toast::onRechatAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+        std::optional<ActionReceipt> argReceipt) {
+        // The parent selects the continuation offer. This path does not read or close the direct-line offer.
+        const auto result = argPayload.value("result", nlohmann::json::object());
+        const auto parentField = result.find("rechat_parent_request_id");
+        const auto flag = result.find(RESULT_FIELD);
+        const bool toastTrue = flag != result.end() && flag->is_boolean() && flag->get<bool>() && !result.contains("companion_order");
+        const auto parent = parentField != result.end() && parentField->is_string() ? parentField->get<std::string>() : std::string();
+        const auto requestId = text(argPayload, "origin_request_id");
+        const auto chainId = text(argPayload, "chain_id");
+        const auto owner = text(result, "owner_rid");
+        const auto characterId = integer(result, "character_id");
+        const auto actorId = ReferenceResolver::parseRid(owner);
+        const auto toastNow = ServerHandshake::get().toastGeneration();
+        const auto receiptsNow = ServerHandshake::get().actionReceiptsGeneration();
+        if (parent.empty() || !toastTrue) {
+            spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        std::optional<Pose> ready;
+        const char* refusal = nullptr;
+        auto refusalOutcome = ActionReceipts::Outcome::REFUSED;
+        bool replay = false;
+        {
+            std::lock_guard lock(mutex);
+            for (const auto& entry : poses) {
+                if (entry.second.rechat && entry.second.messageId == argMessageId) {
+                    replay = true;
+                    break;
+                }
+            }
+            if (!replay) {
+                const auto found = std::find_if(rechatOffers.begin(), rechatOffers.end(), [&](const RechatOffer& argOffer) {
+                    return argOffer.chainId == chainId && argOffer.parentRequestId == parent;
+                });
+                if (found == rechatOffers.end()) {
+                    refusal = "no_matching_offer";
+                } else {
+                    const auto& offered = *found;
+                    const bool generationLive = toastNow && receiptsNow && *toastNow == offered.generation && *receiptsNow == offered.generation;
+                    const bool identity = !requestId.empty() && actorId && *actorId == offered.actorId && owner == offered.ownerRid &&
+                        ReferenceResolver::toRid(*actorId) == owner && characterId && *characterId == offered.characterId &&
+                        argSession == offered.session && LoadEpoch::matches(offered.session);
+                    if (!generationLive || offered.fence != rechatFence.load()) {
+                        rechatOffers.erase(found);
+                        refusal = "superseded";
+                        refusalOutcome = ActionReceipts::Outcome::CANCELLED;
+                    } else if (!identity) {
+                        refusal = "binding_mismatch";
+                    } else if (std::chrono::steady_clock::now() >= offered.expires) {
+                        rechatOffers.erase(found);
+                        refusal = "lifetime";
+                        refusalOutcome = ActionReceipts::Outcome::EXPIRED;
+                    } else if (!argReceipt) {
+                        refusal = "receipt_required";
+                    } else {
+                        ready = Pose{};
+                        ready->messageId = argMessageId;
+                        ready->session = offered.session;
+                        ready->chainId = offered.chainId;
+                        ready->ownerRid = offered.ownerRid;
+                        ready->actorId = offered.actorId;
+                        ready->nativeHandle = offered.nativeHandle;
+                        ready->characterId = offered.characterId;
+                        ready->connection = offered.generation;
+                        ready->token = Uuid::random();
+                        ready->rechat = true;
+                        ready->parentRequestId = offered.parentRequestId;
+                        ready->rechatFence = offered.fence;
+                        ready->receipt = std::move(argReceipt);
+                        rechatOffers.erase(found);
+                    }
+                }
+            }
+        }
+        if (replay) {
+            spdlog::info("toast_replay message_id={}", argMessageId);
+            return;
+        }
+        if (!ready) {
+            spdlog::info("toast_rejected message_id={} reason={}", argMessageId, refusal ? refusal : "binding_mismatch");
+            if (argReceipt && refusal && std::string_view(refusal) != "receipt_required") {
+                ActionReceipts::get().report(*argReceipt, refusalOutcome, refusal);
+            }
+            return;
+        }
+        schedule(std::move(*ready));
+    }
+
     void Toast::onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload) {
         // The action names the actor and the chain the direct line captured. It names no target.
-        // action_receipt on this message is ignored. This slice does not post one.
+        // A parent-bearing payload belongs to onRechatAction. action_receipt on a direct message is not posted.
+        const auto result = argPayload.value("result", nlohmann::json::object());
+        if (result.contains("rechat_parent_request_id")) {
+            spdlog::info("toast_rejected message_id={} reason=binding_mismatch", argMessageId);
+            return;
+        }
         if (argPayload.contains("action_receipt")) {
             spdlog::info("toast_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
         }
-        const auto result = argPayload.value("result", nlohmann::json::object());
         const auto requestId = text(argPayload, "origin_request_id");
         const auto chainId = text(argPayload, "chain_id");
         const auto owner = text(result, "owner_rid");
@@ -295,48 +498,80 @@ namespace chim {
 
     void Toast::schedule(Pose argPose) {
         // The API worker must not touch the actor. The task rechecks the captured chain before either idle.
+        // A continuation does not use the direct line's active chain, and it does not replace a pose already stored.
         const auto actorId = argPose.actorId;
         const auto token = argPose.token;
         const auto messageId = argPose.messageId;
+        const bool rechat = argPose.rechat;
+        const auto toastNow = rechat ? ServerHandshake::get().toastGeneration() : std::nullopt;
+        const auto receiptsNow = rechat ? ServerHandshake::get().actionReceiptsGeneration() : std::nullopt;
         std::optional<Pose> replaced;
         bool superseded = false;
+        bool rechatStale = false;
         bool busy = false;
         {
             std::lock_guard lock(mutex);
-            const bool scene = DirectorSceneActions::holds(argPose.chainId, argPose.connection, argPose.actorId, argPose.characterId, argPose.session);
-            superseded = !scene && (activeChain != argPose.chainId || activeConnection != argPose.connection);
-            if (!superseded) {
-                const auto found = poses.find(actorId);
-                busy = found != poses.end() && found->second.helper && found->second.session == argPose.session &&
-                    found->second.nativeHandle == argPose.nativeHandle;
-                if (!busy && found != poses.end()) {
-                    replaced = std::move(found->second);
+            if (rechat) {
+                const bool generationLive = toastNow && receiptsNow && *toastNow == argPose.connection && *receiptsNow == argPose.connection;
+                rechatStale = argPose.rechatFence != rechatFence.load();
+                superseded = !rechatStale && !generationLive;
+                if (!rechatStale && !superseded) {
+                    busy = poses.contains(actorId);
+                    if (!busy) {
+                        poses.insert_or_assign(actorId, std::move(argPose));
+                    }
                 }
-                if (!busy) {
-                    poses.insert_or_assign(actorId, std::move(argPose));
+            } else {
+                const bool scene = DirectorSceneActions::holds(argPose.chainId, argPose.connection, argPose.actorId, argPose.characterId, argPose.session);
+                superseded = !scene && (activeChain != argPose.chainId || activeConnection != argPose.connection);
+                if (!superseded) {
+                    const auto found = poses.find(actorId);
+                    busy = found != poses.end() && found->second.helper && found->second.session == argPose.session &&
+                        found->second.nativeHandle == argPose.nativeHandle;
+                    if (!busy && found != poses.end()) {
+                        replaced = std::move(found->second);
+                    }
+                    if (!busy) {
+                        poses.insert_or_assign(actorId, std::move(argPose));
+                    }
                 }
             }
         }
+        if (rechatStale) {
+            spdlog::info("toast_cancelled message_id={} npc={:08X} reason=stale", messageId, actorId);
+            finishRechat(argPose, ActionReceipts::Outcome::CANCELLED, "stale");
+            return;
+        }
         if (superseded) {
             spdlog::info("toast_rejected message_id={} reason=superseded", messageId);
+            finishRechat(argPose, ActionReceipts::Outcome::REFUSED, "superseded");
             return;
         }
         if (busy) {
             spdlog::info("toast_rejected message_id={} reason=toast_already_running", messageId);
+            finishRechat(argPose, ActionReceipts::Outcome::REFUSED, "busy");
             return;
         }
         if (replaced) {
             // The new pose is the one in the map. The earlier helper sees that its token is gone and stops.
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=replaced", replaced->messageId, replaced->actorId);
+            finishRechat(*replaced, ActionReceipts::Outcome::CANCELLED, "replaced");
         }
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
-            std::lock_guard lock(mutex);
-            const auto found = poses.find(actorId);
-            if (found != poses.end() && found->second.token == token) {
-                poses.erase(found);
+            std::optional<Pose> dropped;
+            {
+                std::lock_guard lock(mutex);
+                const auto found = poses.find(actorId);
+                if (found != poses.end() && found->second.token == token) {
+                    dropped = std::move(found->second);
+                    poses.erase(found);
+                }
             }
             spdlog::info("toast_rejected message_id={} reason=helper_unavailable", messageId);
+            if (dropped) {
+                finishRechat(*dropped, ActionReceipts::Outcome::REFUSED, "helper_unavailable");
+            }
             return;
         }
         GameTask::add(tasks, [this, actorId, token]() {
@@ -357,17 +592,25 @@ namespace chim {
         // Game thread. The helper requests the idles. Returning from PlayIdle later is not completion.
         Pose mine;
         bool superseded = false;
+        bool fenceLost = false;
         const auto connection = ServerHandshake::get().toastGeneration();
+        const auto receiptsNow = ServerHandshake::get().actionReceiptsGeneration();
         {
             std::lock_guard lock(mutex);
             const auto found = poses.find(argPending.actorId);
             if (found == poses.end() || found->second.token != argPending.token) {
                 return;
             }
-            const bool scene = connection && connection == argPending.connection &&
-                DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId, argPending.session);
-            superseded = !found->second.stopReason.empty() || (!scene && (activeChain != argPending.chainId || activeConnection != argPending.connection ||
-                connection != argPending.connection));
+            if (found->second.rechat) {
+                fenceLost = found->second.rechatFence != rechatFence.load();
+                const bool generationLive = connection && receiptsNow && *connection == found->second.connection && *receiptsNow == found->second.connection;
+                superseded = !found->second.stopReason.empty() || fenceLost || !generationLive;
+            } else {
+                const bool scene = connection && connection == argPending.connection &&
+                    DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId, argPending.session);
+                superseded = !found->second.stopReason.empty() || (!scene && (activeChain != argPending.chainId || activeConnection != argPending.connection ||
+                    connection != argPending.connection));
+            }
             if (superseded) {
                 mine = std::move(found->second);
                 poses.erase(found);
@@ -376,27 +619,37 @@ namespace chim {
             }
         }
         if (superseded) {
-            const char* reason = !mine.stopReason.empty() ? mine.stopReason.c_str() : "superseded";
+            const char* reason = !mine.stopReason.empty() ? mine.stopReason.c_str() : (fenceLost ? "stale" : "superseded");
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason={}", mine.messageId, mine.actorId, reason);
+            finishRechat(mine, ActionReceipts::Outcome::CANCELLED, reason);
             return;
         }
         if (!LoadEpoch::matches(argPending.session)) {
-            std::lock_guard lock(mutex);
-            const auto found = poses.find(argPending.actorId);
-            if (found != poses.end() && found->second.token == argPending.token) {
-                poses.erase(found);
+            std::optional<Pose> dropped;
+            {
+                std::lock_guard lock(mutex);
+                const auto found = poses.find(argPending.actorId);
+                if (found != poses.end() && found->second.token == argPending.token) {
+                    dropped = std::move(found->second);
+                    poses.erase(found);
+                }
             }
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=load", argPending.messageId, argPending.actorId);
+            if (dropped) {
+                finishRechat(*dropped, ActionReceipts::Outcome::CANCELLED, "load");
+            }
             return;
         }
         auto* npc = RE::TESForm::LookupByID<RE::Actor>(argPending.actorId);
         Block block = Block::Unavailable;
         const auto opened = npc ? gate(*npc, argPending.session, argPending.characterId, block) : std::nullopt;
         if (!opened || opened->nativeHandle != argPending.nativeHandle) {
+            std::optional<Pose> dropped;
             {
                 std::lock_guard lock(mutex);
                 const auto found = poses.find(argPending.actorId);
                 if (found != poses.end() && found->second.token == argPending.token) {
+                    dropped = std::move(found->second);
                     poses.erase(found);
                 }
             }
@@ -407,29 +660,50 @@ namespace chim {
                 reason = "actor_not_eligible";
             }
             spdlog::info("toast_rejected message_id={} npc={:08X} reason={}", argPending.messageId, argPending.actorId, reason);
+            if (dropped) {
+                finishRechat(*dropped, ActionReceipts::Outcome::REFUSED, reason);
+            }
             return;
         }
         {
-            std::lock_guard lock(mutex);
-            const auto found = poses.find(argPending.actorId);
-            if (found == poses.end() || found->second.token != argPending.token || !found->second.stopReason.empty()) {
+            std::optional<Pose> stale;
+            {
+                std::lock_guard lock(mutex);
+                const auto found = poses.find(argPending.actorId);
+                if (found == poses.end() || found->second.token != argPending.token || !found->second.stopReason.empty()) {
+                    return;
+                }
+                if (found->second.rechat && found->second.rechatFence != rechatFence.load()) {
+                    stale = std::move(found->second);
+                    poses.erase(found);
+                } else {
+                    found->second.helper = true;
+                }
+            }
+            if (stale) {
+                spdlog::info("toast_cancelled message_id={} npc={:08X} reason=stale", stale->messageId, stale->actorId);
+                finishRechat(*stale, ActionReceipts::Outcome::CANCELLED, "stale");
                 return;
             }
-            found->second.helper = true;
         }
         if (Papyrus::toast(npc, argPending.token)) {
             // Queued only. The helper has not requested an idle yet, and a later request is not completion.
             spdlog::info("toast_requested message_id={} npc={:08X} idle={:08X} completion=false", argPending.messageId, argPending.actorId, START_IDLE);
             return;
         }
+        std::optional<Pose> dropped;
         {
             std::lock_guard lock(mutex);
             const auto found = poses.find(argPending.actorId);
             if (found != poses.end() && found->second.token == argPending.token) {
+                dropped = std::move(found->second);
                 poses.erase(found);
             }
         }
         spdlog::info("toast_rejected message_id={} reason=helper_unavailable", argPending.messageId);
+        if (dropped) {
+            finishRechat(*dropped, ActionReceipts::Outcome::REFUSED, "helper_unavailable");
+        }
     }
 
     bool Toast::isCurrent(RE::Actor* actor, const std::string& token) {
@@ -448,8 +722,10 @@ namespace chim {
         const auto current = gate(*actor, pose.session, pose.characterId, block);
         const bool scene = connection && connection == pose.connection &&
             DirectorSceneActions::holds(pose.chainId, pose.connection, pose.actorId, pose.characterId, pose.session);
+        // A continuation stays with its own generation. It does not follow the direct line's active chain.
+        const bool ownedLine = pose.rechat ? rechatPoseCurrent(pose) : scene || pose.chainId == activeChain;
         return pose.stopReason.empty() && pose.token == token && current && pose.nativeHandle == current->nativeHandle &&
-            (scene || pose.chainId == activeChain) && connection == pose.connection && pose.currentIdle != RELEASE_IDLE;
+            ownedLine && connection == pose.connection && pose.currentIdle != RELEASE_IDLE;
     }
 
     bool Toast::mayRelease(RE::Actor* actor, const std::string& token) {
@@ -466,6 +742,10 @@ namespace chim {
             return false;
         }
         auto& pose = found->second;
+        // Cancellation can win after isCurrent returned, before this release decision.
+        if (pose.rechat && !rechatPoseCurrent(pose)) {
+            return false;
+        }
         if (pose.notedAt.time_since_epoch().count() != 0 && std::chrono::steady_clock::now() - pose.notedAt >= MAX_RELEASE_WAIT) {
             return true;
         }
@@ -496,7 +776,8 @@ namespace chim {
         const auto current = gate(*actor, pose.session, pose.characterId, block);
         const bool scene = connection && connection == pose.connection &&
             DirectorSceneActions::holds(pose.chainId, pose.connection, pose.actorId, pose.characterId, pose.session);
-        const bool chainEnded = !scene && (connection != pose.connection || pose.chainId != activeChain);
+        const bool chainEnded = !scene && (connection != pose.connection ||
+            (pose.rechat ? !rechatPoseCurrent(pose) : pose.chainId != activeChain));
         return pose.token == token && current && pose.nativeHandle == current->nativeHandle && pose.currentIdle == START_IDLE &&
             (!pose.stopReason.empty() || chainEnded);
     }
@@ -539,6 +820,7 @@ namespace chim {
             return;
         }
         std::optional<Pose> pose;
+        bool rechatCancelled = false;
         {
             std::lock_guard lock(mutex);
             for (auto entry = poses.begin(); entry != poses.end(); ++entry) {
@@ -550,6 +832,8 @@ namespace chim {
                     return;
                 }
                 pose = std::move(entry->second);
+                rechatCancelled = pose->rechat && (!rechatPoseCurrent(*pose) || !pose->stopReason.empty()
+                    || (reason == "dispatched" && pose->currentIdle != RELEASE_IDLE));
                 poses.erase(entry);
                 break;
             }
@@ -560,10 +844,17 @@ namespace chim {
         }
         if (!LoadEpoch::matches(pose->session)) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=load", pose->messageId, pose->actorId);
+            finishRechat(*pose, ActionReceipts::Outcome::CANCELLED, "load");
+            return;
+        }
+        if (rechatCancelled) {
+            spdlog::info("toast_cancelled message_id={} npc={:08X} reason=stale", pose->messageId, pose->actorId);
+            finishRechat(*pose, ActionReceipts::Outcome::CANCELLED, "stale");
             return;
         }
         if (reason == "idle_missing") {
             spdlog::info("toast_rejected message_id={} npc={:08X} reason=idle_missing", pose->messageId, pose->actorId);
+            finishRechat(*pose, ActionReceipts::Outcome::REFUSED, "idle_missing");
             return;
         }
         if (reason == "cancelled") {
@@ -574,10 +865,12 @@ namespace chim {
                 why = "seated";
             }
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason={} idle={:08X}", pose->messageId, pose->actorId, why, pose->currentIdle);
+            finishRechat(*pose, ActionReceipts::Outcome::CANCELLED, why);
             return;
         }
         spdlog::info("toast_requests_issued message_id={} npc={:08X} start={:08X} release={:08X} completion=false", pose->messageId, pose->actorId, START_IDLE,
             RELEASE_IDLE);
+        finishRechat(*pose, ActionReceipts::Outcome::UNKNOWN, "idles_dispatched");
     }
 
     void Toast::onActorLost(RE::FormID argActorId) {
@@ -598,24 +891,66 @@ namespace chim {
         }
         if (dropped) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=interrupted", dropped->messageId, dropped->actorId);
+            finishRechat(*dropped, ActionReceipts::Outcome::CANCELLED, "interrupted");
         }
     }
 
     void Toast::clear() {
         // A load drops every toast locally. Idles are not requested on the actors of the new game.
+        // Continuation receipts are discarded with the load. They are not posted afterwards.
         std::vector<Pose> dropped;
         {
             std::lock_guard lock(mutex);
             capturedOffer.reset();
             activeChain.clear();
             activeConnection.reset();
+            ++rechatFence;
+            rechatOffers.clear();
             for (auto& entry : poses) {
                 dropped.push_back(std::move(entry.second));
             }
             poses.clear();
         }
-        for (const auto& pose : dropped) {
+        for (auto& pose : dropped) {
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=load", pose.messageId, pose.actorId);
+            finishRechat(pose, ActionReceipts::Outcome::CANCELLED, "load");
         }
+    }
+
+    bool Toast::rechatPoseCurrent(const Pose& argPose) const {
+        // Check both capabilities against the offer's generation throughout the helper.
+        return argPose.rechatFence == rechatFence.load()
+            && ServerHandshake::get().toastGeneration() == argPose.connection
+            && ServerHandshake::get().actionReceiptsGeneration() == argPose.connection;
+    }
+
+    void Toast::finishRechat(Pose& argPose, ActionReceipts::Outcome argOutcome, const char* argReason) {
+        // One report for this pose. A direct or Director pose has no receipt, so this returns immediately.
+        if (!argPose.rechat || !argPose.receipt) {
+            return;
+        }
+        auto receipt = std::move(*argPose.receipt);
+        argPose.receipt.reset();
+        if (argReason && std::string_view(argReason) == "load") {
+            ActionReceipts::get().discard(receipt);
+            return;
+        }
+        ActionReceipts::get().report(receipt, argOutcome, argReason);
+    }
+
+    std::vector<Toast::Pose> Toast::takeUnappliedRechat(const std::string& argChainId) {
+        // The caller holds mutex. A helper that has already started is not taken.
+        std::vector<Pose> taken;
+        for (auto entry = poses.begin(); entry != poses.end();) {
+            auto& pose = entry->second;
+            const bool chain = argChainId.empty() || pose.chainId == argChainId;
+            if (pose.rechat && !pose.helper && chain) {
+                taken.push_back(std::move(pose));
+                entry = poses.erase(entry);
+                continue;
+            }
+            ++entry;
+        }
+        return taken;
     }
 }
