@@ -980,6 +980,11 @@ namespace chim {
         const auto equipmentGeneration = directPlayerLine ? ServerHandshake::get().nearbyEquippedItemsGeneration() : std::nullopt;
         const bool readEquipment = equipmentGeneration && ActorCondition::onMainThread() && LoadEpoch::matches(argSession);
         auto equipmentTargets = nlohmann::json::array();
+        // Allowlisted faction membership of other present NPCs, only for that same direct line, and
+        // only while the current server has confirmed nearby_actor_factions. Checked again before sending.
+        const auto factionGeneration = directPlayerLine ? ServerHandshake::get().nearbyActorFactionsGeneration() : std::nullopt;
+        const bool readFactions = factionGeneration && ActorCondition::onMainThread() && LoadEpoch::matches(argSession);
+        auto factionTargets = nlohmann::json::array();
         // A typed or spoken line asks for narration parts from a server that advertises them. The receipt
         // flag and checkpoint are sent only when both capabilities return the same generation.
         const auto narrationPartsGeneration = directPlayerLine ? ServerHandshake::get().inlineNarrationPartsGeneration() : std::nullopt;
@@ -989,7 +994,7 @@ namespace chim {
         nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"gamets", gamets}, {"gametm", gametm},
             {"chain_id", chainId}, {"location", location()}, {"actors", actorsAround(observerLevel ? &powerTargets : nullptr, listenerRef, directPlayerLine,
-                readEquipment ? &equipmentTargets : nullptr)},
+                readEquipment ? &equipmentTargets : nullptr, readFactions ? &factionTargets : nullptr)},
             {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText}, {"input_mode", argInputMode}}},
             {"routing",
                 {{"target_mode", "direct"}, {"listener_rid", ReferenceResolver::toRid(listenerRef)}, {"listener_name", listenerName},
@@ -1063,6 +1068,29 @@ namespace chim {
             spdlog::debug("nearby_equipped_items targets={} skipped={} bytes={}", targets.size(), skipped, bytes);
             if (!targets.empty()) {
                 body["nearby_equipped_items"] = std::move(equipment);
+            }
+        }
+        // nearby_actor_factions uses the same stamps as nearby_equipped_items. Rows are added whole
+        // while the compact JSON stays within FACTION_JSON_BYTES. Membership values are not logged.
+        if (readFactions && !factionTargets.empty() && LoadEpoch::matches(argSession)) {
+            nlohmann::json factions = {{"owner_rid", ReferenceResolver::toRid(listenerRef)},
+                {"session_id", argSession.sessionId}, {"chain_id", chainId}, {"gamets", gamets}, {"gametm", gametm},
+                {"targets", nlohmann::json::array()}};
+            auto& targets = factions["targets"];
+            auto bytes = compactSize(factions);
+            std::size_t skipped = 0;
+            for (auto& target : factionTargets) {
+                const auto rowBytes = compactSize(target) + (targets.empty() ? 0 : 1);
+                if (bytes + rowBytes > FACTION_JSON_BYTES) {
+                    ++skipped;
+                    continue;
+                }
+                bytes += rowBytes;
+                targets.push_back(std::move(target));
+            }
+            spdlog::debug("nearby_actor_factions targets={} skipped={} bytes={}", targets.size(), skipped, bytes);
+            if (!targets.empty()) {
+                body["nearby_actor_factions"] = std::move(factions);
             }
         }
         // The equipped gear of the NPC this direct line is routed to, by its exact RID and this line's
@@ -1609,19 +1637,23 @@ namespace chim {
         }
         // A reconnect, disconnect or API failure while the line waits in the queue changes the
         // generation; the line is then still sent, only without the levels.
-        // nearby_equipped_items is dropped when its capability answer changes. The parts flag leaves when
+        // nearby_equipped_items is dropped when its capability answer changes. nearby_actor_factions is
+        // dropped when its capability answer or the captured load changes. The parts flag leaves when
         // its own generation changes. Receipts and the checkpoint leave when either v2 generation changes.
         ApiClient::PrepareBody preparePower;
         const bool sendsPower = body.contains("actor_power_observation");
         const bool sendsEquipment = body.contains("nearby_equipped_items");
+        const bool sendsFactions = body.contains("nearby_actor_factions");
         const bool sendsNarration = narrationPartsGeneration.has_value();
-        if (sendsPower || sendsEquipment || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
+        if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             consumeGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
+                               factionGeneration = sendsFactions ? factionGeneration : std::nullopt,
+                               factionSession = argSession,
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
@@ -1798,6 +1830,19 @@ namespace chim {
                 if (equipmentGeneration && ServerHandshake::get().nearbyEquippedItemsGeneration() != equipmentGeneration) {
                     argBody.erase("nearby_equipped_items");
                     spdlog::info("nearby_equipped_items_dropped reason=server_capability_changed");
+                }
+                if (factionGeneration) {
+                    // Only this field is removed. The reason names the first check that failed.
+                    const char* reason = nullptr;
+                    if (ServerHandshake::get().nearbyActorFactionsGeneration() != factionGeneration) {
+                        reason = "server_capability_changed";
+                    } else if (!LoadEpoch::matches(factionSession)) {
+                        reason = "load_changed";
+                    }
+                    if (reason) {
+                        argBody.erase("nearby_actor_factions");
+                        spdlog::info("nearby_actor_factions_dropped reason={}", reason);
+                    }
                 }
                 if (narrationPartsGeneration && ServerHandshake::get().inlineNarrationPartsGeneration() != narrationPartsGeneration) {
                     if (argBody.erase("inline_narration_parts") > 0) {
@@ -2381,7 +2426,7 @@ namespace chim {
     }
 
     nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine,
-        nlohmann::json* argEquipmentTargets) {
+        nlohmann::json* argEquipmentTargets, nlohmann::json* argFactionTargets) {
         // Every managed-kind actor within the listen distance; companions are the player's teammates.
         // nearby holds the other loaded actors within [Context] NearbyDistance (creatures, other kinds,
         // the dead, managed NPCs too far to listen), so a player line can name one, such as a giant to
@@ -2416,6 +2461,8 @@ namespace chim {
         };
         addPowerTarget(player);
         std::size_t equipmentReads = 0;
+        std::size_t factionReads = 0;
+        std::array<RE::FormID, MAX_FACTION_READS> factionRefs{};
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
             if (!actor || actor->IsPlayerRef() || !actor->Is3DLoaded()) {
@@ -2445,8 +2492,9 @@ namespace chim {
             auto actorName = Text::from(actor->GetDisplayFullName());
             // An actor whose name is blank cannot be told apart in the prompt, so its gear is not read.
             const bool namedActor = actorName.find_first_not_of(" \t\r\n") != std::string::npos;
+            const bool isCreature = !actor->HasKeywordString("ActorTypeNPC");
             nlohmann::json row = {{"rid", rid}, {"name", std::move(actorName)}, {"distance", std::round(distance * 100.0f) / 100.0f},
-                {"is_creature", !actor->HasKeywordString("ActorTypeNPC")}, {"managed", agent && agent->state == Agent::State::MANAGED}};
+                {"is_creature", isCreature}, {"managed", agent && agent->state == Agent::State::MANAGED}};
             // A direct player line also says whether this actor is fighting, read here with its rid so
             // the two always describe the same actor at the same moment. Other turns leave the key out.
             if (argDirectPlayerLine) {
@@ -2482,6 +2530,24 @@ namespace chim {
                     }
                 }
             }
+            // Allowlisted membership of this same present NPC, never the player or the responder.
+            // A rid already attempted is skipped, and every attempt counts whether or not it yields a row.
+            const auto factionEnd = factionRefs.begin() + factionReads;
+            if (argFactionTargets && namedActor && !isCreature && ref != argObserverRef && factionReads < MAX_FACTION_READS &&
+                std::find(factionRefs.begin(), factionEnd, ref) == factionEnd) {
+                factionRefs[factionReads] = ref;
+                ++factionReads;
+                if (const auto memberships = ActorFactions::readNearbyMemberships(actor.get(), ref)) {
+                    auto factions = nlohmann::json::array();
+                    for (const auto localId : *memberships) {
+                        factions.push_back(static_cast<std::int64_t>(localId));
+                    }
+                    // No confirmed membership adds no row, so absence never reads as belonging to nothing.
+                    if (!factions.empty()) {
+                        argFactionTargets->push_back({{"rid", rid}, {"factions", std::move(factions)}});
+                    }
+                }
+            }
             if (actor->IsPlayerTeammate()) {
                 companions.push_back({{"rid", rid}, {"name", Text::from(actor->GetDisplayFullName())}});
             }
@@ -2506,6 +2572,27 @@ namespace chim {
                 }
             }
             *argEquipmentTargets = std::move(kept);
+        }
+        // A rid present twice cannot name one actor, so its faction row is dropped. Only rows from the
+        // attempted reads are counted, against each present row once.
+        if (argFactionTargets && !argFactionTargets->empty()) {
+            std::array<std::size_t, MAX_FACTION_READS> seen{};
+            const auto sampled = std::min(argFactionTargets->size(), MAX_FACTION_READS);
+            for (const auto& row : present) {
+                const auto& presentRid = row.at("rid").get_ref<const std::string&>();
+                for (std::size_t index = 0; index < sampled; ++index) {
+                    if ((*argFactionTargets)[index].at("rid").get_ref<const std::string&>() == presentRid) {
+                        ++seen[index];
+                    }
+                }
+            }
+            auto kept = nlohmann::json::array();
+            for (std::size_t index = 0; index < sampled; ++index) {
+                if (seen[index] == 1) {
+                    kept.push_back(std::move((*argFactionTargets)[index]));
+                }
+            }
+            *argFactionTargets = std::move(kept);
         }
         return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
     }

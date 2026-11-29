@@ -129,6 +129,11 @@ namespace chim {
         static constexpr std::size_t MAX_EQUIPMENT_READS = 8;
         static constexpr std::size_t MAX_EQUIPMENT_ITEMS = 8;
         static constexpr std::size_t EQUIPMENT_JSON_BYTES = 8000;
+        // nearby_actor_factions limits: at most this many present NPCs are read. The whole field stays
+        // within this many bytes of compact JSON, by the same margin as nearby_equipped_items, kept
+        // separate so either bound can change alone. No ranks are sent.
+        static constexpr std::size_t MAX_FACTION_READS = 8;
+        static constexpr std::size_t FACTION_JSON_BYTES = 8000;
 
         // Sends argText as said by the player to the NPC under the crosshair, or else the nearest NPC,
         // in argSession: LoadEpoch::sessionOf() the epoch captured when the line was typed. When nobody
@@ -358,8 +363,12 @@ namespace chim {
         // with a confirmed item adds {rid, items: [{name, base_rid, base_plugin}]}; a rid present twice
         // adds no row.
         // Equipped means equipped now: it says nothing about what is visible or covered.
+        // If argFactionTargets is supplied, the first MAX_FACTION_READS distinct live named NPC rows in
+        // that same pass, other than the player and argObserverRef, are read with ActorFactions. Each
+        // with a confirmed allowlisted membership adds {rid, factions: [local form ID, ...]} and no rank.
+        // A rid present twice adds no row. A duplicate rid is not read again.
         static nlohmann::json actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine,
-            nlohmann::json* argEquipmentTargets = nullptr);
+            nlohmann::json* argEquipmentTargets = nullptr, nlohmann::json* argFactionTargets = nullptr);
 
         // location: the player's surroundings from WorldObservation, as ContextEvents::locationJson writes
         // them, plus position {worldspace_rid, x, y, z} outdoors; unknown keys are left out (game thread).
