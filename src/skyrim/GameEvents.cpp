@@ -173,6 +173,15 @@ namespace chim {
         // argVoice says whether push-to-talk started; without it the hook serves companion orders, trading,
         // the narrator welcome and the narrator book reading. A slot that already holds this hook is not
         // written again: it stays installed, and push-to-talk polling is turned on, never off, by a later call.
+        //
+        // KNOWN LIMITATION (needs rework): this hook only works on Steam Skyrim SE 1.6.1170. The version
+        // check, the vtable slot 0xAD and the vanilla address base + 0x732660 are hard-coded for that one
+        // build, so any other runtime (GOG, 1.5.97, a newer patch) returns false here. It also refuses
+        // whenever another SKSE plugin hooked PlayerCharacter::Update first (for example Piggyback, which
+        // hooks slot 0xAD at plugin load), instead of chaining to it. Either way the caller never enables
+        // companion orders and trading, and none of the polls in pollVoiceAfterPlayerUpdate() run (companion
+        // comments, narrator welcome, book and idle lines, quest comments, rentals, carriages, menus, status
+        // HUD). It should resolve the address through Address Library IDs and chain to whatever the slot holds.
         bool installVoiceUpdate(bool argVoice) {
             if (REL::Module::get().version() != REL::Version{1, 6, 1170, 0}) {
                 return false;
