@@ -139,9 +139,10 @@ namespace chim {
             }
             if (voicePolling.load() && LoadEpoch::ready()) {
                 CombatBark::get().onPlayerUpdate(*argPlayer);
-                DialogueRequests::pollJournalFollower(*argPlayer);
             }
+            // Keep the journal witness fresh before a bound call, including when push-to-talk is off.
             if (LoadEpoch::ready()) {
+                DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall(true);
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
