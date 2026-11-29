@@ -297,8 +297,30 @@
                     </section>
 
                     <section class="tab-panel history-panel" data-panel="history" hidden>
-                        <div class="unavailable-panel"><h3>History</h3>
-                            <p>Unavailable: injecting or deleting events is not offered in CHIM 4. Conversation History in the CHIM menu shows what was said.</p></div>
+                        <p class="field-note">Read only. This NPC's recent events in the playthrough of this game, newest first. Adding and
+                            deleting events is offered in the CHIM web settings only.</p>
+                        <div class="history-toolbar">
+                            <label class="form-field"><span>Event Type</span>
+                                <select id="history-type">
+                                    <option value="">All types</option>
+                                    <option value="dialogue">Dialogue</option>
+                                    <option value="ambient_dialogue">Ambient dialogue</option>
+                                    <option value="menu_dialogue">Menu dialogue</option>
+                                    <option value="location">Location</option>
+                                    <option value="npc.action">NPC action</option>
+                                    <option value="player.action">Player action</option>
+                                    <option value="book.read">Book read</option>
+                                    <option value="time.skip">Time skip</option>
+                                    <option value="editor.event">Editor note</option>
+                                </select></label>
+                            <button id="history-refresh" class="button secondary" type="button">Refresh</button>
+                        </div>
+                        <div id="history-list" class="history-list" role="list" aria-live="polite"></div>
+                        <div class="relation-paging">
+                            <button id="history-previous" class="button secondary compact" type="button" disabled>Newer</button>
+                            <span id="history-page-label">Page 1</span>
+                            <button id="history-next" class="button secondary compact" type="button" disabled>Older</button>
+                        </div>
                     </section>
                 </div>
 

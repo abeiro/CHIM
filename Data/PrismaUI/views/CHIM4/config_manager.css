@@ -475,6 +475,12 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .relation-view .loading-row { padding: 16px; }
 .relation-flags { display: flex; flex-wrap: wrap; gap: 6px; }
 .relation-view .field-note { margin: 0; }
+.history-toolbar { display: grid; grid-template-columns: minmax(0, 260px) max-content; justify-content: start; gap: 8px; align-items: end; }
+.history-list { display: grid; gap: 6px; align-content: start; min-height: 0; max-height: 520px; overflow-y: auto; }
+.history-list .field-note { margin: 0; }
+.history-event { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid #3f3f45; border-radius: 5px; background: #242428; font-size: .78rem; }
+.history-event-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: .7rem; }
+.history-event-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 820px) {
     .relation-candidates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

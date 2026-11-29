@@ -52,7 +52,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 3;
+    window.chim4ConfigVersion = 4;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -121,7 +121,14 @@
     // the direction and the pair read for them. receipts holds the number of the newest read of each
     // kind in this opening; an answer with any other number is ignored.
     var relation = newRelation();
-    var relationReceipts = {npcs: '', pair: ''};
+    var relationReceipts = {npcs: '', pair: '', history: ''};
+    // The History tab of the NPC editor: one page of events and the type shown. The filter only hides
+    // events of the page already read; the server is asked for every type.
+    var historyTab = newHistory();
+    // What each history event type is called.
+    var HISTORY_LABELS = {dialogue: 'Dialogue', ambient_dialogue: 'Ambient dialogue', menu_dialogue: 'Menu dialogue', location: 'Location',
+        'npc.action': 'NPC action', 'player.action': 'Player action', 'book.read': 'Book read', 'time.skip': 'Time skip',
+        'editor.event': 'Editor note', other: 'Other'};
 
     // Finds one element of the page by its ID.
     function byId(id) { return document.getElementById(id); }
@@ -1091,6 +1098,7 @@
         });
         if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
         renderRelation(npc);
+        renderHistory();
     }
 
     // ---- Relationships -------------------------------------------------------------------------
@@ -1105,6 +1113,8 @@
     function resetRelation() {
         relation = newRelation();
         byId('relation-search').value = '';
+        historyTab = newHistory();
+        byId('history-type').value = '';
     }
 
     // Sends one read of the Relationships tab with the next number of its kind. It names the NPC
@@ -1137,10 +1147,78 @@
         render();
     }
 
-    // The first time the tab is shown for an NPC, its list of other NPCs is read.
+    // The first time a side tab is shown for an NPC, its first read starts: the list of other NPCs
+    // for Relationships, the newest events for History.
     function startRelation() {
-        var isShown = editorNpc && editorTab === 'relationships' && store.npc && store.npc.id === editorNpc && view.status === 'ready' && view.what === 'npc';
-        if (isShown && relation.list.status === 'idle') { readRelationNpcs(); }
+        var isLoaded = editorNpc && store.npc && store.npc.id === editorNpc && view.status === 'ready' && view.what === 'npc';
+        if (isLoaded && editorTab === 'relationships' && relation.list.status === 'idle') { readRelationNpcs(); }
+        if (isLoaded && editorTab === 'history' && historyTab.status === 'idle') { readHistory(); }
+    }
+
+    // ---- History -------------------------------------------------------------------------------
+
+    // The History tab before anything was read.
+    function newHistory() {
+        return {status: 'idle', data: null, offset: 0};
+    }
+
+    // Reads one page of the NPC's events at the current offset. What was shown leaves the screen.
+    function readHistory() {
+        if (!editorNpc) { return; }
+        historyTab.status = sendRelationRead('history', {offset: historyTab.offset}) ? 'loading' : 'error';
+        historyTab.data = null;
+        render();
+    }
+
+    // Draws the History tab: the events of the page read that match the chosen type, and paging.
+    function renderHistory() {
+        var list = byId('history-list');
+        var wanted = byId('history-type').value;
+        clear(list);
+        if (historyTab.status === 'loading' || historyTab.status === 'idle') {
+            list.appendChild(el('p', 'loading-row', 'Loading historyTab...'));
+        } else if (historyTab.status === 'error') {
+            list.appendChild(el('p', 'field-note error', 'The history could not be read. Press Refresh to try again.'));
+        } else if (historyTab.status === 'missing') {
+            list.appendChild(el('p', 'field-note error', 'Missing: the CHIM server does not have the playthrough of this game or this NPC.'));
+        } else if (historyTab.status === 'malformed') {
+            list.appendChild(el('p', 'field-note error', 'Malformed: the server\'s answer cannot be shown.'));
+        } else {
+            var shownEvents = historyTab.data.events.filter(function (event) { return !wanted || event.type === wanted; });
+            if (!historyTab.data.events.length) {
+                list.appendChild(el('p', 'field-note', 'No events are stored for this NPC.'));
+            } else if (!shownEvents.length) {
+                list.appendChild(el('p', 'field-note', 'No events of this type on this page.'));
+            }
+            shownEvents.forEach(function (event) {
+                var row = el('article', 'history-event');
+                row.setAttribute('role', 'listitem');
+                row.id = 'history-event-' + event.id;
+                var head = el('div', 'history-event-head');
+                head.appendChild(el('span', 'pill' + (event.type === 'editor.event' ? ' nearby' : ''), HISTORY_LABELS[event.type] || HISTORY_LABELS.other));
+                if (event.time) { head.appendChild(el('span', '', event.time.replace('T', ' ').slice(0, 16))); }
+                if (event.recipients) { head.appendChild(el('span', '', 'Shared with ' + event.recipients + (event.recipients === 1 ? ' NPC' : ' NPCs'))); }
+                row.appendChild(head);
+                row.appendChild(el('p', 'history-event-text', event.text === null ? '(No text)' : event.text));
+                list.appendChild(row);
+            });
+        }
+        var data = historyTab.status === 'ready' ? historyTab.data : null;
+        var pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+        var current = data ? Math.floor(data.offset / data.pageSize) + 1 : 1;
+        byId('history-page-label').textContent = 'Page ' + current + ' of ' + pages + (data ? ' (' + data.total + ' events)' : '');
+        byId('history-previous').disabled = !data || current <= 1;
+        byId('history-next').disabled = !data || current >= pages;
+        byId('history-refresh').disabled = historyTab.status === 'loading';
+    }
+
+    // True when data has the parts the History tab draws.
+    function isValidHistory(data) {
+        return !!data && Array.isArray(data.events) && typeof data.total === 'number' && typeof data.offset === 'number' && data.pageSize > 0
+            && data.events.every(function (event) {
+                return event && typeof event.id === 'number' && typeof event.type === 'string' && typeof event.time === 'string'
+                    && (event.text === null || typeof event.text === 'string') && (event.recipients === null || typeof event.recipients === 'number');
+            });
     }
 
     // Shows one tab of the NPC editor.
@@ -1275,11 +1353,16 @@
         var answer;
         try { answer = JSON.parse(json); } catch (error) { return; }
         if (!answer || !active || retired || answer.opening !== opening || !editorNpc
-            || (answer.what !== 'npcs' && answer.what !== 'pair') || answer.request !== relationReceipts[answer.what]
+            || ['npcs', 'pair', 'history'].indexOf(answer.what) < 0 || answer.request !== relationReceipts[answer.what]
             || ['ready', 'missing', 'malformed', 'error'].indexOf(answer.status) < 0) {
             return;
         }
-        if (answer.what === 'npcs') {
+        if (answer.what === 'history') {
+            if (historyTab.status !== 'loading') { return; }
+            var isPage = answer.status === 'ready' && isValidHistory(answer.data) && answer.data.offset === historyTab.offset;
+            historyTab.status = answer.status === 'ready' && !isPage ? 'malformed' : answer.status;
+            historyTab.data = isPage ? answer.data : null;
+        } else if (answer.what === 'npcs') {
             if (relation.list.status !== 'loading') { return; }
             var isList = answer.status === 'ready' && isValidRelation('npcs', answer.data);
             relation.list.status = isList ? 'ready' : 'error';
@@ -1512,7 +1595,7 @@
             captions = {};
             hideUnsaved(false);
             resetRelation();
-            relationReceipts = {npcs: '', pair: ''};
+            relationReceipts = {npcs: '', pair: '', history: ''};
             byId('search-input').value = '';
             ['globals', 'profile:0', 'npc:0'].forEach(function (scope) { note(scope, '', ''); });
             byId('tab-globals').focus();
@@ -1660,6 +1743,18 @@
         readRelationPair();
     });
     byId('relation-reload').addEventListener('click', readRelationPair);
+
+    // History: the type filter only redraws; Refresh, Newer and Older read a page.
+    byId('history-type').addEventListener('change', function () { render(); });
+    byId('history-refresh').addEventListener('click', readHistory);
+    byId('history-previous').addEventListener('click', function () {
+        historyTab.offset = Math.max(0, historyTab.offset - historyTab.data.pageSize);
+        readHistory();
+    });
+    byId('history-next').addEventListener('click', function () {
+        historyTab.offset += historyTab.data.pageSize;
+        readHistory();
+    });
 
     byId('reload-button').addEventListener('click', function () { if (!saving) { reload(); } });
     byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });

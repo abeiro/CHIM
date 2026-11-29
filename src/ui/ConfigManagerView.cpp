@@ -2,7 +2,8 @@
 // <Windows.h> with the Unicode API, so it is only included here. Reads use the server's edit API
 // (GET /api/v1/edit/...) through the ordered ApiClient queue; each answer is checked against the
 // opening, read, page and game it was asked for before anything reaches the page. The Relationships
-// tab reads GET /api/v1/edit/playthrough/{id}/relationships/{source}/{target} the same way.
+// tab reads GET /api/v1/edit/playthrough/{id}/relationships/{source}/{target} the same way, and the
+// History tab GET /api/v1/edit/npc-history/{playthrough_id}/{character_id}.
 
 #include "ui/ConfigManagerView.h"
 
@@ -54,6 +55,11 @@ namespace chim {
         constexpr std::int64_t AFFINITY_MIN = -100;
         constexpr std::int64_t AFFINITY_MAX = 100;
         constexpr std::size_t RELATION_TYPE_LENGTH = 50;
+        // History event types the server lists for an NPC (NpcRecentHistory::PAGE_TYPES). An event of
+        // any other type is passed on as "other", so the page never shows a word it was not given.
+        constexpr std::array<std::string_view, 9> HISTORY_TYPES = {"dialogue", "ambient_dialogue", "menu_dialogue", "location",
+            "npc.action", "player.action", "book.read", "time.skip", "editor.event"};
+        constexpr std::size_t MAX_TIME_LENGTH = 40;
 
         // Keep the SDK type out of the public header.
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
@@ -883,8 +889,12 @@ namespace chim {
         // older one of its kind, and neither replaces the NPC read the editor shows. Every number
         // taken in gets an answer, so the page never waits on a read that was not made.
         const auto what = textOf(argCommand, "what");
-        const bool isPair = what == "pair";
-        if (!isPair && what != "npcs") {
+        SideRead kind = SideRead::NPCS;
+        if (what == "pair") {
+            kind = SideRead::PAIR;
+        } else if (what == "history") {
+            kind = SideRead::HISTORY;
+        } else if (what != "npcs") {
             spdlog::warn("config_manager_command_ignored reason=unknown_relation_read");
             return;
         }
@@ -896,7 +906,7 @@ namespace chim {
             spdlog::warn("config_manager_command_ignored reason=relation_of_earlier_read");
             return;
         }
-        auto& latest = isPair ? relationPairRequest : relationListRequest;
+        auto& latest = latestSideRead(kind);
         const auto next = LoadEpoch::parseToken(textOf(argCommand, "request"));
         if (next <= latest) {
             return;
@@ -905,14 +915,24 @@ namespace chim {
         // That read must be of an NPC, in the game and with the keyboard the window was opened with.
         if (!argCurrent || loaded.request == 0 || loaded.request != request || loaded.id <= 0 ||
             loaded.owner != "npc:" + std::to_string(loaded.id)) {
-            sendRelation(isPair, next, "error");
+            sendRelation(kind, next, "error");
             return;
         }
-        if (isPair) {
+        if (kind == SideRead::PAIR) {
             readRelationPair(argCommand, next);
+        } else if (kind == SideRead::HISTORY) {
+            readHistory(argCommand, next);
         } else {
             readRelationNpcs(argCommand, next);
         }
+    }
+
+    std::uint64_t& ConfigManagerView::latestSideRead(SideRead argKind) {
+        // Each kind keeps its own number, so a newer read of one kind never retires another kind.
+        if (argKind == SideRead::PAIR) {
+            return relationPairRequest;
+        }
+        return argKind == SideRead::HISTORY ? historyRequest : relationListRequest;
     }
 
     void ConfigManagerView::readRelationNpcs(const nlohmann::json& argCommand, std::uint64_t argRequest) {
@@ -921,18 +941,18 @@ namespace chim {
         const auto offset = wholeNumber(member(argCommand, "offset")).value_or(0);
         const auto search = textOf(argCommand, "search");
         if (offset < 0 || offset > 1000000 || search.size() > MAX_SEARCH_LENGTH) {
-            sendRelation(false, argRequest, "error");
+            sendRelation(SideRead::NPCS, argRequest, "error");
             return;
         }
         auto path = std::string(EDIT_PATH) + "npc?npc_order=cards&limit=" + std::to_string(RELATION_PAGE_SIZE) + "&offset=" + std::to_string(offset);
         if (!search.empty()) {
             path += "&q=" + encodeQuery(search);
         }
-        fetchRelation(path, false, [offset](const ApiResponse& argResponse) {
+        fetchRelation(path, SideRead::NPCS, [offset](const ApiResponse& argResponse) {
             const auto& items = member(argResponse.body, "items");
             const auto total = wholeNumber(member(argResponse.body, "total"));
             if (argResponse.status != 200 || !items.is_array() || items.size() > RELATION_PAGE_SIZE || !total || *total < 0) {
-                sendRelation(false, relationListRequest, "error");
+                sendRelation(SideRead::NPCS, relationListRequest, "error");
                 return;
             }
             auto npcs = Json::array();
@@ -940,14 +960,14 @@ namespace chim {
             for (const auto& item : items) {
                 const auto id = recordId(member(item, "character_id"));
                 if (!id) {
-                    sendRelation(false, relationListRequest, "error");
+                    sendRelation(SideRead::NPCS, relationListRequest, "error");
                     return;
                 }
                 ids.insert(*id);
                 npcs.push_back({{"id", *id}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)}});
             }
             relationCandidates = std::move(ids);
-            sendRelation(false, relationListRequest, "ready", {{"npcs", std::move(npcs)}, {"total", *total},
+            sendRelation(SideRead::NPCS, relationListRequest, "ready", {{"npcs", std::move(npcs)}, {"total", *total},
                 {"offset", offset}, {"pageSize", RELATION_PAGE_SIZE}});
         });
     }
@@ -961,24 +981,24 @@ namespace chim {
         const bool named = source && target && *source != *target && (*source == loaded.id || *target == loaded.id);
         const auto other = named ? (*source == loaded.id ? *target : *source) : 0;
         if (!named || !(relationCandidates.contains(other) || other == relationOther) || !isUuid(session.playthroughId)) {
-            sendRelation(true, argRequest, "error");
+            sendRelation(SideRead::PAIR, argRequest, "error");
             return;
         }
         relationOther = other;
         const auto path = std::string(EDIT_PATH) + "playthrough/" + session.playthroughId + "/relationships/" +
             std::to_string(*source) + "/" + std::to_string(*target);
-        fetchRelation(path, true, [source = *source, target = *target, playthrough = session.playthroughId](const ApiResponse& argResponse) {
+        fetchRelation(path, SideRead::PAIR, [source = *source, target = *target, playthrough = session.playthroughId](const ApiResponse& argResponse) {
             // The page always hears which pair the answer is of, so it can drop one it no longer shows.
             Json data = {{"source", source}, {"target", target}};
             const auto& item = member(argResponse.body, "item");
             const auto& exists = member(argResponse.body, "exists");
             if (argResponse.status == 404 && textOf(argResponse.body, "error").starts_with("not_found: ")) {
                 // The server knows this route and says the playthrough or an NPC is not stored.
-                sendRelation(true, relationPairRequest, "missing", data);
+                sendRelation(SideRead::PAIR, relationPairRequest, "missing", data);
                 return;
             }
             if (argResponse.status != 200 || !argResponse.body.is_object()) {
-                sendRelation(true, relationPairRequest, "error", data);
+                sendRelation(SideRead::PAIR, relationPairRequest, "error", data);
                 return;
             }
             // The answer must be of exactly this playthrough and this direction.
@@ -986,7 +1006,7 @@ namespace chim {
                 recordId(member(item, "target_character_id")) != target || !member(item, "stored").is_boolean() ||
                 !member(exists, "playthrough").is_boolean() || !member(exists, "source_character").is_boolean() ||
                 !member(exists, "target_character").is_boolean()) {
-                sendRelation(true, relationPairRequest, "malformed", data);
+                sendRelation(SideRead::PAIR, relationPairRequest, "malformed", data);
                 return;
             }
             // Only the public authored fields are copied, one by one. The private notes and the lock
@@ -1001,32 +1021,87 @@ namespace chim {
             data["customInfo"] = relationText(item, "custom_info", RELATION_INFO_LENGTH);
             data["affinity"] = affinity && *affinity >= AFFINITY_MIN && *affinity <= AFFINITY_MAX ? Json(*affinity) : Json();
             data["type"] = !type.empty() && type.size() <= RELATION_TYPE_LENGTH ? Json(type) : Json();
-            sendRelation(true, relationPairRequest, "ready", data);
+            sendRelation(SideRead::PAIR, relationPairRequest, "ready", data);
         });
     }
 
-    void ConfigManagerView::fetchRelation(const std::string& argPath, bool argIsPair, AnswerHandler argOnAnswer) {
-        // Like fetch(), with the number of the Relationships read added to what the answer must still
-        // find unchanged. A close, a load, another NPC in the editor and a newer read of the same
-        // kind each drop the answer. No page call or engine read happens on the HTTP worker.
+    void ConfigManagerView::readHistory(const nlohmann::json& argCommand, std::uint64_t argRequest) {
+        // Read only: the server's inject and delete routes accept requests from its own web pages
+        // only, so the plugin never writes history. The NPC is the one the editor shows and the
+        // playthrough the one of the game the window was opened in.
+        const auto offset = wholeNumber(member(argCommand, "offset")).value_or(-1);
+        if (offset < 0 || offset > 1000000 || offset % static_cast<std::int64_t>(HISTORY_PAGE_SIZE) != 0 || !isUuid(session.playthroughId)) {
+            sendRelation(SideRead::HISTORY, argRequest, "error");
+            return;
+        }
+        const auto npc = loaded.id;
+        const auto path = std::string(EDIT_PATH) + "npc-history/" + session.playthroughId + "/" + std::to_string(npc) +
+            "?limit=" + std::to_string(HISTORY_PAGE_SIZE) + "&offset=" + std::to_string(offset);
+        fetchRelation(path, SideRead::HISTORY, [npc, offset, playthrough = session.playthroughId](const ApiResponse& argResponse) {
+            if (argResponse.status == 404 && textOf(argResponse.body, "error") == "not_found") {
+                // The playthrough or the NPC is not stored on the server.
+                sendRelation(SideRead::HISTORY, historyRequest, "missing");
+                return;
+            }
+            const auto& body = argResponse.body;
+            const auto& items = member(body, "items");
+            const auto total = wholeNumber(member(body, "total"));
+            if (argResponse.status != 200 || !body.is_object()) {
+                sendRelation(SideRead::HISTORY, historyRequest, "error");
+                return;
+            }
+            // The answer must be of exactly this playthrough, NPC and page.
+            if (textOf(body, "playthrough_id") != playthrough || recordId(member(body, "character_id")) != npc ||
+                wholeNumber(member(body, "offset")) != offset || !items.is_array() || items.size() > HISTORY_PAGE_SIZE ||
+                !total || *total < 0) {
+                sendRelation(SideRead::HISTORY, historyRequest, "malformed");
+                return;
+            }
+            // Each event is copied field by field. Its text is cut for display only; a missing text
+            // stays null and is shown as such.
+            auto events = Json::array();
+            for (const auto& item : items) {
+                const auto id = wholeNumber(member(item, "id"));
+                const auto type = textOf(item, "event_type");
+                const auto time = textOf(item, "recorded_at");
+                const auto& text = member(item, "text");
+                if (!id || *id <= 0 || !(text.is_null() || text.is_string())) {
+                    sendRelation(SideRead::HISTORY, historyRequest, "malformed");
+                    return;
+                }
+                const bool isKnown = std::find(HISTORY_TYPES.begin(), HISTORY_TYPES.end(), type) != HISTORY_TYPES.end();
+                const auto recipients = wholeNumber(member(item, "recipient_count"));
+                events.push_back({{"id", *id}, {"type", isKnown ? type : std::string("other")},
+                    {"time", time.size() <= MAX_TIME_LENGTH ? time : std::string()},
+                    {"text", text.is_string() ? Json(Text::limit(text.get<std::string>(), HISTORY_TEXT_LENGTH)) : Json()},
+                    {"recipients", recipients && *recipients > 0 && *recipients <= 100 ? Json(*recipients) : Json()}});
+            }
+            sendRelation(SideRead::HISTORY, historyRequest, "ready", {{"events", std::move(events)}, {"total", *total},
+                {"offset", offset}, {"pageSize", HISTORY_PAGE_SIZE}});
+        });
+    }
+
+    void ConfigManagerView::fetchRelation(const std::string& argPath, SideRead argKind, AnswerHandler argOnAnswer) {
+        // Like fetch(), with the number of the side read added to what the answer must still find
+        // unchanged. A close, a load, another NPC in the editor and a newer read of the same kind
+        // each drop the answer. No page call or engine read happens on the HTTP worker.
         const auto origin = session;
         const auto originOpening = opening;
         const auto originRequest = request;
         const auto originPage = generation;
-        const auto originRelation = argIsPair ? relationPairRequest : relationListRequest;
+        const auto originSide = latestSideRead(argKind);
         const bool queued = ApiClient::get().get(argPath,
-            [origin, originOpening, originRequest, originPage, originRelation, argIsPair, onAnswer = std::move(argOnAnswer)](const ApiResponse& argResponse) {
-                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, originRelation, argIsPair, onAnswer]() {
+            [origin, originOpening, originRequest, originPage, originSide, argKind, onAnswer = std::move(argOnAnswer)](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, originSide, argKind, onAnswer]() {
                     if (!isOpen || opening != originOpening || request != originRequest || generation != originPage ||
-                        latestGeneration.load() != originPage || !LoadEpoch::matches(origin) ||
-                        (argIsPair ? relationPairRequest : relationListRequest) != originRelation) {
+                        latestGeneration.load() != originPage || !LoadEpoch::matches(origin) || latestSideRead(argKind) != originSide) {
                         return;
                     }
                     onAnswer(response);
                 });
             }, origin.localEpoch);
         if (!queued) {
-            sendRelation(argIsPair, originRelation, "error");
+            sendRelation(argKind, originSide, "error");
         }
     }
 
@@ -1351,13 +1426,19 @@ namespace chim {
         api(prisma)->InteropCall(view, SAVE_RESULT_FUNCTION, result.c_str());
     }
 
-    void ConfigManagerView::sendRelation(bool argIsPair, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData) {
+    void ConfigManagerView::sendRelation(SideRead argKind, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData) {
         // The page matches the answer to the read it sent by the opening, the kind and the number.
         if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
             return;
         }
+        const char* what = "npcs";
+        if (argKind == SideRead::PAIR) {
+            what = "pair";
+        } else if (argKind == SideRead::HISTORY) {
+            what = "history";
+        }
         const auto answer = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(argRequest)},
-            {"what", argIsPair ? "pair" : "npcs"}, {"status", argStatus}, {"data", argData}}
+            {"what", what}, {"status", argStatus}, {"data", argData}}
                                 .dump(-1, ' ', false, Json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_RELATION_FUNCTION, answer.c_str());
     }
@@ -1386,6 +1467,7 @@ namespace chim {
         // The next opening numbers its Relationships reads from the start again.
         relationListRequest = 0;
         relationPairRequest = 0;
+        historyRequest = 0;
         relationCandidates.clear();
         relationOther = 0;
     }
