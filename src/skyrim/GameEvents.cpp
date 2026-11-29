@@ -168,6 +168,17 @@ namespace chim {
             StatusHudView::poll(*argPlayer);
         }
 
+        // FIXME: this hook is fragile and must be rewritten.
+        // - It only works on one Skyrim build: the runtime check below refuses anything but Steam 1.6.1170, so on
+        //   1.5.97 (SE), other 1.6 builds or GOG the hook is never installed.
+        // - The vanilla Actor::Update address is a hard-coded offset (base + 0x732660) instead of an Address Library
+        //   ID (REL::RelocationID / REL::VariantID), so it breaks on every game update.
+        // - It refuses to install when another SKSE plugin already hooked vtable slot 0xAD (seen with Piggyback.dll),
+        //   instead of chaining to the current slot value like other plugins do. When that happens nothing in
+        //   pollVoiceAfterPlayerUpdate runs: companion orders, trading, rentals, carriages, narrator, companion
+        //   comments, bored NPCs and the status HUD all stay off for the whole session.
+        // Fix: resolve the slot through RE::VTABLE_PlayerCharacter on any supported runtime, keep whatever the slot
+        // holds as originalPlayerUpdate (unless it is already our hook), and log the owning module when it is not vanilla.
         // Qualify the exact Steam 1.6.1170 slot before writing it. A different target may
         // belong to another plugin, in which case the existing guarded input path remains.
         // argVoice says whether push-to-talk started; without it the hook serves companion orders, trading,
