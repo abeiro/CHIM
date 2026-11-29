@@ -3,7 +3,7 @@
 
 #include "core/Text.h"
 
-#include <Windows.h>
+#include "skyrim/ActorCondition.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,9 +11,8 @@
 
 namespace chim {
     std::optional<ActorEffectsReading> ActorEffects::read(RE::Actor* actor, std::uint32_t expectedRef) {
-        // SKSE task dispatch alone does not establish main-thread affinity.
-        const auto* main = RE::Main::GetSingleton();
-        if (!main || main->threadID == 0 || main->threadID != ::GetCurrentThreadId() || !actor || expectedRef == 0
+        // Read effects only from the engine main thread or a qualified CHIM task.
+        if (!ActorCondition::onMainThread() || !actor || expectedRef == 0
             || actor->GetFormID() != expectedRef || actor->IsPlayerRef() || actor->IsDead() || actor->IsDisabled()
             || actor->IsDeleted() || !actor->Is3DLoaded() || !actor->GetParentCell()
             || !actor->GetActorRuntimeData().currentProcess) {

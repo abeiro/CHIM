@@ -26,6 +26,8 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorApproach.h"
+#include "skyrim/ActorCondition.h"
+#include "skyrim/GameTask.h"
 
 #ifndef NOMINMAX
 #    define NOMINMAX
@@ -40,6 +42,34 @@
 #include <string_view>
 
 namespace {
+    // Resolve a VM actor again for an engine callback. Identity is compared before the feature
+    // verifies the original handle and token. No reference is dereferenced across dispatch.
+    void runActorCallback(RE::Actor* argActor, std::function<void(RE::Actor*, bool)> argWork) {
+        if (chim::ActorCondition::onMainThread()) {
+            argWork(argActor, false);
+            return;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::warn("papyrus_actor_callback_refused reason=no_task_interface");
+            return;
+        }
+        const auto actorId = argActor ? argActor->GetFormID() : 0;
+        const auto identity = reinterpret_cast<std::uintptr_t>(argActor);
+        const auto epoch = chim::LoadEpoch::ready();
+        chim::GameTask::add(tasks, [actorId, identity, epoch, work = std::move(argWork)] {
+            if (!chim::LoadEpoch::isReady(epoch)) {
+                return;
+            }
+            auto* actor = actorId ? RE::TESForm::LookupByID<RE::Actor>(actorId) : nullptr;
+            const bool changed = reinterpret_cast<std::uintptr_t>(actor) != identity;
+            if (changed) {
+                spdlog::info("papyrus_actor_callback_refused actor={:08X} reason=actor_changed", actorId);
+            }
+            work(changed ? nullptr : actor, changed);
+        });
+    }
+
     // The registered-query order matches CHIM_Helpers.CaptureSkyrimStats.
     constexpr std::array<const char*, 79> SKYRIM_STAT_LABELS = {
         "Mauls",
@@ -313,9 +343,8 @@ namespace chim {
         return true;
     }
 
-    // Binds each native function to its name in CHIM_Functions.psc. The last argument (false) makes
-    // the virtual machine run the function in step with the game's main thread, so a function may
-    // read game objects safely. Pass true only for a function that touches no game state.
+    // Binds each native to its script name. False requests normal VM scheduling, which can be
+    // overridden. Engine reads still require a qualified context.
     bool Papyrus::registerFunctions(RE::BSScript::IVirtualMachine* argVm) {
         if (!argVm) {
             spdlog::error("papyrus_functions_not_registered reason=no_virtual_machine");
@@ -323,6 +352,7 @@ namespace chim {
         }
         argVm->RegisterFunction("reportSkyrimStats", SCRIPT_NAME, reportSkyrimStats, false);
         argVm->RegisterFunction("getChimServerVersion", SCRIPT_NAME, getChimServerVersion, false);
+        argVm->RegisterFunction("completeInspect", SCRIPT_NAME, completeInspect, false);
         argVm->RegisterFunction("sendActionObservation", SCRIPT_NAME, sendActionObservation, false);
         argVm->RegisterFunction("requestActionDialogue", SCRIPT_NAME, requestActionDialogue, false);
         argVm->RegisterFunction("notifyInspectFailed", SCRIPT_NAME, notifyInspectFailed, false);
@@ -682,6 +712,12 @@ namespace chim {
         return DialogueActions::get().requestDialogue(argNpc, argActionId);
     }
 
+    void Papyrus::completeInspect(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::Actor* argTarget,
+        std::string argActionId, std::string argHelperToken) {
+        // Keeps the observation read and its follow-up in one qualified context.
+        DialogueActions::get().completeInspect(argNpc, argTarget, std::move(argActionId), std::move(argHelperToken));
+    }
+
     bool Papyrus::notifyInspectFailed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId, std::string argHelperToken,
         std::string argReason) {
         // Forwards the helper's failure. DialogueActions checks the token before it removes the pending inspect.
@@ -690,6 +726,16 @@ namespace chim {
 
     bool Papyrus::beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId) {
         // Check the feature's request and the shared slot immediately before the engine call.
+        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
+            if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
+                notifyGiveGold(nullptr, actor, token, "not_game_thread");
+            } else if (actionId.empty()) {
+                notifyComeCloser(nullptr, actor, token, "not_game_thread");
+            } else {
+                DialogueActions::get().notifyInspectFailed(actor, actionId, token, "not_game_thread");
+            }
+            return false;
+        }
         if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
             // Give item uses the gold helper, so that helper's action id also names an item walk.
             const bool current = GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
@@ -722,7 +768,9 @@ namespace chim {
 
     void Papyrus::notifyComeCloser(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
         // Arrival is decided from the distance read in ComeCloser, not from this string alone.
-        ComeCloser::get().onResult(argNpc, argToken, argReason);
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool changed) {
+            ComeCloser::get().onResult(actor, token, changed ? "actors_unavailable" : reason);
+        });
     }
 
     bool Papyrus::comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
@@ -732,11 +780,14 @@ namespace chim {
 
     void Papyrus::notifyGiveGold(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
         // Arrival is decided from the distance read by the walk that owns this token.
-        if (GiveItemTo::get().ownsWalk(argToken)) {
-            GiveItemTo::get().onResult(argNpc, argToken, argReason);
-            return;
-        }
-        GiveGoldTo::get().onResult(argNpc, argToken, argReason);
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool changed) {
+            const auto outcomeReason = changed ? "actors_unavailable" : reason;
+            if (GiveItemTo::get().ownsWalk(token)) {
+                GiveItemTo::get().onResult(actor, token, outcomeReason);
+            } else {
+                GiveGoldTo::get().onResult(actor, token, outcomeReason);
+            }
+        });
     }
 
     bool Papyrus::giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
@@ -745,7 +796,11 @@ namespace chim {
     }
 
     bool Papyrus::toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // Rechecks the bound toast before the helper waits or requests the release idle.
+        // The seated and animation checks need engine access.
+        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
+            notifyToast(nullptr, actor, token, "not_game_thread");
+            return false;
+        }
         return Toast::get().isCurrent(actor, token);
     }
 
@@ -765,8 +820,10 @@ namespace chim {
     }
 
     void Papyrus::notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason) {
-        // dispatched records that the requests were made. It does not record a finished animation.
-        Toast::get().onResult(actor, token, reason);
+        // Dispatched records the idle requests. It does not record a finished animation.
+        runActorCallback(actor, [token = std::move(token), reason = std::move(reason)](RE::Actor* current, bool changed) {
+            Toast::get().onResult(current, token, changed ? "cancelled" : reason);
+        });
     }
 
     bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {

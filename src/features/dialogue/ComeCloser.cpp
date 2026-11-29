@@ -58,7 +58,7 @@ namespace chim {
         // The known helper reasons. Anything else is ignored so a script typo cannot invent a receipt.
         bool knownReason(const std::string& argReason) {
             return argReason == "arrived" || argReason == "out_of_reach" || argReason == "interrupted" ||
-                argReason == "actors_unavailable" || argReason == "movement_held";
+                argReason == "actors_unavailable" || argReason == "movement_held" || argReason == "not_game_thread";
         }
     }
 
@@ -216,7 +216,8 @@ namespace chim {
         const auto reason = argReason ? argReason : "interrupted";
         ActionReceipts::Outcome outcome = ActionReceipts::Outcome::FAILED;
         if (std::string_view(reason) == "actors_unavailable" || std::string_view(reason) == "movement_held" ||
-            std::string_view(reason) == "actor_not_eligible" || std::string_view(reason) == "binding_mismatch") {
+            std::string_view(reason) == "actor_not_eligible" || std::string_view(reason) == "binding_mismatch" ||
+            std::string_view(reason) == "not_game_thread") {
             outcome = ActionReceipts::Outcome::REFUSED;
         } else if (std::string_view(reason) == "superseded" || std::string_view(reason) == "replaced") {
             outcome = ActionReceipts::Outcome::CANCELLED;
@@ -448,7 +449,7 @@ namespace chim {
 
     bool ComeCloser::isCurrent(RE::Actor* actor, const std::string& token) {
         // An invalidated reply or a lost connection ends the wait so the helper can release its offset.
-        if (!ActorCondition::onMainThread() || !actor) {
+        if (!ActorApproach::owns(actor, token)) {
             return false;
         }
         const auto connection = ServerHandshake::get().comeCloserGeneration();
@@ -460,7 +461,7 @@ namespace chim {
         const auto& walk = found->second;
         const bool scene = connection && connection == walk.connection &&
             DirectorSceneActions::holds(walk.chainId, walk.connection, walk.actorId, walk.characterId, walk.session);
-        return walk.token == token && walk.nativeHandle == actor->GetHandle().native_handle() &&
+        return walk.token == token &&
             (scene || walk.chainId == activeChain) && walk.connection == connection && LoadEpoch::matches(walk.session);
     }
 

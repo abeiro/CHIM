@@ -9,6 +9,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <mutex>
 #include <unordered_map>
 #include <utility>
 
@@ -26,15 +27,17 @@ namespace chim {
             RE::FormID targetId = 0;
             std::uint32_t actorHandle = 0;
             std::uint32_t targetHandle = 0;
+            std::uintptr_t actorIdentity = 0; // Compared with the live caller argument, never dereferenced.
             Phase phase = Phase::Permitted;
             bool engineLive = false;
         };
 
+        std::mutex slotsMutex;
         std::unordered_map<RE::FormID, Slot> slots;
 
-        // The slot whose token is argToken, or null. The map stays small: one entry per walking actor.
+        // Finds the slot for this token. The caller holds slotsMutex.
         Slot* findToken(const std::string& argToken) {
-            if (!ActorCondition::onMainThread() || argToken.empty()) {
+            if (argToken.empty()) {
                 return nullptr;
             }
             for (auto& entry : slots) {
@@ -45,10 +48,10 @@ namespace chim {
             return nullptr;
         }
 
-        // A reused form ID cannot issue or clear its predecessor's engine offset.
+        // Compare the exact actor supplied at grant without resolving a handle on the VM thread.
         bool sameActor(const Slot* slot, RE::Actor* actor) {
             return slot && actor && slot->actorId == actor->GetFormID() &&
-                slot->actorHandle == actor->GetHandle().native_handle();
+                slot->actorIdentity == reinterpret_cast<std::uintptr_t>(actor);
         }
 
         // True when this slot's offset may still be cleared by its owner. Issuing is excluded because
@@ -67,6 +70,12 @@ namespace chim {
             !argRequest.targetHandle || !LoadEpoch::matches(argRequest.session)) {
             return Grant::Rejected;
         }
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argRequest.actorId);
+        if (!actor || actor->GetHandle().native_handle() != argRequest.actorHandle) {
+            return Grant::Rejected;
+        }
+        const auto actorIdentity = reinterpret_cast<std::uintptr_t>(actor);
+        std::lock_guard lock(slotsMutex);
         auto found = slots.find(argRequest.actorId);
         if (found != slots.end() &&
             (!LoadEpoch::matches(found->second.session) || found->second.actorHandle != argRequest.actorHandle)) {
@@ -81,11 +90,11 @@ namespace chim {
             const bool inherited = found->second.engineLive;
             slots.erase(found);
             slots.emplace(argRequest.actorId, Slot{argRequest.token, argRequest.purpose, argRequest.session, argRequest.chainId,
-                argRequest.actorId, argRequest.targetId, argRequest.actorHandle, argRequest.targetHandle, Phase::Permitted, inherited});
+                argRequest.actorId, argRequest.targetId, argRequest.actorHandle, argRequest.targetHandle, actorIdentity, Phase::Permitted, inherited});
             return inherited ? Grant::Inherited : Grant::Granted;
         }
         slots.emplace(argRequest.actorId, Slot{argRequest.token, argRequest.purpose, argRequest.session, argRequest.chainId,
-            argRequest.actorId, argRequest.targetId, argRequest.actorHandle, argRequest.targetHandle, Phase::Permitted, false});
+            argRequest.actorId, argRequest.targetId, argRequest.actorHandle, argRequest.targetHandle, actorIdentity, Phase::Permitted, false});
         return Grant::Granted;
     }
 
@@ -107,10 +116,15 @@ namespace chim {
     }
 
     bool ActorApproach::beginIssue(RE::Actor* argActor, RE::Actor* argTarget, const std::string& argToken) {
-        // Last check before KeepOffsetFromActor. Failure leaves any inherited offset for beginClear.
+        // Last engine check before KeepOffsetFromActor. A VM thread cannot validate loaded actors.
+        if (!ActorCondition::onMainThread()) {
+            return false;
+        }
+        std::lock_guard lock(slotsMutex);
         auto* slot = findToken(argToken);
-        if (!sameActor(slot, argActor) || !argTarget || slot->targetId != argTarget->GetFormID() ||
-            slot->targetHandle != argTarget->GetHandle().native_handle() || slot->phase != Phase::Permitted || slot->chainId.empty() ||
+        if (!sameActor(slot, argActor) || slot->actorHandle != argActor->GetHandle().native_handle() ||
+            !argTarget || slot->targetId != argTarget->GetFormID() || slot->targetHandle != argTarget->GetHandle().native_handle() ||
+            slot->phase != Phase::Permitted || slot->chainId.empty() ||
             !LoadEpoch::matches(slot->session) || !argActor->Is3DLoaded() || !argTarget->Is3DLoaded() || argActor->IsDead() ||
             argActor->IsInCombat() || distance(argActor, argTarget) < 0.0f) {
             return false;
@@ -121,6 +135,7 @@ namespace chim {
 
     bool ActorApproach::noteIssued(RE::Actor* argActor, const std::string& argToken) {
         // The script calls this immediately after KeepOffsetFromActor, with no wait between them.
+        std::lock_guard lock(slotsMutex);
         auto* slot = findToken(argToken);
         if (!sameActor(slot, argActor) || slot->phase != Phase::Issuing ||
             !LoadEpoch::matches(slot->session)) {
@@ -134,6 +149,7 @@ namespace chim {
 
     bool ActorApproach::owns(RE::Actor* argActor, const std::string& argToken) {
         // The walk loop stops when a newer token, a clear, combat handling or a load took the slot.
+        std::lock_guard lock(slotsMutex);
         const auto* slot = findToken(argToken);
         return sameActor(slot, argActor) && !slot->chainId.empty() &&
             LoadEpoch::matches(slot->session) && slot->phase != Phase::Clearing;
@@ -141,8 +157,10 @@ namespace chim {
 
     bool ActorApproach::beginClear(RE::Actor* argActor, const std::string& argToken) {
         // One caller wins. A token that does not own a live offset must not clear whatever is there now.
+        const bool checkHandle = ActorCondition::onMainThread();
+        std::lock_guard lock(slotsMutex);
         auto* slot = findToken(argToken);
-        if (!sameActor(slot, argActor)) {
+        if (!sameActor(slot, argActor) || (checkHandle && slot->actorHandle != argActor->GetHandle().native_handle())) {
             return false;
         }
         // The helper can finish before issuing if the actor moved into range after dispatch.
@@ -160,6 +178,7 @@ namespace chim {
 
     void ActorApproach::finishClear(RE::Actor* argActor, const std::string& argToken) {
         // Drops the slot only after the matching clear. A newer token is not removed here.
+        std::lock_guard lock(slotsMutex);
         const auto* slot = findToken(argToken);
         if (!sameActor(slot, argActor) || slot->phase != Phase::Clearing) {
             return;
@@ -169,9 +188,7 @@ namespace chim {
 
     std::optional<std::string> ActorApproach::currentIssuedToken(RE::FormID argActorId) {
         // Combat and death read this and queue the same Papyrus clear the walk uses.
-        if (!ActorCondition::onMainThread()) {
-            return std::nullopt;
-        }
+        std::lock_guard lock(slotsMutex);
         const auto found = slots.find(argActorId);
         if (found == slots.end() || !clearable(found->second)) {
             return std::nullopt;
@@ -182,9 +199,7 @@ namespace chim {
     std::optional<std::string> ActorApproach::releaseOrDrop(const std::string& argToken) {
         // A cancelled walk that never issued movement is forgotten. One that did is returned for a
         // clear, and only that token can pass beginClear.
-        if (!ActorCondition::onMainThread()) {
-            return std::nullopt;
-        }
+        std::lock_guard lock(slotsMutex);
         const auto* slot = findToken(argToken);
         if (!slot) {
             return std::nullopt;
@@ -201,8 +216,7 @@ namespace chim {
 
     void ActorApproach::dropAll() {
         // The loaded game has rebuilt actor AI. Clearing an offset now would touch the new load.
-        if (ActorCondition::onMainThread()) {
-            slots.clear();
-        }
+        std::lock_guard lock(slotsMutex);
+        slots.clear();
     }
 }

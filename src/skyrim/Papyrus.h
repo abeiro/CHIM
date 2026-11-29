@@ -115,8 +115,12 @@ namespace chim {
         // saw (DialogueActions::requestDialogue) and ends the action. False when nothing was sent.
         static bool requestActionDialogue(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId);
 
+        // Finishes a bound Inspect and dispatches the read if the native runs on the VM thread.
+        static void completeInspect(RE::StaticFunctionTag*, RE::Actor* argNpc, RE::Actor* argTarget,
+            std::string argActionId, std::string argHelperToken);
+
         // CHIM_Functions.notifyInspectFailed(npc, actionId, helperToken, reason): the inspect helper stopped
-        // before it looked. The reason is one of actors_unavailable, out_of_reach or interrupted. The pending
+        // before it looked. The reason is one of actors_unavailable, out_of_reach, interrupted or not_game_thread. The pending
         // inspect is removed only when helperToken is the one chim.dll passed for this call.
         static bool notifyInspectFailed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argActionId, std::string argHelperToken,
             std::string argReason);
