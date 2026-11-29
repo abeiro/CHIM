@@ -293,6 +293,10 @@ function Toast(Actor npc, String token) global
 		CHIM_Functions.notifyToast(npc, token, "idle_missing")
 		return
 	endIf
+	if (!CHIM_Functions.toastCurrent(npc, token))
+		CHIM_Functions.notifyToast(npc, token, "cancelled")
+		return
+	endIf
 	bool started = npc.PlayIdle(startIdle)
 	if (!CHIM_Functions.noteToastIdle(npc, token, 0x0010528A, started))
 		CHIM_Functions.notifyToast(npc, token, "cancelled")
@@ -306,16 +310,12 @@ function Toast(Actor npc, String token) global
 		Utility.Wait(0.5)
 		waited += 0.5
 	endWhile
-	if (!CHIM_Functions.toastCurrent(npc, token))
+	if (!CHIM_Functions.toastCurrent(npc, token) || !CHIM_Functions.toastMayRelease(npc, token))
 		if (CHIM_Functions.toastStopOwned(npc, token))
 			bool stopped = npc.PlayIdle(releaseIdle)
 			CHIM_Functions.noteToastIdle(npc, token, 0x00103656, stopped)
 			Debug.Trace("[CHIM] Toast " + token + ": release requested after cancel " + stopped)
 		endIf
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	if (!CHIM_Functions.toastMayRelease(npc, token))
 		CHIM_Functions.notifyToast(npc, token, "cancelled")
 		return
 	endIf
