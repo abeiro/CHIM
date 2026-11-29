@@ -90,6 +90,21 @@ namespace chim {
         // so a call from another thread reads nothing instead of racing the engine. A task queued through
         // GameTask also counts: SKSE runs it in its game-safe dispatch, which on some setups is an engine
         // job thread other than Main::threadID (see GameTask.h).
+        //
+        // KNOWN PROBLEM (needs evaluation): this strict thread-id check has caused many silent failures
+        // on setups other than the one it was developed on. It is called from about 200 places in 58
+        // files, and every caller treats false as "do nothing". Known cases:
+        // - Papyrus Tweaks with bSpeedUpNativeCalls = true (Data/SKSE/Plugins/PapyrusTweaks.ini) runs
+        //   CHIM's Papyrus natives on a VM thread instead of the main thread. CHIM_Functions is not in
+        //   its sScriptClassExclusions, so for example inspectApproachCurrent() returns false and
+        //   CHIM_Helpers.InspectTarget stops right after "start", with no failure and no receipt. With
+        //   that setting on, every CHIM native that goes through this check fails the same way.
+        // - SKSE task dispatch on some setups runs on an engine job thread, which is why the
+        //   GameTask::isRunning() exception below had to be added.
+        // It has to be decided per caller whether the guard is really needed (many callers only compare
+        // tokens or ids under CHIM's own mutex and read no engine state), whether calls that do read
+        // engine state should be marshalled to the game thread with GameTask instead of refused, and
+        // every refusal should at least log.
         if (GameTask::isRunning()) {
             return true;
         }
