@@ -345,7 +345,9 @@ asked and no receipt is posted.
 - **Halt AI Actions** (both windows) does what Cancel reply does, then `requestHalt()` drops offers
   and orders not yet applied and, on the next player update, ends the order or pending change of
   every slot through the usual release (`player_halt`), with one notification for all of them
-  (`companion_orders_halted slots=N`). CHIM Chat stays open; CHIM Actions closes first.
+  (`companion_orders_halted slots=N`). CHIM Chat stays open; CHIM Actions closes first. In CHIM
+  Chat the first press only arms the button ("Press again to halt"); a second press within four
+  seconds sends it, and moving focus away disarms it.
 
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
 first free slot; with all slots in use the line is offered nothing
