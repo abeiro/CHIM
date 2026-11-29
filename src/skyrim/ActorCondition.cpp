@@ -84,6 +84,23 @@ namespace chim {
         return ActorForm::Normal;
     }
 
+    // FIXME: this check is too strict and has broken CHIM on many setups other than the one it was tested on.
+    // - It only accepts RE::Main::threadID or a CHIM GameTask. Anything else returns false and the caller silently
+    //   does nothing: no log, no failure report, no receipt.
+    // - Papyrus Tweaks with [Experimental] bSpeedUpNativeCalls = true runs CHIM's Papyrus natives (CHIM_Functions.*)
+    //   directly on the Papyrus VM thread. Every native that calls this check then fails, always. Seen with inspect:
+    //   CHIM_Helpers.InspectTarget calls inspectApproachCurrent -> DialogueActions::isInspectCurrent -> false, the
+    //   helper returns at CHIM_Helpers.psc:109 and the NPC never walks, looks or reports. Come Closer, Equip, Toast and
+    //   the other helpers use the same pattern.
+    // - SKSE's game-safe dispatch can also run on an engine job thread (see GameTask.h), which is why GameTask needed
+    //   its own exception; other mods that move work between threads hit the same wall.
+    // There are ~200 call sites. Before adding more, evaluate how much of this is really needed:
+    // - A Papyrus native already runs while the VM holds the engine in a state where vanilla natives read and write
+    //   actors, so a read from that context is no less safe than what Papyrus itself does. That context should count.
+    // - Pure reads (actor values, names, positions) are what vanilla natives do from the VM thread every frame; only
+    //   writes that must happen on Main (AI packages, equips, menu calls) need marshalling, and those should go
+    //   through SKSE's task interface instead of being refused.
+    // - Whatever stays refused must log once and report failure to the server, never return silently.
     bool ActorCondition::onMainThread() {
         // Callers are meant to run on the game thread, but that is not proven for every path (only a
         // typed dialogue line has been seen to). This check makes sure of it before any value is read,
