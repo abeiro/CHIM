@@ -103,12 +103,14 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "npcs" && key == "resetkey") {
                 number(key, value, 0.0f, 255.0f, config.npcResetKey);
-            } else if (section == "npcs" && key == "choicekey") {
-                number(key, value, 0.0f, 255.0f, config.npcChoiceKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
             } else if (section == "chat" && key == "showrecentcontext") {
                 config.chatShowRecentContext = flag(value);
+            } else if (section == "chat" && key == "contextkey") {
+                number(key, value, 0.0f, 255.0f, config.chatContextKey);
+            } else if (section == "menu" && key == "togglekey") {
+                number(key, value, 0.0f, 255.0f, config.menuToggleKey);
             } else if (section == "utilities" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
             } else if (section == "soulgaze" && key == "key") {
@@ -183,17 +185,23 @@ namespace chim {
             spdlog::warn("config_ignored key=soulgaze.key reason=key_conflict");
             config.soulgazeKey = 0.0f;
         }
-        // The choice key is the newest, so it alone gives way when it shares a key with any other; the
-        // other keys keep working exactly as before.
-        const auto choiceKey = static_cast<std::uint32_t>(config.npcChoiceKey);
-        if (choiceKey != 0 && (choiceKey == static_cast<std::uint32_t>(config.chatToggleKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.utilitiesToggleKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.npcActivateKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.npcResetKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.voice.pushToTalkKey) ||
-                choiceKey == static_cast<std::uint32_t>(config.soulgazeKey))) {
-            spdlog::warn("config_ignored key=npcs.choicekey value={} reason=key_conflict", choiceKey);
-            config.npcChoiceKey = 0.0f;
+        // The menu and Recent Context keys came last, so they give way to every
+        // earlier key, and the Recent Context key also to the menu key.
+        const auto takenBefore = [&config](std::uint32_t argKey) {
+            return argKey == static_cast<std::uint32_t>(config.chatToggleKey) || argKey == static_cast<std::uint32_t>(config.utilitiesToggleKey) ||
+                argKey == static_cast<std::uint32_t>(config.npcActivateKey) || argKey == static_cast<std::uint32_t>(config.npcResetKey) ||
+                argKey == static_cast<std::uint32_t>(config.voice.pushToTalkKey) ||
+                argKey == static_cast<std::uint32_t>(config.soulgazeKey);
+        };
+        const auto menuKey = static_cast<std::uint32_t>(config.menuToggleKey);
+        if (menuKey != 0 && takenBefore(menuKey)) {
+            spdlog::warn("config_ignored key=menu.togglekey value={} reason=key_conflict", menuKey);
+            config.menuToggleKey = 0.0f;
+        }
+        const auto contextKey = static_cast<std::uint32_t>(config.chatContextKey);
+        if (contextKey != 0 && (takenBefore(contextKey) || contextKey == static_cast<std::uint32_t>(config.menuToggleKey))) {
+            spdlog::warn("config_ignored key=chat.contextkey value={} reason=key_conflict", contextKey);
+            config.chatContextKey = 0.0f;
         }
         spdlog::info("config_loaded path={} api_transport={} socket_transport={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={} nearby_distance={} location_settle_seconds={}",

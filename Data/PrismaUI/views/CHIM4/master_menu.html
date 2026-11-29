@@ -1,10 +1,13 @@
 <!DOCTYPE html>
 <!--
     CHIM 4 menu, laid out like the original CHIM master menu (CHIM fc56996, master_menu.html): the
-    centred panel, the header with the icon and title, Menu Select with its row of large buttons, the
-    Tools foldout and the footer help line. Only what CHIM 4 offers is listed: the chat, the Recent
-    Context switch and, under Tools, the Utilities window, which runs the exports and shows their
-    progress. The panel, header, foldout and footer are drawn by utilities.css, which already holds the
+    centred panel, the header with the icon and title, Menu select with its row of large buttons and
+    the footer help line, in sentence case. Only what CHIM 4 offers is listed: the chat, the Recent
+    Context switch, the other CHIM windows and displays (the Status bar and MiniHUD buttons say On or
+    Off like the switch), the Profile & LLMs switch of Terminator View, and under Tools the Utilities
+    window. Tools is a plain row rather than the original's foldout, so its window is one press away.
+    A compact tip beside the control repeats its help (help_tip.js). The footer ends with the plugin
+    version. The panel, header, foldout and footer are drawn by utilities.css, which already holds the
     original's rules; master_menu.css adds the button row. Behaviour is in master_menu.js; the element
     IDs are part of its wiring.
 -->
@@ -15,6 +18,7 @@
     <title>CHIM</title>
     <link rel="stylesheet" href="utilities.css">
     <link rel="stylesheet" href="master_menu.css">
+    <link rel="stylesheet" href="help_tip.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
 </head>
@@ -31,52 +35,69 @@
 
         <div class="modal-content">
             <div class="settings-group">
+                <!-- As in the original, Settings sits beside the group title rather than among the panels. -->
                 <div class="group-title-row">
-                    <h2 id="master-menu-group-title" class="group-title">Menu Select</h2>
+                    <h2 id="master-menu-group-title" class="group-title">Menu select</h2>
+                    <button type="button" class="setting-btn menu-settings-btn" id="settings-button"
+                            aria-describedby="settings-help" data-help-id="settings-help">Settings</button>
                 </div>
 
                 <div class="prisma-panels-layout">
+                    <!-- The windows the player uses most, large, as in the original's top row. -->
                     <div class="primary-actions-row">
                         <button type="button" class="setting-btn primary-panel-btn" id="chim-chat-button"
                                 aria-describedby="chat-help" data-help-id="chat-help">CHIM Chat</button>
-                        <button type="button" class="setting-btn primary-panel-btn" id="context-window-button"
-                                aria-pressed="true" aria-describedby="context-help" data-help-id="context-help">
-                            <span>Context Window</span>
-                            <span class="panel-state" id="context-window-state">On</span>
-                        </button>
+                        <button type="button" class="setting-btn primary-panel-btn" id="actions-button"
+                                aria-describedby="actions-help" data-help-id="actions-help">CHIM Actions</button>
+                        <button type="button" class="setting-btn primary-panel-btn" id="interact-button"
+                                aria-describedby="interact-help" data-help-id="interact-help">Interact</button>
                     </div>
+                    <!-- Reading and server pages. -->
                     <div class="secondary-actions-row">
                         <button type="button" class="setting-btn" id="history-button" aria-describedby="history-help"
-                                data-help-id="history-help">Conversation History</button>
-                        <button type="button" class="setting-btn" id="npc-view-button" aria-describedby="npc-view-help"
-                                data-help-id="npc-view-help">Terminator View</button>
+                                data-help-id="history-help">Conversation history</button>
                         <button type="button" class="setting-btn" id="browser-home-button"
-                                aria-describedby="browser-home-help" data-help-id="browser-home-help">Server Home</button>
+                                aria-describedby="browser-home-help" data-help-id="browser-home-help">Server home</button>
                         <button type="button" class="setting-btn" id="request-logs-button"
-                                aria-describedby="request-logs-help" data-help-id="request-logs-help">Request Logs</button>
-                        <button type="button" class="setting-btn" id="overlay-button" aria-describedby="overlay-help"
-                                data-help-id="overlay-help">Status Bar</button>
-                        <button type="button" class="setting-btn" id="status-hud-button"
-                                aria-describedby="status-hud-help" data-help-id="status-hud-help">MiniHUD</button>
-                        <button type="button" class="setting-btn" id="actions-button" aria-describedby="actions-help"
-                                data-help-id="actions-help">CHIM Actions</button>
-                        <button type="button" class="setting-btn" id="interact-button" aria-describedby="interact-help"
-                                data-help-id="interact-help">Interact</button>
-                        <button type="button" class="setting-btn" id="settings-button" aria-describedby="settings-help"
-                                data-help-id="settings-help">Settings</button>
+                                aria-describedby="request-logs-help" data-help-id="request-logs-help">Request logs</button>
                     </div>
-                </div>
+                    <!-- CHIM 4: the passive displays together on one row, each saying On or Off. -->
+                    <div class="displays-block">
+                        <h3 class="displays-title" id="displays-title">Displays</h3>
+                        <div class="displays-row" role="group" aria-labelledby="displays-title">
+                            <button type="button" class="setting-btn" id="context-window-button" aria-pressed="true"
+                                    aria-describedby="context-help" data-help-id="context-help">
+                                <span>Context window</span>
+                                <span class="panel-state" id="context-window-state">On</span>
+                            </button>
+                            <button type="button" class="setting-btn" id="overlay-button" aria-pressed="false"
+                                    aria-describedby="overlay-help" data-help-id="overlay-help">
+                                <span>Status bar</span>
+                                <span class="panel-state" id="overlay-state">Off</span>
+                            </button>
+                            <button type="button" class="setting-btn" id="status-hud-button" aria-pressed="false"
+                                    aria-describedby="status-hud-help" data-help-id="status-hud-help">
+                                <span>MiniHUD</span>
+                                <span class="panel-state" id="status-hud-state">Off</span>
+                            </button>
+                            <button type="button" class="setting-btn" id="npc-view-button" aria-pressed="false"
+                                    aria-describedby="npc-view-help" data-help-id="npc-view-help">
+                                <span>Terminator View</span>
+                                <span class="panel-state" id="npc-view-state">Off</span>
+                            </button>
+                            <!-- Shown once the plugin reports it: an older plugin has no such switch. -->
+                            <button type="button" class="setting-btn" id="npc-view-profile-button" aria-pressed="true"
+                                    aria-describedby="npc-view-profile-help" data-help-id="npc-view-profile-help" hidden>
+                                <span>Profile &amp; LLMs</span>
+                                <span class="panel-state" id="npc-view-profile-state">On</span>
+                            </button>
+                        </div>
+                    </div>
 
-                <div class="layout-collapsible">
-                    <button type="button" class="layout-toggle-btn" id="tools-toggle"
-                            aria-expanded="false" aria-controls="tools-dropdown"
-                            aria-describedby="tools-help" data-help-id="tools-help">
-                        <span>Tools</span>
-                        <span class="layout-toggle-indicator" id="tools-indicator" aria-hidden="true">+</span>
-                    </button>
-
-                    <div class="layout-dropdown" id="tools-dropdown" hidden>
-                        <div class="tools-grid">
+                    <!-- The tools, in a row like the displays, so their window is one press away. -->
+                    <div class="displays-block">
+                        <h3 class="displays-title" id="tools-title">Tools</h3>
+                        <div class="tools-row" role="group" aria-labelledby="tools-title">
                             <button type="button" class="setting-btn" id="utilities-button"
                                     aria-describedby="utilities-help" data-help-id="utilities-help">Utilities</button>
                         </div>
@@ -88,26 +109,28 @@
         <!-- Footer: help for the control under the mouse or with keyboard focus, as in the original. -->
         <footer class="menu-footer">
             <div class="hint-text" id="hover-description">Select a panel to toggle</div>
+            <div class="menu-version" id="plugin-version"></div>
         </footer>
 
         <!-- Help texts: shown in the footer by master_menu.js and read out with their control. -->
         <div class="visually-hidden">
             <p id="chat-help">Open CHIM Chat to type a line</p>
             <p id="npc-view-help">Show or hide information about the NPC you are looking at</p>
+            <p id="npc-view-profile-help">Fold or unfold the Profile &amp; LLMs group of Terminator View; the menu stays open</p>
             <p id="history-help">Read public conversation history for the loaded game</p>
             <p id="browser-home-help">Open the CHIM server home page</p>
             <p id="request-logs-help">Read the server's request logs</p>
-            <p id="overlay-help">Show or hide the CHIM Status Bar</p>
+            <p id="overlay-help">Show or hide the CHIM Status bar</p>
             <p id="status-hud-help">Show or hide the CHIM MiniHUD</p>
             <p id="actions-help">Open CHIM Actions</p>
             <p id="interact-help">Choose an interaction with what you are looking at</p>
             <p id="settings-help">Open CHIM Settings</p>
             <p id="context-help">Hide the Recent Context window</p>
-            <p id="tools-help">Expand Tools: location and voice exports</p>
-            <p id="utilities-help">Open Utilities: exports, progress and Stop</p>
+            <p id="utilities-help">Open Utilities: send locations, save this place and export game voices</p>
             <p id="close-help">Close the menu (Esc)</p>
         </div>
     </main>
+    <script src="help_tip.js"></script>
     <script src="master_menu.js"></script>
 </body>
 </html>

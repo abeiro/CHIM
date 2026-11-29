@@ -16,6 +16,7 @@
 #include <utility>
 
 namespace chim {
+    struct LoadSession;
     struct NarratorObjectSelection;
     // Chat methods run on the game's main thread. Cue methods and receipts use separate synchronized state.
     class ChatView {
@@ -32,6 +33,7 @@ namespace chim {
         static constexpr auto SET_GROUP_FUNCTION = "chim4ChatSetGroup";
         static constexpr auto SET_NARRATOR_WEB_FUNCTION = "chim4ChatSetNarratorWeb";
         static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
+        static constexpr auto SET_RECHAT_MODE_FUNCTION = "chim4ChatSetRechatMode";
         // Longest pairing code or staged operation id a narrator web command may carry; longer is malformed.
         static constexpr std::size_t MAX_PAIR_CODE_LENGTH = 64;
         static constexpr std::size_t MAX_OPERATION_LENGTH = 64;
@@ -55,8 +57,10 @@ namespace chim {
         // review, so a version 21 page that would hide them is never opened either. Version 23 adds the
         // books-only narrator switch to the same review, so a version 22 page that would hide it is never opened.
         // Version 24 adds the seven narrator prompt texts to the same review, so a version 23 page that would hide
-        // them is never opened either.
-        static constexpr auto PAGE_VERSION = "24";
+        // them is never opened either. Version 25 adds the read-all-history switch to the same review, so a
+        // version 24 page that would hide it is never opened. Version 26 adds the Director opening, Wait
+        // Here, Halt AI Actions and the Rechat Mode control.
+        static constexpr auto PAGE_VERSION = "26";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -71,8 +75,8 @@ namespace chim {
         // Called each time the window opened, such as to check the server connection.
         using OpenHandler = std::function<void()>;
 
-        // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key).
-        // Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
+        // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key) and
+        // to [Chat] ContextKey. Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
         static void init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen);
 
         // True while the window is shown and owns the keyboard (game thread).
@@ -82,10 +86,20 @@ namespace chim {
         // does nothing, unless the menu owned the keyboard.
         static bool openFromMenu();
 
+        // Who the chat talks to when another window opens it: KEEP leaves the current choice, NPC and
+        // DIRECTOR address the NPCs (DIRECTOR also arms the Direct button for that opening), NARRATOR
+        // the selected private narrator.
+        enum class OpenMode { KEEP, NPC, NARRATOR, DIRECTOR };
+
         // Opens the chat for a CHIM window that had the keyboard and has given it up, such as the
         // CHIM Actions menu once the game runs again. The same checks as the chat key apply; returns
-        // true only when the chat is open afterwards.
-        static bool openFromWindow();
+        // true only when the chat is open afterwards. argMode is applied first, so the chat opens on it;
+        // a narrator that is not ready leaves the NPCs addressed and the chat says why.
+        static bool openFromWindow(OpenMode argMode = OpenMode::KEEP);
+
+        // Game thread: what Cancel reply does, for the game of argEpoch: ends a private narrator turn and
+        // runs the cancel handler given to init(). Refused, with nothing done, for any other game.
+        static void cancelPlayerWork(std::uint64_t argEpoch);
 
         // True while the chat is still closed from the opening argOpening of the page load argGeneration:
         // no later opening, not even one closed again since, and no page load since (game thread). A
@@ -95,7 +109,7 @@ namespace chim {
         }
 
         // Whether the passive Recent Context viewer is shown. Starts from [Chat] ShowRecentContext; the
-        // CHIM menu switch changes it in memory only, never saved.
+        // CHIM menu switch and [Chat] ContextKey change it in memory only, never saved.
         static bool isContextVisible() { return contextVisible; }
         // Shows or hides the passive viewer only; the focused chat always includes its Recent Context.
         static void setContextVisible(bool argVisible);
@@ -139,6 +153,22 @@ namespace chim {
         static void toggle();
         static void open();
         static void close();
+
+        // [Chat] ContextKey (game thread): shows or hides the passive viewer, as the CHIM menu switch does.
+        // Ignored while any PrismaUI view has the keyboard (the key may be typed in a text box there),
+        // while a game menu blocks play, and while the page is missing or not yet checked.
+        static void toggleContextFromKey();
+
+        // Why the selected private narrator cannot be addressed in argSession, or nullptr when it can. A
+        // missing checkpoint asks the server for it again, so a later try may succeed.
+        static const char* narratorUnready(const LoadSession& argSession);
+        // Addresses the private narrator (argNarrator, with argObject naming a bound object or empty) or
+        // the NPCs in argSession; a push-to-talk take and, for the NPCs, a narrator turn end first.
+        static void switchTarget(const LoadSession& argSession, bool argNarrator, const std::string& argObject);
+        // Wait Here and Halt AI Actions from the page (game thread), for the game of argOriginEpoch.
+        static void onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // The Rechat Mode control (game thread): uses argMode when valid and tells the page what is in use.
+        static void onRechatCommand(const std::string& argMode);
 
         // The page was loaded or reloaded (game thread): forgets the previous page, closes the window if
         // it was open and checks the new page's version. argGeneration is the page load PrismaUI reported;
@@ -248,6 +278,9 @@ namespace chim {
         static inline std::string         shownWebOperation;
         static inline std::uint64_t       shownWebOpening = 0;
         static inline std::uint32_t       toggleKey = 0;
+        static inline std::uint32_t       contextKey = 0;
+        // Set by openFromWindow(DIRECTOR) and taken by the next open(): that opening arms Direct.
+        static inline bool                directPending = false;
         static inline SubmitHandler       onSubmit;
         static inline TargetHandler       describeTarget;
         static inline CancelHandler       onCancel;

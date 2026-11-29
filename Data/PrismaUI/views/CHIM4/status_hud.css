@@ -205,3 +205,14 @@ body {
         transition: none;
     }
 }
+
+/* CHIM 4: the targeted NPC's profile under its status, read by the plugin. The LLM mode badge keeps the
+   theme's neutral badge look. */
+.target-profile {
+    font-size: 9px;
+    font-weight: 500;
+    color: #c8c8c8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

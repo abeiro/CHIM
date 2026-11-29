@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "features/bgl/BglAssignmentScope.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "skyrim/QuestAliasHelpers.h"
 
@@ -15,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -84,17 +86,26 @@ namespace chim {
             RE::TESPackage* eat = nullptr;
             bool startRequested = false;
             std::string dialogueRequestId;
+            // Set only by a scoped ordinary drive, and dropped on clear, reset, release, replacement or load.
+            std::optional<BglAssignmentScope::Evidence> assignment;
 
             // True once install() accepted the slot.
             bool usable() const { return quest != nullptr; }
         };
 
         // Game thread. params: actor, mode ("travel", "stay", "sleep" or "eat"), target ({location} or
-        // {reference}). Sleep and eat are refused with mode_unavailable when CHIM.esp lacks their packages.
+        // {reference}). Optional playthrough_id, session_id and assignment_id name one load. Sleep and eat
+        // are refused with mode_unavailable when CHIM.esp lacks their packages. A stale scope is refused
+        // before the slot changes. After that load matches, every outcome is sent only on the same
+        // connection and load. A scoped call returns dialogue_owned and leaves a slot that still has a
+        // dialogue request unchanged.
         static RpcOutcome drive(const nlohmann::json& argParams);
 
-        // Applies the normal drive, recording a load-local dialogue owner when supplied.
-        static RpcOutcome assignDrive(const nlohmann::json& argParams, std::string argDialogueRequestId);
+        // Applies the normal drive. A dialogue owner is recorded when supplied. A ready assignment is stored
+        // only after the slot accepts that actor, mode and target, and only when that slot has no dialogue
+        // request. An unscoped drive clears any previous assignment and any dialogue request on its slot.
+        static RpcOutcome assignDrive(const nlohmann::json& argParams, std::string argDialogueRequestId,
+            const BglAssignmentScope::Identity* argAssignment);
 
         // Game thread. params: actor. Answers {released, player_release_cleared}; the second is true when
         // the call cleared a reset key mark, so bgl.drive accepts the actor again.
@@ -104,7 +115,12 @@ namespace chim {
         static RpcOutcome releaseForDialogue(const nlohmann::json& argParams);
 
         // Game thread. Answers {slots: [{slot, actor_rid, mode, target_rid}], player_released: [rid]}: the
-        // slots in use, and the actors the reset key marked.
+        // slots in use, and the actors the reset key marked. Optional playthrough_id, session_id and
+        // request_id ask for a load-scoped snapshot; assignment_id is added only when that slot's stored
+        // assignment still has the same actor, mode and target. Before any alias reorder, the list drops
+        // that assignment when the actor is dead, disabled, deleted, commanded, a player teammate or
+        // holding an order, or when the stored actor, mode or target changed, and it leaves the alias
+        // order alone in those actor states. A return-home dialogue request id stays on the slot.
         static RpcOutcome list(const nlohmann::json& argParams);
 
         // Game thread. params: actor, target (as for drive). Moves a travelling actor that is away from the

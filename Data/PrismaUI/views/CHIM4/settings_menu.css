@@ -137,8 +137,7 @@ body {
     margin-bottom: 12px;
     padding-bottom: 8px;
     border-bottom: 2px solid rgba(242, 124, 17, 0.3);
-    text-transform: uppercase;
-    letter-spacing: 1px;
+    letter-spacing: 0.3px;
 }
 
 .npc-highlight {
@@ -290,6 +289,18 @@ body {
 
 .group-title {
     margin-top: 0;
+}
+
+/* CHIM 4: the row of a group that acts on the NPC under the crosshair, under a small heading. */
+.target-row {
+    margin-top: 12px;
+}
+
+.group-subtitle {
+    margin: 0 0 8px;
+    color: #999;
+    font-size: 0.9em;
+    font-weight: 600;
 }
 
 /* An action CHIM 4 does not offer, or one that cannot be saved yet: visible, never clickable. */

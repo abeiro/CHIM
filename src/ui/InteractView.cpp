@@ -6,6 +6,8 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/interact/InteractCompositions.h"
+#include "features/interact/InteractEffects.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ViewSupport.h"
 
@@ -47,6 +49,9 @@ namespace chim {
         constexpr std::size_t MAX_DESCRIPTION_BYTES = 280;
         constexpr std::size_t MAX_TARGET_BYTES = 96;
         constexpr std::size_t MAX_MESSAGE_BYTES = 600;
+        // Page ids for composition rows. The page sees only this prefix and a row number, so it can never
+        // name a server composition id or revision of its own.
+        constexpr std::string_view COMPOSITION_ROW_PREFIX = "composition.";
 
         // True when argText is an id the page will accept: 1 to 64 of its allowed characters.
         bool isToken(std::string_view argText) {
@@ -208,6 +213,177 @@ namespace chim {
             }
             return "unknown";
         }
+
+        // The log word for an InteractCompositions::begin result.
+        const char* compositionBeginName(InteractCompositions::BeginResult::Code argCode) {
+            switch (argCode) {
+            case InteractCompositions::BeginResult::Code::Started:
+                return "started";
+            case InteractCompositions::BeginResult::Code::Busy:
+                return "busy";
+            case InteractCompositions::BeginResult::Code::Unavailable:
+                return "unavailable";
+            case InteractCompositions::BeginResult::Code::Stale:
+                return "stale";
+            case InteractCompositions::BeginResult::Code::Rejected:
+                return "rejected";
+            case InteractCompositions::BeginResult::Code::NotOnGameThread:
+                return "not_game_thread";
+            }
+            return "refused";
+        }
+
+        // A fixed sentence for a composition that did not start. Nothing was applied in any of these cases.
+        const char* compositionRefusalMessage(InteractCompositions::BeginResult::Code argCode) {
+            switch (argCode) {
+            case InteractCompositions::BeginResult::Code::Busy:
+                return "Another action is already running.";
+            case InteractCompositions::BeginResult::Code::Stale:
+                return "That choice changed on the server. Open Interact again to see the current list.";
+            case InteractCompositions::BeginResult::Code::Rejected:
+                return "That target can no longer take this action.";
+            case InteractCompositions::BeginResult::Code::Unavailable:
+            case InteractCompositions::BeginResult::Code::NotOnGameThread:
+            case InteractCompositions::BeginResult::Code::Started:
+                return "Interact actions are not available right now.";
+            }
+            return "Interact actions are not available right now.";
+        }
+
+        // The word shown for one composition effect. An effect this build does not name shows nothing.
+        const char* effectWord(std::string_view argEffect) {
+            if (argEffect == "heal") {
+                return "Health";
+            }
+            if (argEffect == "restore_stamina") {
+                return "Stamina";
+            }
+            if (argEffect == "restore_magicka") {
+                return "Magicka";
+            }
+            return nullptr;
+        }
+
+        // A listed amount as the shortest decimal with at most two places, such as "50", "12.5" or "33.33".
+        // Whole values show no decimal point, and a fraction is never rounded to a whole point.
+        std::string amountText(double argValue) {
+            std::array<char, 32> buffer{};
+            const auto written = std::to_chars(buffer.data(), buffer.data() + buffer.size(), argValue, std::chars_format::fixed, 2);
+            if (written.ec != std::errc()) {
+                return {};
+            }
+            std::string text(buffer.data(), written.ptr);
+            if (const auto point = text.find('.'); point != std::string::npos) {
+                const auto last = text.find_last_not_of('0');
+                text.erase(last == point ? point : last + 1);
+            }
+            return text == "-0" ? std::string("0") : text;
+        }
+
+        // The row text under a composition label, such as "Health +50, Stamina +12.5". Values are the listed
+        // ones with up to two decimal places. Empty when no step has a known effect.
+        std::string compositionSummary(const InteractRun::ListedComposition& argComposition) {
+            std::string summary;
+            for (const auto& step : argComposition.steps) {
+                const char* word = effectWord(step.effect);
+                const auto amount = std::isfinite(step.value) ? amountText(step.value) : std::string();
+                if (!word || amount.empty()) {
+                    continue;
+                }
+                if (!summary.empty()) {
+                    summary += ", ";
+                }
+                summary += word;
+                summary += " +";
+                summary += amount;
+            }
+            return summary;
+        }
+
+        // The result for one finished composition: the page's status word and message, the log word, and the step counts.
+        struct CompositionOutcome {
+            const char* status = "failed";
+            const char* word = "dropped";
+            std::string message;
+            int applied = 0;
+            int possible = 0;
+            int expired = 0;
+            int notStarted = 0;
+        };
+
+        // "1 step was applied. 1 step may have been applied." or "Nothing was applied."
+        std::string appliedText(int argApplied, int argPossible) {
+            std::string text;
+            if (argApplied == 1) {
+                text = "1 step was applied.";
+            } else if (argApplied > 1) {
+                text = std::to_string(argApplied) + " steps were applied.";
+            }
+            if (argPossible > 0) {
+                if (!text.empty()) {
+                    text += " ";
+                }
+                text += argPossible == 1 ? std::string("1 step may have been applied.") : std::to_string(argPossible) + " steps may have been applied.";
+            }
+            return text.empty() ? std::string("Nothing was applied.") : text;
+        }
+
+        // " 1 step did not start." or " 2 steps did not start.", or empty when every step started.
+        std::string notStartedText(int argNotStarted) {
+            if (argNotStarted <= 0) {
+                return {};
+            }
+            return argNotStarted == 1 ? std::string(" 1 step did not start.") : " " + std::to_string(argNotStarted) + " steps did not start.";
+        }
+
+        // The log word is accepted for a confirmed receipt, unconfirmed for a settled receipt the server did not
+        // confirm, and dropped for a run that ended before it settled; the observation does not say why it was
+        // dropped. A settled receipt that was not accepted may be an explicit refusal or a late transport loss
+        // or proxy 502, 503 or 504, and the observation does not say which, so the message only says acceptance
+        // could not be confirmed. The message counts the steps confirmed applied and, separately, the steps that
+        // ran but whose change could not be confirmed, because either kind may have changed the actor whatever
+        // the server answered. Every step known not to have started is counted as not started: an expired step,
+        // a step skipped for a failed dependency or after an uncertain step, and a step recorded unknown because
+        // the run was interrupted.
+        CompositionOutcome compositionOutcome(const InteractCompositions::Observation& argObservation) {
+            // Each recorded step is counted once. A dropped run keeps the steps it recorded before it ended.
+            CompositionOutcome outcome;
+            // An unknown step whose reason is interrupted was closed before its effect ran, so it cannot
+            // have changed the actor. Unknown for any other reason ran without a confirming reading. An
+            // expired step and a step skipped for a dependency or after an uncertain step were never run.
+            for (const auto& step : argObservation.steps) {
+                const bool unknown = step.outcome == "unknown";
+                const bool interrupted = unknown && step.reason == InteractRun::REASON_INTERRUPTED;
+                const bool expired = step.outcome == "expired";
+                const bool skippedUnrun = step.outcome == "skipped"
+                    && (step.reason == InteractRun::REASON_DEPENDENCY || step.reason == InteractRun::REASON_FOLLOWS_UNCERTAIN);
+                outcome.applied += step.outcome == "applied" ? 1 : 0;
+                outcome.possible += unknown && !interrupted ? 1 : 0;
+                outcome.notStarted += interrupted || expired || skippedUnrun ? 1 : 0;
+                outcome.expired += expired ? 1 : 0;
+            }
+            const auto appliedLine = appliedText(outcome.applied, outcome.possible) + notStartedText(outcome.notStarted);
+            // A run that did not finish cleanly but may have changed the actor is not shown as a plain failure.
+            const bool changed = outcome.applied > 0 || outcome.possible > 0;
+            if (argObservation.phase != "settled") {
+                outcome.status = changed ? "unknown" : "failed";
+                outcome.message = "The request ended before it finished. " + appliedLine;
+                return outcome;
+            }
+            if (!argObservation.receiptAccepted) {
+                outcome.status = changed ? "unknown" : "failed";
+                outcome.word = "unconfirmed";
+                outcome.message = "The server's acceptance of the result could not be confirmed. " + appliedLine;
+                return outcome;
+            }
+            outcome.word = "accepted";
+            outcome.status = outcome.possible > 0 ? "unknown" : outcome.applied > 0 ? "succeeded" : "skipped";
+            outcome.message = outcome.expired > 0 ? "A step ran out of time. " + appliedLine : appliedLine;
+            if (!argObservation.narration.empty()) {
+                outcome.message += " " + argObservation.narration;
+            }
+            return outcome;
+        }
     }
 
     void InteractView::init() {
@@ -349,6 +525,7 @@ namespace chim {
                 break;
             }
         }
+        addCompositionOffers(*reference, nextOffers);
 
         const auto requestId = Uuid::random();
         if (!isToken(requestId)) {
@@ -357,6 +534,7 @@ namespace chim {
         }
         viewRequestId = requestId;
         attemptId.clear();
+        attemptKind = AttemptKind::None;
         selectedActionId.clear();
         targetLabel = pageText(Text::from(reference->GetDisplayFullName()), MAX_TARGET_BYTES);
         targetHandle = pick->target;
@@ -382,6 +560,49 @@ namespace chim {
         }
         spdlog::info("interact_opened form={:08X} actions={} request={}", targetFormId, offers.size(), viewRequestId);
         return true;
+    }
+
+    void InteractView::addCompositionOffers(RE::TESObjectREFR& argReference, std::vector<Offer>& argOffers) {
+        // An older server has no list, so nothing is added and the registered actions stay as they were.
+        // Rows follow the registered actions and stop at the page's limit. The same check begin() makes
+        // later keeps a dead, distant or unreadable actor from being offered a row it would refuse.
+        const auto listed = InteractCompositions::get().listed();
+        if (listed.empty()) {
+            return;
+        }
+        auto* actor = argReference.As<RE::Actor>();
+        if (!actor) {
+            return;
+        }
+        if (const char* rejection = InteractEffects::rejection(actor)) {
+            spdlog::info("interact_compositions_hidden reason={} form={:08X}", rejection, argReference.GetFormID());
+            return;
+        }
+        std::size_t omitted = 0;
+        for (std::size_t index = 0; index < listed.size(); ++index) {
+            if (argOffers.size() >= PluginActions::MAX_LISTED) {
+                omitted += listed.size() - index;
+                break;
+            }
+            const auto& composition = listed[index];
+            auto label = pageText(composition.label, MAX_DESCRIPTION_BYTES);
+            const auto rowId = std::string(COMPOSITION_ROW_PREFIX) + std::to_string(index);
+            const bool clash = std::any_of(argOffers.begin(), argOffers.end(), [&rowId](const Offer& argOffer) { return argOffer.id == rowId; });
+            if (composition.target != "living" || composition.id.empty() || composition.revision == 0 || label.empty() || clash || !isToken(rowId)) {
+                ++omitted;
+                continue;
+            }
+            Offer offer;
+            offer.id = rowId;
+            offer.label = std::move(label);
+            offer.description = pageText(compositionSummary(composition), MAX_DESCRIPTION_BYTES);
+            offer.compositionId = composition.id;
+            offer.compositionRevision = composition.revision;
+            argOffers.push_back(std::move(offer));
+        }
+        if (omitted > 0) {
+            spdlog::info("interact_compositions_omitted count={} form={:08X}", omitted, argReference.GetFormID());
+        }
     }
 
     bool InteractView::showChoosing(bool argFilteredEverything) {
@@ -543,6 +764,10 @@ namespace chim {
         }
 
         selectedActionId = chosen->id;
+        if (!chosen->compositionId.empty()) {
+            beginComposition(*chosen, *reference);
+            return;
+        }
         const auto begun = PluginActions::get().beginPlayerAction(chosen->id, reference, nullptr, FIXED_VALUE);
         if (begun.requestId.empty()) {
             spdlog::info("interact_refused action={} reason={}", chosen->id, beginName(begun.code));
@@ -550,8 +775,34 @@ namespace chim {
             return;
         }
         attemptId = begun.requestId;
+        attemptKind = AttemptKind::PluginAction;
         phase = Phase::Awaiting;
         spdlog::info("interact_started action={} request={} begin={}", chosen->id, attemptId, beginName(begun.code));
+        showAwaiting();
+    }
+
+    void InteractView::beginComposition(const Offer& argOffer, RE::TESObjectREFR& argReference) {
+        // The id and revision are the ones listed when this chooser opened, and the actor is the captured
+        // reference. A revision the server has since replaced is refused as stale by the service, which
+        // asks for the list again; this opening does not retry with the newer revision.
+        auto* actor = argReference.As<RE::Actor>();
+        if (!actor) {
+            spdlog::info("interact_refused action={} reason=not_actor", argOffer.id);
+            showOutcome("failed", "That target can no longer take this action.");
+            return;
+        }
+        const auto begun = InteractCompositions::get().begin(argOffer.compositionId, argOffer.compositionRevision, actor);
+        if (begun.code != InteractCompositions::BeginResult::Code::Started || begun.requestId.empty()) {
+            spdlog::info("interact_refused action={} composition={} rev={} reason={} detail={}", argOffer.id, argOffer.compositionId,
+                argOffer.compositionRevision, compositionBeginName(begun.code), begun.detail ? begun.detail : "");
+            showOutcome("failed", compositionRefusalMessage(begun.code));
+            return;
+        }
+        attemptId = begun.requestId;
+        attemptKind = AttemptKind::Composition;
+        phase = Phase::Awaiting;
+        spdlog::info("interact_started action={} composition={} rev={} request={}", argOffer.id, argOffer.compositionId, argOffer.compositionRevision,
+            attemptId);
         showAwaiting();
     }
 
@@ -566,7 +817,8 @@ namespace chim {
 
     void InteractView::deliverCompletion(const PluginActions::Completion& argCompletion) {
         // The registry queues completions after beginPlayerAction returns.
-        if (!isOpen || completionDelivered || phase != Phase::Awaiting || argCompletion.requestId != attemptId || argCompletion.actionId != selectedActionId ||
+        if (!isOpen || completionDelivered || phase != Phase::Awaiting || attemptKind != AttemptKind::PluginAction || argCompletion.requestId != attemptId ||
+            argCompletion.actionId != selectedActionId ||
             argCompletion.step != 0 || argCompletion.epoch != openEpoch || !LoadEpoch::isReady(openEpoch) || domGeneration != latestDomGeneration.load()) {
             return;
         }
@@ -575,6 +827,30 @@ namespace chim {
         const bool reported = argCompletion.source == PluginActions::ReportSource::PLUGIN_REPORTED;
         const std::string detail = reported ? "Reported by the mod. " + argCompletion.detail : argCompletion.detail;
         showOutcome(outcomeStatus(argCompletion), detail);
+    }
+
+    void InteractView::notifyCompositionSettled(std::string argRequestId) {
+        // Always queued, never run inline: the service may call this while it holds the lock observe()
+        // takes, and a game-thread caller must not re-enter it.
+        ViewSupport::onGameThread([requestId = std::move(argRequestId)]() { deliverComposition(requestId); });
+    }
+
+    void InteractView::deliverComposition(const std::string& argRequestId) {
+        // A notice for another run, an older load or a chooser that has moved on does nothing. A run still
+        // marked running is not final, so the view waits for the service's next notice instead of asking again.
+        if (!isOpen || completionDelivered || phase != Phase::Awaiting || attemptKind != AttemptKind::Composition || argRequestId != attemptId ||
+            LoadEpoch::ready() != openEpoch || !LoadEpoch::isReady(openEpoch) || domGeneration != latestDomGeneration.load()) {
+            return;
+        }
+        const auto observed = InteractCompositions::get().observe();
+        if (!observed || observed->requestId != attemptId || (observed->phase != "settled" && observed->phase != "dropped")) {
+            return;
+        }
+        const auto outcome = compositionOutcome(*observed);
+        spdlog::info("interact_completed request={} composition={} rev={} result={} phase={} steps={} applied={} possible={} expired={} not_started={}",
+            attemptId, observed->compositionId, observed->revision, outcome.word, observed->phase, observed->steps.size(), outcome.applied,
+            outcome.possible, outcome.expired, outcome.notStarted);
+        showOutcome(outcome.status, outcome.message);
     }
 
     void InteractView::close() {
@@ -645,6 +921,7 @@ namespace chim {
         phase = Phase::Closed;
         viewRequestId.clear();
         attemptId.clear();
+        attemptKind = AttemptKind::None;
         selectedActionId.clear();
         targetLabel.clear();
         targetHandle.reset();

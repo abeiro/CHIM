@@ -33,12 +33,15 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PushToTalk.h"
+#include "features/interact/InteractCompositions.h"
 #include "features/interact/PluginActions.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
-#include "features/npcs/NpcActivationChoice.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/schedule/ScheduleTask.h"
+#include "features/actions/CastSpellCapture.h"
+#include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -137,9 +140,13 @@ namespace chim {
             RoomRental::get().onPlayerUpdate(*argPlayer);
             HireCarriage::get().onPlayerUpdate();
             MakeFollower::get().onPlayerUpdate();
+            // A timed Stay ends here once its game time has passed, without a server status call.
+            ScheduleTask::get().onPlayerUpdate();
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
+            // A known-spell cast waiting for its witness expires here. The call returns at once when none is waiting.
+            CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
@@ -150,6 +157,8 @@ namespace chim {
             Training::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
+            // A due web-authored narrator sync is sent from here; it returns at once when none is waiting.
+            NarratorDialogue::pollAuthoredSync();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
             NarratorDialogue::pollBook();
             // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
@@ -211,7 +220,7 @@ namespace chim {
             return true;
         }
 
-        // Game-thread task of an NPC key ([Npcs] ActivateKey, ResetKey or ChoiceKey): the actor under the crosshair,
+        // Game-thread task of an NPC key ([Npcs] ActivateKey or ResetKey): the actor under the crosshair,
         // or nullptr while a menu pauses the game or a confirmation is open. argKeyName is logged, so a
         // press that did nothing can be told apart from one that never arrived.
         RE::Actor* crosshairActorForKey(const char* argKeyName) {
@@ -276,15 +285,6 @@ namespace chim {
                 const std::string name = actor->GetDisplayFullName();
                 const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
                 RE::DebugNotification(notice.c_str(), nullptr, false);
-            }
-        }
-
-        // [Npcs] ChoiceKey on the game thread: opens the saved activation choice of the actor under the crosshair.
-        void chooseForCrosshairActor() {
-            auto* actor = crosshairActorForKey("choice");
-            auto* ui = RE::UI::GetSingleton();
-            if (actor || (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible())) {
-                NpcActivationChoice::open(actor);
             }
         }
 
@@ -389,6 +389,7 @@ namespace chim {
             NpcRegistration::sendUnfinished();
             // A restarted server may hold a roster changed meanwhile.
             BglRoster::synchronize();
+            NarratorDialogue::onServerConnected();
         });
     }
 
@@ -399,6 +400,8 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            CastSpellCapture::get().clear();
+            CastSpellExecute::get().clear();
             ConfirmedTrading::get().onDisconnected();
             RoomRental::get().onDisconnected();
             HireCarriage::get().cancel("cancelled");
@@ -462,6 +465,8 @@ namespace chim {
                     // Background Life drive mode only needs its records and the alias helpers.
                     BglDrive::get().install();
                     if (installVoiceUpdate(voice)) {
+                        // Schedule tasks require the player update hook for native expiry.
+                        ScheduleTask::get().install();
                         if (orders) {
                             CompanionOrders::get().enable();
                         }
@@ -509,7 +514,7 @@ namespace chim {
                     });
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
-                MasterMenuView::init();
+                MasterMenuView::init(static_cast<std::uint32_t>(Config::get().menuToggleKey));
                 HistoryView::init();
                 NpcView::init();
                 BrowserView::init();
@@ -524,6 +529,7 @@ namespace chim {
                     // pass the pre-load or new-game action cleanup. Drop the open plugin attempt on
                     // this thread. The view cleanup stays deferred and is unchanged.
                     PluginActions::get().onGameEnding();
+                    InteractCompositions::get().onGameEnding();
                     RoomRental::get().onGameEnding();
                     HireCarriage::get().clear();
                     MakeFollower::get().clear();
@@ -575,10 +581,13 @@ namespace chim {
                 // queued work and late answers of the old game are dropped from here on.
                 SaveState::invalidate("pre_load");
                 PluginActions::get().onGameEnding();
+                InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CastSpellCapture::get().clear();
+                CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
@@ -613,10 +622,13 @@ namespace chim {
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
                 PluginActions::get().onGameEnding();
+                InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CastSpellCapture::get().clear();
+                CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
@@ -636,6 +648,7 @@ namespace chim {
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
+                ScheduleTask::get().onGameStarted(true);
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
@@ -654,6 +667,7 @@ namespace chim {
                 // way the order quest's aliases are cleaned up before another order is offered.
                 CompanionOrders::get().onGameStarted(argMessage->data != nullptr);
                 BglDrive::get().onGameStarted();
+                ScheduleTask::get().onGameStarted(argMessage->data != nullptr);
                 if (!argMessage->data) {
                     spdlog::warn("game_load_failed");
                     break;
@@ -783,13 +797,7 @@ namespace chim {
         if (resetKey != 0 && input) {
             addNpcKeySink(*input, resetKey, "reset", resetCrosshairActor);
         }
-        // [Npcs] ChoiceKey: a key-down outside menus opens the box that saves whether the NPC under the
-        // crosshair is Automatic, Always enabled or Excluded in this playthrough.
-        const auto choiceKey = static_cast<std::uint32_t>(Config::get().npcChoiceKey);
-        if (choiceKey != 0 && input) {
-            addNpcKeySink(*input, choiceKey, "choice", chooseForCrosshairActor);
-        }
-        spdlog::info("npc_keys_registered activate={} reset={} choice={} input={}", activateKey, resetKey, choiceKey, input != nullptr);
+        spdlog::info("npc_keys_registered activate={} reset={} input={}", activateKey, resetKey, input != nullptr);
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
@@ -869,6 +877,7 @@ namespace chim {
                     releaseOwnedApproach(dying);
                     EquipGear::get().onActorLost(dying->GetFormID());
                     ConsumeItem::get().onActorLost(dying->GetFormID());
+                    CastSpellExecute::get().onActorLost(dying->GetFormID());
                 }
             }
         });
@@ -894,6 +903,7 @@ namespace chim {
                 releaseOwnedApproach(actor);
                 EquipGear::get().onActorLost(actor->GetFormID());
                 ConsumeItem::get().onActorLost(actor->GetFormID());
+                CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
@@ -921,13 +931,14 @@ namespace chim {
             }
         });
         listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
-            ActionEvents::onSpellCast(argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr, argEvent.spell);
+            auto* caster = argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr;
+            CastSpellExecute::get().onSpellCast(caster, argEvent.spell);
+            ActionEvents::onSpellCast(caster, argEvent.spell);
         });
         listen<RE::TESFurnitureEvent>([](const RE::TESFurnitureEvent& argEvent) {
             ActionEvents::onFurniture(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr, argEvent.targetFurniture.get(),
                 argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
         });
-        listen<RE::TESLockChangedEvent>([](const RE::TESLockChangedEvent& argEvent) { ActionEvents::onLockChanged(argEvent.lockedObject.get()); });
         listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
         });

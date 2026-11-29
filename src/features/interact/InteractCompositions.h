@@ -1,5 +1,6 @@
 // One player Interact composition at a time: list, run, native steps and one receipt.
-// InteractView can read the list and the latest observation. This file does not draw the chooser.
+// InteractView can read the list and the latest observation. The service tells that view when a run
+// settles or is dropped. This file does not draw the chooser.
 // See docs/design/plugin-actions.md.
 
 #pragma once
@@ -65,19 +66,31 @@ namespace chim {
         // and posted again on a compatible connection until its deadline. The chooser is told once, at the end.
         void onConnectionLost();
 
-        // Fetches the composition list once for this handshake generation. argForce asks again.
+        // Fetches the composition list for this handshake generation. argForce asks again.
+        // A sealed receipt for this load is reviewed first. The list request itself does not apply an effect.
         void onHandshake(std::uint64_t argGeneration, bool argForce = false);
 
         // API worker. The health probe queued for this sealed receipt finished. A different generation
-        // changes nothing. A failure may arm the next backoff. A success does not apply effects.
+        // changes nothing. A failure may arm the next delay. A success the handshake ignored while the
+        // API is still down may arm one too. A success it accepted does not. Effects are not applied.
         void onReceiptHealthProbe(std::uint64_t argGeneration, bool argReached);
+
+        // API worker, after the handshake lock is released. The ordinary recovery probe failed and the
+        // handshake left pending for offline. A sealed receipt arms its existing wait when this load,
+        // the open deadline and the probe cap still allow it. Arming that delay consumes a wake kept
+        // from before the seal, so the seal does not arm a second probe after the timer starts the first.
+        // A failure that arrives before the game thread seals partial work is kept and applied once when
+        // that body is stored. A health wake that is already armed is left as it is. Effects are not applied.
+        void onRecoveryProbeFailed();
 
         // Forgets the cached list. An open run is left for its own binding check.
         void clearOffers();
 
         // A copy of the cached living compositions for the connection that is current now.
-        // Rows stored for an older connection are left out.
-        std::vector<InteractRun::ListedComposition> listed() const;
+        // Rows stored for an older connection are left out. When this connection offers compositions
+        // and no list request for it is outstanding, one refetch is queued after the copy is taken.
+        // That request does not start a run, review a receipt, or change connection status.
+        std::vector<InteractRun::ListedComposition> listed();
 
         // Game thread. Captures argActor and the chosen list's effect pairs, then posts one run for argId at argRevision.
         // Refuses when the deadline thread is not running, so a run cannot hold the slot with nobody to release it.
@@ -101,6 +114,12 @@ namespace chim {
             RE::ActorHandle actor;
             std::optional<InteractRun::Sequence> sequence;
             std::string expiresAt;
+            // Steady time when the run request was queued. Empty until that post is attempted.
+            std::optional<std::chrono::steady_clock::time_point> requestStarted;
+            // Steady instant of the server expiry, taken once at admission and capped at the step budget.
+            // When requestStarted is set, that budget is measured from it. A later wall-clock sample does not move it.
+            // Effects stop one reserve earlier.
+            std::optional<std::chrono::steady_clock::time_point> receiptDeadline;
             // Steady cutoff for every step, taken once from the server expiry. It is not moved later.
             std::optional<std::chrono::steady_clock::time_point> executionCutoff;
             int scheduled = -1;
@@ -114,6 +133,8 @@ namespace chim {
             int receiptAttempts = 0;
             // Probes already queued for this sealed body. It is not cleared when the connection generation changes.
             int healthRechecks = 0;
+            // A pending-to-offline failure arrived before this run was sealed. The seal consumes it once.
+            bool missedRecoveryProbe = false;
             // The generation of the health probe in flight for this body. Zero when none is in flight.
             std::uint64_t healthProbeGeneration = 0;
             nlohmann::json receiptBody;
@@ -168,7 +189,13 @@ namespace chim {
         void onWatch(WatchKind argKind, std::uint64_t argGate, const std::string& argRequestId);
 
         // Asks reviewReceipt twice so a queue refusal still gets the one immediate retry.
+        // A recovery failure that arrived before the seal arms one health recheck after those reviews.
         void finishSealed();
+
+        // A recovery failure kept before the seal. One call arms at most one health recheck after the body
+        // is stored, and only while this connection cannot post that body. A probe already in flight is
+        // left alone. The body is not rebuilt.
+        void applyMissedRecovery(bool argCompatible);
 
         // Caller holds stateMutex. Copies recorded steps into the observation.
         void rememberLocked();
@@ -183,8 +210,10 @@ namespace chim {
         void postReceipt(std::uint64_t argGate, const std::string& argRequestId);
 
         // Worker or game thread. Queues the receipt body that was already checked. False when the queue does not take it.
+        // argReceiptDeadline is the steady bound taken at admission. The write is refused once that instant has passed.
         bool sendReceipt(std::uint64_t argGate, const std::string& argRequestId, const LoadSession& argSession, std::uint64_t argConnection,
-            std::uint64_t argSendId, std::string argExpiresAt, nlohmann::json argBody);
+            std::uint64_t argSendId, std::string argExpiresAt, std::optional<std::chrono::steady_clock::time_point> argReceiptDeadline,
+            nlohmann::json argBody);
 
         // Worker. Keeps a sealed receipt when the answer is lost, or settles on an HTTP status.
         // A down API arms the next health recheck on the receipt wait. The recovered generation resends the sealed body.
@@ -194,8 +223,15 @@ namespace chim {
         // Worker. Reads a run answer and continues on the game thread.
         void onRunAnswer(std::uint64_t argGate, const std::string& argRequestId, const ApiResponse& argResponse);
 
-        // Worker. Stores a list answer when it still belongs to this handshake.
-        void onCatalog(std::uint64_t argGeneration, const ApiResponse& argResponse);
+        // Any thread, and not while the service lock is held. Posts one list GET for argGeneration.
+        // A ready list is left in place unless argForce is set. An in-flight request for this generation
+        // is left in place unless argForce is set, so a second handshake cannot replace it.
+        // argForce starts a newer request and the older answer is ignored. A request that does not report
+        // status cannot move the connection generation or arm a health recheck. Effects are not applied.
+        void queueCatalog(std::uint64_t argGeneration, bool argForce, bool argReportStatus);
+
+        // Worker. Stores a list answer when it is still the newest request for this handshake.
+        void onCatalog(std::uint64_t argGeneration, std::uint64_t argSerial, const ApiResponse& argResponse);
 
         // Game thread. Installs a parsed run whose effects match the chosen list, then dispatches the first step.
         void admit(std::uint64_t argGate, const std::string& argRequestId, InteractRun::Admission argAdmission);
@@ -218,6 +254,11 @@ namespace chim {
         std::chrono::steady_clock::time_point healthRecheckAt{};
         std::atomic<std::uint64_t> runGate{1};
         std::atomic<std::uint64_t> catalogFetch{0};
+        // The newest list request. An older answer must not clear this token or replace the rows.
+        std::atomic<std::uint64_t> catalogSerial{0};
+        // True while the newest list request has been posted and its answer has not been applied.
+        // Read and written with stateMutex.
+        bool catalogOutstanding = false;
         bool catalogReady = false;
         std::uint64_t catalogGeneration = 0;
         std::string catalogRevSet;

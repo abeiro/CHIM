@@ -16,9 +16,15 @@ rebuilt from scratch. Source layout:
 Threads: only `src/skyrim/` and the features it calls touch engine objects, on the game thread.
 Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 
-Open the CHIM menu by selecting the title in Chat or Utilities (mouse or keyboard). It offers Chat,
-the passive Context Window switch and Tools → Utilities. Escape closes to gameplay. The configured
-Chat and Utilities shortcuts still open their original windows; no binding is changed.
+Open the CHIM menu by selecting the title in Chat or Utilities (mouse or keyboard), or with
+`[Menu] ToggleKey` in `chim.ini` (unbound by default). It offers Chat, the passive Context Window
+switch, Conversation History, Terminator View, Server Home, Request Logs, the Status Bar and MiniHUD
+switches (each shows On or Off), the Profile & LLMs switch that folds that group of Terminator View
+without leaving the menu, CHIM Actions, Interact, Settings and, under Tools, Utilities, and shows
+the plugin version in its footer. A compact tip beside the control under the mouse or with keyboard
+focus repeats the footer help in the CHIM menu, Utilities and CHIM Actions. Escape closes to gameplay. `[Chat] ContextKey` (unbound by default)
+shows or hides the Context Window during play. The Chat and Utilities shortcuts still open their
+own windows.
 
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).
@@ -27,7 +33,6 @@ Chat and Utilities shortcuts still open their original windows; no binding is ch
 - Follow, Wait, Sit and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
 - Two-step inspect, look-around, own-inventory check, companion-order outcomes, and the optional Add Bounty or Pay Bounty comment, when a direct line asks and the action message opts in: [docs/design/dialogue-actions.md](docs/design/dialogue-actions.md).
 - Load-scoped Papyrus plugin actions and the unconnected player entry that can start one of them: [docs/design/plugin-actions.md](docs/design/plugin-actions.md).
-- Saving Automatic, Always enabled or Excluded for one NPC in one playthrough ([Npcs] ChoiceKey): [docs/design/npc-activation.md](docs/design/npc-activation.md).
 - Buying one item from the NPC the player speaks to, after a Yes/Cancel box: [docs/design/confirmed-trading.md](docs/design/confirmed-trading.md).
 - CHIM status displays and the purchase dialog: [docs/design/prisma-overlays.md](docs/design/prisma-overlays.md).
 - The shared look of the CHIM pages and how to make a theme pack: [docs/design/prisma-themes.md](docs/design/prisma-themes.md).

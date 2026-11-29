@@ -5,10 +5,21 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <limits>
 #include <utility>
 
 namespace chim {
     namespace {
+        // The furthest expiry that can be admitted. Stored windows are tightened to the step count, not to this whole TTL.
+        // Both stay under an hour so a later duration cast cannot overflow.
+        constexpr auto PROTOCOL_TTL = std::chrono::seconds{InteractRun::MAX_STEPS * InteractRun::DEADLINE_SECONDS};
+        constexpr auto EXPIRY_HORIZON = PROTOCOL_TTL + InteractRun::EXPIRY_CLOCK_MARGIN;
+        static_assert(PROTOCOL_TTL > InteractRun::RECEIPT_SUBMISSION_RESERVE, "the protocol TTL still leaves time after the receipt reserve");
+        static_assert(EXPIRY_HORIZON > PROTOCOL_TTL, "the admission horizon is wider than the stored window");
+        static_assert(EXPIRY_HORIZON < std::chrono::hours{1}, "the clock margin stays inside one hour");
+        static_assert(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::duration::max()) >= EXPIRY_HORIZON,
+            "an admitted expiry still fits in a steady-clock duration");
+
         // Restore amounts keep the donor's fractional magnitudes. Indexes and revisions stay integers.
         std::optional<double> magnitude(const nlohmann::json& argValue) {
             if (!argValue.is_number()) {
@@ -573,6 +584,12 @@ namespace chim {
         const unsigned dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
         const auto days = static_cast<std::int64_t>(era) * 146097 + static_cast<std::int64_t>(dayOfEra) - 719468;
         const auto seconds = days * 86400 + static_cast<std::int64_t>(hour) * 3600 + static_cast<std::int64_t>(minute) * 60 + second;
+        // The time_point constructor converts seconds into native ticks. Reject a count that conversion cannot hold.
+        static_assert(std::chrono::system_clock::period::num == 1, "system_clock seconds are an integer number of native ticks");
+        constexpr auto maxSeconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::duration::max()).count();
+        if (seconds < 0 || seconds > maxSeconds) {
+            return std::nullopt;
+        }
         return std::chrono::system_clock::time_point{std::chrono::seconds{seconds}};
     }
 
@@ -596,24 +613,92 @@ namespace chim {
         return argReady && argCatalogGeneration != 0 && argCatalogGeneration == argLiveGeneration;
     }
 
+    InteractRun::CatalogRepair InteractRun::catalogRepair(int argStatus, bool argWithdrawn, bool argOwnsLoad, bool argOwnsConnection,
+        const nlohmann::json& argBody) {
+        // The run was refused before any effect. Only these three catalog codes ask for the list again.
+        if (argWithdrawn || argStatus != 409 || !argOwnsLoad || !argOwnsConnection || !argBody.is_object() || argBody.size() != 1 ||
+            !argBody.contains("error") || !argBody["error"].is_string()) {
+            return CatalogRepair::None;
+        }
+        const auto error = argBody["error"].get<std::string>();
+        if (error == "stale_rev" || error == "unknown_composition" || error == "target_kind_mismatch") {
+            return CatalogRepair::Refetch;
+        }
+        return CatalogRepair::None;
+    }
+
+    InteractRun::CatalogOpenRefresh InteractRun::refreshOnOpen(const CatalogOpen& argOpen) {
+        // One posted fetch is enough. A later read waits for it instead of queuing another.
+        if (!argOpen.offered || argOpen.liveGeneration == 0 || argOpen.fetchOutstanding) {
+            return CatalogOpenRefresh::None;
+        }
+        return CatalogOpenRefresh::Refetch;
+    }
+
     bool InteractRun::admissionCurrent(std::chrono::steady_clock::time_point argDeadline, std::chrono::steady_clock::time_point argNow) {
         // The instant of the deadline is still the open run. The next moment is too late to apply its effects.
         return argNow <= argDeadline;
     }
 
-    std::optional<std::chrono::steady_clock::time_point> InteractRun::executionCutoff(std::chrono::system_clock::time_point argExpiresAt,
-        std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady) {
-        // The server expiry is already past. The admission is stale, so no effect starts and the expiry is not extended.
+    std::optional<std::chrono::steady_clock::time_point> InteractRun::receiptDeadline(std::chrono::system_clock::time_point argExpiresAt,
+        std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady, int argStepCount,
+        std::optional<std::chrono::steady_clock::time_point> argRequestStarted) {
+        // The plan length is part of the protocol budget. An empty or oversized plan is not given a window.
+        if (argStepCount < 1 || argStepCount > MAX_STEPS) {
+            return std::nullopt;
+        }
+        // The server expiry is already past. The admission is stale, so the wait is not extended.
         if (argExpiresAt < argWall) {
             return std::nullopt;
         }
-        const auto remaining = std::chrono::duration_cast<std::chrono::steady_clock::duration>(argExpiresAt - argWall);
+        // Whole seconds, rounded down, and the leftover ticks. The horizon is added only when that sum cannot wrap.
+        const auto expiresFloored = std::chrono::floor<std::chrono::seconds>(argExpiresAt);
+        const auto wallFloored = std::chrono::floor<std::chrono::seconds>(argWall);
+        const auto expiresWide = static_cast<std::int64_t>(expiresFloored.time_since_epoch().count());
+        const auto wallWide = static_cast<std::int64_t>(wallFloored.time_since_epoch().count());
+        const auto horizonWide = static_cast<std::int64_t>(EXPIRY_HORIZON.count());
+        const auto expiresFraction = argExpiresAt - expiresFloored;
+        const auto wallFraction = argWall - wallFloored;
+        if (wallWide <= std::numeric_limits<std::int64_t>::max() - horizonWide &&
+            (expiresWide > wallWide + horizonWide || (expiresWide == wallWide + horizonWide && expiresFraction > wallFraction))) {
+            return std::nullopt;
+        }
+        // The gap is inside the admission horizon, so this difference fits in a steady-clock duration.
+        // The stored wait then stops at the validated step count times the per-step TTL. The clock margin is not added to it.
+        auto remaining = std::chrono::duration_cast<std::chrono::steady_clock::duration>(argExpiresAt - argWall);
+        const auto budget = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::seconds{argStepCount * DEADLINE_SECONDS});
+        // A start after this sample is not a request start. The budget is then measured from the sample itself.
+        if (argRequestStarted && *argRequestStarted <= argSteady) {
+            const auto elapsed = argSteady - *argRequestStarted;
+            if (elapsed >= budget) {
+                return std::nullopt;
+            }
+            const auto fromStart = budget - elapsed;
+            if (remaining > fromStart) {
+                remaining = fromStart;
+            }
+        } else if (remaining > budget) {
+            remaining = budget;
+        }
+        return argSteady + remaining;
+    }
+
+    std::optional<std::chrono::steady_clock::time_point> InteractRun::executionCutoff(std::chrono::system_clock::time_point argExpiresAt,
+        std::chrono::system_clock::time_point argWall, std::chrono::steady_clock::time_point argSteady, int argStepCount,
+        std::optional<std::chrono::steady_clock::time_point> argRequestStarted) {
+        // Effects stop one reserve before the receipt deadline. That deadline is already capped at the step budget.
+        const auto deadline = receiptDeadline(argExpiresAt, argWall, argSteady, argStepCount, argRequestStarted);
+        if (!deadline) {
+            return std::nullopt;
+        }
+        const auto remaining = *deadline - argSteady;
         const auto reserve = std::chrono::duration_cast<std::chrono::steady_clock::duration>(RECEIPT_SUBMISSION_RESERVE);
         // The reserve stays for sealing and posting. An effect is not given that time, including at the expiry instant.
         if (remaining <= reserve) {
             return argSteady - std::chrono::steady_clock::duration{1};
         }
-        return argSteady + (remaining - reserve);
+        return *deadline - reserve;
     }
 
     bool InteractRun::refundWithdrawnAttempt(const ReceiptReport& argReport) {
@@ -682,6 +767,52 @@ namespace chim {
         std::uint64_t argQueuedGeneration, bool argQueued) {
         // The queue mark belongs to the receipt probe that is still in flight. A reachable callback never holds it.
         return argRole == HealthProbeRole::Receipt && argQueued && argProbeGeneration != 0 && argProbeGeneration == argQueuedGeneration;
+    }
+
+    bool InteractRun::receiptProbeArmsRetry(bool argWithdrawn, bool argConnected, bool argReported, bool argOpenAndDown) {
+        // A withdrawn probe was not written. Arming again would retry a request that never left.
+        if (argWithdrawn) {
+            return false;
+        }
+        // A transport failure leaves the down mark set. The receipt wait may spend one remaining delay.
+        if (!argConnected) {
+            return true;
+        }
+        // A success the handshake kept is recovered there. An ignored success retries only on an open socket
+        // that is still down. A closed socket is not a retry.
+        return !argReported && argOpenAndDown;
+    }
+
+    bool InteractRun::recheckRefusalRearms(bool argQueued, std::uint64_t argPublishedGeneration, std::uint64_t argLiveGeneration) {
+        // The probe was queued, so its own callback owns the next delay. A refusal on the same generation
+        // will not change by waiting. A generation that moved can take the next delay without spending the cap.
+        return !argQueued && argPublishedGeneration != argLiveGeneration;
+    }
+
+    InteractRun::MissedRecovery InteractRun::missedRecovery(const MissedRecoveryFacts& argFacts) {
+        // A probe already in flight owns the next delay. Another load, or a deadline that has passed, is not this wait.
+        if (!argFacts.loadMatches || !argFacts.deadlineOpen || argFacts.probeInFlight) {
+            return MissedRecovery::Leave;
+        }
+        // The body is already stored, so the existing receipt wait can take this failure now.
+        if (argFacts.sealed) {
+            return MissedRecovery::ArmNow;
+        }
+        // Recorded steps, or a restore still on the game thread, become one receipt. Keep this wake until that store.
+        if (argFacts.partialWork) {
+            return MissedRecovery::Remember;
+        }
+        return MissedRecovery::Leave;
+    }
+
+    InteractRun::DeferredRecovery InteractRun::deferredRecovery(const DeferredRecoveryFacts& argFacts) {
+        // One remembered failure arms one recheck. The same sealed body is posted when the connection can take it.
+        // A second call finds the wake already consumed, already armed, past the cap, or landing on the deadline.
+        if (!argFacts.remembered || !argFacts.sealed || argFacts.compatible || argFacts.alreadyArmed || !argFacts.capOpen ||
+            !argFacts.delayFits) {
+            return DeferredRecovery::None;
+        }
+        return DeferredRecovery::Arm;
     }
 
     InteractRun::ReceiptDisposition InteractRun::classifyReceipt(const ReceiptReport& argReport) {

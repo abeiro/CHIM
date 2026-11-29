@@ -24,7 +24,9 @@ Eat, Work, Find) can be added without moving any ID:
 | +6, +7 | reserved | | Not written. |
 
 Slot 1 starts at 0x81B (the first free ID after the order slots), slot n at 0x81B + 8 × (n − 1);
-slot 10 ends at 0x86A. The follow-actor packages use 0x86B onward, so the header's next object ID is 0x870 (see companion-orders.md). Both templates are pinned by
+slot 10 ends at 0x86A. Follow-actor packages use 0x86B to 0x86F and the order Sleep packages use
+0x870 to 0x879. The schedule quest uses 0x87A to 0x87D, so the header's next object ID is 0x87E
+(see [npc-schedule.md](npc-schedule.md)). Both templates are pinned by
 the SHA-256 of their uncompressed record data, as the order templates are:
 
 - `DA05RunilStart`: `12e6c918fa16961129a68e3f86e2835e2e5df94876bb02e9e5bc4e4cbe2915c9`
@@ -58,15 +60,15 @@ At `kDataLoaded` each slot is qualified: records only from CHIM.esp, the two pac
 flags. Unlike the order slots, an actor does not have to be loaded: Background Life sends NPCs who
 are away from the player, and the engine runs their Travel package off screen.
 
-Game calls (`RpcDispatcher::Thread::Game`):
+Game-thread calls:
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `bgl.drive` | `actor` (`plugin` + `refid`, or `rid`), `mode` (`travel`, `stay`, `sleep` or `eat`), `target`: `{location: {plugin, baseid}}` or `{reference: {plugin, refid}}` | `{slot, target_rid, distance}`; errors below |
-| `bgl.drive.for_dialogue` | One `actor` identity as above, `mode: "travel"`, `target: {location: {plugin, baseid}}`, `playthrough_id`, `session_id`, `request_id` | Same assignment result and ownership checks as `bgl.drive`. A mismatched load is refused. The result is sent only on the original connection and load. The assigned slot reports `dialogue_request_id` in `bgl.drive.list` until replaced, cleared or loaded again. |
+| `bgl.drive` | `actor` (`plugin` + `refid`, or `rid`), `mode` (`travel`, `stay`, `sleep` or `eat`), `target`: `{location: {plugin, baseid}}` or `{reference: {plugin, refid}}`. Optional together: `playthrough_id`, `session_id`, `assignment_id` (lowercase UUIDs) | `{slot, target_rid, distance, kept_slot}`. A successful scoped call also echoes those three ids plus `actor_rid` and `mode`. After the named load matches, every outcome is sent only on the original connection and load. A partial scope is `bad_params`. A stale scope is `session_mismatch` and does not change the slot. A scoped call whose actor still has a dialogue request on its slot returns `dialogue_owned` and does not change that slot. An unscoped call still drives, clears any remembered assignment, and clears a dialogue request on the slot it takes. |
+| `bgl.drive.for_dialogue` | One `actor` identity as above, `mode: "travel"`, `target: {location: {plugin, baseid}}`, `playthrough_id`, `session_id`, `request_id` | Same slot result and actor checks as `bgl.drive`, and it records its own dialogue request on the slot. A mismatched load is refused. The result is sent only on the original connection and load. The assigned slot reports `dialogue_request_id` in `bgl.drive.list` until replaced, cleared or loaded again. |
 | `bgl.release` | `actor` | `{released, player_release_cleared}`: `released` is false when it held no slot; `player_release_cleared` is true when it cleared a reset key mark |
 | `bgl.release.for_dialogue` | `actor_rid`, `playthrough_id`, `session_id`, `request_id` | `{released, dialogue_request_id}`. Releases only the slot still owned by that request. A missing or replaced slot returns `released: false`. |
-| `bgl.drive.list` | none | `{available, slots: [{slot, actor_rid, mode, target_rid}], player_released: [rid]}` |
+| `bgl.drive.list` | none, or together `playthrough_id`, `session_id` and a unique `request_id` | `{available, slots, player_released}`. A return-home slot still includes `dialogue_request_id`. A scoped call echoes the three ids and adds `assignment_id` on a slot only when that slot's stored assignment is still the same actor, mode and target in that load. Before it reorders aliases, the list drops a stored assignment when the actor is dead, disabled, deleted, commanded, a player teammate, or holding a companion order, or when the stored actor, mode or target changed, and it does not reorder aliases in those actor states. An unscoped list never includes `assignment_id`. A bare actor, mode and target is not assignment evidence. |
 | `bgl.arrive` | `actor`, `target` (as for `bgl.drive`) | `{moved: true, target_rid}`: the actor is moved (`MoveTo`) to its slot's travel target. Refusals: `not_travelling`, `target_differs`, `actor_loaded`, `target_loaded` |
 
 `bgl.arrive` is for a travel the engine did not finish while game time passed at once (a wait, a
@@ -82,7 +84,8 @@ travel; the server then switches to stay or releases the slot (a return home).
 - Refusals: `bad_params`, `actor_not_found`, `actor_unavailable` (dead, disabled, deleted, the
   player), `commanded`, `has_order` (it holds a companion order), `player_teammate` (a follower
   with the player follows the player, not Background Life), `player_released` (the player reset it
-  with the reset key; see below), `no_marker`, `target_not_found`, `no_free_slot`,
+  with the reset key; see below), `dialogue_owned` (a scoped drive will not replace a slot that
+  still carries a dialogue request), `no_marker`, `target_not_found`, `no_free_slot`,
   `drive_unavailable`, `mode_unavailable` (sleep or eat without their packages).
 - Companion orders win: when the player gives an order to an NPC in a Background Life slot,
   `CompanionOrders` releases that slot first.

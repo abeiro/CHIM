@@ -109,8 +109,14 @@
     var editorTab = 'general';
     var editorSaved = false;
     var npcQuery = {offset: 0, search: '', profile: 0};
-    var closeArmed = false;
     var searchTimer = 0;
+    // The labels the page drew for each edited field, by scope and field, so the unsaved-changes
+    // question can name a field whose form is no longer on screen. Kept until the next opening.
+    var captions = {};
+    // The control that had the keyboard before the unsaved-changes question opened.
+    var focusBeforeUnsaved = null;
+    // How many changed fields the question lists before Show more.
+    var UNSAVED_FIRST = 3;
     // The Relationships tab of the NPC editor: the list to pick the other NPC from, the NPC picked,
     // the direction and the pair read for them. receipts holds the number of the newest read of each
     // kind in this opening; an answer with any other number is ignored.
@@ -224,7 +230,6 @@
                 if (isFresh) { bucket(bases, scope)[field] = storedOf(scope, field); }
             }
         }
-        closeArmed = false;
         mark(scope);
     }
 
@@ -302,9 +307,14 @@
         return Object.keys(drafts).some(function (scope) { return count(drafts, scope) > 0; });
     }
 
-    // Registers the wrapper of a field so mark() can show its state.
+    // Registers the wrapper of a field so mark() can show its state, and keeps its label for the
+    // unsaved-changes question.
     function track(scope, field, wrapper) {
         bucket(wrappers, scope)[field] = wrapper;
+        var caption = wrapper && wrapper.querySelector ? wrapper.querySelector('span') : null;
+        if (caption && caption.textContent.trim() !== '') {
+            bucket(captions, scope)[field] = caption.textContent.trim();
+        }
         return wrapper;
     }
 
@@ -755,6 +765,8 @@
             renderShell();
         }
         ['globals', 'profile:' + selectedProfile, 'npc:' + editorNpc].concat(Object.keys(wrappers)).forEach(mark);
+        // A save result or a read can change what the unsaved-changes question lists.
+        if (isUnsavedOpen()) { fillUnsaved(); }
         if (focusKey && (!document.activeElement || document.activeElement === document.body)) {
             var again = document.querySelector('[data-fid="' + focusKey.replace(/["\\]/g, '\\$&') + '"]') || byId(focusKey);
             if (again && !again.disabled) { again.focus(); }
@@ -775,8 +787,7 @@
         var line = byId('status-line');
         var names = {globals: 'global settings', profiles: 'profiles', profile: 'profile', npcs: 'NPCs', npc: 'NPC'};
         line.parentNode.classList.toggle('error', view.status === 'error');
-        line.textContent = closeArmed ? line.textContent
-            : view.status === 'loading' ? 'Loading ' + names[view.what] + '...'
+        line.textContent = view.status === 'loading' ? 'Loading ' + names[view.what] + '...'
             : view.status === 'error' ? 'The CHIM server could not be read. Press Reload to try again.'
             : saving ? 'Saving...'
             : canSave ? 'Showing what the CHIM server holds. Edits are saved only when you press Save.' : 'Showing what the CHIM server holds.';
@@ -1300,7 +1311,6 @@
     function showPage(name) {
         if (saving || name === page) { return; }
         page = name;
-        closeArmed = false;
         if (name === 'mcm') { render(); } else { reload(); }
     }
 
@@ -1331,16 +1341,130 @@
         if (card) { card.focus(); } else { byId('tab-npcs').focus(); }
     }
 
+    // ---- Closing with unsaved edits ----------------------------------------------------------
+
+    // What the question calls the record a scope belongs to: its name when a read showed it.
+    function scopeName(scope) {
+        if (scope === 'globals') { return 'Global settings'; }
+        var parts = scope.split(':');
+        var id = Number(parts[1]);
+        if (parts[0] === 'profile') {
+            if (store.profile && store.profile.id === id && store.profile.label.value) { return store.profile.label.value; }
+            var listed = store.profiles ? store.profiles.profiles.filter(function (profile) { return profile.id === id; })[0] : null;
+            return listed && listed.label ? listed.label : 'Profile ' + id;
+        }
+        if (store.npc && store.npc.id === id) { return store.npc.name; }
+        var npc = store.npcs ? store.npcs.npcs.filter(function (candidate) { return candidate.id === id; })[0] : null;
+        return npc ? npc.name : 'NPC ' + id;
+    }
+
+    // What the question calls one edited field: the label the page drew for it, else a name made
+    // from its key.
+    function fieldName(scope, field) {
+        var drawn = (captions[scope] || {})[field];
+        if (drawn) { return drawn; }
+        if (scope === 'globals') { return CONNECTOR_LABELS[field] || labelOf(field); }
+        if (field === 'fav') { return 'Favorite'; }
+        var key = field.indexOf('s:') === 0 ? field.slice(2) : field.replace(/^c:/, '');
+        var text = (key.split('.').pop() || key).replace(/_/g, ' ');
+        return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+
+    // Every unsaved edit, global settings first, as {scope, field} names in the order they were made.
+    function unsavedFields() {
+        var scopes = Object.keys(drafts).sort(function (left, right) {
+            return (left === 'globals' ? 0 : 1) - (right === 'globals' ? 0 : 1);
+        });
+        var list = [];
+        scopes.forEach(function (scope) {
+            Object.keys(drafts[scope] || {}).forEach(function (field) {
+                list.push({scope: scopeName(scope), field: fieldName(scope, field)});
+            });
+        });
+        return list;
+    }
+
+    // Writes one changed field as a list line: the field, then the record it belongs to.
+    function unsavedItem(entry) {
+        var item = el('li', '', entry.field);
+        item.appendChild(el('span', 'unsaved-scope', ' - ' + entry.scope));
+        return item;
+    }
+
+    // Fills the question from the edits and the save in progress: the first three changed fields
+    // are listed, the others wait behind Show more, which keeps its open or closed state.
+    function fillUnsaved() {
+        var list = unsavedFields();
+        var first = byId('unsaved-first');
+        var rest = byId('unsaved-rest');
+        var more = byId('unsaved-more');
+        clear(first);
+        clear(rest);
+        list.slice(0, UNSAVED_FIRST).forEach(function (entry) { first.appendChild(unsavedItem(entry)); });
+        list.slice(UNSAVED_FIRST).forEach(function (entry) { rest.appendChild(unsavedItem(entry)); });
+        var extra = list.length - UNSAVED_FIRST;
+        var expanded = extra > 0 && more.getAttribute('aria-expanded') === 'true';
+        more.hidden = extra <= 0;
+        more.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        more.textContent = expanded ? 'Show fewer' : 'Show ' + extra + ' more';
+        rest.hidden = !expanded;
+        first.hidden = list.length === 0;
+        var edits = list.length === 1 ? '1 unsaved change' : list.length + ' unsaved changes';
+        byId('unsaved-title').textContent = list.length ? 'Discard unsaved changes?' : saving ? 'Close while saving?' : 'Close settings?';
+        byId('unsaved-discard').textContent = list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
+        // A save that ended while the question was open can leave nothing to lose.
+        byId('unsaved-summary').textContent = (list.length ? 'You have ' + edits + '. Closing discards ' + (list.length === 1 ? 'it' : 'them') + '.' : '')
+            + (saving ? (list.length ? ' ' : '') + 'A save is still running; after closing you will not see whether it was stored.' : '')
+            + (!list.length && !saving ? 'Nothing is left unsaved.' : '');
+    }
+
+    // True while the unsaved-changes question is shown.
+    function isUnsavedOpen() { return !byId('unsaved-backdrop').hidden; }
+
+    // Shows the question with Keep editing focused, the safe answer.
+    function openUnsaved() {
+        focusBeforeUnsaved = document.activeElement;
+        byId('unsaved-more').setAttribute('aria-expanded', 'false');
+        fillUnsaved();
+        byId('unsaved-backdrop').hidden = false;
+        byId('unsaved-keep').focus();
+    }
+
+    // Hides the question. Keep editing gives the keyboard back to the control that had it.
+    function hideUnsaved(restoreFocus) {
+        if (!isUnsavedOpen()) { return; }
+        byId('unsaved-backdrop').hidden = true;
+        var target = focusBeforeUnsaved;
+        focusBeforeUnsaved = null;
+        if (restoreFocus && target && target.focus && document.contains(target) && !target.disabled) {
+            target.focus();
+        } else if (restoreFocus) {
+            byId('close-button').focus();
+        }
+    }
+
     // Esc and the close button give the keyboard back to the game through the plugin. Unsaved edits
-    // or a running save ask for a second press first, because closing discards what is on the page.
+    // or a running save ask first, because closing discards what is on the page. A window that already
+    // asked to close, or that no opening has filled, asks nothing more.
     function closeWindow() {
-        if ((hasEdits() || saving) && !closeArmed) {
-            closeArmed = true;
-            byId('status-line').textContent = saving ? 'A save is running; closing now will not show whether it was stored. Press Esc again to close.'
-                : 'You have unsaved edits. Press Esc again to close and discard them.';
+        if (!active || retired) {
             return;
         }
-        if (sendCommand({action: 'close'})) { retired = true; }
+        if (hasEdits() || saving) {
+            openUnsaved();
+            return;
+        }
+        sendClose();
+    }
+
+    // Asks the plugin to close. When it cannot take the command the window stays and says so.
+    function sendClose() {
+        hideUnsaved(false);
+        if (sendCommand({action: 'close'})) {
+            retired = true;
+        } else {
+            byId('status-line').textContent = 'The window could not be closed. Press Esc to try again.';
+        }
     }
 
     // Takes the state the plugin sends. A newer opening starts the window afresh; a closed or older
@@ -1373,7 +1497,8 @@
             selectedProfile = 0;
             editorNpc = 0;
             npcQuery = {offset: 0, search: '', profile: 0};
-            closeArmed = false;
+            captions = {};
+            hideUnsaved(false);
             resetRelation();
             relationReceipts = {npcs: '', pair: ''};
             byId('search-input').value = '';
@@ -1389,6 +1514,7 @@
         canSave = state.canSave === true;
         if (state.status === 'closed') {
             active = false;
+            hideUnsaved(false);
             return;
         }
         view = {status: state.status, what: String(state.what), id: Number(state.id) || 0};
@@ -1522,6 +1648,13 @@
     byId('reload-button').addEventListener('click', function () { if (!saving) { reload(); } });
     byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });
     byId('close-button').addEventListener('click', closeWindow);
+    byId('unsaved-keep').addEventListener('click', function () { hideUnsaved(true); });
+    byId('unsaved-discard').addEventListener('click', sendClose);
+    byId('unsaved-more').addEventListener('click', function () {
+        var more = byId('unsaved-more');
+        more.setAttribute('aria-expanded', more.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');
+        fillUnsaved();
+    });
     byId('editor-close').addEventListener('click', closeEditor);
     byId('cancel-button').addEventListener('click', closeEditor);
     byId('globals-form').addEventListener('submit', function (event) {
@@ -1569,7 +1702,18 @@
         // The key code is checked as well: the in-game browser does not always report the key name.
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
-            if (editorNpc) { closeEditor(); } else { closeWindow(); }
+            // In the unsaved-changes question Esc is Keep editing: nothing is discarded by a key alone.
+            if (isUnsavedOpen()) { hideUnsaved(true); } else if (editorNpc) { closeEditor(); } else { closeWindow(); }
+            return;
+        }
+        // Tab stays inside the unsaved-changes question while it is shown.
+        if (event.key === 'Tab' && isUnsavedOpen()) {
+            var choices = Array.prototype.filter.call(byId('unsaved-dialog').querySelectorAll('button'), function (item) {
+                return !item.hidden;
+            });
+            var at = choices.indexOf(document.activeElement);
+            event.preventDefault();
+            choices[at < 0 ? 0 : (at + (event.shiftKey ? choices.length - 1 : 1)) % choices.length].focus();
             return;
         }
         // Tab stays inside the NPC editor while it is open.

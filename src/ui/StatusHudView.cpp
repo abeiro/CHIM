@@ -7,6 +7,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
+#include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
@@ -53,6 +54,17 @@ namespace chim {
                 return agent->active ? "active" : "inactive";
             }
             return agent->state == Agent::State::SENT ? "pending" : "none";
+        }
+
+        // The server's character id of argRef in the load of argSession, or 0 when it is not registered
+        // there; the same record checks as registrationOf(). Only such an NPC has a profile to show.
+        std::int64_t registeredCharacter(RE::TESObjectREFR& argRef, const LoadSession& argSession) {
+            const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argRef.GetFormID()));
+            if (!agent || agent->state != Agent::State::MANAGED || agent->sessionId != argSession.sessionId ||
+                (ReferenceResolver::isRuntimeForm(argRef.GetFormID()) && agent->name != Text::from(argRef.GetDisplayFullName()))) {
+                return 0;
+            }
+            return agent->characterId > 0 ? agent->characterId : 0;
         }
     }
 
@@ -157,7 +169,8 @@ namespace chim {
             closeAll();
             session = *load;
         }
-        // It starts masked, so the first refresh fills the page before the view is shown.
+        // It starts masked, so the first refresh fills the page before the view is shown and asks the
+        // server for the mode and profile once.
         ++argPanel.opening;
         argPanel.shown = true;
         argPanel.masked = true;
@@ -171,6 +184,12 @@ namespace chim {
         hide(overlay);
         hide(status);
         session = {};
+        // A read still on its way belongs to the closed showing; its answer is dropped.
+        ++readGeneration;
+        reading = false;
+        readWanted = false;
+        serverFacts = {};
+        nextRead = {};
     }
 
     void StatusHudView::poll(RE::PlayerCharacter&) {
@@ -206,13 +225,25 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         const bool masked = ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused());
         nlohmann::json facts;
+        std::int64_t character = 0;
         if (!masked) {
             facts = {{"connected", !ServerSocket::get().clientId().empty()}, {"speaking", AudioManager::get().playingId() != 0},
                 {"target", nullptr}};
             if (const auto ref = crosshairActor()) {
                 facts["target"] = {{"name", Text::limit(Text::from(ref->GetDisplayFullName()), MAX_NAME_BYTES)},
                     {"registration", registrationOf(*ref, session)}};
+                character = registeredCharacter(*ref, session);
             }
+            // A new registered NPC needs its profile read; with none, the old profile is just dropped.
+            if (character != serverFacts.character) {
+                serverFacts.character = character;
+                serverFacts.profile.clear();
+                serverFacts.profileKnown = false;
+                readWanted = readWanted || character > 0;
+            }
+            // The server's words are sent as plain text; the page shows them, never as markup.
+            facts["mode"] = serverFacts.mode.empty() ? nlohmann::json() : nlohmann::json(serverFacts.mode);
+            facts["profile"] = character > 0 && serverFacts.profileKnown ? nlohmann::json(serverFacts.profile) : nlohmann::json();
         }
         for (auto* panel : {&overlay, &status}) {
             if (!panel->shown) {
@@ -233,7 +264,100 @@ namespace chim {
             if (panel->masked) {
                 api(prisma)->Show(panel->view);
                 panel->masked = false;
+                // Back from behind a menu, such as CHIM Actions where the mode may have changed.
+                readWanted = true;
             }
+        }
+        if (!masked && readWanted) {
+            readServer(character);
+        }
+    }
+
+    void StatusHudView::readServer(std::int64_t argCharacter) {
+        // At most one read at a time and one per SERVER_READ_INTERVAL; a request made meanwhile stays
+        // wanted and is taken by a later refresh.
+        const auto now = Clock::now();
+        if (reading || now < nextRead || !LoadEpoch::matches(session)) {
+            return;
+        }
+        readWanted = false;
+        reading = true;
+        nextRead = now + SERVER_READ_INTERVAL;
+        const auto generation = ++readGeneration;
+        const auto origin = session;
+        // Each answer is checked on the game thread against the read that asked for it.
+        const auto current = [generation, origin]() { return generation == readGeneration && LoadEpoch::matches(origin); };
+        const auto finish = [current]() {
+            if (current()) {
+                reading = false;
+                refresh();
+            }
+        };
+        const auto textOf = [](const nlohmann::json& argItem, const char* argKey) {
+            const auto found = argItem.is_object() ? argItem.find(argKey) : argItem.end();
+            return argItem.is_object() && found != argItem.end() && found->is_string() ? found->get<std::string>() : std::string();
+        };
+        const auto onMode = [current, finish, textOf, argCharacter, origin](const ApiResponse& argMode) {
+            ViewSupport::onGameThread([argMode, current, finish, textOf, argCharacter, origin]() {
+                if (!current()) {
+                    return;
+                }
+                // Only the five mode words CHIM Actions offers are shown; anything else shows nothing.
+                const auto item = argMode.status == 200 && argMode.body.is_object() ? argMode.body.value("item", nlohmann::json()) : nlohmann::json();
+                const auto value = textOf(item, "value");
+                const bool known = textOf(item, "key") == MODE_KEY &&
+                    (value == "standard" || value == "fast" || value == "powerful" || value == "experimental" || value == "rotate");
+                serverFacts.mode = known ? value : std::string();
+                if (argCharacter <= 0 || serverFacts.character != argCharacter) {
+                    finish();
+                    return;
+                }
+                const auto npcPath = "/api/v1/edit/npc/" + std::to_string(argCharacter);
+                const bool queued = ApiClient::get().get(npcPath, [current, finish, textOf, argCharacter, origin](const ApiResponse& argNpc) {
+                    ViewSupport::onGameThread([argNpc, current, finish, textOf, argCharacter, origin]() {
+                        if (!current() || serverFacts.character != argCharacter) {
+                            finish();
+                            return;
+                        }
+                        const auto npc = argNpc.status == 200 && argNpc.body.is_object() ? argNpc.body.value("item", nlohmann::json()) : nlohmann::json();
+                        const auto stored = npc.is_object() ? npc.value("profile_id", nlohmann::json()) : nlohmann::json();
+                        if (!npc.is_object() || npc.value("character_id", nlohmann::json()) != argCharacter ||
+                            !(stored.is_null() || stored.is_number_integer())) {
+                            finish();
+                            return;
+                        }
+                        // No profile of its own: the NPC uses the server's default profile.
+                        if (stored.is_null()) {
+                            serverFacts.profile = "Default";
+                            serverFacts.profileKnown = true;
+                            finish();
+                            return;
+                        }
+                        const auto profilePath = "/api/v1/edit/profile/" + std::to_string(stored.get<std::int64_t>());
+                        const bool profileQueued = ApiClient::get().get(profilePath, [current, finish, textOf, argCharacter](const ApiResponse& argProfile) {
+                            ViewSupport::onGameThread([argProfile, current, finish, textOf, argCharacter]() {
+                                if (current() && serverFacts.character == argCharacter) {
+                                    const auto profile = argProfile.status == 200 && argProfile.body.is_object()
+                                        ? argProfile.body.value("item", nlohmann::json()) : nlohmann::json();
+                                    const auto label = Text::limit(textOf(profile, "label"), MAX_PROFILE_BYTES);
+                                    serverFacts.profile = label;
+                                    serverFacts.profileKnown = !label.empty();
+                                }
+                                finish();
+                            });
+                        }, origin.localEpoch);
+                        if (!profileQueued) {
+                            finish();
+                        }
+                    });
+                }, origin.localEpoch);
+                if (!queued) {
+                    finish();
+                }
+            });
+        };
+        if (!ApiClient::get().get(std::string("/api/v1/edit/config/") + MODE_KEY, onMode, origin.localEpoch)) {
+            reading = false;
         }
     }
 

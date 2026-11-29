@@ -69,6 +69,18 @@ bool function EquipOwnedItem(Actor npc, Form item, String token) global
 	return true
 endFunction
 
+bool function CastOwnedSpell(Actor caster, Spell knownSpell, Actor target, String token) global
+	; Casts knownSpell from caster at target only after chim.dll accepts this one-shot token.
+	; Spell.Cast is the next call. target is the captured actor. Self, and a location anchored
+	; at the caster, pass the caster. No coordinates are passed, and a missing target is not cast.
+	if (!caster || !knownSpell || !target || !CHIM_Functions.beginCastSpell(caster, knownSpell, target, token))
+		return false
+	endIf
+	knownSpell.Cast(caster, target)
+	CHIM_Functions.noteCastSpell(caster, knownSpell, target, token)
+	return true
+endFunction
+
 ; Clears KeepOffsetFromActor only when chim.dll still assigns token to npc on this load and chain.
 ; Does not remove a package. EvaluatePackage runs only after that clear, so the actor's current
 ; package (companion or Background Life) is left in place and simply runs again.
@@ -281,6 +293,10 @@ function Toast(Actor npc, String token) global
 		CHIM_Functions.notifyToast(npc, token, "idle_missing")
 		return
 	endIf
+	if (!CHIM_Functions.toastCurrent(npc, token))
+		CHIM_Functions.notifyToast(npc, token, "cancelled")
+		return
+	endIf
 	bool started = npc.PlayIdle(startIdle)
 	if (!CHIM_Functions.noteToastIdle(npc, token, 0x0010528A, started))
 		CHIM_Functions.notifyToast(npc, token, "cancelled")
@@ -294,16 +310,12 @@ function Toast(Actor npc, String token) global
 		Utility.Wait(0.5)
 		waited += 0.5
 	endWhile
-	if (!CHIM_Functions.toastCurrent(npc, token))
+	if (!CHIM_Functions.toastCurrent(npc, token) || !CHIM_Functions.toastMayRelease(npc, token))
 		if (CHIM_Functions.toastStopOwned(npc, token))
 			bool stopped = npc.PlayIdle(releaseIdle)
 			CHIM_Functions.noteToastIdle(npc, token, 0x00103656, stopped)
 			Debug.Trace("[CHIM] Toast " + token + ": release requested after cancel " + stopped)
 		endIf
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	if (!CHIM_Functions.toastMayRelease(npc, token))
 		CHIM_Functions.notifyToast(npc, token, "cancelled")
 		return
 	endIf

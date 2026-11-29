@@ -1,12 +1,16 @@
 /* Passive CHIM mini HUD rendering. Native code pushes state in; the page sends nothing out and
-   fetches, stores and schedules nothing. */
+   fetches, stores and schedules nothing. Version 2 adds "mode" (the LLM mode word or null), shown as
+   a badge, and "profile" (the targeted NPC's profile name or null), shown in the target row. */
 (function () {
     'use strict';
-    window.chim4StatusHudVersion = 1;
+    window.chim4StatusHudVersion = 2;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
     var MAX_NAME_LENGTH = 80;
+    var MAX_PROFILE_LENGTH = 40;
+    // The LLM modes CHIM Actions offers, as the player sees them.
+    var MODE_TEXT = {standard: 'Standard', fast: 'Fast', powerful: 'Powerful', experimental: 'Experimental', rotate: 'Rotate'};
     // What the registration of the targeted actor means to the player.
     var REGISTRATION_TEXT = {
         active: 'AI enabled',
@@ -24,6 +28,8 @@
     var targetRow = document.getElementById('target-row');
     var targetName = document.getElementById('target-name');
     var targetStatus = document.getElementById('target-status');
+    var modeBadge = document.getElementById('mode-badge');
+    var targetProfile = document.getElementById('target-profile');
 
     // Decimal receipts stay exact even beyond JavaScript's integer precision.
     function newer(left, right) {
@@ -43,6 +49,8 @@
     function validFacts(facts) {
         if (!facts || typeof facts !== 'object' || typeof facts.connected !== 'boolean'
             || typeof facts.speaking !== 'boolean') { return false; }
+        if (!(facts.mode === null || Object.prototype.hasOwnProperty.call(MODE_TEXT, facts.mode))
+            || !(facts.profile === null || typeof facts.profile === 'string')) { return false; }
         var target = facts.target;
         return target === null || (typeof target === 'object' && typeof target.name === 'string'
             && Object.prototype.hasOwnProperty.call(REGISTRATION_TEXT, target.registration));
@@ -54,8 +62,17 @@
         targetStatus.textContent = '';
         linkBadge.textContent = '';
         voiceBadge.textContent = '';
+        modeBadge.textContent = '';
+        modeBadge.hidden = true;
+        targetProfile.textContent = '';
+        targetProfile.hidden = true;
         hud.hidden = !facts;
         if (!facts) { return; }
+        // Shown only once the plugin knows them; nothing old is ever left behind.
+        modeBadge.hidden = !facts.mode;
+        modeBadge.textContent = facts.mode ? MODE_TEXT[facts.mode] : '';
+        targetProfile.hidden = !facts.profile || !facts.target;
+        targetProfile.textContent = facts.profile && facts.target ? clip(facts.profile, MAX_PROFILE_LENGTH) : '';
         hud.classList.toggle('beside-overlay', facts.besideOverlay === true);
         linkStatus.classList.toggle('active', facts.connected);
         linkStatus.classList.toggle('offline', !facts.connected);

@@ -6,15 +6,23 @@
  *   {"action": "close", "opening"}                                 Esc or the close button
  *   {"action": "save", "opening", "write", "kind": "mode", "mode"}  an LLM Profiles button
  *   {"action": "save", "opening", "write", "kind": "assign", "profile"}  an Assign Profile button
- *   {"action": "chat", "opening"}                                  Standard Chat: close, then CHIM Chat
+ *   {"action": "chat", "opening"}                                  Standard Chat: close, then CHIM Chat (NPCs)
+ *   {"action": "narrator" | "director", "opening"}                 Narrator / Director Mode: close, then CHIM
+ *                                                                  Chat with the narrator, or with Direct armed
  *   {"action": "soulgaze", "opening"}                              Soulgaze: close, then capture the scene
+ *   {"action": "wait" | "follow", "opening"}                       Wait Here / Follow Me: close, then order the
+ *                                                                  NPC the menu opened on
+ *   {"action": "halt", "opening"}                                  Halt all AI Actions: close, stop replies and
+ *                                                                  end every order CHIM holds
  * opening is the one of the last chim4ActionsSetState; write is a number that grows with each save.
- * The plugin closes the menu for "chat" and "soulgaze" whether or not it can go on.
+ * The plugin closes the menu for every command but "save" whether or not it can go on.
  * Native -> web:
  *   window.chim4ActionsSetState(json) {"opening", "write", "status", "canSave", "fenced", "actions", "data"}
- *     actions {"chat", "soulgaze", "soulgazeReason", "listener"} says which of the two handoffs this
- *     opening offers: soulgaze is true only while an NPC who would answer was found as the menu
- *     opened (listener is its name); soulgazeReason says why not. They need no server read.
+ *     actions {"chat", "soulgaze", "soulgazeReason", "listener", "narrator", "narratorReason", "director",
+ *     "halt", "orders", "ordersReason"} says which commands this opening offers: soulgaze is true only
+ *     while an NPC who would answer was found as the menu opened (listener is its name); narrator only
+ *     while a private narrator is selected; orders only for a registered NPC under the crosshair in a
+ *     game with companion orders. The reasons say why not. None of them needs a server read.
  *     status is "loading", "ready", "error" or "closed". data of "ready" holds "mode", and for an NPC
  *     under the crosshair "target" {"name", "registered", "profileId", "locked"} and "slots"
  *     [{"slot", "id", "label"}]. canSave is false while the plugin cannot save. write is the number
@@ -31,19 +39,28 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4ActionsVersion = 2;
+    window.chim4ActionsVersion = 3;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
-    var MODES = ['standard', 'fast', 'powerful', 'experimental'];
+    var MODES = ['standard', 'fast', 'powerful', 'experimental', 'rotate'];
     var DEFAULT_HELP = 'Hover or focus any option to see details';
     var NO_SAVE_REASON = 'Shown from the server. Changing it here needs a plugin update that can save settings.';
     var STALE_REASON = 'Close and reopen the menu to see what is stored.';
     var FENCED_REASON = 'An earlier save was not confirmed. Close and reopen the menu to read what is stored.';
     var SOULGAZE_HELP = 'Full soulgaze scene description';
     // What the footer says once a handoff button was pressed, and what is offered before any state.
-    var HANDOFF_TEXT = {chat: 'Opening CHIM Chat...', soulgaze: 'Closing the menu to capture the scene...'};
-    var NO_ACTIONS = {chat: false, soulgaze: false, soulgazeReason: '', listener: ''};
+    var HANDOFF_TEXT = {
+        chat: 'Opening CHIM Chat...',
+        narrator: 'Opening CHIM Chat with your narrator...',
+        director: 'Opening CHIM Chat in Director Mode...',
+        soulgaze: 'Closing the menu to capture the scene...',
+        wait: 'Closing the menu to give the order...',
+        follow: 'Closing the menu to give the order...',
+        halt: 'Closing the menu and halting every CHIM order...'
+    };
+    var NO_ACTIONS = {chat: false, soulgaze: false, soulgazeReason: '', listener: '', narrator: false, narratorReason: '',
+        director: false, halt: false, orders: false, ordersReason: ''};
     // What the footer says for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
         conflict: 'Not saved: the value changed elsewhere. Close and reopen the menu.',
@@ -55,6 +72,7 @@
         busy: 'Not saved: another save is still running.',
         invalid: 'Not saved: the plugin did not accept the change.'
     };
+    var ROTATE_REFUSED_TEXT = 'Not saved: the server refused Rotate. An older CHIM server may not offer NPC role rotation.';
 
     var modal = document.getElementById('settings-modal');
     var closeButton = document.getElementById('menu-close');
@@ -62,7 +80,11 @@
     var llmNote = document.getElementById('llm-note');
     var assignGroup = document.getElementById('npc-settings');
     var assignNote = document.getElementById('assign-note');
-    var roleplayGroup = document.getElementById('roleplay-npc-actions');
+    // The rows of Companions, Diaries and Dynamic profiles that act on the NPC under the crosshair.
+    var targetRows = Array.prototype.slice.call(document.querySelectorAll('[data-target-only]'));
+    var targetNames = Array.prototype.slice.call(document.querySelectorAll('.target-name'));
+    // The compact help beside the control; help_tip.js is missing only in a broken install.
+    var helpTip = typeof window.ChimHelpTip === 'function' ? new window.ChimHelpTip(modal) : null;
     var modeButtons = Array.prototype.slice.call(document.querySelectorAll('[data-mode]'));
     var slotButtons = Array.prototype.slice.call(document.querySelectorAll('[data-slot]'));
     var commandButtons = Array.prototype.slice.call(document.querySelectorAll('[data-command]'));
@@ -149,9 +171,12 @@
     }
 
     // Shows help for the element under the mouse, else for the focused control, else the resting line.
-    // The state classes give the line its colour from the theme, which a theme pack can change.
+    // The state classes give the line its colour from the theme, which a theme pack can change. The
+    // same text shows in the compact tip beside the control it belongs to.
     function showHelpFor(element) {
-        var text = helpFor(element) || helpFor(focusedControl);
+        var own = helpFor(element);
+        var text = own || helpFor(focusedControl);
+        if (helpTip) { helpTip.show(own ? element.closest('[data-help]') : focusedControl, text); }
         footer.textContent = text || DEFAULT_HELP;
         footer.classList.toggle('is-help-active', !!text);
         footer.classList.toggle('is-help-idle', !text);
@@ -184,10 +209,16 @@
         if (!active) { return 'The menu is not open.'; }
         if (saving) { return 'A save is running.'; }
         if (name === 'chat') { return actions.chat ? '' : 'CHIM Chat cannot be opened from here right now.'; }
+        if (name === 'director') { return actions.director ? '' : 'CHIM Chat cannot be opened from here right now.'; }
+        if (name === 'narrator') { return actions.narrator ? '' : (actions.narratorReason || 'No private narrator is ready.'); }
+        if (name === 'halt') { return actions.halt ? '' : 'Halt is unavailable right now.'; }
+        if (name === 'wait' || name === 'follow') {
+            return actions.orders ? '' : (actions.ordersReason || 'Companion orders are unavailable here.');
+        }
         return actions.soulgaze ? '' : (actions.soulgazeReason || 'Soulgaze is unavailable here.');
     }
 
-    // Draws the two handoff buttons, then the LLM Profiles and Assign Profile groups, from the last state.
+    // Draws the command buttons, then the LLM Profiles and Assign Profile groups, from the last state.
     function render() {
         var ready = status === 'ready' && data;
         var target = ready && data.target ? data.target : null;
@@ -207,12 +238,12 @@
         llmNote.classList.toggle('error', status === 'error');
 
         assignGroup.hidden = !target;
-        roleplayGroup.hidden = !target;
+        targetRows.forEach(function (row) { row.hidden = !target; });
         if (!target) {
             return;
         }
         document.getElementById('npc-name').textContent = target.name;
-        document.getElementById('roleplay-npc-name').textContent = target.name;
+        targetNames.forEach(function (name) { name.textContent = target.name; });
         assignNote.hidden = target.registered && !target.locked;
         assignNote.textContent = !target.registered ? target.name + ' is not a CHIM NPC in this game.'
             : 'This NPC\'s profile is locked. Unlock it in Settings, CHIM NPCs.';
@@ -285,7 +316,10 @@
         var offered = state.actions && typeof state.actions === 'object' ? state.actions : NO_ACTIONS;
         actions = {chat: offered.chat === true, soulgaze: offered.soulgaze === true,
             soulgazeReason: typeof offered.soulgazeReason === 'string' ? offered.soulgazeReason : '',
-            listener: typeof offered.listener === 'string' ? offered.listener : ''};
+            listener: typeof offered.listener === 'string' ? offered.listener : '',
+            narrator: offered.narrator === true, narratorReason: typeof offered.narratorReason === 'string' ? offered.narratorReason : '',
+            director: offered.director === true, halt: offered.halt === true, orders: offered.orders === true,
+            ordersReason: typeof offered.ordersReason === 'string' ? offered.ordersReason : ''};
         status = state.status;
         data = null;
         if (status === 'closed') {
@@ -316,7 +350,9 @@
         // Only a confirmed save changes what is shown. An unknown outcome also stops further saves.
         stale = result.outcome === 'unknown' || result.outcome === 'unreconciled' || result.outcome === 'conflict';
         render();
-        announce(OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.unknown, true);
+        // A server without role rotation refuses Rotate like any other value it does not know.
+        var rotateRefused = result.outcome === 'refused' && finished.kind === 'mode' && finished.value === 'rotate';
+        announce(rotateRefused ? ROTATE_REFUSED_TEXT : OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.unknown, true);
     };
 
     // Starts one save. The button shows it is working; nothing else changes until the result arrives.

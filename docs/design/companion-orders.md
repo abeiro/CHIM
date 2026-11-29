@@ -39,10 +39,12 @@ explicit player target can still use the existing Follow Player route. A differe
 `CHIM.esp` keeps its own records unchanged: `CHIM_MCMQuest` (QUST 0x800) and
 `CHIM_SilentVoiceType` (VTYP 0x801). It stays a light (ESL-flagged) plugin with Skyrim.esm as
 its only master; the order records take the next free light IDs, 0x802 to 0x81A. The Background
-Life slots follow at 0x81B to 0x86A (see [bgl-drive.md](bgl-drive.md)), and the header's
-next object ID becomes 0x870. A light plugin's own records must use 0x800 to 0xFFF, so 0x870 to
-0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
-must not use 0x802 to 0x86A: the build refuses a base that already uses them or whose next
+Life slots follow at 0x81B to 0x86A (see [bgl-drive.md](bgl-drive.md)). Follow-actor packages
+are 0x86B to 0x86F and the two Sleep packages of each slot are 0x870 to 0x879. The schedule
+quest is the next four IDs, 0x87A to 0x87D (see [npc-schedule.md](npc-schedule.md)), and the
+header's next object ID becomes 0x87E. A light plugin's own records must use 0x800 to 0xFFF, so
+0x87E to 0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
+must not use 0x802 to 0x87D: the build refuses a base that already uses them or whose next
 object ID is above 0x802, and the IDs cannot move later without breaking saves.
 
 The Sit package was added after the other four records, so in each set it takes the next free ID
@@ -85,9 +87,9 @@ For `CHIM.esp` (`--base`) it also refuses the result unless:
   PACK group yet, and uses none of 0x802 to 0x806 (next object ID at most 0x802);
 - every base record is present byte for byte, in its original group and order, and every base
   group keeps its header apart from its size;
-- the header differs from the base only in the HEDR record count (+92: six records for each of
-  the five order slots, six for each of the ten Background Life slots, and the new GLOB and PACK
-  groups) and next object ID (0x870);
+- the header differs from the base only in the HEDR record count (+106: eight records for each of
+  the five order slots, six for each of the ten Background Life slots, four schedule records, and
+  the new GLOB and PACK groups) and next object ID (0x87E);
 - the added records are exactly the bytes the script generates for the CHIM.esp IDs. The order
   quest goes into the existing QUST group; groups are GLOB, QUST, PACK, VTYP, the game's order.
   The packages are Follow, Wait, Sit and FollowActor in the PACK group and in alias 0. Within each group the
@@ -325,6 +327,25 @@ it again; see `docs/design/bgl-drive.md`. The input sink only matches and logs t
 (`npc_key_pressed key=reset`); the crosshair, the menus and the release are read in a game-thread
 task (`npc_key_target` or `npc_key_ignored reason=paused|confirmation`). The activate key works
 the same way. Load logs `npc_keys_registered activate=N reset=N`.
+
+### Buttons: Wait Here, Follow Me, Halt AI Actions
+
+These give the player's own order without a line, as the original's buttons did; the server is not
+asked and no receipt is posted.
+
+- **Wait Here** (CHIM Actions, for the NPC under the crosshair when the menu opened, and CHIM Chat,
+  for the NPC who would answer when the chat opened) and **Follow Me** (CHIM Actions) call
+  `queuePlayerOrder()`. The NPC must pass the checks of a Director scene order (`sceneEligible`):
+  managed in this game's session, near, eligible, a slot free. The command is queued with the
+  current cancellation ticket and applied on the next player update by the usual `apply()`, so
+  a line, Cancel reply, push-to-talk press or load before then drops it. A refusal at click time or
+  at apply time shows a notification (`companion_order_not_queued source=player`,
+  `companion_order_refused ... chain_id=player`). The window closes first, so the order applies as
+  soon as the game runs again.
+- **Halt AI Actions** (both windows) does what Cancel reply does, then `requestHalt()` drops offers
+  and orders not yet applied and, on the next player update, ends the order or pending change of
+  every slot through the usual release (`player_halt`), with one notification for all of them
+  (`companion_orders_halted slots=N`). CHIM Chat stays open; CHIM Actions closes first.
 
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
 first free slot; with all slots in use the line is offered nothing

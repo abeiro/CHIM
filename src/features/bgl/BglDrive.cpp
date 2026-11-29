@@ -6,6 +6,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
+#include "features/bgl/BglAssignmentScope.h"
 #include "features/references/ReferenceResolver.h"
 
 #include <algorithm>
@@ -257,7 +258,8 @@ namespace chim {
     void BglDrive::installRpc() {
         // These calls read or change engine state, so they run on the game thread.
         auto& dispatcher = RpcDispatcher::get();
-        dispatcher.add(DRIVE_METHOD, RpcDispatcher::Thread::Game, drive);
+        // Ordinary drive and list bind the socket and the reply deadline. A scope is checked on the game thread.
+        dispatcher.add(DRIVE_METHOD, RpcDispatcher::Thread::BoundTask, drive);
         dispatcher.add(DRIVE_FOR_DIALOGUE_METHOD, RpcDispatcher::Thread::BoundTask, [](const nlohmann::json& argParams) {
             // Bind the original dialogue load before changing the actor's travel package.
             if (!argParams.is_object() || argParams.size() != 6 || !argParams.contains("actor") || !argParams.contains("target") ||
@@ -287,7 +289,7 @@ namespace chim {
                 session->sessionId != load->get_ref<const std::string&>()) {
                 return RpcOutcome::failure("session_mismatch", "The call names another playthrough or load session.");
             }
-            auto outcome = assignDrive(argParams, request->get<std::string>());
+            auto outcome = assignDrive(argParams, request->get<std::string>(), nullptr);
             if (outcome.ok) {
                 outcome.result["dialogue_request_id"] = *request;
             }
@@ -296,7 +298,7 @@ namespace chim {
         });
         dispatcher.add(RELEASE_METHOD, RpcDispatcher::Thread::Game, release);
         dispatcher.add(RELEASE_FOR_DIALOGUE_METHOD, RpcDispatcher::Thread::BoundTask, releaseForDialogue);
-        dispatcher.add(LIST_METHOD, RpcDispatcher::Thread::Game, list);
+        dispatcher.add(LIST_METHOD, RpcDispatcher::Thread::BoundTask, list);
         dispatcher.add(ARRIVE_METHOD, RpcDispatcher::Thread::Game, arrive);
     }
 
@@ -373,6 +375,7 @@ namespace chim {
         for (auto& slot : slots) {
             slot.startRequested = false;
             slot.dialogueRequestId.clear();
+            slot.assignment.reset();
             if (slot.usable()) {
                 ensureRunning(slot);
             }
@@ -470,6 +473,7 @@ namespace chim {
 
     void BglDrive::clear(Slot& argSlot, const char* argReason) {
         argSlot.dialogueRequestId.clear();
+        argSlot.assignment.reset();
         // Mode first, so no package of the slot can run while the aliases are emptied.
         const auto actorHandle = binding(argSlot, ACTOR_ALIAS);
         argSlot.mode->value = static_cast<float>(Mode::NONE);
@@ -484,10 +488,34 @@ namespace chim {
     }
 
     RpcOutcome BglDrive::drive(const nlohmann::json& argParams) {
-        return assignDrive(argParams, {});
+        // No scope is the old caller: the drive still runs, and it drops any assignment remembered for the slot.
+        // Once the named load matches, every outcome, including a refusal, stays on that connection and load.
+        BglAssignmentScope::Identity identity;
+        const auto presence = BglAssignmentScope::readDrive(argParams, identity);
+        if (presence == BglAssignmentScope::Presence::Invalid) {
+            return RpcOutcome::failure("bad_params", "playthrough_id, session_id and assignment_id must all be lowercase UUIDs when any is sent.");
+        }
+        std::optional<LoadSession> session;
+        if (presence == BglAssignmentScope::Presence::Ready) {
+            session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            if (!session || session->playthroughId != identity.playthroughId || session->sessionId != identity.sessionId) {
+                return RpcOutcome::failure("session_mismatch", "The call names another playthrough or load session.");
+            }
+        }
+        auto outcome = assignDrive(argParams, {}, presence == BglAssignmentScope::Presence::Ready ? &identity : nullptr);
+        if (outcome.ok && session) {
+            outcome.result["playthrough_id"] = session->playthroughId;
+            outcome.result["session_id"] = session->sessionId;
+            outcome.result["assignment_id"] = identity.token;
+        }
+        if (session) {
+            outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
+        }
+        return outcome;
     }
 
-    RpcOutcome BglDrive::assignDrive(const nlohmann::json& argParams, std::string argDialogueRequestId) {
+    RpcOutcome BglDrive::assignDrive(const nlohmann::json& argParams, std::string argDialogueRequestId,
+        const BglAssignmentScope::Identity* argAssignment) {
         // 1. Everything is checked before any alias changes. 2. The actor keeps its slot from call to
         // call; a new one takes the first free slot. 3. Each fill is read back; a mismatch empties the slot.
         auto& self = get();
@@ -547,6 +575,12 @@ namespace chim {
                 return starting ? RpcOutcome::failure("quest_starting", "A Background Life quest is starting; try again.")
                                 : RpcOutcome::failure("no_free_slot", "Every Background Life slot is in use.");
             }
+        }
+        // A scoped drive must not take a slot a dialogue return still owns. An unscoped drive still clears that owner.
+        if (argAssignment != nullptr && !slot->dialogueRequestId.empty()) {
+            return RpcOutcome::failure("dialogue_owned", "A dialogue return still owns this actor's slot.");
+        }
+        if (!kept) {
             self.helpers.fill(slot->quest, ACTOR_ALIAS, actor);
             if (binding(*slot, ACTOR_ALIAS) != referenceHandle(*actor)) {
                 self.clear(*slot, "actor_fill_failed");
@@ -565,12 +599,30 @@ namespace chim {
         }
         slot->mode->value = static_cast<float>(mode);
         slot->dialogueRequestId = std::move(argDialogueRequestId);
+        if (argAssignment != nullptr) {
+            // Remember the actor, mode and target this assignment filled, so a later list can require the same tuple.
+            BglAssignmentScope::Evidence evidence;
+            evidence.playthroughId = argAssignment->playthroughId;
+            evidence.sessionId = argAssignment->sessionId;
+            evidence.assignmentId = argAssignment->token;
+            evidence.actorRid = ReferenceResolver::toRid(actor->GetFormID());
+            evidence.mode = nameOf(mode);
+            evidence.targetRid = ReferenceResolver::toRid(target->GetFormID());
+            slot->assignment = std::move(evidence);
+        } else {
+            slot->assignment.reset();
+        }
         const bool moved = QuestAliasHelpers::putFirst(*actor, slot->quest);
         reevaluate(*actor);
         spdlog::info("bgl_drive_applied slot={} actor={:08X} mode={} target={:08X} kept_slot={} put_first={}", slot->number,
             actor->GetFormID(), nameOf(mode), target->GetFormID(), kept, moved);
-        return RpcOutcome::success({{"slot", slot->number}, {"target_rid", ReferenceResolver::toRid(target->GetFormID())},
+        auto outcome = RpcOutcome::success({{"slot", slot->number}, {"target_rid", ReferenceResolver::toRid(target->GetFormID())},
             {"distance", distanceOf(*actor, *target)}, {"kept_slot", kept}});
+        if (slot->assignment) {
+            outcome.result["actor_rid"] = slot->assignment->actorRid;
+            outcome.result["mode"] = slot->assignment->mode;
+        }
+        return outcome;
     }
 
     RpcOutcome BglDrive::release(const nlohmann::json& argParams) {
@@ -666,10 +718,23 @@ namespace chim {
 
     RpcOutcome BglDrive::list(const nlohmann::json& argParams) {
         // Every slot with an actor or a target, as the save or the last calls left it, then the reset key marks.
-        (void)argParams;
+        // A stored assignment is dropped before any alias reorder when the actor can no longer be driven or the
+        // stored actor, mode or target changed. A scoped call then adds assignment_id only for a tuple that remains.
+        BglAssignmentScope::Identity identity;
+        const auto presence = BglAssignmentScope::readList(argParams, identity);
+        if (presence == BglAssignmentScope::Presence::Invalid) {
+            return RpcOutcome::failure("bad_params", "playthrough_id, session_id and request_id must all be lowercase UUIDs when any is sent.");
+        }
+        std::optional<LoadSession> session;
+        if (presence == BglAssignmentScope::Presence::Ready) {
+            session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            if (!session || session->playthroughId != identity.playthroughId || session->sessionId != identity.sessionId) {
+                return RpcOutcome::failure("session_mismatch", "The call names another playthrough or load session.");
+            }
+        }
         auto& self = get();
         nlohmann::json used = nlohmann::json::array();
-        for (const auto& slot : self.slots) {
+        for (auto& slot : self.slots) {
             if (!slot.usable()) {
                 continue;
             }
@@ -678,23 +743,47 @@ namespace chim {
             if (!actor && !target) {
                 continue;
             }
-            // A load or another mod may have put an alias of another quest before the slot's again.
             auto* driven = actor ? actor->As<RE::Actor>() : nullptr;
-            if (driven && slot.mode->value != 0.0f && QuestAliasHelpers::putFirst(*driven, slot.quest)) {
+            const auto modeName = nameOf(static_cast<Mode>(static_cast<int>(slot.mode->value)));
+            const auto actorRid = actor ? ReferenceResolver::toRid(actor->GetFormID()) : std::string();
+            const auto targetRid = target ? ReferenceResolver::toRid(target->GetFormID()) : std::string();
+            // A dead, disabled, deleted, commanded, teammate or ordered actor must not have its Background Life
+            // alias moved forward: that would undo the alias that preempted it. A stored actor, mode or target
+            // that no longer matches is cleared before that reorder, which still runs when the actor is not blocked.
+            const bool actorBlocked = actor != nullptr && (driven == nullptr || actor->IsDeleted() || actor->IsDisabled() || driven->IsDead() ||
+                driven->IsCommandedActor() || driven->IsPlayerTeammate() || holdsOrderAlias(*driven, self));
+            const bool assignmentStale = slot.assignment.has_value() &&
+                (slot.assignment->actorRid != actorRid || slot.assignment->mode != modeName || slot.assignment->targetRid != targetRid);
+            if (slot.assignment && (actorBlocked || assignmentStale)) {
+                spdlog::info("bgl_drive_assignment_dropped slot={} reason={}", slot.number, actorBlocked ? "actor_unavailable" : "tuple_changed");
+                slot.assignment.reset();
+            }
+            if (driven && !actorBlocked && slot.mode->value != 0.0f && QuestAliasHelpers::putFirst(*driven, slot.quest)) {
                 spdlog::info("bgl_drive_put_first slot={} actor={:08X}", slot.number, driven->GetFormID());
                 reevaluate(*driven);
             }
-            used.push_back({{"slot", slot.number}, {"actor_rid", actor ? nlohmann::json(ReferenceResolver::toRid(actor->GetFormID())) : nullptr},
-                {"mode", nameOf(static_cast<Mode>(static_cast<int>(slot.mode->value)))},
-                {"target_rid", target ? nlohmann::json(ReferenceResolver::toRid(target->GetFormID())) : nullptr}});
+            used.push_back({{"slot", slot.number}, {"actor_rid", actor ? nlohmann::json(actorRid) : nullptr},
+                {"mode", modeName},
+                {"target_rid", target ? nlohmann::json(targetRid) : nullptr}});
             if (actor && target && !slot.dialogueRequestId.empty()) {
                 used.back()["dialogue_request_id"] = slot.dialogueRequestId;
+            }
+            if (presence == BglAssignmentScope::Presence::Ready && actor && target && slot.assignment &&
+                BglAssignmentScope::reports(*slot.assignment, identity, actorRid, modeName, targetRid)) {
+                used.back()["assignment_id"] = slot.assignment->assignmentId;
             }
         }
         nlohmann::json released = nlohmann::json::array();
         for (const auto formId : self.playerReleased) {
             released.push_back(ReferenceResolver::toRid(formId));
         }
-        return RpcOutcome::success({{"available", self.available}, {"slots", std::move(used)}, {"player_released", std::move(released)}});
+        auto outcome = RpcOutcome::success({{"available", self.available}, {"slots", std::move(used)}, {"player_released", std::move(released)}});
+        if (session) {
+            outcome.result["playthrough_id"] = session->playthroughId;
+            outcome.result["session_id"] = session->sessionId;
+            outcome.result["request_id"] = identity.token;
+            outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
+        }
+        return outcome;
     }
 }

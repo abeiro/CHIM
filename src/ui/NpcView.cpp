@@ -79,9 +79,11 @@ namespace chim {
                 const auto script = "String(window.chim4NpcViewVersion) + '/" + std::to_string(page) + "'";
                 api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
                     ViewSupport::onGameThread([result = Text::from(argResult)]() {
-                        const auto expected = "1/" + std::to_string(page);
+                        const auto expected = "2/" + std::to_string(page);
                         if (page == latestPage.load() && (result == expected || result == "\"" + expected + "\"")) {
                             compatible = true;
+                            // A reloaded page starts unfolded; give it the fold the player chose.
+                            sendLayout();
                         }
                     });
                 });
@@ -219,6 +221,20 @@ namespace chim {
             const auto payload = nlohmann::json{{"opening", std::to_string(opening)},
                 {"request", std::to_string(request.load())}, {"status", argStatus}, {"data", argData}}.dump();
             api(prisma)->InteropCall(view, "chim4NpcViewSetState", payload.c_str());
+        }
+    }
+
+    void NpcView::setProfileShown(bool argShown) {
+        // Only the page's layout changes: no read is repeated and no input is taken.
+        profileShown = argShown;
+        sendLayout();
+    }
+
+    void NpcView::sendLayout() {
+        // Sent whether or not the view is open, so the next opening already shows the chosen fold.
+        if (view && compatible && page == latestPage.load()) {
+            const auto payload = nlohmann::json{{"profile", profileShown}}.dump();
+            api(prisma)->InteropCall(view, "chim4NpcViewSetLayout", payload.c_str());
         }
     }
 

@@ -99,6 +99,7 @@ add_commonlibsse_plugin(
 		src/core/Text.h
 		src/core/NamedStackOrder.h
 		src/core/Uuid.h
+		src/core/SpellSupport.h
 		src/core/LoadEpoch.h
 		src/skyrim/GameEvents.cpp src/skyrim/GameEvents.h
 		src/skyrim/MissingEvents.h
@@ -133,11 +134,12 @@ add_commonlibsse_plugin(
 		src/features/quests/ObjectiveTransition.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
+		src/features/bgl/BglAssignmentScope.cpp src/features/bgl/BglAssignmentScope.h
+		src/features/schedule/ScheduleTask.cpp src/features/schedule/ScheduleTask.h
+		src/features/rpc/ScheduleClockRpc.cpp src/features/rpc/ScheduleClockRpc.h
 		src/features/bgl/BglEconomyRpc.cpp src/features/bgl/BglEconomyRpc.h
 		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
-		src/features/npcs/NpcActivation.cpp src/features/npcs/NpcActivation.h
-		src/features/npcs/NpcActivationChoice.cpp src/features/npcs/NpcActivationChoice.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
@@ -191,6 +193,12 @@ add_commonlibsse_plugin(
 		src/features/dialogue/GiveItemTo.cpp src/features/dialogue/GiveItemTo.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
+		src/features/actions/CastSpellOffer.cpp src/features/actions/CastSpellOffer.h
+		src/features/actions/CastSpellOfferRows.cpp src/features/actions/CastSpellOfferRows.h
+		src/features/actions/CastSpellRequest.cpp src/features/actions/CastSpellRequest.h
+		src/features/actions/CastSpellCapture.cpp src/features/actions/CastSpellCapture.h
+		src/features/actions/CastSpellReceipt.cpp src/features/actions/CastSpellReceipt.h
+		src/features/actions/CastSpellExecute.cpp src/features/actions/CastSpellExecute.h
 		src/features/interact/PluginActions.cpp src/features/interact/PluginActions.h
 		src/features/interact/InteractRun.cpp src/features/interact/InteractRun.h
 		src/features/interact/InteractEffects.cpp src/features/interact/InteractEffects.h
@@ -256,6 +264,18 @@ target_link_libraries(chim_consume_selection_accept PRIVATE nlohmann_json::nlohm
 target_compile_definitions(chim_consume_selection_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_consume_selection_accept PRIVATE /utf-8 /permissive- /W4)
 
+# Checks ordinary Background Life assignment scope without the game or chim.dll. Not deployed.
+add_executable(chim_bgl_assignment_accept EXCLUDE_FROM_ALL
+	tools/bgl_assignment_accept.cpp
+	src/features/bgl/BglAssignmentScope.cpp
+	src/features/bgl/BglAssignmentScope.h
+	src/core/Uuid.h)
+target_compile_features(chim_bgl_assignment_accept PRIVATE cxx_std_23)
+target_include_directories(chim_bgl_assignment_accept PRIVATE src)
+target_link_libraries(chim_bgl_assignment_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_bgl_assignment_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_bgl_assignment_accept PRIVATE /utf-8 /permissive- /W4)
+
 # Checks dialogue plugin-action offer, parse and receipt words without the game or chim.dll. Not deployed.
 add_executable(chim_plugin_dialogue_accept EXCLUDE_FROM_ALL
 	tools/plugin_dialogue_accept.cpp
@@ -277,6 +297,34 @@ target_include_directories(chim_interact_run_accept PRIVATE src)
 target_link_libraries(chim_interact_run_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_interact_run_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_interact_run_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks the known-spell offer object and its request binding without the game or chim.dll. Not deployed.
+add_executable(chim_cast_spell_offer_accept EXCLUDE_FROM_ALL
+	tools/cast_spell_offer_accept.cpp
+	src/features/actions/CastSpellOffer.cpp
+	src/features/actions/CastSpellOffer.h
+	src/features/actions/CastSpellRequest.cpp
+	src/features/actions/CastSpellRequest.h
+	src/core/SpellSupport.h
+	src/core/Uuid.h)
+target_compile_features(chim_cast_spell_offer_accept PRIVATE cxx_std_23)
+target_include_directories(chim_cast_spell_offer_accept PRIVATE src)
+target_link_libraries(chim_cast_spell_offer_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_cast_spell_offer_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_cast_spell_offer_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks known-spell selection parsing and receipt decisions without the game or chim.dll. Not deployed.
+add_executable(chim_cast_spell_receipt_accept EXCLUDE_FROM_ALL
+	tools/cast_spell_receipt_accept.cpp
+	src/features/actions/CastSpellReceipt.cpp
+	src/features/actions/CastSpellReceipt.h
+	src/features/actions/CastSpellOffer.h
+	src/core/SpellSupport.h)
+target_compile_features(chim_cast_spell_receipt_accept PRIVATE cxx_std_23)
+target_include_directories(chim_cast_spell_receipt_accept PRIVATE src)
+target_link_libraries(chim_cast_spell_receipt_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_cast_spell_receipt_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_cast_spell_receipt_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Checks the check-inventory detail object without the game or chim.dll. Not deployed.
 add_executable(chim_inventory_detail_accept EXCLUDE_FROM_ALL
@@ -349,8 +397,9 @@ else()
 	add_custom_target(papyrus)
 endif()
 
-# CHIM.esp with the companion order records. plugin/build_companion_orders.py reads the repository's
-# CHIM.esp, keeps its records byte for byte, and adds the order records copied from the stock package
+# CHIM.esp with the companion order, Background Life and schedule records.
+# plugin/build_companion_orders.py reads the repository's
+# CHIM.esp, keeps its records byte for byte, and adds those records copied from the stock package
 # templates in the user's Skyrim.esm (see docs/design/companion-orders.md), so the generated plugin is
 # not kept in the repository. The base is the CHIM.esp the deploy step would otherwise ship: Data/
 # (copied last, so it wins), then the repository root, then plugin/. Without Python 3 or Skyrim.esm

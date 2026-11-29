@@ -36,8 +36,6 @@ namespace chim {
             FAILED,             // the server failed the registration
             NOT_ACTIVE,         // managed, but the server did not activate it; detail holds why
             INVALID_CHARACTER,  // managed without a positive character_id
-            EXCLUDED,           // the player's saved choice for this playthrough excludes the NPC
-            PREFERENCE_UNKNOWN, // a change of the saved choice is on its way or ended without a known outcome
         };
 
         Reason        reason = Reason::GAME_NOT_READY;
@@ -52,8 +50,6 @@ namespace chim {
         std::string   requestId;
         std::uint64_t connectionEpoch = 0;
         std::uint32_t actorHandle = 0;
-        // NpcActivation key of the actor's saved choice; empty for actors that cannot have one (FF).
-        std::string   preferenceKey;
     };
 
     // Turns game actors into agents and keeps their server registration up to date.
@@ -80,8 +76,6 @@ namespace chim {
         static constexpr auto REQUEST_FIELD = "request_id";
         // Reason stored for a REJECTED agent whose npc.add.result status was "failed".
         static constexpr auto FAILED_REASON = "failed";
-        // npc.add.result reason of a refusal because the player's saved choice excluded the NPC.
-        static constexpr auto EXCLUDED_REASON = "excluded";
 
         // Upper bound on actors waiting to be registered; more are not remembered until a slot frees,
         // and are found again by the next save load scan or interaction.
@@ -130,22 +124,6 @@ namespace chim {
         // lists in chim.ini (game thread).
         static bool isAllowedKind(RE::Actor* argActor);
 
-        // True when argActor may be found and registered without the player asking (game thread): never
-        // when the saved choice is Excluded or its change is uncertain, always when it is Always enabled,
-        // else isAllowedKind().
-        static bool allowsDiscovery(RE::Actor* argActor);
-
-        // True when argActor's kind and saved choice let it be chosen to answer the player (game thread).
-        // Automatic (also no saved choice) is isAllowedKind(). Excluded, or a choice whose change is uncertain,
-        // refuses it; Always enabled admits any kind of actor only while readiness() is ready.
-        static bool allowsListener(RE::Actor* argActor);
-
-        // The saved choice of argActor changed in the ready session (game thread): registers it when it is not
-        // known yet, and sends a new npc.add when its last attempt was never sent, was answered managed but
-        // inactive in this session, or is the refusal "excluded" that mayRetryExcluded() allows. An attempt
-        // still on its way, a "failed" one and any other refusal are left to their outcome.
-        static void refreshRegistration(RE::Actor* argActor);
-
         // Whether argActor may join a group conversation now (game thread). Ready only when the actor
         // is present, is the actor registered under its rid (for a run-time FF rid, the same handle, not
         // only the same name), and its last
@@ -173,14 +151,6 @@ namespace chim {
         // Adds argAgent to AgentRegistry and returns true when it is new. A runtime (FF) rid seen
         // again under another name is a new actor that reuses the FormID, so it counts as new too.
         static bool remember(const Agent& argAgent);
-
-        // True when argKnown, the registry entry of argActor, is a refusal "excluded" of the ready session
-        // that the session's read or saved choice now allows, not yet followed by a new attempt (game thread).
-        static bool mayRetryExcluded(const Agent& argKnown, RE::Actor* argActor);
-
-        // Sends one new npc.add for argRid when mayRetryExcluded() holds for its current registry entry
-        // and argActor, at most once per session (game thread).
-        static void retryExcluded(RE::Actor* argActor, const std::string& argRid);
 
         // Socket thread, after onResult stored the answer with its activation: logs npc.add.result active
         // and activation_reason for the request argRequestId of argSession, and tells the player the

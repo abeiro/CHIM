@@ -3,6 +3,7 @@
 
 #include "ui/MasterMenuView.h"
 
+#include "core/BuildInfo.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "ui/ChatView.h"
@@ -25,6 +26,7 @@
 #include "ui/PrismaUI_API.h"
 
 #include <nlohmann/json.hpp>
+#include <format>
 #include <string_view>
 #include <utility>
 
@@ -36,8 +38,16 @@ namespace chim {
         }
     }
 
-    void MasterMenuView::init() {
-        // Without PrismaUI the windows that open the menu do not exist either, so nothing is offered.
+    void MasterMenuView::init(std::uint32_t argToggleKey) {
+        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens.
+        toggleKey = argToggleKey;
+        if (toggleKey != 0) {
+            ViewSupport::listenForKeys([](std::uint32_t argKey) {
+                if (argKey == toggleKey) {
+                    toggleFromKey();
+                }
+            });
+        }
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
             spdlog::warn("master_menu_disabled reason=prisma_missing");
@@ -106,9 +116,20 @@ namespace chim {
         });
     }
 
+    void MasterMenuView::toggleFromKey() {
+        // An open menu owns the keyboard, so the key closes it. Otherwise it opens only while the player
+        // is playing: the checks in openFromWindow() refuse a game menu, a pause or another focused view.
+        if (isOpen) {
+            close();
+            return;
+        }
+        openFromWindow();
+    }
+
     void MasterMenuView::openFromWindow() {
-        // The caller gave up its own focus a moment ago, so the keyboard is free; the game pauses while
-        // the menu is open, as with the chat. Any early return leaves the game running.
+        // From a title, the caller gave up its own focus a moment ago, so the keyboard is free; from the
+        // key, nothing had it. The game pauses while the menu is open, as with the chat. Any early return
+        // leaves the game running.
         if (isOpen) {
             return;
         }
@@ -170,8 +191,18 @@ namespace chim {
     }
 
     void MasterMenuView::sendState() {
-        // Plain values only; the page shows them as text and attributes, never as markup.
-        const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"contextVisible", ChatView::isContextVisible()}}.dump();
+        // Plain values only; the page shows them as text and attributes, never as markup. The version is
+        // the one the CHIM MCM shows: the SKSE plugin version and the commit it was built from.
+        const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
+        const auto version = std::format("{} ({})", plugin ? plugin->GetVersion().string(".") : std::string("unknown"), BuildInfo::BUILD_COMMIT);
+        const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
+            {"contextVisible", ChatView::isContextVisible()},
+            {"overlayVisible", StatusHudView::isOverlayVisible()},
+            {"statusVisible", StatusHudView::isStatusVisible()},
+            {"npcViewVisible", NpcView::isVisible()},
+            {"npcViewProfileVisible", NpcView::isProfileShown()},
+            {"version", version}}
+                              .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
     }
 
@@ -234,6 +265,10 @@ namespace chim {
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
+            sendState();
+        } else if (action == "npcViewProfile") {
+            // Folds or unfolds Terminator View's Profile & LLMs group; the menu stays open, as above.
+            NpcView::setProfileShown(!NpcView::isProfileShown());
             sendState();
         } else {
             spdlog::warn("master_menu_command_ignored reason=unknown_action");

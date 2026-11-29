@@ -4,6 +4,7 @@
 #include "features/orders/OrderQuest.h"
 
 #include "features/bgl/BglDrive.h"
+#include "features/schedule/ScheduleTask.h"
 #include "skyrim/QuestAliasHelpers.h"
 
 #include <algorithm>
@@ -633,7 +634,7 @@ namespace chim {
         // Reads the actor's alias list under its lock. CHIM's entry must carry exactly the selected
         // set's Follow, Wait and (when the set has it) Sit packages, once each; their order in the list
         // is not relied on. Only CHIM's own quest and alias count as CHIM's entry. A Background Life
-        // slot is not counted as foreign: an order releases it before binding.
+        // slot and the schedule quest are not counted as foreign: an order releases them before binding.
         AliasEntries found;
         auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
         if (!extra) {
@@ -644,7 +645,8 @@ namespace chim {
         };
         const RE::BSReadLockGuard lock(extra->lock);
         for (const auto* entry : extra->aliases) {
-            if (entry && entry->quest != quest && BglDrive::get().ownsQuest(entry->quest)) {
+            // A Background Life slot or the schedule quest is not foreign: an order releases it before binding.
+            if (entry && entry->quest != quest && (BglDrive::get().ownsQuest(entry->quest) || ScheduleTask::get().ownsQuest(entry->quest))) {
                 continue;
             }
             if (!entry || entry->quest != quest || entry->alias != actorAlias) {

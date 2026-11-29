@@ -481,3 +481,28 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 @media (max-width: 560px) {
     .relation-picker, .relation-candidates { grid-template-columns: 1fr; }
 }
+
+/*
+ * CHIM 4: the question asked when the window closes with unsaved edits. It sits over the whole window,
+ * lists the first three changed fields with the rest behind Show more, and keeps Discard in the
+ * page's red so it never looks like the safe choice.
+ */
+.unsaved-backdrop { position: fixed; inset: 0; z-index: 700; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .66); }
+.unsaved-backdrop[hidden] { display: none; }
+.unsaved-dialog {
+    width: min(460px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; gap: 10px;
+    overflow-y: auto; padding: 16px 18px; border: 1px solid var(--accent-soft); border-radius: 8px;
+    background: var(--panel); box-shadow: 0 18px 50px rgba(0, 0, 0, .75);
+}
+.unsaved-dialog h2 { margin: 0; }
+.unsaved-summary { color: var(--text); font-size: .85rem; line-height: 1.4; }
+.unsaved-list { margin: 0; padding: 0 0 0 18px; color: var(--text); font-size: .8rem; line-height: 1.45; }
+.unsaved-list li { overflow-wrap: anywhere; }
+.unsaved-list .unsaved-scope { color: var(--muted); }
+.unsaved-more { align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--muted); font-size: .78rem; text-decoration: underline; cursor: pointer; }
+.unsaved-more:hover { color: var(--text); }
+.unsaved-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.unsaved-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.button.danger { border-color: #8e3a40; background: #5a2328; }
+.button.danger:hover { border-color: var(--danger); background: #702a30; }
+@media (max-width: 420px) { .unsaved-actions .button { flex: 1 1 100%; } }

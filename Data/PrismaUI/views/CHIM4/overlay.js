@@ -1,12 +1,16 @@
 /* Passive CHIM Status card rendering. Native code pushes state in; the page sends nothing out and
-   fetches, stores and schedules nothing. */
+   fetches, stores and schedules nothing. Version 2 adds "mode" (the LLM mode word or null) and
+   "profile" (the targeted NPC's profile name or null) to the facts, both read by the plugin. */
 (function () {
     'use strict';
-    window.chim4OverlayVersion = 1;
+    window.chim4OverlayVersion = 2;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
     var MAX_NAME_LENGTH = 80;
+    var MAX_PROFILE_LENGTH = 64;
+    // The LLM modes CHIM Actions offers, as the player sees them.
+    var MODE_TEXT = {standard: 'Standard', fast: 'Fast', powerful: 'Powerful', experimental: 'Experimental', rotate: 'Rotate'};
     // What the registration of the targeted actor means to the player.
     var REGISTRATION_TEXT = {
         active: 'AI enabled',
@@ -21,6 +25,8 @@
     var targetStatus = document.getElementById('target-status');
     var linkIndicator = document.getElementById('link-indicator');
     var voiceIndicator = document.getElementById('voice-indicator');
+    var modeValue = document.getElementById('mode-value');
+    var profileValue = document.getElementById('profile-value');
 
     // Decimal receipts stay exact even beyond JavaScript's integer precision.
     function newer(left, right) {
@@ -40,6 +46,8 @@
     function validFacts(facts) {
         if (!facts || typeof facts !== 'object' || typeof facts.connected !== 'boolean'
             || typeof facts.speaking !== 'boolean') { return false; }
+        if (!(facts.mode === null || Object.prototype.hasOwnProperty.call(MODE_TEXT, facts.mode))
+            || !(facts.profile === null || typeof facts.profile === 'string')) { return false; }
         var target = facts.target;
         return target === null || (typeof target === 'object' && typeof target.name === 'string'
             && Object.prototype.hasOwnProperty.call(REGISTRATION_TEXT, target.registration));
@@ -51,6 +59,8 @@
         targetStatus.textContent = '';
         linkIndicator.textContent = '';
         voiceIndicator.textContent = '';
+        modeValue.textContent = '';
+        profileValue.textContent = '';
         card.hidden = !facts;
         if (!facts) { return; }
         var target = facts.target;
@@ -61,6 +71,9 @@
         linkIndicator.textContent = facts.connected ? 'Connected' : 'Disconnected';
         voiceIndicator.className = 'toggle-indicator ' + (facts.speaking ? 'on' : 'off');
         voiceIndicator.textContent = facts.speaking ? 'Playing' : 'Quiet';
+        // Not known yet, or no registered NPC targeted: a dash, never an old value.
+        modeValue.textContent = facts.mode ? MODE_TEXT[facts.mode] : '–';
+        profileValue.textContent = facts.profile ? clip(facts.profile, MAX_PROFILE_LENGTH) : '–';
     }
 
     // Native state entry point: {"opening", "status": "shown" | "hidden", "facts"}. A state of an
