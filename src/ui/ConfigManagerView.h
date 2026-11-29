@@ -33,7 +33,7 @@ namespace chim {
         // Native -> web answer of a Relationships read, kept apart from the state of the main read.
         static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "2";
+        static constexpr auto PAGE_VERSION = "3";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -123,6 +123,8 @@ namespace chim {
             std::set<std::string> settingKeys;
             // Profiles an NPC may be given.
             std::set<std::int64_t> profileIds;
+            // Voice filter IDs an NPC may be given; empty while its voice filter is read only.
+            std::set<std::string> voiceFilters;
         };
         // One save as it was checked: where it goes, what it sends and what its answer must confirm.
         struct WriteIntent;

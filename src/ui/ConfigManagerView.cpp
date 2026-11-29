@@ -35,7 +35,12 @@ namespace chim {
         constexpr std::array<const char*, 10> NPC_TEXT_COLUMNS = {"prompt_head", "core", "npc_static_bio", "appearance",
             "personality", "occupation", "speechstyle", "tags", "oghma_knowledge_tags", "emote_moods"};
         // NPC values shown for information only.
-        constexpr std::array<const char*, 3> NPC_SHOWN_COLUMNS = {"voiceid", "voicefilter", "base"};
+        constexpr std::array<const char*, 1> NPC_SHOWN_COLUMNS = {"base"};
+        // The voice type: a one-line name the server stores as text.
+        constexpr auto VOICE_TYPE_COLUMN = "voiceid";
+        // The voice filter: one of the IDs the server lists in voice_filter.options of the NPC description.
+        constexpr auto VOICE_FILTER_COLUMN = "voicefilter";
+        constexpr auto VOICE_FILTER_NONE = "none";
         // Profile connector columns with the names the editor shows. The first four are the chat model
         // slots, whose saves must carry the value they replace.
         constexpr std::array<std::pair<const char*, const char*>, 6> PROFILE_CONNECTORS = {{
@@ -178,6 +183,37 @@ namespace chim {
                 return {{"value", *found}, {"editable", true}};
             }
             return {{"value", ""}, {"editable", false}};
+        }
+
+        // A voice filter ID as the server writes them: lowercase letters, digits and underscores.
+        bool isVoiceFilterId(std::string_view argId) {
+            return !argId.empty() && argId.size() <= 64 &&
+                argId.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string_view::npos;
+        }
+
+        // The voice filters of the NPC description (GET /edit/npc/_schema, voice_filter.options) as
+        // {"value", "label"}, their IDs in argIds. Null when the list is missing or malformed, or does
+        // not offer "none"; the voice filter then stays read only. Filter graphs are never passed on.
+        Json voiceFilterOptions(const Json& argSchema, std::set<std::string>& argIds) {
+            const auto& options = member(member(argSchema, "voice_filter"), "options");
+            if (!options.is_array() || options.empty() || options.size() > ConfigManagerView::MAX_OPTIONS) {
+                return nullptr;
+            }
+            auto list = Json::array();
+            for (const auto& option : options) {
+                const auto id = textOf(option, "id");
+                if (!isVoiceFilterId(id) || !argIds.insert(id).second) {
+                    argIds.clear();
+                    return nullptr;
+                }
+                const auto label = Text::limit(textOf(option, "label"), ConfigManagerView::MAX_LABEL_LENGTH);
+                list.push_back({{"value", id}, {"label", label.empty() ? id : label}});
+            }
+            if (!argIds.contains(VOICE_FILTER_NONE)) {
+                argIds.clear();
+                return nullptr;
+            }
+            return list;
         }
 
         // Turns one setting description of the server into what the page needs to draw its control:
@@ -740,8 +776,9 @@ namespace chim {
     }
 
     void ConfigManagerView::readNpc(std::int64_t argId) {
-        // Three reads: the profiles the NPC may be given, the NPC itself, then its settings. Only the
-        // listed text columns are passed on; metadata, extension data and history never reach the page.
+        // Four reads: the profiles the NPC may be given, the voice filters the server offers, the NPC
+        // itself, then its settings. Only the listed columns are passed on; metadata, extension data
+        // and history never reach the page.
         const auto path = std::string(EDIT_PATH) + "npc/" + std::to_string(argId);
         fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label", [argId, path](const Json& argProfiles) {
             std::set<std::int64_t> ids;
@@ -750,60 +787,86 @@ namespace chim {
                 sendState("error");
                 return;
             }
-            fetch(path, [argId, path, profiles = std::move(profiles), ids = std::move(ids)](const Json& argRecord) {
-                const auto item = member(argRecord, "item");
-                if (recordId(member(item, "character_id")) != argId) {
-                    sendState("error");
-                    return;
-                }
-                fetch(path + "/settings", [argId, item, profiles, ids](const Json& argSettings) {
-                    Loaded next;
-                    next.request = request;
-                    next.owner = "npc:" + std::to_string(argId);
-                    next.id = argId;
-                    next.profileIds = ids;
-                    auto settings = overrideList(argSettings, next.settingKeys);
-                    if (settings.is_null()) {
+            fetch(std::string(EDIT_PATH) + "npc/_schema", [argId, path, profiles = std::move(profiles), ids = std::move(ids)](const Json& argSchema) {
+                std::set<std::string> filterIds;
+                auto filterOptions = voiceFilterOptions(argSchema, filterIds);
+                fetch(path, [argId, path, profiles, ids, filterIds = std::move(filterIds), filterOptions = std::move(filterOptions)](const Json& argRecord) {
+                    const auto item = member(argRecord, "item");
+                    if (recordId(member(item, "character_id")) != argId) {
                         sendState("error");
                         return;
                     }
-                    // Only a column shown with its whole value may be saved.
-                    auto texts = Json::object();
-                    for (const auto* column : NPC_TEXT_COLUMNS) {
-                        texts[column] = textField(item, column, MAX_TEXT_LENGTH);
-                        if (texts[column]["editable"] == true) {
-                            next.columns.insert(column);
+                    fetch(path + "/settings", [argId, item, profiles, ids, filterIds, filterOptions](const Json& argSettings) {
+                        Loaded next;
+                        next.request = request;
+                        next.owner = "npc:" + std::to_string(argId);
+                        next.id = argId;
+                        next.profileIds = ids;
+                        auto settings = overrideList(argSettings, next.settingKeys);
+                        if (settings.is_null()) {
+                            sendState("error");
+                            return;
                         }
-                    }
-                    auto shown = Json::object();
-                    for (const auto* column : NPC_SHOWN_COLUMNS) {
-                        shown[column] = Text::limit(textOf(item, column), MAX_LABEL_LENGTH);
-                    }
-                    shown["goals"] = goalsText(member(item, "goals"));
-                    const auto profileId = recordId(member(item, "profile_id"));
-                    const auto& favorite = member(item, "npc_favorite");
-                    const auto& locked = member(item, "lock_profile");
-                    // The profile is editable while it is empty or an ID; the two switches only while
-                    // the stored flag is exactly 0 or 1.
-                    const bool profileEditable = member(item, "profile_id").is_null() || profileId.has_value();
-                    const bool favoriteEditable = favorite == 0 || favorite == 1;
-                    const bool lockedEditable = locked == 0 || locked == 1;
-                    if (profileEditable) {
-                        next.columns.insert("profile_id");
-                    }
-                    if (favoriteEditable) {
-                        next.columns.insert("npc_favorite");
-                    }
-                    if (lockedEditable) {
-                        next.columns.insert("lock_profile");
-                    }
-                    loaded = std::move(next);
-                    reconcile(loaded.owner);
-                    sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
-                        {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
-                        {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
-                        {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},
-                        {"texts", std::move(texts)}, {"shown", std::move(shown)}, {"settings", std::move(settings)}});
+                        // Only a column shown with its whole value may be saved.
+                        auto texts = Json::object();
+                        for (const auto* column : NPC_TEXT_COLUMNS) {
+                            texts[column] = textField(item, column, MAX_TEXT_LENGTH);
+                            if (texts[column]["editable"] == true) {
+                                next.columns.insert(column);
+                            }
+                        }
+                        // The voice type is one line: a stored text longer than a name or with a line break
+                        // is shown as not editable.
+                        texts[VOICE_TYPE_COLUMN] = textField(item, VOICE_TYPE_COLUMN, MAX_LABEL_LENGTH);
+                        if (texts[VOICE_TYPE_COLUMN]["value"].get_ref<const std::string&>().find_first_of("\r\n") != std::string::npos) {
+                            texts[VOICE_TYPE_COLUMN] = {{"value", ""}, {"editable", false}};
+                        }
+                        if (texts[VOICE_TYPE_COLUMN]["editable"] == true) {
+                            next.columns.insert(VOICE_TYPE_COLUMN);
+                        }
+                        // A filter never set reads as null, which the server takes as "none". A stored text
+                        // outside the list is shown as it is and may only be replaced by a listed filter.
+                        const auto& storedFilter = member(item, VOICE_FILTER_COLUMN);
+                        const bool filterReadable = storedFilter.is_null() ||
+                            (storedFilter.is_string() && isVoiceFilterId(storedFilter.get_ref<const std::string&>()));
+                        const bool filterEditable = filterReadable && !filterOptions.is_null();
+                        auto voiceFilter = Json{{"value", storedFilter.is_string() && filterReadable ? storedFilter : Json(VOICE_FILTER_NONE)},
+                            {"editable", filterEditable}, {"options", filterEditable ? filterOptions : Json::array()}};
+                        if (filterEditable) {
+                            next.columns.insert(VOICE_FILTER_COLUMN);
+                            next.voiceFilters = filterIds;
+                        }
+                        auto shown = Json::object();
+                        for (const auto* column : NPC_SHOWN_COLUMNS) {
+                            shown[column] = Text::limit(textOf(item, column), MAX_LABEL_LENGTH);
+                        }
+                        shown["goals"] = goalsText(member(item, "goals"));
+                        const auto profileId = recordId(member(item, "profile_id"));
+                        const auto& favorite = member(item, "npc_favorite");
+                        const auto& locked = member(item, "lock_profile");
+                        // The profile is editable while it is empty or an ID; the two switches only while
+                        // the stored flag is exactly 0 or 1.
+                        const bool profileEditable = member(item, "profile_id").is_null() || profileId.has_value();
+                        const bool favoriteEditable = favorite == 0 || favorite == 1;
+                        const bool lockedEditable = locked == 0 || locked == 1;
+                        if (profileEditable) {
+                            next.columns.insert("profile_id");
+                        }
+                        if (favoriteEditable) {
+                            next.columns.insert("npc_favorite");
+                        }
+                        if (lockedEditable) {
+                            next.columns.insert("lock_profile");
+                        }
+                        loaded = std::move(next);
+                        reconcile(loaded.owner);
+                        sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
+                            {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
+                            {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
+                            {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},
+                            {"texts", std::move(texts)}, {"voiceFilter", std::move(voiceFilter)}, {"shown", std::move(shown)},
+                            {"settings", std::move(settings)}});
+                    });
                 });
             });
         });
@@ -1155,6 +1218,11 @@ namespace chim {
             } else if (column == "lock_profile") {
                 allowed = change.is_boolean();
                 stored = allowed && change.get<bool>() ? 1 : 0;
+            } else if (column == VOICE_TYPE_COLUMN) {
+                allowed = isText && change.get_ref<const std::string&>().size() <= MAX_LABEL_LENGTH &&
+                    change.get_ref<const std::string&>().find_first_of("\r\n") == std::string::npos;
+            } else if (column == VOICE_FILTER_COLUMN) {
+                allowed = change.is_string() && loaded.voiceFilters.contains(change.get<std::string>());
             } else {
                 for (const auto* text : NPC_TEXT_COLUMNS) {
                     allowed = allowed || (isText && column == text);

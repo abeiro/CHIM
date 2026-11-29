@@ -52,7 +52,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 2;
+    window.chim4ConfigVersion = 3;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -256,6 +256,7 @@
         }
         if (column === 'profile_id') { return record.profileId; }
         if (column === 'lock_profile') { return record.locked; }
+        if (column === 'voicefilter') { return record.voiceFilter.value; }
         return record.texts[column] ? record.texts[column].value : undefined;
     }
 
@@ -734,6 +735,8 @@
             record.profileId = value;
         } else if (field === 'c:lock_profile') {
             record.locked = value;
+        } else if (field === 'c:voicefilter') {
+            record.voiceFilter.value = value;
         } else if (scope.indexOf('profile:') === 0) {
             connectorOf(field.slice(2)).value = value;
         } else {
@@ -1038,9 +1041,16 @@
         var canEdit = editable(scope);
         byId('npc-name').value = npc.name;
         byId('npc-base').value = npc.shown.base;
-        byId('npc-voiceid').value = npc.shown.voiceid;
-        byId('npc-voicefilter').value = npc.shown.voicefilter;
         byId('npc-goals').value = npc.shown.goals;
+
+        // The voice filter is a choice among the filters the server lists; a stored filter outside
+        // that list is shown as it is and can only be replaced by a listed one.
+        var filterField = byId('npc-voicefilter-field');
+        var filter = fieldRow(scope, 'c:voicefilter', {control: 'select', label: 'Voice Filter', options: npc.voiceFilter.options,
+            className: 'form-field', note: npc.voiceFilter.editable ? '' : 'Not editable here. ' + WEB_NOTE},
+            npc.voiceFilter.value, canEdit && npc.voiceFilter.editable);
+        filter.id = 'npc-voicefilter-field';
+        filterField.parentNode.replaceChild(filter, filterField);
 
         var profileField = byId('npc-profile-field');
         var options = [{value: null, label: 'Default profile'}].concat(npc.profiles.map(function (profile) {
@@ -1072,9 +1082,11 @@
         Array.prototype.forEach.call(document.querySelectorAll('[data-text]'), function (holder) {
             var column = holder.getAttribute('data-text');
             var text = npc.texts[column];
+            // data-line marks a one-line value with its longest length in bytes.
+            var line = Number(holder.getAttribute('data-line')) || 0;
             clear(holder);
-            holder.appendChild(fieldRow(scope, 'c:' + column, {control: 'multiline', rows: Number(holder.getAttribute('data-rows')),
-                label: holder.getAttribute('data-label'), className: 'form-field',
+            holder.appendChild(fieldRow(scope, 'c:' + column, {control: line ? 'text' : 'multiline', rows: Number(holder.getAttribute('data-rows')),
+                maxBytes: line || undefined, label: holder.getAttribute('data-label'), className: 'form-field',
                 note: text.editable ? '' : 'Too long or not text: not editable here. ' + WEB_NOTE}, text.value, canEdit && text.editable));
         });
         if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
@@ -1577,6 +1589,10 @@
         if (what === 'npc') {
             return data.id === id && hasSettings && hasProfiles && typeof data.name === 'string' && !!data.shown && !!data.texts
                 && typeof data.favorite === 'boolean' && typeof data.locked === 'boolean'
+                && !!data.voiceFilter && typeof data.voiceFilter.value === 'string' && typeof data.voiceFilter.editable === 'boolean'
+                && isList(data.voiceFilter.options) && data.voiceFilter.options.every(function (option) {
+                    return option && typeof option.value === 'string' && typeof option.label === 'string';
+                })
                 && Object.keys(data.texts).every(function (column) { return data.texts[column] && typeof data.texts[column].value === 'string'; });
         }
         return false;
