@@ -7,9 +7,12 @@
 #include "features/references/ReferenceResolver.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <format>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace chim {
@@ -77,6 +80,28 @@ namespace chim {
             return entry;
         }
 
+        // The name trimmed of outer spaces and with ASCII letters lowered, for comparing display names.
+        std::string foldedName(std::string_view argName) {
+            const auto first = argName.find_first_not_of(" \t");
+            if (first == std::string_view::npos) {
+                return {};
+            }
+            const auto last = argName.find_last_not_of(" \t");
+            std::string folded(argName.substr(first, last - first + 1));
+            std::transform(folded.begin(), folded.end(), folded.begin(), [](unsigned char argChar) {
+                return static_cast<char>(argChar < 0x80 ? std::tolower(argChar) : argChar);
+            });
+            return folded;
+        }
+
+        // An actor reference as the server keys it: {plugin, refid}, or {rid} for one made at run time.
+        nlohmann::json actorReference(RE::FormID argFormId) {
+            if (ReferenceResolver::isRuntimeForm(argFormId)) {
+                return {{"rid", ReferenceResolver::toRid(argFormId)}};
+            }
+            return {{"plugin", ReferenceResolver::owningPlugin(argFormId)}, {"refid", std::format("{:08X}", ReferenceResolver::localFormId(argFormId))}};
+        }
+
         // True when argOther may talk with argNpc: a living, enabled, adult person CHIM manages the kind
         // of, not the player, not fighting and not hostile to the NPC.
         bool mayTalk(RE::Actor& argNpc, RE::Actor& argOther) {
@@ -90,6 +115,58 @@ namespace chim {
         // Both read actors and their cells, which only the game thread may do.
         RpcDispatcher::get().add(NEARBY_METHOD, RpcDispatcher::Thread::Game, getNearby);
         RpcDispatcher::get().add(REGISTER_METHOD, RpcDispatcher::Thread::Game, registerNpc);
+        RpcDispatcher::get().add(FIND_METHOD, RpcDispatcher::Thread::Game, findActors);
+    }
+
+    RpcOutcome BglNearbyRpc::findActors(const nlohmann::json& argParams) {
+        // 1. Every actor reference in the game's form map is read once under the map's read lock; persistent
+        //    NPCs of cells far from the player are there too. The player and deleted references are left out.
+        // 2. A match is a display name equal to the asked one, ignoring ASCII case and outer spaces.
+        // 3. Loaded actors come first, then by FormID, at most the limit; truncated says more matched.
+        const auto name = argParams.value("name", nlohmann::json());
+        if (!name.is_string() || name.get<std::string>().size() > MAX_FIND_NAME || foldedName(name.get<std::string>()).empty()) {
+            return RpcOutcome::failure("bad_params", "name must be a text of 1 to 255 characters.");
+        }
+        std::size_t limit = DEFAULT_FIND_LIMIT;
+        if (argParams.contains("limit")) {
+            const auto value = argParams["limit"];
+            if (!value.is_number_integer() || value.get<std::int64_t>() < 1 || value.get<std::int64_t>() > static_cast<std::int64_t>(MAX_FIND_LIMIT)) {
+                return RpcOutcome::failure("bad_params", "limit must be an integer from 1 to 20.");
+            }
+            limit = static_cast<std::size_t>(value.get<std::int64_t>());
+        }
+        const auto wanted = foldedName(name.get<std::string>());
+        std::vector<RE::Actor*> matches;
+        {
+            const auto& [forms, lock] = RE::TESForm::GetAllForms();
+            const RE::BSReadLockGuard guard(lock);
+            if (forms) {
+                for (const auto& [formId, form] : *forms) {
+                    auto* actor = form ? form->As<RE::Actor>() : nullptr;
+                    if (actor && !actor->IsPlayerRef() && !actor->IsDeleted() && foldedName(Text::from(actor->GetDisplayFullName())) == wanted) {
+                        matches.push_back(actor);
+                    }
+                }
+            }
+        }
+        std::sort(matches.begin(), matches.end(), [](RE::Actor* argLeft, RE::Actor* argRight) {
+            const bool leftLoaded = argLeft->Is3DLoaded();
+            const bool rightLoaded = argRight->Is3DLoaded();
+            return leftLoaded != rightLoaded ? leftLoaded : argLeft->GetFormID() < argRight->GetFormID();
+        });
+        nlohmann::json actors = nlohmann::json::array();
+        for (std::size_t index = 0; index < matches.size() && index < limit; ++index) {
+            auto* actor = matches[index];
+            actors.push_back({
+                {"actor", actorReference(actor->GetFormID())},
+                {"name", Text::from(actor->GetDisplayFullName())},
+                {"loaded", actor->Is3DLoaded()},
+                {"dead", actor->IsDead()},
+                {"disabled", actor->IsDisabled()},
+            });
+        }
+        spdlog::info("bgl_actor_find matched={} listed={}", matches.size(), actors.size());
+        return RpcOutcome::success({{"actors", std::move(actors)}, {"truncated", matches.size() > limit}});
     }
 
     RpcOutcome BglNearbyRpc::getNearby(const nlohmann::json& argParams) {

@@ -36,7 +36,11 @@ in `managers/BglManager/README.md` there. This is phase 1: observing only.
    hash lookup); events of roster NPCs are logged as `bgl_package_event`;
 2. ignores package ends, because the next package's start follows;
 3. during a wait or sleep, only counts the change;
-4. otherwise reports a new package at most once per 10 real seconds per NPC.
+4. otherwise reports a new package, and a change (type 1) of the same package, at most
+   once per 10 real seconds per NPC. A change is a package state change, not an arrival
+   marker: in game (2026-11-30) Orianne's CHIM travel package changed once 6 minutes into
+   a trip and once 3 seconds after another trip started. The server decides arrivals from
+   the reported positions.
    The position is read on the game thread and posted to
    `/api/v1/bgl/positions` with `source = package`.
 
@@ -57,8 +61,14 @@ over, and every roster NPC is read once and posted with `source = request`.
 - `rid`, `gamets`, `loaded`, `interior`;
 - `worldspace_rid` (null indoors), `cell_rid`, `location_rid`;
 - `x`, `y`, `z`;
-- `package` with its `rid` and the `procedure` name (for example `Sandbox` or
-  `Sleep`).
+- `package` with its `rid`, the `procedure` name (for example `Sandbox` or
+  `Sleep`) and its `editor_id` (null unless a plugin such as po3 Tweaks keeps editor
+  IDs in memory). A package built from a Creation Kit template reports `Package` as its
+  own type; the procedure is then read from its procedure tree (its own, else its
+  template's), each step named by its class without the `BGSProcedure` prefix (`Travel`,
+  `Sandbox`, `Sleep`, `Eat`...). Most templates first travel to their place and then do
+  the real activity, so the procedure is the last step that is not `Travel`; a tree of
+  Travel only is `Travel`, and one that names no step is `Package`.
 
 The cell is the live parent cell, or else the cell the save keeps for an
 unloaded persistent actor. Nothing is resolved in the plugin; the server turns

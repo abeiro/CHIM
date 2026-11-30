@@ -11,6 +11,7 @@
 #include <deque>
 #include <format>
 #include <optional>
+#include <string_view>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -197,6 +198,25 @@ namespace chim {
                              ui->IsMenuOpen(RE::GiftMenu::MENU_NAME));
         }
 
+        // A reference as the server keys it: {plugin, refid} with the local FormID, or {rid} for a form made
+        // at run time, which no plugin owns.
+        nlohmann::json referenceJson(RE::FormID argFormId, const char* argLocalKey) {
+            if (ReferenceResolver::isRuntimeForm(argFormId)) {
+                return {{"rid", ReferenceResolver::toRid(argFormId)}};
+            }
+            return {{"plugin", ReferenceResolver::owningPlugin(argFormId)}, {argLocalKey, std::format("{:08X}", ReferenceResolver::localFormId(argFormId))}};
+        }
+
+        // A location as the server's catalog keys it ({plugin, baseid}) with its name, or null when there is none.
+        nlohmann::json locationJson(const RE::BGSLocation* argLocation) {
+            if (!argLocation) {
+                return nullptr;
+            }
+            auto location = referenceJson(argLocation->GetFormID(), "baseid");
+            location["name"] = Text::from(argLocation->GetFullName());
+            return location;
+        }
+
         // The answer of a transfer that changed nothing, logged with its code.
         RpcOutcome refused(const std::string& argCode, const std::string& argMessage) {
             spdlog::info("bgl_transfer_refused code={} reason=\"{}\"", argCode, argMessage);
@@ -208,6 +228,79 @@ namespace chim {
         // Both calls read or change engine inventories, so they run on the game thread.
         RpcDispatcher::get().add(MERCHANT_METHOD, RpcDispatcher::Thread::Game, getMerchant);
         RpcDispatcher::get().add(TRANSFER_METHOD, RpcDispatcher::Thread::Game, transfer);
+        RpcDispatcher::get().add(LIST_METHOD, RpcDispatcher::Thread::Game, listMerchants);
+    }
+
+    RpcOutcome BglEconomyRpc::listMerchants(const nlohmann::json& argParams) {
+        // 1. Every actor reference in the game's form map, persistent NPCs of cells far from the player
+        //    included, is read once under the map's read lock; only references are kept, never bases.
+        // 2. A merchant is an actor whose vendor faction has a merchant container (vendorFactionOf, the
+        //    same rule as bgl.merchant.get). Dead and disabled merchants are listed with a flag.
+        // 3. The list is ordered by FormID, so offset and limit page through it the same way every time.
+        std::size_t limit = DEFAULT_LIST_LIMIT;
+        std::size_t offset = 0;
+        for (const auto* name : {"limit", "offset"}) {
+            if (!argParams.contains(name)) {
+                continue;
+            }
+            const auto value = argParams[name];
+            const bool isLimit = std::string_view(name) == "limit";
+            if (!value.is_number_integer() || value.get<std::int64_t>() < (isLimit ? 1 : 0) ||
+                (isLimit && value.get<std::int64_t>() > static_cast<std::int64_t>(MAX_LIST_LIMIT))) {
+                return RpcOutcome::failure("bad_params", "limit must be an integer from 1 to 500 and offset an integer from 0.");
+            }
+            (isLimit ? limit : offset) = static_cast<std::size_t>(value.get<std::int64_t>());
+        }
+        std::vector<RE::Actor*> merchants;
+        {
+            const auto& [forms, lock] = RE::TESForm::GetAllForms();
+            const RE::BSReadLockGuard guard(lock);
+            if (forms) {
+                for (const auto& [formId, form] : *forms) {
+                    auto* actor = form ? form->As<RE::Actor>() : nullptr;
+                    if (actor && !actor->IsPlayerRef() && !actor->IsDeleted() && vendorFactionOf(*actor)) {
+                        merchants.push_back(actor);
+                    }
+                }
+            }
+        }
+        std::sort(merchants.begin(), merchants.end(), [](const RE::Actor* argLeft, const RE::Actor* argRight) {
+            return argLeft->GetFormID() < argRight->GetFormID();
+        });
+        nlohmann::json list = nlohmann::json::array();
+        for (std::size_t index = offset; index < merchants.size() && list.size() < limit; ++index) {
+            auto* actor = merchants[index];
+            auto* faction = vendorFactionOf(*actor);
+            if (!faction) {
+                continue;
+            }
+            const auto values = faction->vendorData.vendorValues;
+            // Where the merchant lives: its editor location, the one its persistent reference was placed in,
+            // or else where it is now.
+            const auto* home = actor->GetEditorLocation1();
+            list.push_back({
+                {"actor", referenceJson(actor->GetFormID(), "refid")},
+                {"name", Text::from(actor->GetDisplayFullName())},
+                {"faction", {{"rid", ReferenceResolver::toRid(faction->GetFormID())}, {"name", Text::from(faction->GetName())}}},
+                {"container", {{"rid", ReferenceResolver::toRid(faction->vendorData.merchantContainer->GetFormID())}}},
+                {"location", locationJson(home ? home : actor->GetCurrentLocation())},
+                {"hours", {{"start", values.startHour}, {"end", values.endHour}}},
+                {"buys_stolen", values.buysStolen},
+                {"buys_non_stolen", values.buysNonStolen},
+                {"loaded", actor->Is3DLoaded()},
+                {"dead", actor->IsDead()},
+                {"disabled", actor->IsDisabled()},
+            });
+        }
+        const auto next = offset + list.size();
+        spdlog::info("bgl_merchant_list total={} offset={} listed={}", merchants.size(), offset, list.size());
+        return RpcOutcome::success({
+            {"merchants", std::move(list)},
+            {"truncated", next < merchants.size()},
+            {"total", merchants.size()},
+            {"offset", offset},
+            {"next_offset", next < merchants.size() ? nlohmann::json(next) : nlohmann::json()},
+        });
     }
 
     RpcOutcome BglEconomyRpc::getMerchant(const nlohmann::json& argParams) {

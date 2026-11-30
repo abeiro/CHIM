@@ -56,7 +56,8 @@ namespace chim {
         // Returns nothing off the game thread or when the actor or level is unavailable.
         static std::optional<std::uint16_t> readLevel(RE::Actor* argActor);
 
-        // True on the engine main thread or while running a qualified CHIM GameTask.
+        // True on the engine main thread or while running a qualified CHIM GameTask. False means "do not
+        // touch the engine here": queue the work once, never re-queue on false (see ActorCondition.cpp).
         static bool onMainThread();
 
     private:

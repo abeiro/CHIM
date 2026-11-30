@@ -92,6 +92,16 @@ namespace chim {
         // so a call from another thread reads nothing instead of racing the engine. A task queued through
         // GameTask also counts: SKSE runs it in its game-safe dispatch, which on some setups is an engine
         // job thread other than Main::threadID (see GameTask.h).
+        //
+        //
+        // Known pitfalls of this check (2026-11-29/30):
+        // - Papyrus Tweaks with bSpeedUpNativeCalls = true runs CHIM's Papyrus natives on a VM thread,
+        //   where this is false. The Papyrus action natives now queue their engine work once through
+        //   GameTask and report not_game_thread instead of stopping silently (8335181); a caller that
+        //   still treats false as "do nothing" fails silently on such setups and should do the same.
+        // - SKSE task dispatch on some setups runs on an engine job thread, hence the GameTask exception.
+        // - A caller that re-queues itself whenever this is false never lets the SKSE queue empty and
+        //   froze the game on load twice (InteractView, CarriageDestinations). Never re-queue on false.
         if (GameTask::isRunning()) {
             return true;
         }
