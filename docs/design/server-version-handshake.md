@@ -190,7 +190,9 @@ current rank is from 0 through 127. The rank itself is not sent. No faction ID o
 `dialogue_target_equipment` allows the `dialogue_target_equipment` field of an original typed or
 spoken direct `dialogue.request`: the items the addressed NPC (the line's `listener_rid`) has equipped,
 read with `NearbyEquippedItems` as `{name, base_rid, base_plugin}` with the line's `owner_rid`,
-`session_id`, `chain_id`, `gamets` and `gametm`. It is independent of every other capability:
+`session_id`, `chain_id`, `gamets` and `gametm`. Non-playable armor the NPC wears (often its default
+outfit, which the inventory and trade menus hide) is included when it covers a vanilla clothing slot
+(30, 32 to 39 or 42); skins and add-ons on other slots are not. It is independent of every other capability:
 
 - It is read by the same rule as `actor_power_observation`, and
   `ServerHandshake::dialogueTargetEquipmentGeneration()` returns the connection number under the same
