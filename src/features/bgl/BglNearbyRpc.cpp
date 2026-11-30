@@ -7,7 +7,6 @@
 #include "features/references/ReferenceResolver.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <format>
 #include <optional>
@@ -80,20 +79,6 @@ namespace chim {
             return entry;
         }
 
-        // The name trimmed of outer spaces and with ASCII letters lowered, for comparing display names.
-        std::string foldedName(std::string_view argName) {
-            const auto first = argName.find_first_not_of(" \t");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            const auto last = argName.find_last_not_of(" \t");
-            std::string folded(argName.substr(first, last - first + 1));
-            std::transform(folded.begin(), folded.end(), folded.begin(), [](unsigned char argChar) {
-                return static_cast<char>(argChar < 0x80 ? std::tolower(argChar) : argChar);
-            });
-            return folded;
-        }
-
         // An actor reference as the server keys it: {plugin, refid}, or {rid} for one made at run time.
         nlohmann::json actorReference(RE::FormID argFormId) {
             if (ReferenceResolver::isRuntimeForm(argFormId)) {
@@ -124,7 +109,7 @@ namespace chim {
         // 2. A match is a display name equal to the asked one, ignoring ASCII case and outer spaces.
         // 3. Loaded actors come first, then by FormID, at most the limit; truncated says more matched.
         const auto name = argParams.value("name", nlohmann::json());
-        if (!name.is_string() || name.get<std::string>().size() > MAX_FIND_NAME || foldedName(name.get<std::string>()).empty()) {
+        if (!name.is_string() || name.get<std::string>().size() > MAX_FIND_NAME || Text::folded(name.get<std::string>()).empty()) {
             return RpcOutcome::failure("bad_params", "name must be a text of 1 to 255 characters.");
         }
         std::size_t limit = DEFAULT_FIND_LIMIT;
@@ -135,7 +120,7 @@ namespace chim {
             }
             limit = static_cast<std::size_t>(value.get<std::int64_t>());
         }
-        const auto wanted = foldedName(name.get<std::string>());
+        const auto wanted = Text::folded(name.get<std::string>());
         std::vector<RE::Actor*> matches;
         {
             const auto& [forms, lock] = RE::TESForm::GetAllForms();
@@ -143,7 +128,7 @@ namespace chim {
             if (forms) {
                 for (const auto& [formId, form] : *forms) {
                     auto* actor = form ? form->As<RE::Actor>() : nullptr;
-                    if (actor && !actor->IsPlayerRef() && !actor->IsDeleted() && foldedName(Text::from(actor->GetDisplayFullName())) == wanted) {
+                    if (actor && !actor->IsPlayerRef() && !actor->IsDeleted() && Text::folded(Text::from(actor->GetDisplayFullName())) == wanted) {
                         matches.push_back(actor);
                     }
                 }
