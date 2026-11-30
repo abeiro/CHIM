@@ -128,7 +128,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 27;
+    window.chim4ChatVersion = 28;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -1571,12 +1571,83 @@
         }
     };
 
+    // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
+    // ones are kept: ((text)) opens a Scene Note, @text talks to the private narrator and >text gives a
+    // Director instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
+    function readShortcut(text) {
+        var note = /^\(\((.*)\)\)$/.exec(text);
+        if (note && note[1].trim() !== '') {
+            return {kind: 'sceneNote', text: note[1].trim()};
+        }
+        var rest = text.slice(1).trim();
+        if (rest === '') {
+            return null;
+        }
+        if (text.charAt(0) === '@') {
+            return {kind: 'narrator', text: rest};
+        }
+        if (text.charAt(0) === '>') {
+            return {kind: 'direct', text: rest};
+        }
+        return null;
+    }
+
+    // Handles a shortcut that does not send a line now. Returns true when it did; a Director shortcut
+    // returns false and is sent with Direct. Nothing here posts or sends without a second press.
+    function routeShortcut(shortcut) {
+        if (shortcut.kind === 'sceneNote') {
+            if (sceneNoteButton.disabled) {
+                showStatus('Choose Talk to NPCs to post a scene note.');
+                return true;
+            }
+            sceneNoteInput.value = shortcut.text;
+            noteRevision++;
+            input.value = '';
+            editRevision++;
+            setSceneNoteOpen(true, false);
+            showNoteStatus('Check the scene note, then press Post (Ctrl+Enter).', '');
+            return true;
+        }
+        if (shortcut.kind === 'narrator') {
+            if (draftTarget !== 'npc') {
+                // Already talking to the narrator: the line is sent as it is, without the @.
+                return false;
+            }
+            if (narratorTarget.disabled || !narratorState || narratorState.active) {
+                showStatus('No private narrator is ready. Choose one under Private narrator first.');
+                return true;
+            }
+            input.value = shortcut.text;
+            editRevision++;
+            narratorCommand('narratorTarget', {target: 'narrator'});
+            showStatus('Talking to your narrator now. Press Enter to send the line.');
+            return true;
+        }
+        if (shortcut.kind === 'direct' && directButton.disabled) {
+            showStatus('Choose Talk to NPCs to use Director Mode.');
+            return true;
+        }
+        return false;
+    }
+
     // Sends the line; empty lines are not sent. The box keeps the text until the plugin reports that
     // it accepted it. While a line is waited on nothing else is sent. Line breaks pasted into the box
     // become spaces. If the plugin answers (or the window is opened again) before the call returns,
     // that answer stands, even when the call then throws.
     function submitLine(kind) {
         var text = input.value.replace(/[\r\n]+/g, ' ').trim();
+        if (!pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
+            var shortcut = readShortcut(text);
+            if (shortcut && routeShortcut(shortcut)) {
+                return;
+            }
+            if (shortcut) {
+                text = shortcut.text;
+                if (shortcut.kind === 'direct') {
+                    kind = 'direct';
+                }
+            }
+        }
         if (pending) {
             if (pending.needsCheck) {
                 queryPending();

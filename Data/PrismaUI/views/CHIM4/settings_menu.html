@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!--
-    CHIM Actions groups companion, diary and profile actions by purpose. CHIM Chat owns Standard,
-    Private narrator and Direct. LLM profile shows the active model mode, and Assign profile shows
+    CHIM Actions groups companion, diary and profile actions by purpose. Chat modes open CHIM Chat
+    with the private narrator or with Direct armed; CHIM Chat owns the modes themselves. LLM profile
+    shows the active model mode, and Assign profile shows
     the profile of the NPC under the crosshair. Unsupported actions explain their availability.
     Controls show help in the footer and in a compact tip where there is space.
 -->
@@ -31,6 +32,16 @@
                             data-reason="CHIM 4 has no Quest Manager window yet.">AI Quest Manager</button>
                     <button type="button" class="setting-btn" data-help="Manage Background Life NPCs, settings, history, and rumors"
                             data-reason="CHIM 4 has no Background Life window yet.">Background Life</button>
+                </div>
+            </section>
+
+            <section class="settings-group" aria-labelledby="group-chat-modes">
+                <h2 id="group-chat-modes" class="group-title">Chat modes</h2>
+                <div class="options-grid options-grid-half">
+                    <button type="button" class="setting-btn" data-command="narrator"
+                            data-help="Open CHIM Chat talking privately to your narrator (or start a line with @)">Narrator mode</button>
+                    <button type="button" class="setting-btn" data-command="director"
+                            data-help="Open CHIM Chat with Direct armed, so Enter gives the NPCs an order (or start a line with &gt;)">Director mode</button>
                 </div>
             </section>
 
