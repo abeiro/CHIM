@@ -547,23 +547,27 @@ namespace chim {
         }
     }
 
-    void ConfigManagerView::fetch(const std::string& argPath, BodyHandler argOnBody) {
+    void ConfigManagerView::fetch(const std::string& argPath, BodyHandler argOnBody, bool argOptional) {
         // The answer keeps the opening, read, page and game it was asked for. It is dropped when any
-        // of them moved on, and nothing but a 200 JSON object is handed on. No page call or engine
-        // read happens on the HTTP worker.
+        // of them moved on, and nothing but a 200 JSON object is handed on. An optional read hands on
+        // null instead of failing the whole read. No page call or engine read happens on the HTTP worker.
         const auto origin = session;
         const auto originOpening = opening;
         const auto originRequest = request;
         const auto originPage = generation;
         const bool queued = ApiClient::get().get(argPath,
-            [origin, originOpening, originRequest, originPage, onBody = std::move(argOnBody)](const ApiResponse& argResponse) {
-                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, onBody]() {
+            [origin, originOpening, originRequest, originPage, argOptional, onBody = std::move(argOnBody)](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, argOptional, onBody]() {
                     if (!isOpen || opening != originOpening || request != originRequest || generation != originPage ||
                         latestGeneration.load() != originPage || !LoadEpoch::matches(origin)) {
                         return;
                     }
                     if (response.status != 200 || !response.body.is_object()) {
-                        sendState("error");
+                        if (argOptional) {
+                            onBody(Json());
+                        } else {
+                            sendState("error");
+                        }
                         return;
                     }
                     onBody(response.body);
@@ -787,6 +791,7 @@ namespace chim {
                 sendState("error");
                 return;
             }
+            // The voice filter list is optional: without it the voice filter stays read only.
             fetch(std::string(EDIT_PATH) + "npc/_schema", [argId, path, profiles = std::move(profiles), ids = std::move(ids)](const Json& argSchema) {
                 std::set<std::string> filterIds;
                 auto filterOptions = voiceFilterOptions(argSchema, filterIds);
@@ -868,7 +873,7 @@ namespace chim {
                             {"settings", std::move(settings)}});
                     });
                 });
-            });
+            }, true);
         });
     }
 

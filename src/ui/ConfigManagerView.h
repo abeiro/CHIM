@@ -96,8 +96,9 @@ namespace chim {
         static void sendRelation(bool argIsPair, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData = nullptr);
         // Starts the read named by a "read" command; each new read retires the previous one.
         static void read(const nlohmann::json& argCommand, std::uint64_t argRequest);
-        // Queues one GET for the current read and hands its JSON object to argOnBody.
-        static void fetch(const std::string& argPath, BodyHandler argOnBody);
+        // Queues one GET for the current read and hands its JSON object to argOnBody. With argOptional,
+        // an answer other than a 200 JSON object hands on null instead of failing the read.
+        static void fetch(const std::string& argPath, BodyHandler argOnBody, bool argOptional = false);
         // The five reads: each asks the server and sends the page the fields it may show.
         static void readGlobals();
         static void readProfiles();

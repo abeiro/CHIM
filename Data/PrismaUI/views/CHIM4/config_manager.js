@@ -1046,7 +1046,7 @@
         // The voice filter is a choice among the filters the server lists; a stored filter outside
         // that list is shown as it is and can only be replaced by a listed one.
         var filterField = byId('npc-voicefilter-field');
-        var filter = fieldRow(scope, 'c:voicefilter', {control: 'select', label: 'Voice Filter', options: npc.voiceFilter.options,
+        var filter = fieldRow(scope, 'c:voicefilter', {control: 'select', label: 'Voice filter', options: npc.voiceFilter.options,
             className: 'form-field', note: npc.voiceFilter.editable ? '' : 'Not editable here. ' + WEB_NOTE},
             npc.voiceFilter.value, canEdit && npc.voiceFilter.editable);
         filter.id = 'npc-voicefilter-field';
