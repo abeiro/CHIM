@@ -65,9 +65,10 @@ over, and every roster NPC is read once and posted with `source = request`.
   `Sleep`) and its `editor_id` (null unless a plugin such as po3 Tweaks keeps editor
   IDs in memory). A package built from a Creation Kit template reports `Package` as its
   own type; the procedure is then read from its procedure tree (its own, else its
-  template's): the first procedure, depth first, named by its class without the
-  `BGSProcedure` prefix (`Travel`, `Sandbox`, `Sleep`, `Eat`...), and `Package` only when
-  the tree names none.
+  template's), each step named by its class without the `BGSProcedure` prefix (`Travel`,
+  `Sandbox`, `Sleep`, `Eat`...). Most templates first travel to their place and then do
+  the real activity, so the procedure is the last step that is not `Travel`; a tree of
+  Travel only is `Travel`, and one that names no step is `Package`.
 
 The cell is the live parent cell, or else the cell the save keeps for an
 unloaded persistent actor. Nothing is resolved in the plugin; the server turns
