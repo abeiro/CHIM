@@ -23,6 +23,12 @@ namespace chim {
         return argReference.GetParentCell() && !argReference.IsDisabled() && !argReference.IsDeleted();
     }
 
+    bool NpcTravel::canVisit(const RE::Actor& argNpc) {
+        // The same checks visit() makes, without moving anything.
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        return player && isPlaced(argNpc) && player->GetParentCell();
+    }
+
     NpcTravel::Outcome NpcTravel::visit(RE::Actor& argNpc) {
         // The player arrives where the NPC stands, facing the way it faces, as the console's MoveTo does.
         auto* player = RE::PlayerCharacter::GetSingleton();

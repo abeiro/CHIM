@@ -1476,7 +1476,7 @@ namespace chim {
             sendMoveResult(serial, op, "not_sent");
             return;
         }
-        if (pendingWrite != 0 && pendingOpening == opening) {
+        if (pendingWrite != 0 || pendingProfileWrite != 0) {
             sendMoveResult(serial, op, "busy");
             return;
         }
@@ -1494,7 +1494,12 @@ namespace chim {
         }
         if (op == "visit") {
             // The player arrives with the window closed, as after the console command. The window is
-            // told first, while it is still open.
+            // told first, while it is still open, and is closed only when the move can happen. The
+            // page asked about unsaved edits before it sent the Visit.
+            if (!NpcTravel::canVisit(*actor)) {
+                sendMoveResult(serial, op, "blocked");
+                return;
+            }
             const auto handle = actor->GetHandle();
             sendMoveResult(serial, op, "done");
             close();

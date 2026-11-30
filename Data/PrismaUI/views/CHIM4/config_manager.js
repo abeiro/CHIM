@@ -135,6 +135,9 @@
     var profileWrite = '';
     // Visit, Teleport and Return: the number of the last one sent, the one awaited and its outcome.
     var moveWrite = '';
+    // What the unsaved-changes question leads to when its discard button is pressed: '' to close the
+    // window, or 'visit' to go on with a Visit.
+    var unsavedThen = '';
     var npcMove = {pending: '', note: '', kind: ''};
     // What is said for each way a move can end.
     var MOVE_TEXT = {
@@ -1451,6 +1454,17 @@
     // Sends one move of the NPC the editor shows.
     function startMove(op) {
         if (npcMove.pending || saving || !editorNpc || !store.npc || store.npc.id !== editorNpc) { return; }
+        // Visit closes the window, so unsaved edits are asked about first, as when closing.
+        if (op === 'visit' && hasEdits()) {
+            unsavedThen = 'visit';
+            openUnsaved();
+            return;
+        }
+        sendMove(op);
+    }
+
+    // Sends one move of the NPC the editor shows, without asking anything.
+    function sendMove(op) {
         var command = {action: 'npcMove', op: op, id: editorNpc, write: nextNumber(moveWrite)};
         moveWrite = command.write;
         npcMove = {pending: command.write, note: 'Working...', kind: ''};
@@ -2099,7 +2113,8 @@
         first.hidden = list.length === 0;
         var edits = list.length === 1 ? '1 unsaved change' : list.length + ' unsaved changes';
         byId('unsaved-title').textContent = list.length ? 'Discard unsaved changes?' : saving ? 'Close while saving?' : 'Close settings?';
-        byId('unsaved-discard').textContent = list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
+        byId('unsaved-discard').textContent = unsavedThen === 'visit' ? (list.length ? 'Discard and visit' : 'Visit')
+            : list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
         // A save that ended while the question was open can leave nothing to lose.
         byId('unsaved-summary').textContent = (list.length ? 'You have ' + edits + '. Closing discards ' + (list.length === 1 ? 'it' : 'them') + '.' : '')
             + (saving ? (list.length ? ' ' : '') + 'A save is still running; after closing you will not see whether it was stored.' : '')
@@ -2121,6 +2136,7 @@
     // Hides the question. Keep editing gives the keyboard back to the control that had it.
     function hideUnsaved(restoreFocus) {
         if (!isUnsavedOpen()) { return; }
+        unsavedThen = '';
         byId('unsaved-backdrop').hidden = true;
         var target = focusBeforeUnsaved;
         focusBeforeUnsaved = null;
@@ -2135,6 +2151,7 @@
     // or a running save ask first, because closing discards what is on the page. A window that already
     // asked to close, or that no opening has filled, asks nothing more.
     function closeWindow() {
+        unsavedThen = '';
         if (!active || retired) {
             return;
         }
@@ -2365,7 +2382,16 @@
     byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });
     byId('close-button').addEventListener('click', closeWindow);
     byId('unsaved-keep').addEventListener('click', function () { hideUnsaved(true); });
-    byId('unsaved-discard').addEventListener('click', sendClose);
+    byId('unsaved-discard').addEventListener('click', function () {
+        // The question asked before a Visit goes on with the Visit, which closes the window itself.
+        if (unsavedThen === 'visit') {
+            unsavedThen = '';
+            hideUnsaved(false);
+            sendMove('visit');
+            return;
+        }
+        sendClose();
+    });
     byId('unsaved-more').addEventListener('click', function () {
         var more = byId('unsaved-more');
         more.setAttribute('aria-expanded', more.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');

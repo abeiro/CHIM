@@ -24,6 +24,9 @@ namespace chim {
         // Moves the player to argNpc. Refused while the NPC is disabled or not in a cell.
         static Outcome visit(RE::Actor& argNpc);
 
+        // True when visit() would move the player now, so the window is closed only for a real move.
+        static bool canVisit(const RE::Actor& argNpc);
+
         // Keeps argNpc's place to return to, unless one is kept already, and moves it to the player.
         static Outcome teleport(RE::Actor& argNpc);
 
