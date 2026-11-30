@@ -139,6 +139,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/ScheduleClockRpc.cpp src/features/rpc/ScheduleClockRpc.h
 		src/features/bgl/BglEconomyRpc.cpp src/features/bgl/BglEconomyRpc.h
 		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h
+		src/features/bgl/BglLetterCourier.cpp src/features/bgl/BglLetterCourier.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
