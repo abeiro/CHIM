@@ -46,4 +46,25 @@ session is ready); an NPC already known this session is skipped. The server lear
 from that request. Answer `{"queued": true}`, or `{"queued": false, "reason": "not_managed_kind"}` for
 the player and kinds CHIM does not manage. Errors: `bad_params`, `actor_not_found`.
 
-notify-server must list both methods in `RPC_METHODS`.
+## `bgl.actor.find`
+
+Params: `name` (1 to 255 characters) and optional `limit` (default 5, 1 to 20). Finds the actors whose
+display name equals `name`, ignoring ASCII case and outer spaces, anywhere in the game: every actor reference
+of the game's form map is read once (`TESForm::GetAllForms` under its lock; persistent NPCs of cells far
+from the player are there too). The player and deleted references are left out. Background Life's `find`
+uses it for someone the server knows only by name, then asks `bgl.position.get` (which takes any actor) where
+that actor is.
+
+Answer, loaded actors first, then by FormID:
+
+```json
+{"actors": [{"actor": {"plugin": "Skyrim.esm", "refid": "0001A672"}, "name": "Belethor",
+             "loaded": false, "dead": false, "disabled": false}],
+ "truncated": false}
+```
+
+`actor` is `{"rid": "FF..."}` for a reference made at run time. `truncated` says more actors matched than the
+limit. Errors: `bad_params`; RpcDispatcher answers `not_in_game` before a save is loaded. Log line:
+`bgl_actor_find`.
+
+notify-server must list the three methods in `RPC_METHODS`.
