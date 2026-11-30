@@ -36,7 +36,10 @@ in `managers/BglManager/README.md` there. This is phase 1: observing only.
    hash lookup); events of roster NPCs are logged as `bgl_package_event`;
 2. ignores package ends, because the next package's start follows;
 3. during a wait or sleep, only counts the change;
-4. otherwise reports a new package at most once per 10 real seconds per NPC.
+4. otherwise reports a new package, and a change (type 1) of the same package, at most
+   once per 10 real seconds per NPC. A Travel package changes when it reaches its
+   destination (seen in game 2026-11-30: Orianne's CHIM travel package changed on
+   arrival, minutes before the server noticed it), so the change is the arrival report.
    The position is read on the game thread and posted to
    `/api/v1/bgl/positions` with `source = package`.
 
