@@ -61,7 +61,7 @@ namespace chim {
         // version 24 page that would hide it is never opened. Version 26 adds the Director opening, Wait
         // Here, Halt AI Actions and the Rechat Mode control. Version 27 is the review layout: Halt asks for a
         // second press and an empty target name means nobody would answer; the commands are unchanged.
-        static constexpr auto PAGE_VERSION = "27";
+        static constexpr auto PAGE_VERSION = "28";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
