@@ -749,8 +749,9 @@ namespace chim {
                 next.owner = "profile:" + std::to_string(argId);
                 next.id = argId;
                 auto settings = overrideList(argSettings, next.settingKeys);
-                // Preset actions name the revision of every override the read showed; one malformed
-                // revision leaves the map empty, and the server then refuses them.
+                // Preset actions name the revision of every override the read showed. One malformed
+                // revision or a malformed list marks the map invalid, and preset actions are refused here.
+                next.revisionsValid = member(argSettings, "settings").is_array();
                 for (const auto& definition : member(argSettings, "settings").is_array() ? member(argSettings, "settings") : Json::array()) {
                     const auto key = textOf(definition, "key");
                     const auto revision = textOf(member(definition, "override"), "revision");
@@ -759,6 +760,7 @@ namespace chim {
                     }
                     if (!isSettingKey(key) || !isRevision(revision)) {
                         next.overrideRevisions.clear();
+                        next.revisionsValid = false;
                         break;
                     }
                     next.overrideRevisions[key] = revision;
@@ -800,6 +802,7 @@ namespace chim {
                 sendState("ready", {{"id", argId}, {"label", label},
                     {"prompt", prompt}, {"slot", slot ? Json(*slot) : Json()},
                     {"isDefault", recordId(member(argSettings, "default_profile_id")) == argId},
+                    {"presetsUsable", loaded.revisionsValid},
                     {"connectors", std::move(connectors)}, {"settings", std::move(settings)}});
             });
         });
@@ -1277,7 +1280,7 @@ namespace chim {
             verb = Verb::GET;
             path = presetPath;
         } else if (op == "presetApply" || op == "presetOverwrite") {
-            if (!isProfileShown || !isPresetShown || loaded.overrideRevisions.empty()) {
+            if (!isProfileShown || !isPresetShown || !loaded.revisionsValid) {
                 sendProfileResult(serial, op, "invalid");
                 return;
             }
@@ -1286,7 +1289,7 @@ namespace chim {
             body = {{"profile_id", *id}, {"expected", expected}, {"expected_revision", presetFound->second}};
         } else if (op == "presetSave") {
             const auto name = textOf(argCommand, "name");
-            if (!isProfileShown || loaded.overrideRevisions.empty() || !isLineName(name, PRESET_NAME_CHARACTERS)) {
+            if (!isProfileShown || !loaded.revisionsValid || !isLineName(name, PRESET_NAME_CHARACTERS)) {
                 sendProfileResult(serial, op, "invalid");
                 return;
             }

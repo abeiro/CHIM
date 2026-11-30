@@ -1050,19 +1050,25 @@
         var hasPreset = presets.length > 0;
         var unsaved = profile && count(drafts, 'profile:' + profile.id) > 0;
         select.disabled = !hasPreset || busy;
-        byId('profile-preset-apply').disabled = !canSave || busy || !profile || !hasPreset || unsaved;
-        byId('profile-preset-overwrite').disabled = !canSave || busy || !profile || !hasPreset || unsaved;
-        byId('profile-preset-save').disabled = !canSave || busy || !profile || unsaved;
+        // presetsUsable is false when the profile's settings read could not be named back to the server.
+        var usable = !!profile && profile.presetsUsable === true;
+        byId('profile-preset-apply').disabled = !canSave || busy || !usable || !hasPreset || unsaved;
+        byId('profile-preset-overwrite').disabled = !canSave || busy || !usable || !hasPreset || unsaved;
+        byId('profile-preset-save').disabled = !canSave || busy || !usable || unsaved;
         var status = byId('profile-preset-status');
         status.textContent = profileAct.presetNote || (unsaved ? 'Save or undo this profile\'s edits before using presets.'
+            : profile && !usable ? 'Presets cannot be used with this profile here: a stored setting is malformed. ' + WEB_NOTE
             : 'Presets hold a profile\'s setting overrides. Export and Import need a file, which the game window cannot open.');
         status.className = 'profile-preset-status ' + profileAct.presetKind;
         var presetBox = byId('profile-preset-box');
         clear(presetBox);
-        presetBox.hidden = !profile || (profileAct.mode !== 'presetSave' && profileAct.mode !== 'presetOverwrite');
+        presetBox.hidden = !profile || ['presetSave', 'presetOverwrite', 'presetApply'].indexOf(profileAct.mode) < 0;
         var presetName = (presets.filter(function (preset) { return String(preset.id) === select.value; })[0] || {}).name;
         if (profile && profileAct.mode === 'presetSave') {
             nameBox(presetBox, 'New preset name', 60, 'Save preset', function (name) { startProfileAction('presetSave', {name: name}); });
+        } else if (profile && profileAct.mode === 'presetApply' && presetName) {
+            confirmBox(presetBox, 'Apply the preset "' + presetName + '" to "' + profile.label.value + '"? The preset\'s settings replace this profile\'s overrides.',
+                'Apply', false, function () { startProfileAction('presetApply', {preset: Number(select.value)}); });
         } else if (profile && profileAct.mode === 'presetOverwrite' && presetName) {
             confirmBox(presetBox, 'Replace the preset "' + presetName + '" with the saved overrides of "' + profile.label.value + '"?', 'Overwrite', true,
                 function () { startProfileAction('presetOverwrite', {preset: Number(select.value)}); });
@@ -2292,7 +2298,12 @@
         readHistory();
     });
 
-    byId('reload-button').addEventListener('click', function () { if (!saving) { reload(); } });
+    byId('reload-button').addEventListener('click', function () {
+        if (saving) { return; }
+        // A preset list that failed is asked for again with the profile.
+        if (profileAct.presetsStatus === 'error') { profileAct.presetsStatus = 'idle'; profileAct.presetNote = ''; }
+        reload();
+    });
     byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });
     byId('close-button').addEventListener('click', closeWindow);
     byId('unsaved-keep').addEventListener('click', function () { hideUnsaved(true); });
@@ -2322,8 +2333,8 @@
     });
     byId('profile-delete').addEventListener('click', function () { profileAct.mode = profileAct.mode === 'delete' ? '' : 'delete'; profileAct.note = ''; render(); });
     byId('profile-preset-apply').addEventListener('click', function () {
-        var preset = Number(byId('profile-preset-select').value);
-        if (preset) { profileAct.presetNote = ''; startProfileAction('presetApply', {preset: preset}); }
+        // Apply replaces overrides, so it asks first, like Overwrite and Delete.
+        if (Number(byId('profile-preset-select').value)) { profileAct.mode = 'presetApply'; profileAct.presetNote = ''; render(); }
     });
     byId('profile-preset-save').addEventListener('click', function () { profileAct.mode = 'presetSave'; profileAct.draftName = ''; profileAct.presetNote = ''; render();
         if (byId('profile-preset-box-name')) { byId('profile-preset-box-name').focus(); }

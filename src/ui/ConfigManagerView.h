@@ -174,8 +174,10 @@ namespace chim {
             // Voice filter IDs an NPC may be given; empty while its voice filter is read only.
             std::set<std::string> voiceFilters;
             // For a profile: every override revision its settings read showed, by key, as preset
-            // actions must name them. Empty when one of them was malformed.
+            // actions must name them, and whether all of them were well formed. A valid empty map (a
+            // profile with no profile-scoped settings) is sent as it is.
             std::map<std::string, std::string> overrideRevisions;
+            bool revisionsValid = false;
         };
         // One save as it was checked: where it goes, what it sends and what its answer must confirm.
         struct WriteIntent;
