@@ -1176,7 +1176,7 @@
         var wanted = byId('history-type').value;
         clear(list);
         if (historyTab.status === 'loading' || historyTab.status === 'idle') {
-            list.appendChild(el('p', 'loading-row', 'Loading historyTab...'));
+            list.appendChild(el('p', 'loading-row', 'Loading history...'));
         } else if (historyTab.status === 'error') {
             list.appendChild(el('p', 'field-note error', 'The history could not be read. Press Refresh to try again.'));
         } else if (historyTab.status === 'missing') {
