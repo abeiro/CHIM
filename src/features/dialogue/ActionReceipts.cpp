@@ -93,6 +93,7 @@ namespace chim {
                 "recruit_failed",
                 "release_refused",
                 "not_observed",
+                "not_game_thread",
                 "scan_unavailable",
                 "observation_captured",
                 "unspoken",

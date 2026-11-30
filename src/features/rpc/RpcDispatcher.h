@@ -73,7 +73,11 @@ namespace chim {
         // Handles one rpc.request (socket thread): checks it, answers errors at once, and hands game
         // calls to the game thread. Never throws.
         void onRequest(const nlohmann::json& argMessage);
-        void pollBoundGameCall();
+        // Publishes whether the player update hook installed. Called during data load.
+        void setBoundGameAvailable(bool argAvailable);
+
+        // A qualified update serves one queued call. A rejected update fails it without reading the game.
+        void pollBoundGameCall(bool argCanRun);
 
     private:
         struct Method {
@@ -102,7 +106,9 @@ namespace chim {
 
         std::unordered_map<std::string, Method> methods;
         std::atomic<std::size_t>                inFlight = 0;
+        static constexpr auto BOUND_GAME_UNAVAILABLE = "The player update service is unavailable.";
         std::mutex boundCallsMutex;
-        std::deque<std::function<void()>> boundCalls;
+        bool boundGameAvailable = false; // Guarded by boundCallsMutex.
+        std::deque<std::function<void(bool)>> boundCalls;
     };
 }

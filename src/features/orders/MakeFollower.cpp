@@ -723,10 +723,46 @@ namespace chim {
     }
 
     bool MakeFollower::begin(RE::Actor* argActor, const std::string& argToken) {
-        // Game thread, inside the helper and before SetFollower. One token is accepted once. Cancel,
+        // Qualified thread, inside the helper and before SetFollower. One token is accepted once. Cancel,
         // a second call, the wrong actor, a save and a dropped connection return false. The stock slot
-        // is checked again without re-entering the script VM.
-        if (argToken.empty() || !ActorCondition::onMainThread() || !argActor) {
+        // is checked again without re-entering the script VM. An unqualified call does not read the actor.
+        // It settles this exact unissued token. An authorized recruitment is left for the proof hop.
+        if (argToken.empty()) {
+            return false;
+        }
+        if (!ActorCondition::onMainThread()) {
+            const char* why = nullptr;
+            std::optional<Closed> closed;
+            {
+                std::lock_guard lock(mutex);
+                if (!attempt || attempt->token != argToken || attempt->authorized || attempt->noted) {
+                    return false;
+                }
+                if (!LoadEpoch::matches(attempt->pending.session)) {
+                    why = "cancelled";
+                    closed = Closed{std::move(attempt->pending.receipt), ActionReceipts::Outcome::CANCELLED, why, true};
+                    attempt.reset();
+                    observing.store(false, std::memory_order_relaxed);
+                } else {
+                    const auto& pending = attempt->pending;
+                    const auto live = ServerHandshake::get().makeFollowerGeneration();
+                    const bool bound = activeChain == pending.chainId && activeConnection && *activeConnection == pending.connection && live &&
+                        *live == pending.connection && SpeakerManager::get().currentStopGeneration() == pending.stopGeneration && capturedOffer &&
+                        capturedOffer->chainId == pending.chainId && capturedOffer->connection == pending.connection &&
+                        capturedOffer->identity.actorId == pending.identity.actorId &&
+                        capturedOffer->identity.nativeHandle == pending.identity.nativeHandle &&
+                        capturedOffer->identity.baseId == pending.identity.baseId && capturedOffer->session == pending.session;
+                    why = bound ? "not_game_thread" : "superseded";
+                    closed = takeUnauthorizedLocked(why);
+                }
+            }
+            if (closed) {
+                spdlog::info("make_follower_rejected reason={}", why ? why : "");
+                post(*closed);
+            }
+            return false;
+        }
+        if (!argActor) {
             return false;
         }
         const char* why = nullptr;
@@ -755,7 +791,9 @@ namespace chim {
             } else if (const char* blocked = refusal(*argActor, pending.session, pending.identity.characterId, pending.identity.baseId, false)) {
                 why = blocked;
             } else {
+                // Give the accepted stock call its own bounded window for the return and alias proof.
                 attempt->authorized = true;
+                attempt->until = Clock::now() + PROOF_WAIT;
                 return true;
             }
             closed = Closed{std::move(attempt->pending.receipt), discard ? ActionReceipts::Outcome::CANCELLED : outcomeFor(why), why, discard};
@@ -770,10 +808,13 @@ namespace chim {
     }
 
     void MakeFollower::note(RE::Actor* argActor, const std::string& argToken) {
-        // Game thread. SetFollower has returned for this token. The wrong actor or a save ends the
+        // Qualified thread. SetFollower has returned for this token. The wrong actor or a save ends the
         // proof without reporting applied. A matching call only records the return; the alias is read
-        // afterwards. This call itself is not success.
+        // afterwards. This call itself is not success. An unqualified call does not read the alias.
         if (argToken.empty() || !ActorCondition::onMainThread()) {
+            if (!argToken.empty()) {
+                spdlog::warn("make_follower_note_refused reason=not_game_thread");
+            }
             return;
         }
         const char* why = nullptr;

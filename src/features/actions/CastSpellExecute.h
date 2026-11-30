@@ -45,11 +45,14 @@ namespace chim {
         void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
             std::optional<ActionReceipt> argReceipt);
 
-        // Game thread. Last check for this one-shot token. True only when Spell.Cast may be the next call.
+        // Qualified thread. Last check for this one-shot token. True only when Spell.Cast may be the next call.
+        // An unqualified call releases the claim, posts the existing failed pair, and logs the thread cause.
         bool begin(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken);
 
-        // Game thread. Spell.Cast has returned for this token. A cast event from before this return can
-        // count only when it matched this token's caster and spell.
+        // Qualified thread. Spell.Cast has returned for this token. A cast event from before this return can
+        // count only when it matched this token's caster and spell and the window is still open.
+        // An unqualified call does not read the cast. A window that has already ended stays unknown with dispatch_confirmed.
+        // Papyrus queues one proof hop. The helper return is not a witnessed cast.
         void note(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken);
 
         // Game thread, from the spell-cast event. Ignored until begin has accepted the token.

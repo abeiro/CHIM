@@ -482,8 +482,35 @@ namespace chim {
     }
 
     bool CastSpellExecute::begin(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken) {
-        // Game thread. One token, one acceptance. The helper's next call is Spell.Cast only when this returns true.
-        if (argToken.empty() || !ActorCondition::onMainThread()) {
+        // Qualified thread. One token, one acceptance. The helper's next call is Spell.Cast only when this returns true.
+        // An unqualified call does not read the caster, spell or target. The receipt stays the failed pair, and the
+        // log records the thread. The capture claim is released. Spell.Cast does not run.
+        if (argToken.empty()) {
+            return false;
+        }
+        if (!ActorCondition::onMainThread()) {
+            Ended dropped;
+            bool loaded = false;
+            {
+                std::lock_guard lock(mutex);
+                if (!watch || watch->token != argToken || watch->issued || watch->returned) {
+                    return false;
+                }
+                loaded = LoadEpoch::matches(watch->session);
+                dropped.taken = true;
+                dropped.releaseClaim = true;
+                dropped.messageId = watch->messageId;
+                dropped.selection = watch->selection;
+                dropped.reason = loaded ? CastSpellReceipt::REASON_FAILED : "load";
+                dropped.outcome = loaded ? ActionReceipts::Outcome::FAILED : ActionReceipts::Outcome::UNKNOWN;
+                dropped.receipt = std::move(watch->receipt);
+                watch.reset();
+                observing.store(false, std::memory_order_relaxed);
+            }
+            if (loaded) {
+                spdlog::info("cast_known_spell_rejected message_id={} reason=not_game_thread", dropped.messageId);
+            }
+            finish(std::move(dropped));
             return false;
         }
         Watch armed;
@@ -582,8 +609,13 @@ namespace chim {
     }
 
     void CastSpellExecute::note(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken) {
-        // Game thread. Spell.Cast has returned. The receipt is still unknown until the exact witness is present.
+        // Qualified thread. Spell.Cast has returned. The receipt is still unknown until the exact witness is present.
+        // An unqualified call does not read the cast and does not report it applied. A window that has already
+        // ended stays unknown with dispatch_confirmed and is not moved forward.
         if (argToken.empty() || !ActorCondition::onMainThread()) {
+            if (!argToken.empty()) {
+                spdlog::warn("cast_known_spell_note_refused reason=not_game_thread");
+            }
             return;
         }
         std::int64_t messageId = 0;
@@ -602,6 +634,17 @@ namespace chim {
                 ended.messageId = watch->messageId;
                 ended.selection = watch->selection;
                 ended.reason = LoadEpoch::matches(watch->session) ? CastSpellReceipt::REASON_UNKNOWN : "load";
+                ended.outcome = ActionReceipts::Outcome::UNKNOWN;
+                ended.receipt = std::move(watch->receipt);
+                watch.reset();
+                observing.store(false, std::memory_order_relaxed);
+            } else if (Clock::now() > watch->until) {
+                // Same ending as the player update once Spell.Cast was issued: unknown, not a new window, and not applied.
+                ended.taken = true;
+                ended.releaseClaim = true;
+                ended.messageId = watch->messageId;
+                ended.selection = watch->selection;
+                ended.reason = CastSpellReceipt::REASON_UNKNOWN;
                 ended.outcome = ActionReceipts::Outcome::UNKNOWN;
                 ended.receipt = std::move(watch->receipt);
                 watch.reset();

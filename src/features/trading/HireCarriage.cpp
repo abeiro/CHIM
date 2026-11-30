@@ -1203,6 +1203,10 @@ namespace chim {
                         notify(rideText(kind, "The carriage trip or fare could not be verified.", "The ferry trip or fare could not be verified."), session);
                         report(ActionReceipts::Outcome::UNKNOWN, "not_observed");
                         return;
+                    case CarriageTravel::Result::NOT_GAME_THREAD:
+                        notify(rideText(kind, "The carriage could not depart. Nothing was paid.", "The ferry could not depart. Nothing was paid."), session);
+                        report(ActionReceipts::Outcome::REFUSED, "not_game_thread");
+                        return;
                 }
             });
         bool followUpCancel = false;

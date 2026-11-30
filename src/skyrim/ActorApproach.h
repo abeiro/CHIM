@@ -12,7 +12,7 @@
 #include <string>
 
 namespace chim {
-    // Game-thread owner of one actor's approach offset. Papyrus performs the engine calls.
+    // Synchronized owner of one actor's approach offset. Papyrus performs the engine calls.
     class ActorApproach {
     public:
         // Who may hold the actor's slot. A second purpose is refused while the first still holds it.
@@ -54,25 +54,25 @@ namespace chim {
         // not in combat.
         static bool beginIssue(RE::Actor* argActor, RE::Actor* argTarget, const std::string& argToken);
 
-        // Game thread, immediately after KeepOffsetFromActor. Marks the offset as ours.
+        // Immediately after KeepOffsetFromActor. Marks the offset as ours.
         static bool noteIssued(RE::Actor* argActor, const std::string& argToken);
 
-        // Game thread. True while argToken still owns argActor on the current load and chain.
+        // True while argToken still owns argActor on the current load and chain.
         static bool owns(RE::Actor* argActor, const std::string& argToken);
 
-        // Game thread. True once, when argToken still owns an offset it issued (or inherited) and the
+        // True once, when argToken still owns an offset it issued (or inherited) and the
         // load and chain are current. The caller may then ClearKeepOffsetFromActor and must finishClear.
         // A token that never issued, or a load that has moved on, returns false and clears nothing.
         static bool beginClear(RE::Actor* argActor, const std::string& argToken);
 
-        // Game thread, after the matching ClearKeepOffsetFromActor. Drops the slot.
+        // After the matching ClearKeepOffsetFromActor. Drops the slot.
         static void finishClear(RE::Actor* argActor, const std::string& argToken);
 
-        // Game thread. The token of an offset this plugin still owns for argActorId, when a later
+        // The token of an offset this plugin still owns for argActorId, when a later
         // clear is still allowed. Empty during issue and after a clear has already been armed.
         static std::optional<std::string> currentIssuedToken(RE::FormID argActorId);
 
-        // Game thread. If argToken still owns an issued offset, returns it and leaves the slot so the
+        // If argToken still owns an issued offset, returns it and leaves the slot so the
         // caller can queue the clear. If it never issued one, drops it and returns nothing. A token
         // that is no longer current is left alone.
         static std::optional<std::string> releaseOrDrop(const std::string& argToken);

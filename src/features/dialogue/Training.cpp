@@ -292,7 +292,8 @@ namespace chim {
         } else if (std::string_view(reason) == "superseded") {
             outcome = ActionReceipts::Outcome::CANCELLED;
         } else if (std::string_view(reason) == "pending" || std::string_view(reason) == "menu_busy" ||
-            std::string_view(reason) == "binding_mismatch" || std::string_view(reason) == "actors_unavailable") {
+            std::string_view(reason) == "binding_mismatch" || std::string_view(reason) == "actors_unavailable" ||
+            std::string_view(reason) == "not_game_thread") {
             outcome = ActionReceipts::Outcome::REFUSED;
         }
         ActionReceipts::get().report(*argEnded.receipt, outcome, reason);
@@ -509,9 +510,35 @@ namespace chim {
     }
 
     bool Training::begin(RE::Actor* argNpc, const std::string& argToken) {
-        // Game thread. One token, one acceptance. The helper's next call is Game.ShowTrainingMenu only
+        // Qualified thread. One token, one acceptance. The helper's next call is Game.ShowTrainingMenu only
         // when this returns true. The class is read again here. Distance and the inventory stamp are not.
-        if (argToken.empty() || !ActorCondition::onMainThread()) {
+        // An unqualified call does not read the actor. It settles this exact unissued token and releases the menu slot.
+        if (argToken.empty()) {
+            return false;
+        }
+        if (!ActorCondition::onMainThread()) {
+            Ended ended;
+            {
+                std::lock_guard lock(mutex);
+                if (!watch || watch->token != argToken || watch->issued) {
+                    return false;
+                }
+                const bool loaded = LoadEpoch::matches(watch->session);
+                const auto generation = ServerHandshake::get().trainingGeneration();
+                const bool scene = loaded && generation && *generation == watch->connection &&
+                    DirectorSceneActions::holds(watch->chainId, watch->connection, watch->actorId, watch->characterId, watch->session);
+                const bool bound = loaded && generation && *generation == watch->connection &&
+                    (scene || (activeChain == watch->chainId && activeConnection && *activeConnection == watch->connection && capturedOffer &&
+                        capturedOffer->chainId == watch->chainId && capturedOffer->connection == watch->connection &&
+                        capturedOffer->actorId == watch->actorId && capturedOffer->characterId == watch->characterId &&
+                        capturedOffer->session == watch->session));
+                const char* reason = bound ? "not_game_thread" : "superseded";
+                if (!loaded) {
+                    reason = "load";
+                }
+                takeLocked(ended, reason);
+            }
+            finish(std::move(ended));
             return false;
         }
         const auto* state = argNpc ? argNpc->AsActorState() : nullptr;

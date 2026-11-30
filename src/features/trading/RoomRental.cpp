@@ -1299,23 +1299,63 @@ namespace chim {
 
     void RoomRental::verifyGrant() {
         // The helper's flag is logged and is not itself the proof. The bed and Variable09 are read here.
+        // A false note before the grant starts is a refusal. It does not read the bed or take gold.
         Note note;
         Request copy;
+        bool unstarted = false;
         {
             std::lock_guard lock(mutex);
             if (!grantNote || !operation || operation->stage != Stage::GRANT || operation->operationToken != grantNote->token) {
                 return;
             }
-            if (!operation->grantBegun) {
+            if (!operation->grantBegun && grantNote->proved) {
                 spdlog::info("rent_room_note_ignored token={} reason=grant_not_started", grantNote->token);
                 grantNote.reset();
                 touchLocked();
                 return;
             }
+            unstarted = !operation->grantBegun;
+            if (unstarted) {
+                // Claim the exact refusal before a delayed begin can authorize the helper.
+                operation->grantDecided = true;
+            }
             note = *grantNote;
             grantNote.reset();
             copy = *operation;
             touchLocked();
+        }
+        if (unstarted) {
+            // Nothing was written. A stale or compensating attempt keeps the outcome already chosen for it.
+            const bool loaded = LoadEpoch::matches(copy.frozen.session);
+            const bool withdrawn = loaded && (copy.compensate || copy.frozen.fence != fence.load() ||
+                ServerHandshake::get().rentRoomGeneration() != copy.frozen.generation);
+            ActionReceipts::Outcome outcome = ActionReceipts::Outcome::REFUSED;
+            const char* reason = "actor_not_eligible";
+            bool discard = false;
+            std::string notice = std::format("{} can't rent a room right now. Nothing changed.", copy.frozen.npcName);
+            if (!loaded) {
+                outcome = ActionReceipts::Outcome::CANCELLED;
+                reason = "stale";
+                discard = true;
+                notice.clear();
+            } else if (copy.compensate) {
+                outcome = copy.finishOutcome;
+                reason = copy.finishReason;
+                notice = WITHDRAWN_NOTICE;
+            } else if (withdrawn) {
+                reason = "cancelled";
+                notice = WITHDRAWN_NOTICE;
+            } else if (copy.grantAffinityRefused) {
+                reason = "not_game_thread";
+                spdlog::info("rent_room_grant_refused token={} reason=not_game_thread", note.token);
+            }
+            Settlement settlement;
+            {
+                std::lock_guard lock(mutex);
+                settlement = releaseLocked(note.token, outcome, reason, discard, notice, false);
+            }
+            finish(std::move(settlement));
+            return;
         }
         spdlog::info("rent_room_grant_note token={} proved={}", note.token, note.proved);
         if (!LoadEpoch::matches(copy.frozen.session)) {
@@ -1562,7 +1602,19 @@ namespace chim {
 
     bool RoomRental::beginRentRoomGrant(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken) {
         // One acceptance for this token. The helper's next calls may arm the timer and change the bed only when this is true.
-        if (!ActorCondition::onMainThread() || argToken.empty()) {
+        // Off the game thread the matching unstarted token is refused without reading the innkeeper or the bed.
+        if (argToken.empty()) {
+            return false;
+        }
+        if (!ActorCondition::onMainThread()) {
+            std::lock_guard lock(mutex);
+            if (!operation || operation->operationToken != argToken || operation->stage != Stage::GRANT || operation->grantBegun ||
+                operation->grantDecided) {
+                return false;
+            }
+            operation->grantDecided = true;
+            operation->grantAffinityRefused = true;
+            spdlog::info("rent_room_grant_begin token={} accepted=false reason=not_game_thread", argToken);
             return false;
         }
         const bool named = argInnkeeper && argBed;
@@ -1585,7 +1637,7 @@ namespace chim {
     }
 
     void RoomRental::noteRentRoomGrant(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken, bool argProved) {
-        // Queues the report only. Owner, Variable09 and gold are read on the player update.
+        // Queues one report. A started grant is read on the player update. A false report before the start is not.
         if (argToken.empty()) {
             return;
         }

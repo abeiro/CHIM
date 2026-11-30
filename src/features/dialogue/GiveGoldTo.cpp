@@ -207,7 +207,7 @@ namespace chim {
         // The helper reasons this plugin understands. Anything else is ignored.
         bool knownReason(const std::string& argReason) {
             return argReason == "arrived" || argReason == "out_of_reach" || argReason == "interrupted" || argReason == "actors_unavailable" ||
-                argReason == "movement_held";
+                argReason == "movement_held" || argReason == "not_game_thread";
         }
 
         // One short notice. Called on the game thread after the player can see the outcome.
@@ -726,13 +726,13 @@ namespace chim {
 
     bool GiveGoldTo::isCurrent(RE::Actor* argActor, const std::string& argToken) {
         // An invalidated line or a lost connection ends the wait so the helper can release its offset.
-        if (!ActorCondition::onMainThread() || !argActor) {
+        if (!ActorApproach::owns(argActor, argToken)) {
             return false;
         }
         const auto connection = ServerHandshake::get().giveGoldToGeneration();
         std::lock_guard lock(mutex);
         return walk && walk->pending.token == argToken && walk->pending.actorId == argActor->GetFormID() &&
-            walk->pending.nativeHandle == argActor->GetHandle().native_handle() && walk->pending.chainId == activeChain &&
+            walk->pending.chainId == activeChain &&
             walk->pending.connection == connection && LoadEpoch::matches(walk->pending.session);
     }
 
@@ -775,7 +775,8 @@ namespace chim {
             return;
         }
         if (argReason != "arrived") {
-            const auto outcome = argReason == "movement_held" || argReason == "actors_unavailable" ? ActionReceipts::Outcome::REFUSED : ActionReceipts::Outcome::FAILED;
+            const bool refused = argReason == "movement_held" || argReason == "actors_unavailable" || argReason == "not_game_thread";
+            const auto outcome = refused ? ActionReceipts::Outcome::REFUSED : ActionReceipts::Outcome::FAILED;
             finish(std::move(ended->pending), outcome, argReason.c_str(), false);
             return;
         }

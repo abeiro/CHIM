@@ -30,6 +30,8 @@
 
 namespace chim {
     namespace {
+        constexpr auto RESIST_PROOF_WINDOW = std::chrono::seconds(5);
+
         // What the player runtime and the faction jail marker say right now.
         struct JailView {
             bool readable = false;
@@ -633,7 +635,7 @@ namespace chim {
                 loaded = true;
             } else {
                 prompt->awaiting = false;
-                prompt->claimDeadline = Clock::now() + std::chrono::seconds(5);
+                prompt->claimDeadline = Clock::now() + RESIST_PROOF_WINDOW;
                 if (argAnswer == ConfirmationView::ArrestAnswer::SUBMIT || argAnswer == ConfirmationView::ArrestAnswer::RESIST) {
                     pending = prompt->pending;
                     resist = argAnswer == ConfirmationView::ArrestAnswer::RESIST;
@@ -814,7 +816,48 @@ namespace chim {
 
     bool ArrestPlayer::beginResist(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken) {
         // One accept, immediately before SetPlayerEnemy. A false result must not change hostility or start combat.
-        if (!ActorCondition::onMainThread() || argToken.empty()) {
+        // An unqualified call does not read the guard, player or faction. It settles this exact unclaimed token
+        // and closes the dialog. A claim already accepted stays for the proof hop.
+        if (argToken.empty()) {
+            return false;
+        }
+        if (!ActorCondition::onMainThread()) {
+            std::optional<ActionReceipt> receipt;
+            std::uint64_t uiToken = 0;
+            const char* reason = nullptr;
+            bool discard = false;
+            {
+                std::lock_guard lock(mutex);
+                if (!prompt || prompt->claimed || prompt->awaiting || prompt->claimToken != argToken) {
+                    return false;
+                }
+                uiToken = prompt->uiToken;
+                receipt = prompt->pending.receipt;
+                if (!LoadEpoch::matches(prompt->pending.session)) {
+                    discard = true;
+                } else if (SpeakerManager::get().currentStopGeneration() != prompt->pending.stopGeneration) {
+                    reason = "cancelled";
+                } else if (ServerHandshake::get().arrestPlayerGeneration() != prompt->pending.connection) {
+                    reason = "superseded";
+                } else {
+                    reason = "not_game_thread";
+                }
+                prompt.reset();
+            }
+            if (uiToken != 0) {
+                closeDialog(uiToken);
+            }
+            if (discard) {
+                spdlog::info("arrest_player_unknown reason=load");
+                if (receipt) {
+                    ActionReceipts::get().discard(*receipt);
+                }
+                return false;
+            }
+            spdlog::info("arrest_player_rejected reason={}", reason ? reason : "");
+            const auto outcome = reason && std::string_view(reason) == "not_game_thread" ? ActionReceipts::Outcome::REFUSED :
+                ActionReceipts::Outcome::CANCELLED;
+            finish(receipt, outcome, reason);
             return false;
         }
         std::optional<ActionReceipt> refused;
@@ -846,7 +889,9 @@ namespace chim {
                 reason = reading ? "actor_not_eligible" : "actors_unavailable";
                 prompt.reset();
             } else {
+                // Keep the accepted helper's bounded proof window separate from its wait to begin.
                 prompt->claimed = true;
+                prompt->claimDeadline = Clock::now() + RESIST_PROOF_WINDOW;
                 prompt->hostileBefore = argFaction->IsPlayerEnemy();
                 prompt->fightingBefore = fightingPlayer(*argGuard, *argPlayer);
                 accepted = true;
@@ -864,11 +909,21 @@ namespace chim {
 
     void ArrestPlayer::noteResist(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken) {
         // Hostility and this guard's combat target after the two calls. A dispatch that did not land is unknown.
+        // Those reads stay on a qualified thread, and only after the guard, player and faction match this prompt.
+        // An unqualified call returns before them. A stale load is dropped before them and does not read the actors.
+        if (!ActorCondition::onMainThread()) {
+            spdlog::warn("arrest_player_note_refused reason=not_game_thread");
+            return;
+        }
         std::optional<ActionReceipt> receipt;
         bool hostileBefore = false;
         bool fightingBefore = false;
         std::int64_t messageId = 0;
         RE::FormID actorId = 0;
+        std::uint32_t nativeHandle = 0;
+        RE::FormID playerFormId = 0;
+        std::uint32_t playerHandle = 0;
+        RE::FormID factionId = 0;
         {
             std::lock_guard lock(mutex);
             if (!prompt || !prompt->claimed || prompt->claimToken != argToken) {
@@ -879,6 +934,10 @@ namespace chim {
             fightingBefore = prompt->fightingBefore;
             messageId = prompt->pending.messageId;
             actorId = prompt->pending.actorId;
+            nativeHandle = prompt->pending.nativeHandle;
+            playerFormId = prompt->pending.playerFormId;
+            playerHandle = prompt->pending.playerHandle;
+            factionId = prompt->pending.factionId;
             if (!LoadEpoch::matches(prompt->pending.session)) {
                 prompt.reset();
                 spdlog::info("arrest_player_unknown message_id={} reason=load", messageId);
@@ -889,8 +948,10 @@ namespace chim {
             }
             prompt.reset();
         }
-        const bool readable = argGuard && argPlayer && argFaction && !argFaction->IsDeleted();
-        if (!readable) {
+        const bool bound = argGuard && argPlayer && argFaction && argGuard->GetFormID() == actorId &&
+            argGuard->GetHandle().native_handle() == nativeHandle && argPlayer->GetFormID() == playerFormId &&
+            argPlayer->GetHandle().native_handle() == playerHandle && argFaction->GetFormID() == factionId && !argFaction->IsDeleted();
+        if (!bound) {
             spdlog::info("arrest_player_unknown message_id={} reason=unobservable", messageId);
             finish(receipt, ActionReceipts::Outcome::UNKNOWN, "unobservable");
             return;

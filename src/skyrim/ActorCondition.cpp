@@ -84,29 +84,8 @@ namespace chim {
         return ActorForm::Normal;
     }
 
-    // FIXME: this check is too strict and has broken CHIM on many setups other than the one it was tested on.
-    // - It only accepts RE::Main::threadID or a CHIM GameTask. Anything else returns false and the caller silently
-    //   does nothing: no log, no failure report, no receipt.
-    // - Papyrus Tweaks with [Experimental] bSpeedUpNativeCalls = true runs CHIM's Papyrus natives (CHIM_Functions.*)
-    //   directly on the Papyrus VM thread. Every native that calls this check then fails, always. Seen with inspect:
-    //   CHIM_Helpers.InspectTarget calls inspectApproachCurrent -> DialogueActions::isInspectCurrent -> false, the
-    //   helper returns at CHIM_Helpers.psc:109 and the NPC never walks, looks or reports. Come Closer, Equip, Toast and
-    //   the other helpers use the same pattern.
-    // - SKSE's game-safe dispatch can also run on an engine job thread (see GameTask.h), which is why GameTask needed
-    //   its own exception; other mods that move work between threads hit the same wall.
-    // - The same check already froze the game on load twice on such a setup: InteractView::onGameEnding and
-    //   CarriageDestinations::noteStockFerryActivity re-queued themselves through AddTask whenever it returned false,
-    //   and since it was also false inside the task the SKSE queue never emptied (fixed by 30c0a72 and 07a7399,
-    //   which added the GameTask mark). Any caller that re-queues itself on false can hang the game the same way,
-    //   and a later freeze right after a menu opened is still unexplained. Never re-queue on false.
-    // - ActorEffects, ActorSpells and GuardBounty still test Main::threadID directly and always refuse on such setups.
-    // There are ~200 call sites. Before adding more, evaluate how much of this is really needed:
-    // - A Papyrus native already runs while the VM holds the engine in a state where vanilla natives read and write
-    //   actors, so a read from that context is no less safe than what Papyrus itself does. That context should count.
-    // - Pure reads (actor values, names, positions) are what vanilla natives do from the VM thread every frame; only
-    //   writes that must happen on Main (AI packages, equips, menu calls) need marshalling, and those should go
-    //   through SKSE's task interface instead of being refused.
-    // - Whatever stays refused must log once and report failure to the server, never return silently.
+    // Qualifies engine access. Papyrus registration does not establish thread affinity because
+    // the VM can run the native directly. Queue engine work once and keep state-only checks separate.
     bool ActorCondition::onMainThread() {
         // Callers are meant to run on the game thread, but that is not proven for every path (only a
         // typed dialogue line has been seen to). This check makes sure of it before any value is read,
@@ -114,20 +93,15 @@ namespace chim {
         // GameTask also counts: SKSE runs it in its game-safe dispatch, which on some setups is an engine
         // job thread other than Main::threadID (see GameTask.h).
         //
-        // KNOWN PROBLEM (needs evaluation): this strict thread-id check has caused many silent failures
-        // on setups other than the one it was developed on. It is called from about 200 places in 58
-        // files, and every caller treats false as "do nothing". Known cases:
-        // - Papyrus Tweaks with bSpeedUpNativeCalls = true (Data/SKSE/Plugins/PapyrusTweaks.ini) runs
-        //   CHIM's Papyrus natives on a VM thread instead of the main thread. CHIM_Functions is not in
-        //   its sScriptClassExclusions, so for example inspectApproachCurrent() returns false and
-        //   CHIM_Helpers.InspectTarget stops right after "start", with no failure and no receipt. With
-        //   that setting on, every CHIM native that goes through this check fails the same way.
-        // - SKSE task dispatch on some setups runs on an engine job thread, which is why the
-        //   GameTask::isRunning() exception below had to be added.
-        // It has to be decided per caller whether the guard is really needed (many callers only compare
-        // tokens or ids under CHIM's own mutex and read no engine state), whether calls that do read
-        // engine state should be marshalled to the game thread with GameTask instead of refused, and
-        // every refusal should at least log.
+        //
+        // Known pitfalls of this check (2026-11-29/30):
+        // - Papyrus Tweaks with bSpeedUpNativeCalls = true runs CHIM's Papyrus natives on a VM thread,
+        //   where this is false. The Papyrus action natives now queue their engine work once through
+        //   GameTask and report not_game_thread instead of stopping silently (8335181); a caller that
+        //   still treats false as "do nothing" fails silently on such setups and should do the same.
+        // - SKSE task dispatch on some setups runs on an engine job thread, hence the GameTask exception.
+        // - A caller that re-queues itself whenever this is false never lets the SKSE queue empty and
+        //   froze the game on load twice (InteractView, CarriageDestinations). Never re-queue on false.
         if (GameTask::isRunning()) {
             return true;
         }
