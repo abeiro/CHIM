@@ -390,7 +390,7 @@ namespace chim {
             handOff(action != "soulgaze", owned);
         } else if (action == "questManager" || action == "backgroundLife") {
             // AI Quest Manager and Background Life are the server's own pages in the Server browser.
-            // The menu closes first and gives up the keyboard; the browser then runs its own checks.
+            // The menu closes first and gives up the keyboard; the browser waits for the pause to lift.
             const bool owned = argEpoch == session.localEpoch && LoadEpoch::matches(session) && api(prisma)->HasFocus(view) &&
                 !ViewSupport::isGameMenuBlocking();
             close();

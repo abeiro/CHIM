@@ -20,7 +20,10 @@ the configured HTTP base, as chevo routes it in `ui/public/index.php`:
 
 `openFromMenu(page)` first takes focus from the CHIM menu. `openAfterHandoff(page)`
 is for a window that already closed itself after checking that it owned the
-keyboard (CHIM Actions). Neither accepts a path: an action name that is not on
+keyboard (CHIM Actions). Both then wait, in checks on the game thread every
+50 ms for up to 2 seconds, until the pause and focus of the closed menu have
+lifted; a game menu or another CHIM window opening meanwhile, a load, or a
+newer request drops the open. Neither accepts a path: an action name that is not on
 the list is ignored by the calling menu, and `browser.js` refuses any URL whose
 query is not one of the same five before it creates a frame.
 A trailing `/api/v1` is removed from the base, matching the native API client.

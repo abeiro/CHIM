@@ -2,6 +2,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include "core/LoadEpoch.h"
@@ -30,7 +31,18 @@ namespace chim {
         static void onDomReady(std::uint64_t argGeneration);
         // Only the current local document may close its current opening.
         static void onCommand(std::string argJson, std::uint64_t argGeneration);
-        // Shared admission checks and opening, after the caller has released its own focus.
+        // How often, and for how long, a requested open waits for the released pause and focus to settle.
+        static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
+        static constexpr std::chrono::milliseconds SETTLE_TIMEOUT{2000};
+        // Starts the checks of one open under a new ticket, for the game that is loaded now. The window
+        // that asked has already given up the keyboard, but the pause may only lift on a later frame.
+        static void requestOpen(Page argPage);
+        // One check of a requested open (game thread). Waits while the game is paused or a view still
+        // has focus; drops the open when it was replaced, the game changed, a game menu or another CHIM
+        // window opened meanwhile, or argDeadline passed. Otherwise opens the page.
+        static void settleOpen(std::uint64_t argTicket, Page argPage, const LoadSession& argSession,
+            std::chrono::steady_clock::time_point argDeadline);
+        // Shared admission checks and opening, once the game runs again without another view focused.
         static void open(Page argPage);
         // Constructs one of the fixed paths from a strictly checked configured HTTP base.
         static std::string serverUrl(Page argPage);
@@ -45,5 +57,8 @@ namespace chim {
         static inline std::uint64_t opening = 0;
         static inline bool compatible = false;
         static inline bool isOpen = false;
+        // Changes when an open is requested, started or dropped, and on every close, so a check still
+        // queued for an earlier request does nothing. Written on the game thread, read by the short wait.
+        static inline std::atomic<std::uint64_t> pendingOpen{0};
     };
 }
