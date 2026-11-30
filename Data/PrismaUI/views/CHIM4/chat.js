@@ -113,6 +113,9 @@
  * {"action": "wait" | "halt", "token", "opening"} for Wait Here and Halt AI Actions, and {"action": "rechatMode",
  * "mode", "opening"} for the Rechat Mode control, answered by window.chim4ChatSetRechatMode(json) {"page",
  * "opening", "mode"} with the mode in use, which is only then shown.
+ * Review layout (page version 27): no protocol change. Controls CHIM 4 never offered are gone, Rechat Mode is one
+ * button per mode, Halt AI Actions sends only on a second press within HALT_CONFIRM_MS, and with nobody to answer
+ * (an empty "name" for the NPCs) Send and Direct are disabled and the message box says why.
  */
 (function () {
     'use strict';
@@ -125,7 +128,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 26;
+    window.chim4ChatVersion = 27;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -143,9 +146,17 @@
     var cancelButton = document.getElementById('chat-cancel');
     var waitButton = document.getElementById('chat-wait');
     var haltButton = document.getElementById('chat-halt');
-    var rechatButton = document.getElementById('chat-rechat');
-    var rechatBadge = document.getElementById('chat-rechat-mode');
-    // The Rechat modes the plugin accepts, in the order the control steps through them, with their labels.
+    var rechatOptions = Array.prototype.slice.call(document.querySelectorAll('#chat-rechat .chat-rechat-option'));
+    var directorChip = document.getElementById('chat-director-chip');
+    // Halt asks for a second press within this time; the first press only arms it.
+    var HALT_CONFIRM_MS = 4000;
+    var HALT_LABEL = 'Halt AI Actions';
+    var haltArmTimer = 0;
+    // True while the NPCs are the target and the plugin named nobody who would answer.
+    var nobodyListening = false;
+    // The target name last shown, for the message box's placeholder.
+    var targetLabel = '';
+    // The Rechat modes the plugin accepts, in the order the control shows them, with their labels.
     var RECHAT_MODES = ['off', 'tight', 'conversational'];
     var RECHAT_LABELS = {off: 'Off', tight: 'Tight', conversational: 'Conversational'};
     // True for an opening Director Mode made: Enter sends a Director instruction instead of a line.
@@ -328,6 +339,7 @@
     var groupLabel = document.getElementById('chat-group-label');
     var groupCount = document.getElementById('chat-group-count');
     var groupList = document.getElementById('chat-group-list');
+    var groupMore = document.getElementById('chat-group-more');
     var groupNote = document.getElementById('chat-group-note');
     var GROUP_EMPTY = 'Nobody nearby can join a group conversation.';
     var GROUP_NO_ANSWER = 'The game did not answer the group choice. Press it again to retry.';
@@ -360,6 +372,36 @@
         target.title = name;
         targetRail.textContent = name || 'No target';
         targetRail.title = name;
+        nobodyListening = !name && draftTarget === 'npc';
+        targetLabel = name;
+        updateTalkControls();
+        updatePlaceholder();
+    }
+
+    // The empty message box says who is listening and what Enter does.
+    function updatePlaceholder() {
+        if (nobodyListening) {
+            input.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
+        } else if (directArmed) {
+            input.placeholder = 'Give the NPCs a Director instruction. Enter sends it; Send sends a normal line.';
+        } else {
+            input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '. Enter sends, Shift+Enter adds a line.';
+        }
+    }
+
+    // Send and Direct need someone to answer. A line still waited on keeps Send, which then asks about it.
+    function updateTalkControls() {
+        var silent = nobodyListening && !pending;
+        sendButton.disabled = silent;
+        directButton.disabled = draftTarget !== 'npc' || silent;
+        if (directButton.disabled && directArmed) {
+            setDirectArmed(false);
+        }
+    }
+
+    // Says "Scroll for more" under the group list while members are hidden below its end.
+    function updateGroupMore() {
+        groupMore.hidden = groupList.scrollHeight - groupList.scrollTop - groupList.clientHeight <= 4;
     }
 
     // Starts or ends the wait for the plugin's answer to a choice. While waiting the group is marked busy,
@@ -479,6 +521,7 @@
             groupNote.textContent = (members === 0 ? 'Choose up to ' + limit + ' NPCs.' : members + ' of ' + limit + ' chosen.') +
                 ' Only they answer and follow up; everyone nearby still hears.';
         }
+        updateGroupMore();
     }
 
     // Asks the plugin to add or remove one NPC. The list stays as it is, marked as waiting, until the plugin
@@ -1183,6 +1226,9 @@
         directArmed = armed;
         directButton.classList.toggle('is-armed', armed);
         directButton.setAttribute('aria-pressed', armed ? 'true' : 'false');
+        directorChip.hidden = !armed;
+        input.classList.toggle('is-director', armed);
+        updatePlaceholder();
         if (armed) {
             showStatus('Director Mode: Enter gives the NPCs a Director instruction. Use Send for a normal line.');
         }
@@ -1194,10 +1240,18 @@
             return;
         }
         rechatMode = mode;
-        rechatBadge.textContent = RECHAT_LABELS[mode];
-        rechatBadge.classList.toggle('paused', mode === 'off');
-        rechatButton.disabled = false;
-        rechatButton.title = 'Rechat Mode: ' + RECHAT_LABELS[mode] + '. Click for the next mode.';
+        rechatOptions.forEach(function (option) {
+            option.disabled = false;
+            option.setAttribute('aria-pressed', option.dataset.mode === mode ? 'true' : 'false');
+        });
+    }
+
+    // Puts Halt back to its first press: the label and the armed look go, and nothing is sent.
+    function disarmHalt() {
+        clearTimeout(haltArmTimer);
+        haltArmTimer = 0;
+        haltButton.classList.remove('is-confirming');
+        haltButton.textContent = HALT_LABEL;
     }
 
     // Track narrator text separately so a new opening preserves an unrelated page notice.
@@ -1260,7 +1314,11 @@
         row.className = 'story-entry ' + (line.kind === 'player' || line.kind === 'npc' ? line.kind : 'system');
         var time = document.createElement('span');
         time.className = 'story-entry-time';
-        time.textContent = new Date().toLocaleTimeString('en-US', {hour12: false});
+        // Hours and minutes only. Lines that arrive in the same minute show the stamp once, on the first.
+        var stamp = new Date().toLocaleTimeString('en-US', {hour12: false, hour: '2-digit', minute: '2-digit'});
+        var previous = log.lastElementChild;
+        time.dataset.stamp = stamp;
+        time.textContent = previous && previous.firstChild && previous.firstChild.dataset.stamp === stamp ? '' : stamp;
         var body = document.createElement('div');
         body.className = 'story-entry-line';
         if (typeof line.speaker === 'string' && line.speaker !== '') {
@@ -1278,6 +1336,10 @@
         log.appendChild(row);
         while (log.children.length > MAX_LINES) {
             log.removeChild(log.firstChild);
+        }
+        // The oldest line left always shows its stamp, even when the line that carried it was removed.
+        if (log.firstElementChild && log.firstElementChild.firstChild) {
+            log.firstElementChild.firstChild.textContent = log.firstElementChild.firstChild.dataset.stamp || '';
         }
         logEmpty.hidden = true;
         if (following) {
@@ -1316,6 +1378,10 @@
             scrollLogToBottom();
         }
     };
+
+    // The group list's "Scroll for more" follows the list's own scrolling and the window's size.
+    groupList.addEventListener('scroll', updateGroupMore);
+    window.addEventListener('resize', updateGroupMore);
 
     // The New context button jumps back to the newest line.
     logNewButton.addEventListener('click', scrollLogToBottom);
@@ -1373,7 +1439,10 @@
             draftTarget = currentTarget;
         }
         opening = data.opening;
-        directButton.disabled = draftTarget !== 'npc';
+        disarmHalt();
+        // The game's own target, shown in the Current Target tile and the read-only Targets rail. It also
+        // decides whether Send and Direct have anyone to answer.
+        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '');
         // Director Mode lasts for this opening only and needs the NPCs as the target.
         setDirectArmed(data.director === true && !directButton.disabled);
         var waitName = typeof data.waitListener === 'string' ? data.waitListener : '';
@@ -1398,8 +1467,6 @@
         } else if (statusFromNarrator) {
             showStatus('');
         }
-        // The game's own target, shown in the Current Target tile and the read-only Targets rail.
-        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '');
         // The list of an earlier opening is never offered; this opening's list follows from the plugin.
         groupConnection = '';
         groupCell = '';
@@ -1488,6 +1555,7 @@
         }
         var sent = pending;
         pending = null;
+        updateTalkControls();
         var unedited = editRevision === sent.revision && input.value === sent.value && draftToken === sent.token;
         if (data.outcome === 'accepted') {
             if (unedited) {
@@ -1515,6 +1583,8 @@
             } else {
                 showStatus('Still waiting for the game to take your last line. Reopen the chat to check.');
             }
+        } else if (nobodyListening) {
+            showStatus('Nobody nearby can hear you. Look at an NPC and open the chat again.');
         } else if (kind === 'direct' && directButton.disabled) {
             showStatus('Choose Talk to NPCs to use Director Mode.');
         } else if (text !== '') {
@@ -1800,18 +1870,30 @@
     waitButton.addEventListener('click', function () {
         sendCommand({action: 'wait', token: draftToken, opening: opening});
     });
+    // Halt ends every order CHIM gave an NPC, so the first press only arms it and says so; a second press
+    // within HALT_CONFIRM_MS sends it. Focus stays on the button, so Enter twice also confirms.
     haltButton.addEventListener('click', function () {
+        if (!haltButton.classList.contains('is-confirming')) {
+            haltButton.classList.add('is-confirming');
+            haltButton.textContent = 'Press again to halt';
+            haltArmTimer = setTimeout(disarmHalt, HALT_CONFIRM_MS);
+            showStatus('Halt AI Actions stops replies and ends every order CHIM gave an NPC. Press it again to confirm.');
+            return;
+        }
+        disarmHalt();
         sendCommand({action: 'halt', token: draftToken, opening: opening});
         input.focus();
     });
+    haltButton.addEventListener('blur', disarmHalt);
 
-    // Each press asks for the next mode; the badge changes only when the plugin answers.
-    rechatButton.addEventListener('click', function () {
-        if (rechatMode === '') {
-            return;
-        }
-        var next = RECHAT_MODES[(RECHAT_MODES.indexOf(rechatMode) + 1) % RECHAT_MODES.length];
-        sendCommand({action: 'rechatMode', mode: next, opening: opening});
+    // A press asks for that mode; the pressed button moves only when the plugin answers.
+    rechatOptions.forEach(function (option) {
+        option.addEventListener('click', function () {
+            if (rechatMode === '' || option.dataset.mode === rechatMode) {
+                return;
+            }
+            sendCommand({action: 'rechatMode', mode: option.dataset.mode, opening: opening});
+        });
     });
 
     // The plugin's answer to the Rechat Mode control: the mode now in use, for this page and opening.

@@ -194,7 +194,7 @@ namespace chim {
         static bool sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
             std::string& argProblem);
 
-        // Name of the NPC who would answer now, or a short reason why nobody would.
+        // Name of the NPC who would answer now, or empty when nobody would.
         static std::string describeTarget();
 
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
