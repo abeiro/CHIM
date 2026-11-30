@@ -1229,9 +1229,12 @@
             head.appendChild(el('span', 'pill nearby', schedule.kind === 'stay' ? 'Stay' : 'Visit'));
             head.appendChild(el('strong', '', schedule.name));
             row.appendChild(head);
-            var start = (schedule.arrive - schedule.travel + 1440) % 1440;
-            row.appendChild(el('p', 'history-event-text', 'Arrives at ' + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination)
-                + ', stays ' + lengthOf(schedule.duration) + '. Leaves at ' + clockOf(start) + ' (' + lengthOf(schedule.travel) + ' of travel).'));
+            // Sets out "travel" minutes before arriving, and leaves once the stay is over.
+            var setsOut = (schedule.arrive - schedule.travel + 1440) % 1440;
+            var leaves = (schedule.arrive + schedule.duration) % 1440;
+            row.appendChild(el('p', 'history-event-text', 'Sets out at ' + clockOf(setsOut) + ' (' + lengthOf(schedule.travel) + ' of travel), arrives at '
+                + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination) + ', stays ' + lengthOf(schedule.duration)
+                + ' and leaves at ' + clockOf(leaves) + '.'));
             list.appendChild(row);
         });
     }
