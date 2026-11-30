@@ -25,7 +25,7 @@ namespace chim {
         static constexpr auto OVERLAY_PATH = "CHIM4/overlay.html";
         static constexpr auto STATUS_PATH = "CHIM4/status_hud.html";
         // Each page script sets its own version global; a page that answers another version is never shown.
-        static constexpr auto PAGE_VERSION = "2";
+        static constexpr auto PAGE_VERSION = "3";
         // The game is read, and a changed state pushed, at most twice per second while a display is shown.
         static constexpr auto POLL_INTERVAL = std::chrono::milliseconds(500);
         // The server is read at most this often, and only for the events above; never by the poll alone.
@@ -39,8 +39,8 @@ namespace chim {
         // Creates both hidden views. Called once at kDataLoaded, after MasterMenuView::init().
         static void init();
 
-        // Master menu buttons: close the menu, then show or hide one display. They are independent,
-        // and a display that cannot be shown tells the player why.
+        // Master menu buttons: close the menu, then show or hide one display. The two show the same
+        // facts, so showing one hides the other; a display that cannot be shown tells the player why.
         static void toggleOverlayFromMenu();
         static void toggleStatusFromMenu();
 
