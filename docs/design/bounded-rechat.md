@@ -2,7 +2,7 @@
 
 Set RechatMode in the [Dialogue] section of chim.ini to Tight or Conversational. The default is Off.
 
-The Rechat Mode control in CHIM Chat steps through Off, Tight and Conversational. The choice applies from the player's next line until the game is closed, and the next start uses chim.ini again; the plugin never writes chim.ini. Changing the mode ends the follow-up exchange in progress, as a new line does (`rechat_mode_changed mode= previous= source=chat`). The page shows a mode only after the plugin answers with the one in use.
+The Rechat Mode control in CHIM Chat has one button each for Off, Tight and Conversational. The choice applies from the player's next line until the game is closed, and the next start uses chim.ini again; the plugin never writes chim.ini. Changing the mode ends the follow-up exchange in progress, as a new line does (`rechat_mode_changed mode= previous= source=chat`). The page shows a mode only after the plugin answers with the one in use.
 
 `RechatOffWhileSneaking` in the same section (default 1) holds Rechat back while the player sneaks. A player line spoken while sneaking starts no exchange: the root request carries no Rechat fields. If the player starts sneaking during an exchange, the plugin sends no further `dialogue.rechat`, closes the server's open Rechat, and lets the line that is playing finish. Hearing is checked by `[Context] ListenDistance` only; there is no same-cell test, because nearby actors can be in adjacent exterior cells. NPCs going to bed, asleep, waking up or unconscious take no part in Rechat: they are left out of the audience and, if one falls asleep or unconscious mid-exchange, the exchange ends.
 

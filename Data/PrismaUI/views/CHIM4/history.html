@@ -14,15 +14,19 @@
         <header class="panel-header">
             <h2 id="history-title" class="panel-title">Conversation History</h2>
             <div class="panel-controls">
-                <button id="history-refresh" class="btn-refresh" type="button" title="Refresh" aria-label="Refresh history">&#8635;</button>
+                <button id="history-refresh" class="btn-refresh" type="button" title="Read the history again"><span aria-hidden="true">&#8635;</span> Refresh</button>
                 <button id="history-close" class="btn-close" type="button" title="Close (Esc)" aria-label="Close history">&times;</button>
             </div>
         </header>
         <div class="panel-body" tabindex="0" aria-label="History entries">
             <div id="history-list"></div>
+            <p id="history-cap" class="history-cap" hidden>Showing the last 100 lines.</p>
             <div id="loading-indicator" role="status" hidden><span class="loading-spinner"></span><span>Loading...</span></div>
             <div id="empty-message" role="status" hidden><p>No conversation history yet.</p></div>
-            <div id="error-message" role="status" hidden>History is unavailable. Try Refresh.</div>
+            <div id="error-message" role="status" hidden>
+                <p>History is unavailable.</p>
+                <button id="history-retry" class="btn-retry" type="button">Retry</button>
+            </div>
         </div>
     </main>
     <script src="history.js"></script>

@@ -87,10 +87,11 @@
             <div class="profiles-layout">
                 <aside class="profile-sidebar">
                     <div class="sidebar-actions">
-                        <button class="button primary" type="button" disabled title="Unavailable: create profiles in the CHIM web settings.">New</button>
-                        <button class="button danger" type="button" disabled title="Unavailable: delete profiles in the CHIM web settings.">Delete</button>
+                        <button id="profile-new" class="button primary" type="button">New</button>
+                        <button id="profile-delete" class="button danger" type="button" disabled>Delete</button>
                     </div>
-                    <p class="field-note">New and Delete are unavailable here. Use the CHIM web settings.</p>
+                    <div id="profile-action-box" class="profile-action-box" hidden></div>
+                    <p id="profile-action-note" class="field-note" role="status" aria-live="polite"></p>
                     <section class="profile-slot-panel">
                         <h2>Profile Slots</h2>
                         <div id="profile-slot-summary" class="profile-slot-summary"></div>
@@ -108,15 +109,16 @@
                     </header>
                     <div id="profile-preset-row" class="profile-preset-row">
                         <span id="profile-preset-label" class="profile-preset-label">Profile Preset</span>
-                        <select class="profile-preset-select" aria-labelledby="profile-preset-label" aria-describedby="profile-preset-status" disabled><option>No presets</option></select>
+                        <select id="profile-preset-select" class="profile-preset-select" aria-labelledby="profile-preset-label" aria-describedby="profile-preset-status" disabled><option>No presets</option></select>
                         <div class="profile-preset-actions">
-                            <button class="button profile-preset-apply" type="button" disabled>Apply</button>
-                            <button class="button" type="button" disabled>Save as new&hellip;</button>
-                            <button class="button" type="button" disabled>Overwrite&hellip;</button>
-                            <button class="button" type="button" disabled>Export</button>
-                            <button class="button" type="button" disabled>Import</button>
+                            <button id="profile-preset-apply" class="button profile-preset-apply" type="button" disabled>Apply</button>
+                            <button id="profile-preset-save" class="button" type="button" disabled>Save as new&hellip;</button>
+                            <button id="profile-preset-overwrite" class="button" type="button" disabled>Overwrite&hellip;</button>
+                            <button class="button" type="button" disabled title="Needs a file, which the game window cannot save.">Export</button>
+                            <button class="button" type="button" disabled title="Needs a file, which the game window cannot open.">Import</button>
                         </div>
-                        <p id="profile-preset-status" class="profile-preset-status">Unavailable: the CHIM 4 server has no profile presets.</p>
+                        <div id="profile-preset-box" class="profile-action-box" hidden></div>
+                        <p id="profile-preset-status" class="profile-preset-status" role="status" aria-live="polite"></p>
                     </div>
                     <div id="profile-body" hidden>
                         <section class="settings-section">
@@ -132,6 +134,7 @@
                         <details class="settings-section profile-overrides" open>
                             <summary>Global Settings Overrides</summary>
                             <p>Enable only the settings this profile should override.</p>
+                            <div id="profile-copy-box" class="profile-action-box" hidden></div>
                             <div id="profile-override-sections" class="settings-grid"></div>
                         </details>
                         <details class="settings-section advanced-metadata">
@@ -238,8 +241,9 @@
                     </section>
 
                     <section class="tab-panel" data-panel="relationships" hidden>
-                        <p class="field-note">Read only. How this NPC and one other NPC see each other in the playthrough of this game, as the
-                            CHIM server holds it. Private notes are never shown in the game. Edit relationships in the CHIM web settings.</p>
+                        <p class="field-note">How this NPC and one other NPC see each other in the playthrough of this game, as the CHIM
+                            server holds it. Private notes are never shown in the game and are kept as they are when you save. Removing a
+                            relationship and the lock for all of this NPC's relationships are offered in the CHIM web settings only.</p>
                         <div class="relation-picker">
                             <label class="form-field"><span>Other NPC</span>
                                 <input id="relation-search" type="search" maxlength="64" placeholder="Name or other text"></label>
@@ -265,31 +269,41 @@
                             <label class="form-field"><span>Race</span><input disabled></label>
                             <label class="form-field"><span>Base ID</span><input id="npc-base" readonly></label>
                             <label class="form-field"><span>Reference ID</span><input disabled></label>
-                            <label class="form-field"><span>Voice Type</span><input id="npc-voiceid" readonly></label>
-                            <label class="form-field"><span>Voice Filter</span><input id="npc-voicefilter" readonly></label>
+                            <div data-text="voiceid" data-label="Voice type" data-line="128"></div>
+                            <div id="npc-voicefilter-field"></div>
                         </div>
-                        <p class="field-note">Gender, race and reference are not kept with the NPC on the CHIM 4 server. Voice type and voice filter are read only here; the voice filter preview is not offered.</p>
+                        <p class="field-note">Gender, race and reference are not kept with the NPC on the CHIM 4 server. The voice filter preview is not offered.</p>
                         <div data-text="tags" data-label="Tags" data-rows="2"></div>
-                        <div data-text="oghma_knowledge_tags" data-label="Oghma Knowledge Tags" data-rows="3"></div>
-                        <div data-text="emote_moods" data-label="Emote Moods" data-rows="3"></div>
+                        <div data-text="oghma_knowledge_tags" data-label="Oghma knowledge tags" data-rows="3"></div>
+                        <div data-text="emote_moods" data-label="Emote moods" data-rows="3"></div>
                     </section>
 
                     <section class="tab-panel" data-panel="actions" hidden>
                         <div class="npc-action-list">
                             <article class="npc-action-card">
-                                <div class="npc-action-copy"><h3>Visit</h3><p>Move the player to this NPC's current position.</p></div>
-                                <button class="button secondary" type="button" disabled>Visit</button>
+                                <div class="npc-action-copy"><h3>Visit</h3><p>Move the player to this NPC's current position. The window closes.</p></div>
+                                <button id="npc-visit" class="button secondary" type="button" disabled>Visit</button>
                             </article>
                             <article class="npc-action-card">
-                                <div class="npc-action-copy"><h3>Teleport</h3><p>Move this NPC to the player's current position.</p></div>
-                                <button class="button secondary" type="button" disabled>Teleport</button>
+                                <div class="npc-action-copy"><h3>Teleport</h3><p>Move this NPC to the player's current position. Its own place is kept with this save.</p></div>
+                                <button id="npc-teleport" class="button secondary" type="button" disabled>Teleport</button>
+                            </article>
+                            <article class="npc-action-card">
+                                <div class="npc-action-copy"><h3>Return</h3><p>Move this NPC back to where it stood before it was first teleported.</p></div>
+                                <button id="npc-return" class="button secondary" type="button" disabled>Return</button>
                             </article>
                         </div>
-                        <p class="action-status">Unavailable: CHIM 4 has no command that moves the player or an NPC.</p>
+                        <p id="npc-move-status" class="action-status" role="status" aria-live="polite"></p>
                     </section>
 
                     <section class="tab-panel" data-panel="schedules" hidden>
-                        <div class="unavailable-panel"><h3>Schedules</h3><p>Unavailable: CHIM 4 has no NPC schedules.</p></div>
+                        <p class="field-note">Read only. This NPC's daily schedules in the playthrough of this game: where the NPC goes and
+                            when, in game time. Adding, changing and switching off schedules is offered in the CHIM web settings only.</p>
+                        <div class="relation-direction">
+                            <strong id="schedules-count" role="status" aria-live="polite"></strong>
+                            <button id="schedules-refresh" class="button secondary compact" type="button">Refresh</button>
+                        </div>
+                        <div id="schedules-list" class="history-list" role="list"></div>
                     </section>
 
                     <section class="tab-panel" data-panel="background-life" hidden>
@@ -297,8 +311,31 @@
                     </section>
 
                     <section class="tab-panel history-panel" data-panel="history" hidden>
-                        <div class="unavailable-panel"><h3>History</h3>
-                            <p>Unavailable: injecting or deleting events is not offered in CHIM 4. Conversation History in the CHIM menu shows what was said.</p></div>
+                        <p class="field-note">Read only. This NPC's recent events in the playthrough of this game, newest first. Adding and
+                            deleting events is offered in the CHIM web settings only.</p>
+                        <div class="history-toolbar">
+                            <label class="form-field"><span>Event type</span>
+                                <select id="history-type">
+                                    <option value="">All types</option>
+                                    <option value="dialogue">Dialogue</option>
+                                    <option value="ambient_dialogue">Ambient dialogue</option>
+                                    <option value="menu_dialogue">Menu dialogue</option>
+                                    <option value="location">Location</option>
+                                    <option value="npc.action">NPC action</option>
+                                    <option value="player.action">Player action</option>
+                                    <option value="book.read">Book read</option>
+                                    <option value="time.skip">Time skip</option>
+                                    <option value="editor.event">Editor note</option>
+                                    <option value="other">Other</option>
+                                </select></label>
+                            <button id="history-refresh" class="button secondary" type="button">Refresh</button>
+                        </div>
+                        <div id="history-list" class="history-list" role="list" aria-live="polite"></div>
+                        <div class="relation-paging">
+                            <button id="history-previous" class="button secondary compact" type="button" disabled>Newer</button>
+                            <span id="history-page-label">Page 1</span>
+                            <button id="history-next" class="button secondary compact" type="button" disabled>Older</button>
+                        </div>
                     </section>
                 </div>
 

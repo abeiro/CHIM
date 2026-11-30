@@ -102,7 +102,7 @@ body {
 
 .chatbox-control-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     gap: 12px;
     align-items: start;
 }
@@ -112,10 +112,9 @@ body {
 }
 
 .chatbox-control-label {
-    font-size: 0.7em;
+    font-size: 0.8em;
     color: #888;
-    text-transform: uppercase;
-    letter-spacing: 0.45px;
+    letter-spacing: 0.04em;
     margin-bottom: 4px;
 }
 
@@ -130,38 +129,6 @@ body {
 
 .chatbox-control-block.selector-stack .chatbox-control-value {
     display: block;
-}
-
-.chatbox-tile-trigger {
-    width: 100%;
-    min-width: 0;
-    min-height: 34px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 4px 8px;
-    border: 1px solid rgba(242, 124, 17, 0.38);
-    border-radius: 4px;
-    background: #18151c;
-    color: #fff3e6;
-    cursor: pointer;
-    pointer-events: auto;
-}
-
-.chatbox-tile-trigger:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-}
-
-.chatbox-tile-trigger-arrow {
-    flex: 0 0 auto;
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 5px solid rgb(242, 124, 17);
-    transition: transform 0.15s ease;
 }
 
 .chatbox-profile-menu-toggle {
@@ -219,7 +186,6 @@ body {
     background: rgba(100, 100, 110, 0.22);
     border: 1px solid rgba(100, 100, 110, 0.38);
     font-size: 0.76em;
-    text-transform: uppercase;
 }
 
 .profile-mode-dot.random {
@@ -241,22 +207,6 @@ body {
 .target-name.no-target {
     color: #666;
     font-style: italic;
-}
-
-.mode-badge {
-    display: inline-block;
-    padding: 4px 8px;
-    border-radius: 4px;
-    font-size: 0.8em;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.45px;
-}
-
-.mode-badge.paused {
-    background: rgba(148, 163, 184, 0.14);
-    color: #cbd5e1;
-    border: 1px solid rgba(148, 163, 184, 0.32);
 }
 
 /* Profile popover, here holding the CHIM 4 private narrator. */
@@ -292,8 +242,7 @@ body {
     color: rgb(242, 124, 17);
     font-size: 0.78em;
     font-weight: 700;
-    letter-spacing: 0.75px;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .profile-menu-target {
@@ -344,8 +293,7 @@ body {
     color: #ddd;
     font-size: 0.82em;
     font-weight: 700;
-    letter-spacing: 0.3px;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .profile-menu-select {
@@ -553,8 +501,7 @@ body {
 .narrator-web-values dt {
     color: #b9a18c;
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.04em;
 }
 
 .narrator-web-values dd {
@@ -686,10 +633,9 @@ body {
     padding: 10px 14px;
     border-bottom: 1px solid rgba(242, 124, 17, 0.2);
     color: #f2f2f2;
-    font-size: 0.82em;
+    font-size: 0.9em;
     font-weight: 700;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .chatbox-targets-list {
@@ -959,10 +905,9 @@ body {
     padding: 8px 12px;
     color: #d5d5dc;
     background: rgba(18, 18, 24, 0.92);
-    font-size: 0.76em;
+    font-size: 0.85em;
     font-weight: 700;
-    letter-spacing: 0.45px;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .focus-chatbox-context-toggle {
@@ -1033,6 +978,11 @@ body {
     color: #5f5f69;
     font-size: 0.76em;
     white-space: nowrap;
+}
+
+/* A line that arrived in the same minute as the one above shows no stamp, and no gap for it. */
+.story-entry-time:empty {
+    display: none;
 }
 
 .story-entry-line {
@@ -1139,72 +1089,113 @@ body {
     align-items: flex-end;
 }
 
+/* Talking on the first row, Send first; routine stops on the second, with Halt alone at its right end. */
 .focus-chatbox-actions-row-primary,
 .focus-chatbox-actions-row-secondary {
-    justify-content: flex-end;
-}
-
-.focus-chatbox-position-picker {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin-right: auto;
-    min-width: 116px;
-}
-
-.focus-chatbox-position-buttons {
-    display: flex;
-    gap: 6px;
+    justify-content: flex-start;
     align-items: center;
 }
 
-.focus-chatbox-position-btn {
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border-radius: 6px;
-    border: 1px solid rgba(242, 124, 17, 0.32);
-    background: rgba(30, 30, 40, 0.9);
-    color: #ddd;
-    font-size: 0.95em;
-    cursor: pointer;
-    transition: all 0.15s ease;
+.focus-chatbox-actions-divider {
+    align-self: stretch;
+    width: 1px;
+    margin: 4px 2px;
+    background: var(--chim-frame-dim, rgba(242, 124, 17, 0.25));
 }
 
-.focus-chatbox-position-label,
-.focus-chatbox-delete-label {
-    font-size: 0.72em;
-    color: #a7a7b0;
-    text-transform: uppercase;
-    letter-spacing: 0.45px;
+/* Halt is set apart at the right of its row; armed, it is drawn as the stronger stop and says so. */
+.chat-halt {
+    margin-left: auto;
 }
 
-.focus-chatbox-position-btn.active {
-    background: rgba(242, 124, 17, 0.34);
-    color: #fff;
-    border-color: rgba(242, 124, 17, 0.72);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+#focus-chatbox-shell .chat-halt.is-confirming,
+#focus-chatbox-shell .chat-halt.is-confirming:hover:enabled {
+    border-color: var(--chim-stop-border-hover, rgba(235, 106, 106, 0.76));
+    background: var(--chim-stop-fill-hover, rgba(184, 34, 34, 0.6));
 }
 
-.focus-chatbox-position-btn[disabled] {
-    opacity: 0.55;
-    cursor: not-allowed;
+/* Rechat mode: three buttons side by side; the mode in use is pressed. */
+.chat-rechat {
+    display: inline-flex;
+    max-width: 100%;
 }
 
-.focus-chatbox-event-controls {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    align-items: flex-end;
+.chat-rechat .chat-rechat-option {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.focus-chatbox-capture-controls {
+.chat-rechat .chat-rechat-option + .chat-rechat-option {
+    margin-left: -1px;
+}
+
+#focus-chatbox-shell .chat-rechat .chat-rechat-option {
+    border-radius: 0;
+}
+
+#focus-chatbox-shell .chat-rechat .chat-rechat-option:first-child {
+    border-radius: 3px 0 0 3px;
+}
+
+#focus-chatbox-shell .chat-rechat .chat-rechat-option:last-child {
+    border-radius: 0 3px 3px 0;
+}
+
+#focus-chatbox-shell .chat-rechat .chat-rechat-option[aria-pressed="true"],
+#focus-chatbox-shell .chat-rechat .chat-rechat-option[aria-pressed="true"]:hover:enabled {
     position: relative;
-    display: flex;
-    flex: 0 0 auto;
-    gap: 6px;
-    align-items: center;
-    margin-right: auto;
+    border-color: var(--chim-frame-bright, rgba(242, 124, 17, 0.72));
+    background: var(--chim-primary-fill-hover, rgba(242, 124, 17, 0.34));
+    color: var(--chim-text-strong, #fff);
+    font-weight: 700;
+}
+
+/* Send is the one solid button, drawn like the confirming button of the CHIM dialogs. The fallbacks are the
+   theme's confirmation colours, so it already matches before those tokens exist. */
+#focus-chatbox-shell #chat-send {
+    border-color: var(--chim-frame-bright, #d4d7db);
+    background: var(--chim-confirm-fill, linear-gradient(180deg, #e7e9ec, #b8bcc2));
+    color: var(--chim-confirm-text, #141518);
+    font-weight: 700;
+}
+
+#focus-chatbox-shell #chat-send:hover:enabled {
+    background: var(--chim-confirm-fill-hover, linear-gradient(180deg, #f4f5f7, #cdd0d5));
+}
+
+/* The message box, with the Director chip in its corner while Direct is armed. */
+.chat-input-wrap {
+    position: relative;
+}
+
+.chat-director-chip {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    padding: 2px 8px;
+    border: 1px solid var(--chim-frame-bright, rgba(242, 124, 17, 0.72));
+    border-radius: 3px;
+    background: var(--chim-primary-fill, rgba(242, 124, 17, 0.3));
+    color: var(--chim-text-strong, #fff);
+    font-size: 0.8em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+}
+
+.focus-chatbox-input.is-director {
+    padding-right: 96px;
+}
+
+/* Shown under the group list while members are hidden below its end. */
+.chatbox-group-more {
+    flex-shrink: 0;
+    margin: -4px 0 0;
+    color: var(--chim-text-muted, #a9a7a0);
+    font-size: 0.78em;
+    text-align: center;
 }
 
 .focus-btn {
@@ -1262,9 +1253,8 @@ body {
     line-height: 1;
 }
 
-/* The original Soulgaze and Vanilla Dialogue sizing. Soulgaze is the one-action CHIM 4 button, without the
-   original's menu arrow; its padding adds back the arrow and its gap (8px + 7px) so the button keeps the
-   original size. Vanilla Dialogue is a disabled stand-in. */
+/* The original Soulgaze sizing. Soulgaze is the one-action CHIM 4 button, without the original's menu arrow;
+   its padding adds back the arrow and its gap (8px + 7px) so the button keeps the original size. */
 .focus-btn-soulgaze {
     display: inline-flex;
     align-items: center;
@@ -1275,18 +1265,7 @@ body {
     background: rgba(242, 124, 17, 0.24);
 }
 
-.focus-btn-capture {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: 0 0 auto;
-    min-height: 32px;
-    padding: 6px 10px;
-    font-size: 0.86em;
-    white-space: nowrap;
-}
-
-/* CHIM 4 addition: original controls that CHIM 4 does not offer, and narrator actions not possible now. */
+/* CHIM 4 addition: controls that cannot act now, such as narrator actions without a narrator. */
 .focus-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -1352,8 +1331,7 @@ body {
     color: #f3dfae;
     font-size: 0.82em;
     font-weight: 700;
-    letter-spacing: 0.3px;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .scene-note-audience {
@@ -1515,31 +1493,8 @@ body {
         height: min(240px, 28vh);
     }
 
-    .focus-chatbox-position-picker {
-        width: 100%;
-        margin-right: 0;
-    }
-
-    .focus-chatbox-position-buttons {
-        width: 100%;
-    }
-
     .focus-chatbox-actions-row-primary,
-    .focus-chatbox-actions-row-secondary,
-    .focus-chatbox-event-controls {
+    .focus-chatbox-actions-row-secondary {
         width: 100%;
-    }
-
-    .focus-chatbox-capture-controls {
-        width: 100%;
-        margin-right: 0;
-        justify-content: flex-start;
-    }
-
-    /* Soulgaze stays on the Vanilla Dialogue line: on a line of its own it falls under the Recent Context,
-       which then takes its clicks. Vanilla Dialogue keeps its place at the left. */
-    .focus-chatbox-actions-row-secondary > .focus-chatbox-capture-controls {
-        flex: 1 1 0;
-        width: auto;
     }
 }

@@ -1,9 +1,10 @@
 /* Passive CHIM Status card rendering. Native code pushes state in; the page sends nothing out and
    fetches, stores and schedules nothing. Version 2 adds "mode" (the LLM mode word or null) and
-   "profile" (the targeted NPC's profile name or null) to the facts, both read by the plugin. */
+   "profile" (the targeted NPC's profile name or null) to the facts, both read by the plugin. Version 3
+   only matches the mini HUD's version: the two pages share one native version check. */
 (function () {
     'use strict';
-    window.chim4OverlayVersion = 2;
+    window.chim4OverlayVersion = 3;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
