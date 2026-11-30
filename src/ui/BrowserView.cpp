@@ -2,7 +2,14 @@
 #include "ui/BrowserView.h"
 #include "core/Config.h"
 #include "core/Text.h"
+#include "ui/ChatView.h"
+#include "ui/ConfigManagerView.h"
+#include "ui/ConfirmationView.h"
+#include "ui/HistoryView.h"
+#include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
+#include "ui/SettingsView.h"
+#include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 #ifndef UNICODE
 #define UNICODE
@@ -11,12 +18,39 @@
 #include "ui/PrismaUI_API.h"
 #include <nlohmann/json.hpp>
 #include <regex>
+#include <system_error>
+#include <thread>
 
 namespace chim {
     namespace {
         // Keep the external SDK type out of the public header.
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
+        }
+
+        // The allow-list: the server-relative path of each page, as chevo routes it (ui/public/index.php,
+        // the Control and Roleplay tab tables). Anything not listed here is never opened. browser.js
+        // checks the same list again before it loads a frame.
+        const char* pagePath(BrowserView::Page argPage) {
+            switch (argPage) {
+            case BrowserView::Page::HOME:
+                return "/ui/";
+            case BrowserView::Page::REQUEST_LOGS:
+                return "/ui/?section=control&tab=requests";
+            case BrowserView::Page::BACKGROUND_LIFE:
+                return "/ui/?section=roleplay&tab=backgroundlife";
+            case BrowserView::Page::DIARIES:
+                return "/ui/?section=roleplay&tab=diaries";
+            case BrowserView::Page::QUEST_MANAGER:
+                return "/ui/?section=roleplay&tab=questgen";
+            }
+            return nullptr;
+        }
+
+        // A CHIM window that opened while an open was waiting keeps the keyboard and the screen.
+        bool isOtherWindowOpen() {
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() ||
+                SettingsView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
         }
     }
 
@@ -55,7 +89,7 @@ namespace chim {
         const auto check = "String(window.chim4BrowserVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
             ViewSupport::onGameThread([result = Text::from(argResult)]() {
-                const auto expected = "1/" + std::to_string(generation);
+                const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
                     compatible = true;
                 }
@@ -63,8 +97,12 @@ namespace chim {
         });
     }
 
-    std::string BrowserView::serverUrl(bool argRequestLogs) {
+    std::string BrowserView::serverUrl(Page argPage) {
         // Match the HTTP-only native client. Reject credentials, encoded separators and ambiguous paths.
+        const auto* page = pagePath(argPage);
+        if (!page) {
+            return {};
+        }
         auto base = Config::get().apiUrl;
         if (base.size() > 2048) {
             return {};
@@ -99,14 +137,88 @@ namespace chim {
         if (base.ends_with("/api/v1")) {
             base.resize(base.size() - 7);
         }
-        return base + (argRequestLogs ? "/ui/?section=control&tab=requests" : "/ui/");
+        return base + page;
     }
 
-    void BrowserView::openFromMenu(bool argRequestLogs) {
+    void BrowserView::openFromMenu(Page argPage) {
         // Failed handoffs stay closed and do not steal focus back from another menu.
         if (!MasterMenuView::releaseFocus()) {
             return;
         }
+        requestOpen(argPage);
+    }
+
+    void BrowserView::openAfterHandoff(Page argPage) {
+        // The caller has already closed its own window and checked that it owned the keyboard.
+        requestOpen(argPage);
+    }
+
+    void BrowserView::requestOpen(Page argPage) {
+        // The menu that asked was focused with a pause. Its release may only take effect on a later
+        // frame, so a short wait off the game thread asks the game thread to look again; it touches
+        // no game object and ends as soon as the open was started, dropped or replaced. The check
+        // queued last runs after the deadline and reports that the game did not come back in time.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session) {
+            RE::DebugNotification("Load a game before opening server pages.", nullptr, false);
+            return;
+        }
+        const auto ticket = pendingOpen.fetch_add(1) + 1;
+        const auto deadline = std::chrono::steady_clock::now() + SETTLE_TIMEOUT;
+        const auto origin = *session;
+        try {
+            std::thread([ticket, argPage, origin, deadline]() {
+                while (pendingOpen.load() == ticket) {
+                    std::this_thread::sleep_for(SETTLE_INTERVAL);
+                    ViewSupport::onGameThread([ticket, argPage, origin, deadline]() { settleOpen(ticket, argPage, origin, deadline); });
+                    if (std::chrono::steady_clock::now() >= deadline) {
+                        break;
+                    }
+                }
+            }).detach();
+        } catch (const std::system_error&) {
+            pendingOpen.fetch_add(1);
+            spdlog::warn("browser_open_failed reason=thread_start");
+            RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+        }
+    }
+
+    void BrowserView::settleOpen(std::uint64_t argTicket, Page argPage, const LoadSession& argSession,
+        std::chrono::steady_clock::time_point argDeadline) {
+        // A newer request, a close or a load changed the ticket: this open is over. Every way out
+        // below except waiting changes the ticket too, so the checks still queued do nothing.
+        if (pendingOpen.load() != argTicket) {
+            return;
+        }
+        // The clock decides first, so a check that waited in the queue never acts late.
+        if (std::chrono::steady_clock::now() >= argDeadline) {
+            pendingOpen.fetch_add(1);
+            spdlog::warn("browser_open_dropped reason=release_not_settled");
+            RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+            return;
+        }
+        // The game the menu was opened in must still be played; after a load nothing is said.
+        if (!LoadEpoch::matches(argSession)) {
+            pendingOpen.fetch_add(1);
+            spdlog::info("browser_open_dropped reason=game_changed");
+            return;
+        }
+        if (ViewSupport::isGameMenuBlocking() || isOtherWindowOpen()) {
+            pendingOpen.fetch_add(1);
+            spdlog::info("browser_open_dropped reason=menu_or_window_open");
+            RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+            return;
+        }
+        // Still paused or focused: the next check looks again.
+        auto* ui = RE::UI::GetSingleton();
+        if ((ui && ui->GameIsPaused()) || (prisma && api(prisma)->HasAnyActiveFocus())) {
+            return;
+        }
+        pendingOpen.fetch_add(1);
+        open(argPage);
+    }
+
+    void BrowserView::open(Page argPage) {
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
@@ -118,7 +230,7 @@ namespace chim {
             RE::DebugNotification("Load a game before opening server pages.", nullptr, false);
             return;
         }
-        const auto url = serverUrl(argRequestLogs);
+        const auto url = serverUrl(argPage);
         if (url.empty()) {
             RE::DebugNotification("Server browser needs a valid HTTP server address.", nullptr, false);
             return;
@@ -154,9 +266,11 @@ namespace chim {
     }
 
     void BrowserView::close() {
-        // Clear the frame before hiding; a late command cannot close a subsequent opening.
+        // Clear the frame before hiding; a late command cannot close a subsequent opening. An open
+        // still waiting for the game to run again is dropped too.
         sendState("closed");
         ++opening;
+        pendingOpen.fetch_add(1);
         if (prisma && view) {
             if (api(prisma)->HasFocus(view)) {
                 api(prisma)->Unfocus(view);

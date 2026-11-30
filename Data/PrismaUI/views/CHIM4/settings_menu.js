@@ -14,6 +14,8 @@
  *                                                                  NPC the menu opened on
  *   {"action": "halt", "opening"}                                  Halt all AI Actions: close, stop replies and
  *                                                                  end every order CHIM holds
+ *   {"action": "questManager" | "backgroundLife", "opening"}       AI Quest Manager / Background Life: close,
+ *                                                                  then that server page in the Server browser
  * opening is the one of the last chim4ActionsSetState; write is a number that grows with each save.
  * The plugin closes the menu for every command but "save" whether or not it can go on.
  * Native -> web:
@@ -39,7 +41,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4ActionsVersion = 4;
+    window.chim4ActionsVersion = 5;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -57,7 +59,9 @@
         soulgaze: 'Closing the menu to capture the scene...',
         wait: 'Closing the menu to give the order...',
         follow: 'Closing the menu to give the order...',
-        halt: 'Closing the menu and halting every CHIM order...'
+        halt: 'Closing the menu and halting every CHIM order...',
+        questManager: 'Opening the AI Quest Manager server page...',
+        backgroundLife: 'Opening the Background Life server page...'
     };
     var NO_ACTIONS = {chat: false, soulgaze: false, soulgazeReason: '', listener: '', narrator: false, narratorReason: '',
         director: false, halt: false, orders: false, ordersReason: ''};
@@ -212,6 +216,8 @@
         if (name === 'director') { return actions.director ? '' : 'CHIM Chat cannot be opened from here right now.'; }
         if (name === 'narrator') { return actions.narrator ? '' : (actions.narratorReason || 'No private narrator is ready.'); }
         if (name === 'halt') { return actions.halt ? '' : 'Halt is unavailable right now.'; }
+        // The Server browser checks the game and the server address itself once the menu has closed.
+        if (name === 'questManager' || name === 'backgroundLife') { return ''; }
         if (name === 'wait' || name === 'follow') {
             return actions.orders ? '' : (actions.ordersReason || 'Companion orders are unavailable here.');
         }

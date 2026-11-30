@@ -35,7 +35,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4ActionsSetState";
         static constexpr auto SAVE_RESULT_FUNCTION = "chim4ActionsSaveResult";
         // settings_menu.js sets window.chim4ActionsVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "4";
+        static constexpr auto PAGE_VERSION = "5";
         // Longest command the page may send; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
         // After the menu gave up the keyboard for the chat or for Soulgaze, the game is checked this

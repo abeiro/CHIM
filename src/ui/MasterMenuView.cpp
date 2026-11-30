@@ -247,9 +247,15 @@ namespace chim {
         } else if (action == "npcView") {
             NpcView::toggleFromMenu();
         } else if (action == "browserHome") {
-            BrowserView::openFromMenu(false);
+            BrowserView::openFromMenu(BrowserView::Page::HOME);
         } else if (action == "requestLogs") {
-            BrowserView::openFromMenu(true);
+            BrowserView::openFromMenu(BrowserView::Page::REQUEST_LOGS);
+        } else if (action == "diaries") {
+            BrowserView::openFromMenu(BrowserView::Page::DIARIES);
+        } else if (action == "backgroundLife") {
+            BrowserView::openFromMenu(BrowserView::Page::BACKGROUND_LIFE);
+        } else if (action == "questManager") {
+            BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER);
         } else if (action == "overlay") {
             StatusHudView::toggleOverlayFromMenu();
         } else if (action == "statusHud") {
