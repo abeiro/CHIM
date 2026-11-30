@@ -31,6 +31,20 @@ namespace chim {
         static constexpr std::uint32_t MAX_ADDON_CHECKS = 16;
         // The base game's "Unarmed" placeholder weapon, which the engine places in an empty hand.
         static constexpr RE::FormID UNARMED_WEAPON_ID = 0x000001F4;
+        // Vanilla clothing and armor slots: head (30), body (32), hands (33), forearms (34), amulet (35),
+        // ring (36), feet (37), calves (38), shield (39) and circlet (42). Hair (31) alone is a wig or a
+        // hair mesh, not clothing. A non-playable armor is reported only when it covers one of these.
+        static constexpr std::uint32_t CLOTHING_SLOTS =
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kHead) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kBody) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kHands) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kForearms) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kAmulet) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kRing) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kFeet) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kCalves) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kShield) |
+            static_cast<std::uint32_t>(RE::BGSBipedObjectForm::BipedObjectSlot::kCirclet);
 
         // Returns at most MAX_ITEMS items, or nothing when argActor is not the expected loaded NPC.
         // argActor is borrowed: the engine owns it, the caller must keep it valid for this call, and no
@@ -96,7 +110,8 @@ namespace chim {
         }
 
         // True only for base forms positively known to be wearable or wieldable gear. Playability is read
-        // from the record header and data flags the pinned SDK declares; either flag excludes the form.
+        // from the record header and data flags the pinned SDK declares; either flag excludes a weapon or
+        // ammunition. Non-playable armor counts only on a vanilla clothing slot (see CLOTHING_SLOTS).
         // Skins, the unarmed placeholder, spells and every other type are never reported.
         static bool isEquipment(const RE::TESForm& argForm, const RE::Actor& argActor) {
             switch (argForm.GetFormType()) {
@@ -106,7 +121,18 @@ namespace chim {
                     const auto* armor = argForm.As<RE::TESObjectARMO>();
                     const bool skin = armor == argActor.GetSkin() || (base && (armor == base->skin || armor == base->farSkin)) ||
                         (race && armor == race->skin);
-                    return !skin && (argForm.GetFormFlags() & RE::TESObjectARMO::RecordFlags::kNonPlayable) == 0;
+                    if (!armor || skin) {
+                        return false;
+                    }
+                    if ((argForm.GetFormFlags() & RE::TESObjectARMO::RecordFlags::kNonPlayable) == 0) {
+                        return true;
+                    }
+                    // Many NPCs wear their default outfit as non-playable copies of clothes or armor, which the
+                    // player can never take, so the inventory and trade menus hide them. They are still what the
+                    // NPC visibly wears, so a non-playable piece counts when it covers a vanilla clothing slot.
+                    // Body add-ons and effect meshes that mods attach as non-playable armor use the free slots
+                    // (44 and up) and stay out.
+                    return (static_cast<std::uint32_t>(armor->GetSlotMask()) & CLOTHING_SLOTS) != 0;
                 }
                 case RE::FormType::Weapon: {
                     const auto* weapon = argForm.As<RE::TESObjectWEAP>();
