@@ -2,11 +2,19 @@
 // <Windows.h> with the Unicode API, so it is only included here. Reads use the server's edit API
 // (GET /api/v1/edit/...) through the ordered ApiClient queue; each answer is checked against the
 // opening, read, page and game it was asked for before anything reaches the page. The Relationships
-// tab reads GET /api/v1/edit/playthrough/{id}/relationships/{source}/{target} the same way.
+// tab reads GET /api/v1/edit/playthrough/{id}/relationships/{source}/{target} the same way and saves
+// one pair with PUT on that path and its expected_revision, and the
+// History tab GET /api/v1/edit/npc-history/{playthrough_id}/{character_id}, and the Schedules tab
+// GET /api/v1/edit/npc-schedules/{playthrough_id}/{character_id}. The Profiles page creates and
+// deletes profiles (POST and DELETE /api/v1/edit/profile), copies one override to every profile
+// (/profile/{id}/settings/{key}/copy[/preview]) and uses /api/v1/edit/profile-settings-preset.
 
 #include "ui/ConfigManagerView.h"
 
+#include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "features/npcs/NpcTravel.h"
+#include "features/references/ReferenceResolver.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -35,7 +43,12 @@ namespace chim {
         constexpr std::array<const char*, 10> NPC_TEXT_COLUMNS = {"prompt_head", "core", "npc_static_bio", "appearance",
             "personality", "occupation", "speechstyle", "tags", "oghma_knowledge_tags", "emote_moods"};
         // NPC values shown for information only.
-        constexpr std::array<const char*, 3> NPC_SHOWN_COLUMNS = {"voiceid", "voicefilter", "base"};
+        constexpr std::array<const char*, 1> NPC_SHOWN_COLUMNS = {"base"};
+        // The voice type: a one-line name the server stores as text.
+        constexpr auto VOICE_TYPE_COLUMN = "voiceid";
+        // The voice filter: one of the IDs the server lists in voice_filter.options of the NPC description.
+        constexpr auto VOICE_FILTER_COLUMN = "voicefilter";
+        constexpr auto VOICE_FILTER_NONE = "none";
         // Profile connector columns with the names the editor shows. The first four are the chat model
         // slots, whose saves must carry the value they replace.
         constexpr std::array<std::pair<const char*, const char*>, 6> PROFILE_CONNECTORS = {{
@@ -49,6 +62,21 @@ namespace chim {
         constexpr std::int64_t AFFINITY_MIN = -100;
         constexpr std::int64_t AFFINITY_MAX = 100;
         constexpr std::size_t RELATION_TYPE_LENGTH = 50;
+        // History event types the server lists for an NPC (NpcRecentHistory::PAGE_TYPES). An event of
+        // any other type is passed on as "other", so the page never shows a word it was not given.
+        constexpr std::array<std::string_view, 9> HISTORY_TYPES = {"dialogue", "ambient_dialogue", "menu_dialogue", "location",
+            "npc.action", "player.action", "book.read", "time.skip", "editor.event"};
+        constexpr std::size_t MAX_TIME_LENGTH = 40;
+        // Limits of a schedule as the server stores it (managers/ScheduleManager/README.md).
+        constexpr std::size_t SCHEDULE_NAME_CHARACTERS = 80;
+        constexpr std::size_t MAX_DESTINATION_KEY_LENGTH = 300;
+        constexpr std::int64_t MINUTES_PER_DAY = 1440;
+        constexpr std::int64_t MAX_TRAVEL_MINUTES = 720;
+        // Longest relationship texts the server stores, in characters (Unicode code points).
+        constexpr std::size_t RELATION_DETAIL_CHARACTERS = 512;
+        constexpr std::size_t RELATION_INFO_CHARACTERS = 4096;
+        // Highest relationship revision taken from an answer; the server counts up from 0.
+        constexpr std::int64_t MAX_RELATION_REVISION = INT64_MAX - 1;
 
         // Keep the SDK type out of the public header.
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
@@ -149,6 +177,43 @@ namespace chim {
             return value.is_string() && value.get_ref<const std::string&>().size() <= argLimit ? value : Json();
         }
 
+        // The number of characters (Unicode code points) of UTF-8 text: every byte that does not
+        // continue a character starts one.
+        std::size_t characterCount(std::string_view argText) {
+            return static_cast<std::size_t>(std::count_if(argText.begin(), argText.end(),
+                [](char argByte) { return (static_cast<unsigned char>(argByte) & 0xC0) != 0x80; }));
+        }
+
+        // A relationship text the server accepts: at most argLimit characters and no NUL.
+        bool isRelationText(const Json& argValue, std::size_t argLimit) {
+            return argValue.is_string() && argValue.get_ref<const std::string&>().find('\0') == std::string::npos &&
+                argValue.get_ref<const std::string&>().size() <= argLimit * 4 && characterCount(argValue.get_ref<const std::string&>()) <= argLimit;
+        }
+
+        // A relationship type the server stores as written: a known type, an alias or an author's own
+        // type, all of the form ^[a-z][a-z0-9_-]{0,49}$.
+        bool isRelationType(std::string_view argType) {
+            return !argType.empty() && argType.size() <= RELATION_TYPE_LENGTH && argType[0] >= 'a' && argType[0] <= 'z' &&
+                argType.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string_view::npos;
+        }
+
+        // A positive whole number the server writes as decimal text, such as a schedule ID.
+        bool isDecimalId(const Json& argValue) {
+            if (!argValue.is_string()) {
+                return false;
+            }
+            const auto& text = argValue.get_ref<const std::string&>();
+            return !text.empty() && text.size() <= 19 && text[0] != '0' && text.find_first_not_of("0123456789") == std::string::npos;
+        }
+
+        // A name the server keeps on one line: not blank and without control characters.
+        bool isLineName(std::string_view argText, std::size_t argCharacters) {
+            const bool hasControl = std::any_of(argText.begin(), argText.end(),
+                [](char argByte) { return static_cast<unsigned char>(argByte) < 0x20 || argByte == 0x7F; });
+            return !hasControl && argText.find_first_not_of(' ') != std::string_view::npos && argText.size() <= argCharacters * 4 &&
+                characterCount(argText) <= argCharacters;
+        }
+
         // Percent-encodes search text for a query string.
         std::string encodeQuery(std::string_view argText) {
             static constexpr char DIGITS[] = "0123456789ABCDEF";
@@ -178,6 +243,37 @@ namespace chim {
                 return {{"value", *found}, {"editable", true}};
             }
             return {{"value", ""}, {"editable", false}};
+        }
+
+        // A voice filter ID as the server writes them: lowercase letters, digits and underscores.
+        bool isVoiceFilterId(std::string_view argId) {
+            return !argId.empty() && argId.size() <= 64 &&
+                argId.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string_view::npos;
+        }
+
+        // The voice filters of the NPC description (GET /edit/npc/_schema, voice_filter.options) as
+        // {"value", "label"}, their IDs in argIds. Null when the list is missing or malformed, or does
+        // not offer "none"; the voice filter then stays read only. Filter graphs are never passed on.
+        Json voiceFilterOptions(const Json& argSchema, std::set<std::string>& argIds) {
+            const auto& options = member(member(argSchema, "voice_filter"), "options");
+            if (!options.is_array() || options.empty() || options.size() > ConfigManagerView::MAX_OPTIONS) {
+                return nullptr;
+            }
+            auto list = Json::array();
+            for (const auto& option : options) {
+                const auto id = textOf(option, "id");
+                if (!isVoiceFilterId(id) || !argIds.insert(id).second) {
+                    argIds.clear();
+                    return nullptr;
+                }
+                const auto label = Text::limit(textOf(option, "label"), ConfigManagerView::MAX_LABEL_LENGTH);
+                list.push_back({{"value", id}, {"label", label.empty() ? id : label}});
+            }
+            if (!argIds.contains(VOICE_FILTER_NONE)) {
+                argIds.clear();
+                return nullptr;
+            }
+            return list;
         }
 
         // Turns one setting description of the server into what the page needs to draw its control:
@@ -478,6 +574,12 @@ namespace chim {
             }
         } else if (action == "relation") {
             readRelation(command, current);
+        } else if (action == "relationSave") {
+            saveRelation(command, current);
+        } else if (action == "profileAction") {
+            profileAction(command, current);
+        } else if (action == "npcMove") {
+            moveNpc(command, current);
         } else {
             spdlog::warn("config_manager_command_ignored reason=unknown_action");
         }
@@ -491,6 +593,7 @@ namespace chim {
         loaded = {};
         relationCandidates.clear();
         relationOther = 0;
+        shownPair = {};
         admission.fetch_add(1);
         reading = textOf(argCommand, "what");
         const auto id = recordId(member(argCommand, "id"));
@@ -511,23 +614,27 @@ namespace chim {
         }
     }
 
-    void ConfigManagerView::fetch(const std::string& argPath, BodyHandler argOnBody) {
+    void ConfigManagerView::fetch(const std::string& argPath, BodyHandler argOnBody, bool argOptional) {
         // The answer keeps the opening, read, page and game it was asked for. It is dropped when any
-        // of them moved on, and nothing but a 200 JSON object is handed on. No page call or engine
-        // read happens on the HTTP worker.
+        // of them moved on, and nothing but a 200 JSON object is handed on. An optional read hands on
+        // null instead of failing the whole read. No page call or engine read happens on the HTTP worker.
         const auto origin = session;
         const auto originOpening = opening;
         const auto originRequest = request;
         const auto originPage = generation;
         const bool queued = ApiClient::get().get(argPath,
-            [origin, originOpening, originRequest, originPage, onBody = std::move(argOnBody)](const ApiResponse& argResponse) {
-                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, onBody]() {
+            [origin, originOpening, originRequest, originPage, argOptional, onBody = std::move(argOnBody)](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, argOptional, onBody]() {
                     if (!isOpen || opening != originOpening || request != originRequest || generation != originPage ||
                         latestGeneration.load() != originPage || !LoadEpoch::matches(origin)) {
                         return;
                     }
                     if (response.status != 200 || !response.body.is_object()) {
-                        sendState("error");
+                        if (argOptional) {
+                            onBody(Json());
+                        } else {
+                            sendState("error");
+                        }
                         return;
                     }
                     onBody(response.body);
@@ -647,6 +754,22 @@ namespace chim {
                 next.owner = "profile:" + std::to_string(argId);
                 next.id = argId;
                 auto settings = overrideList(argSettings, next.settingKeys);
+                // Preset actions name the revision of every override the read showed. One malformed
+                // revision or a malformed list marks the map invalid, and preset actions are refused here.
+                next.revisionsValid = member(argSettings, "settings").is_array();
+                for (const auto& definition : member(argSettings, "settings").is_array() ? member(argSettings, "settings") : Json::array()) {
+                    const auto key = textOf(definition, "key");
+                    const auto revision = textOf(member(definition, "override"), "revision");
+                    if (member(definition, "override").is_null()) {
+                        continue;
+                    }
+                    if (!isSettingKey(key) || !isRevision(revision)) {
+                        next.overrideRevisions.clear();
+                        next.revisionsValid = false;
+                        break;
+                    }
+                    next.overrideRevisions[key] = revision;
+                }
                 if (settings.is_null()) {
                     sendState("error");
                     return;
@@ -684,6 +807,7 @@ namespace chim {
                 sendState("ready", {{"id", argId}, {"label", label},
                     {"prompt", prompt}, {"slot", slot ? Json(*slot) : Json()},
                     {"isDefault", recordId(member(argSettings, "default_profile_id")) == argId},
+                    {"presetsUsable", loaded.revisionsValid},
                     {"connectors", std::move(connectors)}, {"settings", std::move(settings)}});
             });
         });
@@ -740,8 +864,9 @@ namespace chim {
     }
 
     void ConfigManagerView::readNpc(std::int64_t argId) {
-        // Three reads: the profiles the NPC may be given, the NPC itself, then its settings. Only the
-        // listed text columns are passed on; metadata, extension data and history never reach the page.
+        // Four reads: the profiles the NPC may be given, the voice filters the server offers, the NPC
+        // itself, then its settings. Only the listed columns are passed on; metadata, extension data
+        // and history never reach the page.
         const auto path = std::string(EDIT_PATH) + "npc/" + std::to_string(argId);
         fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label", [argId, path](const Json& argProfiles) {
             std::set<std::int64_t> ids;
@@ -750,62 +875,93 @@ namespace chim {
                 sendState("error");
                 return;
             }
-            fetch(path, [argId, path, profiles = std::move(profiles), ids = std::move(ids)](const Json& argRecord) {
-                const auto item = member(argRecord, "item");
-                if (recordId(member(item, "character_id")) != argId) {
-                    sendState("error");
-                    return;
-                }
-                fetch(path + "/settings", [argId, item, profiles, ids](const Json& argSettings) {
-                    Loaded next;
-                    next.request = request;
-                    next.owner = "npc:" + std::to_string(argId);
-                    next.id = argId;
-                    next.profileIds = ids;
-                    auto settings = overrideList(argSettings, next.settingKeys);
-                    if (settings.is_null()) {
+            // The voice filter list is optional: without it the voice filter stays read only.
+            fetch(std::string(EDIT_PATH) + "npc/_schema", [argId, path, profiles = std::move(profiles), ids = std::move(ids)](const Json& argSchema) {
+                std::set<std::string> filterIds;
+                auto filterOptions = voiceFilterOptions(argSchema, filterIds);
+                fetch(path, [argId, path, profiles, ids, filterIds = std::move(filterIds), filterOptions = std::move(filterOptions)](const Json& argRecord) {
+                    const auto item = member(argRecord, "item");
+                    if (recordId(member(item, "character_id")) != argId) {
                         sendState("error");
                         return;
                     }
-                    // Only a column shown with its whole value may be saved.
-                    auto texts = Json::object();
-                    for (const auto* column : NPC_TEXT_COLUMNS) {
-                        texts[column] = textField(item, column, MAX_TEXT_LENGTH);
-                        if (texts[column]["editable"] == true) {
-                            next.columns.insert(column);
+                    fetch(path + "/settings", [argId, item, profiles, ids, filterIds, filterOptions](const Json& argSettings) {
+                        Loaded next;
+                        next.request = request;
+                        next.owner = "npc:" + std::to_string(argId);
+                        next.id = argId;
+                        next.profileIds = ids;
+                        auto settings = overrideList(argSettings, next.settingKeys);
+                        if (settings.is_null()) {
+                            sendState("error");
+                            return;
                         }
-                    }
-                    auto shown = Json::object();
-                    for (const auto* column : NPC_SHOWN_COLUMNS) {
-                        shown[column] = Text::limit(textOf(item, column), MAX_LABEL_LENGTH);
-                    }
-                    shown["goals"] = goalsText(member(item, "goals"));
-                    const auto profileId = recordId(member(item, "profile_id"));
-                    const auto& favorite = member(item, "npc_favorite");
-                    const auto& locked = member(item, "lock_profile");
-                    // The profile is editable while it is empty or an ID; the two switches only while
-                    // the stored flag is exactly 0 or 1.
-                    const bool profileEditable = member(item, "profile_id").is_null() || profileId.has_value();
-                    const bool favoriteEditable = favorite == 0 || favorite == 1;
-                    const bool lockedEditable = locked == 0 || locked == 1;
-                    if (profileEditable) {
-                        next.columns.insert("profile_id");
-                    }
-                    if (favoriteEditable) {
-                        next.columns.insert("npc_favorite");
-                    }
-                    if (lockedEditable) {
-                        next.columns.insert("lock_profile");
-                    }
-                    loaded = std::move(next);
-                    reconcile(loaded.owner);
-                    sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
-                        {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
-                        {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
-                        {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},
-                        {"texts", std::move(texts)}, {"shown", std::move(shown)}, {"settings", std::move(settings)}});
+                        // Only a column shown with its whole value may be saved.
+                        auto texts = Json::object();
+                        for (const auto* column : NPC_TEXT_COLUMNS) {
+                            texts[column] = textField(item, column, MAX_TEXT_LENGTH);
+                            if (texts[column]["editable"] == true) {
+                                next.columns.insert(column);
+                            }
+                        }
+                        // The voice type is one line: a stored text longer than a name or with a line break
+                        // is shown as not editable.
+                        texts[VOICE_TYPE_COLUMN] = textField(item, VOICE_TYPE_COLUMN, MAX_LABEL_LENGTH);
+                        if (texts[VOICE_TYPE_COLUMN]["value"].get_ref<const std::string&>().find_first_of("\r\n") != std::string::npos) {
+                            texts[VOICE_TYPE_COLUMN] = {{"value", ""}, {"editable", false}};
+                        }
+                        if (texts[VOICE_TYPE_COLUMN]["editable"] == true) {
+                            next.columns.insert(VOICE_TYPE_COLUMN);
+                        }
+                        // A filter never set reads as null, which the server takes as "none". A stored text
+                        // outside the list is shown as it is and may only be replaced by a listed filter.
+                        const auto& storedFilter = member(item, VOICE_FILTER_COLUMN);
+                        const bool filterReadable = storedFilter.is_null() ||
+                            (storedFilter.is_string() && isVoiceFilterId(storedFilter.get_ref<const std::string&>()));
+                        const bool filterEditable = filterReadable && !filterOptions.is_null();
+                        auto voiceFilter = Json{{"value", storedFilter.is_string() && filterReadable ? storedFilter : Json(VOICE_FILTER_NONE)},
+                            {"editable", filterEditable}, {"options", filterEditable ? filterOptions : Json::array()}};
+                        if (filterEditable) {
+                            next.columns.insert(VOICE_FILTER_COLUMN);
+                            next.voiceFilters = filterIds;
+                        }
+                        auto shown = Json::object();
+                        for (const auto* column : NPC_SHOWN_COLUMNS) {
+                            shown[column] = Text::limit(textOf(item, column), MAX_LABEL_LENGTH);
+                        }
+                        shown["goals"] = goalsText(member(item, "goals"));
+                        const auto profileId = recordId(member(item, "profile_id"));
+                        const auto& favorite = member(item, "npc_favorite");
+                        const auto& locked = member(item, "lock_profile");
+                        // The profile is editable while it is empty or an ID; the two switches only while
+                        // the stored flag is exactly 0 or 1.
+                        const bool profileEditable = member(item, "profile_id").is_null() || profileId.has_value();
+                        const bool favoriteEditable = favorite == 0 || favorite == 1;
+                        const bool lockedEditable = locked == 0 || locked == 1;
+                        if (profileEditable) {
+                            next.columns.insert("profile_id");
+                        }
+                        if (favoriteEditable) {
+                            next.columns.insert("npc_favorite");
+                        }
+                        if (lockedEditable) {
+                            next.columns.insert("lock_profile");
+                        }
+                        loaded = std::move(next);
+                        reconcile(loaded.owner);
+                        // Whether the NPC is in this game for Visit and Teleport, and has a place to return to.
+                        auto* actor = editorActor(argId);
+                        const Json travel = {{"present", actor != nullptr}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}};
+                        sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
+                            {"travel", travel},
+                            {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
+                            {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
+                            {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},
+                            {"texts", std::move(texts)}, {"voiceFilter", std::move(voiceFilter)}, {"shown", std::move(shown)},
+                            {"settings", std::move(settings)}});
+                    });
                 });
-            });
+            }, true);
         });
     }
 
@@ -815,8 +971,14 @@ namespace chim {
         // older one of its kind, and neither replaces the NPC read the editor shows. Every number
         // taken in gets an answer, so the page never waits on a read that was not made.
         const auto what = textOf(argCommand, "what");
-        const bool isPair = what == "pair";
-        if (!isPair && what != "npcs") {
+        SideRead kind = SideRead::NPCS;
+        if (what == "pair") {
+            kind = SideRead::PAIR;
+        } else if (what == "history") {
+            kind = SideRead::HISTORY;
+        } else if (what == "schedules") {
+            kind = SideRead::SCHEDULES;
+        } else if (what != "npcs") {
             spdlog::warn("config_manager_command_ignored reason=unknown_relation_read");
             return;
         }
@@ -828,7 +990,7 @@ namespace chim {
             spdlog::warn("config_manager_command_ignored reason=relation_of_earlier_read");
             return;
         }
-        auto& latest = isPair ? relationPairRequest : relationListRequest;
+        auto& latest = latestSideRead(kind);
         const auto next = LoadEpoch::parseToken(textOf(argCommand, "request"));
         if (next <= latest) {
             return;
@@ -837,14 +999,30 @@ namespace chim {
         // That read must be of an NPC, in the game and with the keyboard the window was opened with.
         if (!argCurrent || loaded.request == 0 || loaded.request != request || loaded.id <= 0 ||
             loaded.owner != "npc:" + std::to_string(loaded.id)) {
-            sendRelation(isPair, next, "error");
+            sendRelation(kind, next, "error");
             return;
         }
-        if (isPair) {
+        if (kind == SideRead::PAIR) {
+            shownPair = {};
             readRelationPair(argCommand, next);
+        } else if (kind == SideRead::HISTORY) {
+            readHistory(argCommand, next);
+        } else if (kind == SideRead::SCHEDULES) {
+            readSchedules(next);
         } else {
             readRelationNpcs(argCommand, next);
         }
+    }
+
+    std::uint64_t& ConfigManagerView::latestSideRead(SideRead argKind) {
+        // Each kind keeps its own number, so a newer read of one kind never retires another kind.
+        if (argKind == SideRead::PAIR) {
+            return relationPairRequest;
+        }
+        if (argKind == SideRead::SCHEDULES) {
+            return schedulesRequest;
+        }
+        return argKind == SideRead::HISTORY ? historyRequest : relationListRequest;
     }
 
     void ConfigManagerView::readRelationNpcs(const nlohmann::json& argCommand, std::uint64_t argRequest) {
@@ -853,18 +1031,18 @@ namespace chim {
         const auto offset = wholeNumber(member(argCommand, "offset")).value_or(0);
         const auto search = textOf(argCommand, "search");
         if (offset < 0 || offset > 1000000 || search.size() > MAX_SEARCH_LENGTH) {
-            sendRelation(false, argRequest, "error");
+            sendRelation(SideRead::NPCS, argRequest, "error");
             return;
         }
         auto path = std::string(EDIT_PATH) + "npc?npc_order=cards&limit=" + std::to_string(RELATION_PAGE_SIZE) + "&offset=" + std::to_string(offset);
         if (!search.empty()) {
             path += "&q=" + encodeQuery(search);
         }
-        fetchRelation(path, false, [offset](const ApiResponse& argResponse) {
+        fetchRelation(path, SideRead::NPCS, [offset](const ApiResponse& argResponse) {
             const auto& items = member(argResponse.body, "items");
             const auto total = wholeNumber(member(argResponse.body, "total"));
             if (argResponse.status != 200 || !items.is_array() || items.size() > RELATION_PAGE_SIZE || !total || *total < 0) {
-                sendRelation(false, relationListRequest, "error");
+                sendRelation(SideRead::NPCS, relationListRequest, "error");
                 return;
             }
             auto npcs = Json::array();
@@ -872,14 +1050,14 @@ namespace chim {
             for (const auto& item : items) {
                 const auto id = recordId(member(item, "character_id"));
                 if (!id) {
-                    sendRelation(false, relationListRequest, "error");
+                    sendRelation(SideRead::NPCS, relationListRequest, "error");
                     return;
                 }
                 ids.insert(*id);
                 npcs.push_back({{"id", *id}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)}});
             }
             relationCandidates = std::move(ids);
-            sendRelation(false, relationListRequest, "ready", {{"npcs", std::move(npcs)}, {"total", *total},
+            sendRelation(SideRead::NPCS, relationListRequest, "ready", {{"npcs", std::move(npcs)}, {"total", *total},
                 {"offset", offset}, {"pageSize", RELATION_PAGE_SIZE}});
         });
     }
@@ -893,24 +1071,24 @@ namespace chim {
         const bool named = source && target && *source != *target && (*source == loaded.id || *target == loaded.id);
         const auto other = named ? (*source == loaded.id ? *target : *source) : 0;
         if (!named || !(relationCandidates.contains(other) || other == relationOther) || !isUuid(session.playthroughId)) {
-            sendRelation(true, argRequest, "error");
+            sendRelation(SideRead::PAIR, argRequest, "error");
             return;
         }
         relationOther = other;
         const auto path = std::string(EDIT_PATH) + "playthrough/" + session.playthroughId + "/relationships/" +
             std::to_string(*source) + "/" + std::to_string(*target);
-        fetchRelation(path, true, [source = *source, target = *target, playthrough = session.playthroughId](const ApiResponse& argResponse) {
+        fetchRelation(path, SideRead::PAIR, [source = *source, target = *target, playthrough = session.playthroughId](const ApiResponse& argResponse) {
             // The page always hears which pair the answer is of, so it can drop one it no longer shows.
             Json data = {{"source", source}, {"target", target}};
             const auto& item = member(argResponse.body, "item");
             const auto& exists = member(argResponse.body, "exists");
             if (argResponse.status == 404 && textOf(argResponse.body, "error").starts_with("not_found: ")) {
                 // The server knows this route and says the playthrough or an NPC is not stored.
-                sendRelation(true, relationPairRequest, "missing", data);
+                sendRelation(SideRead::PAIR, relationPairRequest, "missing", data);
                 return;
             }
             if (argResponse.status != 200 || !argResponse.body.is_object()) {
-                sendRelation(true, relationPairRequest, "error", data);
+                sendRelation(SideRead::PAIR, relationPairRequest, "error", data);
                 return;
             }
             // The answer must be of exactly this playthrough and this direction.
@@ -918,14 +1096,18 @@ namespace chim {
                 recordId(member(item, "target_character_id")) != target || !member(item, "stored").is_boolean() ||
                 !member(exists, "playthrough").is_boolean() || !member(exists, "source_character").is_boolean() ||
                 !member(exists, "target_character").is_boolean()) {
-                sendRelation(true, relationPairRequest, "malformed", data);
+                sendRelation(SideRead::PAIR, relationPairRequest, "malformed", data);
                 return;
             }
-            // Only the public authored fields are copied, one by one. The private notes and the lock
-            // flag of the answer are never read, so they cannot reach the page. A field of the wrong
-            // kind or outside the server's limits is passed on as null and shown as malformed.
+            // Only the public authored fields and the pair's automatic-update lock are copied, one by
+            // one. The private notes stay here, for a save to send back as they were; they never
+            // reach the page. A field of the wrong kind or outside the server's limits is passed on
+            // as null and shown as malformed, and the pair can then not be saved from here.
             const auto affinity = wholeNumber(member(item, "baseline_affinity"));
             const auto type = textOf(item, "baseline_type");
+            const auto revision = wholeNumber(member(item, "revision"));
+            const auto& privateNotes = member(item, "private_notes");
+            const auto& locked = member(item, "automatic_updates_locked");
             data["stored"] = member(item, "stored");
             data["exists"] = {{"playthrough", member(exists, "playthrough")}, {"source", member(exists, "source_character")},
                 {"target", member(exists, "target_character")}};
@@ -933,32 +1115,551 @@ namespace chim {
             data["customInfo"] = relationText(item, "custom_info", RELATION_INFO_LENGTH);
             data["affinity"] = affinity && *affinity >= AFFINITY_MIN && *affinity <= AFFINITY_MAX ? Json(*affinity) : Json();
             data["type"] = !type.empty() && type.size() <= RELATION_TYPE_LENGTH ? Json(type) : Json();
-            sendRelation(true, relationPairRequest, "ready", data);
+            data["locked"] = locked.is_boolean() ? locked : Json();
+            const bool editable = revision && *revision >= 0 && *revision <= MAX_RELATION_REVISION &&
+                isRelationText(privateNotes, RELATION_INFO_CHARACTERS) && locked.is_boolean() && !data["affinity"].is_null() &&
+                isRelationType(type) && isRelationText(data["relationDetail"], RELATION_DETAIL_CHARACTERS) &&
+                isRelationText(data["customInfo"], RELATION_INFO_CHARACTERS);
+            if (editable) {
+                shownPair = {relationPairRequest, source, target, *revision, privateNotes.get<std::string>(), true};
+            }
+            data["editable"] = editable;
+            sendRelation(SideRead::PAIR, relationPairRequest, "ready", data);
         });
     }
 
-    void ConfigManagerView::fetchRelation(const std::string& argPath, bool argIsPair, AnswerHandler argOnAnswer) {
-        // Like fetch(), with the number of the Relationships read added to what the answer must still
-        // find unchanged. A close, a load, another NPC in the editor and a newer read of the same
-        // kind each drop the answer. No page call or engine read happens on the HTTP worker.
+    void ConfigManagerView::saveRelation(const nlohmann::json& argCommand, bool argCurrent) {
+        // Every save number taken in gets an answer, so the page never waits on one that was not
+        // sent. The pair must be the one the newest pair read of the NPC on screen showed, and the
+        // PUT names the revision that read showed, so a change made meanwhile elsewhere answers 409
+        // and is never written over. A save whose answer was lost needs no fence: its revision is
+        // gone once it was stored, so a second save of the same values is refused instead.
+        const auto serial = LoadEpoch::parseToken(textOf(argCommand, "write"));
+        if (serial <= relationWrite) {
+            return;
+        }
+        relationWrite = serial;
+        if (!argCurrent) {
+            sendRelationSave(serial, "not_sent");
+            return;
+        }
+        if (pendingRelationWrite != 0) {
+            sendRelationSave(serial, "busy");
+            return;
+        }
+        const auto shownRead = LoadEpoch::parseToken(textOf(argCommand, "read"));
+        const auto shownPairRead = LoadEpoch::parseToken(textOf(argCommand, "pair"));
+        const auto source = recordId(member(argCommand, "source"));
+        const auto target = recordId(member(argCommand, "target"));
+        const auto affinity = wholeNumber(member(argCommand, "affinity"));
+        const auto type = textOf(argCommand, "type");
+        const auto& detail = member(argCommand, "relationDetail");
+        const auto& info = member(argCommand, "customInfo");
+        const auto& locked = member(argCommand, "locked");
+        const bool isShown = shownRead != 0 && shownRead == loaded.request && shownRead == request && shownPair.editable &&
+            shownPairRead != 0 && shownPairRead == shownPair.request && shownPairRead == relationPairRequest &&
+            source == shownPair.source && target == shownPair.target && isUuid(session.playthroughId);
+        const bool isValid = affinity && *affinity >= AFFINITY_MIN && *affinity <= AFFINITY_MAX && isRelationType(type) &&
+            isRelationText(detail, RELATION_DETAIL_CHARACTERS) && isRelationText(info, RELATION_INFO_CHARACTERS) && locked.is_boolean();
+        if (!isShown || !isValid) {
+            spdlog::warn("config_manager_relation_save_refused reason=not_allowed");
+            sendRelationSave(serial, "invalid");
+            return;
+        }
+        const auto path = std::string(EDIT_PATH) + "playthrough/" + session.playthroughId + "/relationships/" +
+            std::to_string(shownPair.source) + "/" + std::to_string(shownPair.target);
+        auto body = Json{{"relation_detail", detail}, {"custom_info", info}, {"private_notes", shownPair.privateNotes},
+            {"automatic_updates_locked", locked}, {"baseline_affinity", *affinity}, {"baseline_type", type},
+            {"expected_revision", shownPair.revision}};
+        // The answer is judged on the worker from these values alone: the stored row must be this
+        // pair of this playthrough and hold what was sent. An alias of a type comes back as the type
+        // it names, so the type is not compared.
+        const auto expected = body;
+        const auto playthrough = session.playthroughId;
+        const auto pairSource = shownPair.source;
+        const auto pairTarget = shownPair.target;
+        const auto originOpening = opening;
+        const auto originPage = generation;
+        const auto admitted = admission.load();
+        pendingRelationWrite = serial;
+        const bool queued = ApiClient::get().put(path, std::move(body),
+            [serial, expected, playthrough, pairSource, pairTarget, originOpening, originPage](const ApiResponse& argResponse) {
+                const auto& item = member(argResponse.body, "item");
+                bool acknowledged = textOf(item, "playthrough_id") == playthrough && recordId(member(item, "source_character_id")) == pairSource &&
+                    recordId(member(item, "target_character_id")) == pairTarget && member(argResponse.body, "changed").is_boolean();
+                for (const auto* column : {"relation_detail", "custom_info", "private_notes", "automatic_updates_locked", "baseline_affinity"}) {
+                    acknowledged = acknowledged && member(item, column) == expected[column];
+                }
+                const auto* outcome = outcomeOf(argResponse, argResponse.status == 200 && acknowledged);
+                ViewSupport::onGameThread([serial, outcome, originOpening, originPage]() {
+                    if (pendingRelationWrite == serial) {
+                        pendingRelationWrite = 0;
+                    }
+                    if (std::string_view(outcome) == "unknown") {
+                        spdlog::warn("config_manager_relation_save_unconfirmed");
+                    }
+                    // The page hears it only while it is still the opening and page that sent it.
+                    if (isOpen && opening == originOpening && generation == originPage && latestGeneration.load() == originPage) {
+                        sendRelationSave(serial, outcome);
+                    }
+                });
+            },
+            session.localEpoch,
+            [admitted, originPage]() { return admission.load() == admitted && latestGeneration.load() == originPage; });
+        if (!queued) {
+            pendingRelationWrite = 0;
+            sendRelationSave(serial, "not_sent");
+        }
+    }
+
+    void ConfigManagerView::sendRelationSave(std::uint64_t argWrite, const char* argOutcome) {
+        // Sent like a side read answer, with "pairSave" as its kind and the save number as its number.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto answer = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(argWrite)},
+            {"what", "pairSave"}, {"status", argOutcome}, {"data", nullptr}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_RELATION_FUNCTION, answer.c_str());
+    }
+
+    void ConfigManagerView::profileAction(const nlohmann::json& argCommand, bool argCurrent) {
+        // Every number taken in gets an answer. One profile action runs at a time, never beside a
+        // save, and each one names only what the completed read showed. Nothing here is fenced: the
+        // writes either carry the revisions or digest they were made over, so a stale one is refused,
+        // or (create and delete) the page reads the list again whatever the outcome.
+        const auto serial = LoadEpoch::parseToken(textOf(argCommand, "write"));
+        if (serial <= profileWrite) {
+            return;
+        }
+        profileWrite = serial;
+        const auto op = textOf(argCommand, "op");
+        if (!argCurrent) {
+            sendProfileResult(serial, op, "not_sent");
+            return;
+        }
+        if (pendingProfileWrite != 0 || pendingWrite != 0) {
+            sendProfileResult(serial, op, "busy");
+            return;
+        }
+        const auto id = recordId(member(argCommand, "id"));
+        const bool isProfileShown = id && loaded.request != 0 && loaded.request == request && loaded.id == *id &&
+            loaded.owner == "profile:" + std::to_string(*id);
+        const auto preset = recordId(member(argCommand, "preset"));
+        const auto presetFound = preset ? presetRevisions.find(*preset) : presetRevisions.end();
+        const bool isPresetShown = presetFound != presetRevisions.end();
+        auto expected = Json::object();
+        for (const auto& [key, revision] : loaded.overrideRevisions) {
+            expected[key] = revision;
+        }
+        const auto profilePath = std::string(EDIT_PATH) + "profile/" + (id ? std::to_string(*id) : std::string());
+        const auto presetPath = std::string(EDIT_PATH) + "profile-settings-preset";
+        // What to send: method, path and body, checked here before anything is queued.
+        enum class Verb { GET, POST, PUT, DELETE_ };
+        Verb verb = Verb::POST;
+        std::string path;
+        Json body = Json::object();
+        if (op == "create") {
+            const auto label = textOf(argCommand, "label");
+            if ((reading != "profiles" && reading != "profile") || !isLineName(label, MAX_LABEL_LENGTH)) {
+                sendProfileResult(serial, op, "invalid");
+                return;
+            }
+            path = std::string(EDIT_PATH) + "profile";
+            body = {{"label", label}};
+        } else if (op == "delete") {
+            if (!isProfileShown) {
+                sendProfileResult(serial, op, "invalid");
+                return;
+            }
+            verb = Verb::DELETE_;
+            path = profilePath;
+        } else if (op == "copyPreview" || op == "copy") {
+            const auto key = textOf(argCommand, "key");
+            const bool isReviewed = op == "copyPreview" || (copyProfile == id.value_or(0) && copyKey == key && isRevision(copyDigest));
+            if (!isProfileShown || !loaded.overrideRevisions.contains(key) || !isReviewed) {
+                sendProfileResult(serial, op, "invalid");
+                return;
+            }
+            path = profilePath + "/settings/" + key + "/copy" + (op == "copyPreview" ? "/preview" : "");
+            if (op == "copy") {
+                body = {{"preview_digest", copyDigest}};
+            }
+        } else if (op == "presets") {
+            verb = Verb::GET;
+            path = presetPath;
+        } else if (op == "presetApply" || op == "presetOverwrite") {
+            if (!isProfileShown || !isPresetShown || !loaded.revisionsValid) {
+                sendProfileResult(serial, op, "invalid");
+                return;
+            }
+            verb = op == "presetApply" ? Verb::POST : Verb::PUT;
+            path = presetPath + "/" + std::to_string(*preset) + (op == "presetApply" ? "/apply" : "");
+            body = {{"profile_id", *id}, {"expected", expected}, {"expected_revision", presetFound->second}};
+        } else if (op == "presetSave") {
+            const auto name = textOf(argCommand, "name");
+            if (!isProfileShown || !loaded.revisionsValid || !isLineName(name, PRESET_NAME_CHARACTERS)) {
+                sendProfileResult(serial, op, "invalid");
+                return;
+            }
+            path = presetPath;
+            body = {{"name", name}, {"profile_id", *id}, {"expected", expected}};
+        } else {
+            spdlog::warn("config_manager_command_ignored reason=unknown_profile_action");
+            sendProfileResult(serial, op, "invalid");
+            return;
+        }
+        // A copy preview is only good for the copy right after it; any other action forgets it.
+        if (op != "copy") {
+            copyProfile = 0;
+            copyKey.clear();
+            copyDigest.clear();
+        }
+        // The answer is judged on the worker from the answer alone; what it found is applied on the
+        // game thread, and the page hears it only while it is still the opening and page that asked.
+        const auto originOpening = opening;
+        const auto originPage = generation;
+        const auto admitted = admission.load();
+        const auto copiedKey = textOf(argCommand, "key");
+        const auto copiedProfile = id.value_or(0);
+        pendingProfileWrite = serial;
+        auto onAnswer = [serial, op, originOpening, originPage, copiedKey, copiedProfile](const ApiResponse& argResponse) {
+            const auto& answer = argResponse.body;
+            const bool created = argResponse.status == 201;
+            Json data = nullptr;
+            std::map<std::int64_t, std::int64_t> presets;
+            std::string digest;
+            bool acknowledged = false;
+            if (op == "create") {
+                const auto newId = recordId(member(member(answer, "item"), "id"));
+                acknowledged = created && newId.has_value();
+                data = {{"id", newId ? Json(*newId) : Json()}};
+            } else if (op == "delete") {
+                acknowledged = argResponse.status == 200 && member(answer, "deleted") == true;
+            } else if (op == "copyPreview") {
+                const auto& items = member(answer, "items");
+                digest = textOf(answer, "preview_digest");
+                acknowledged = argResponse.status == 200 && isRevision(digest) && items.is_array() && items.size() <= 2000 &&
+                    member(member(answer, "copy"), "present").is_boolean();
+                if (acknowledged) {
+                    auto names = Json::array();
+                    for (const auto& item : items) {
+                        if (names.size() < COPY_NAMES_SHOWN) {
+                            names.push_back(Text::limit(textOf(item, "label"), MAX_LABEL_LENGTH));
+                        }
+                    }
+                    // The value itself is not passed on: some profile settings hold service addresses.
+                    data = {{"key", copiedKey}, {"count", items.size()}, {"names", std::move(names)},
+                        {"present", member(member(answer, "copy"), "present")}};
+                }
+            } else if (op == "copy") {
+                const auto destinations = wholeNumber(member(answer, "destinations"));
+                const auto changed = wholeNumber(member(answer, "changed"));
+                acknowledged = argResponse.status == 200 && destinations && changed;
+                data = {{"destinations", destinations.value_or(0)}, {"changed", changed.value_or(0)}};
+            } else if (op == "presets") {
+                const auto& items = member(answer, "items");
+                acknowledged = argResponse.status == 200 && items.is_array() && items.size() <= MAX_PRESETS;
+                auto list = Json::array();
+                for (const auto& item : acknowledged ? items : Json::array()) {
+                    const auto presetId = recordId(member(item, "id"));
+                    const auto revision = wholeNumber(member(item, "revision"));
+                    const auto name = textOf(item, "name");
+                    if (!presetId || !revision || *revision < 0 || name.empty()) {
+                        acknowledged = false;
+                        break;
+                    }
+                    presets[*presetId] = *revision;
+                    list.push_back({{"id", *presetId}, {"name", Text::limit(name, MAX_LABEL_LENGTH)}});
+                }
+                data = {{"presets", std::move(list)}};
+            } else if (op == "presetApply") {
+                const auto updated = wholeNumber(member(answer, "settings_updated"));
+                acknowledged = argResponse.status == 200 && member(answer, "changed").is_boolean() && updated;
+                data = {{"updated", updated.value_or(0)}};
+            } else {
+                const auto presetId = recordId(member(member(answer, "preset"), "id"));
+                acknowledged = (op == "presetSave" ? created : argResponse.status == 200) && presetId.has_value();
+                data = {{"id", presetId ? Json(*presetId) : Json()}};
+            }
+            const auto* outcome = argResponse.status == 201 && acknowledged ? "done" : outcomeOf(argResponse, acknowledged);
+            if (std::string_view(outcome) == "saved") {
+                outcome = "done";
+            }
+            // A refusal carries the server's own fixed explanation, such as why a profile cannot be deleted.
+            const auto message = std::string_view(outcome) == "done" ? std::string() : Text::limit(textOf(answer, "error"), 300);
+            ViewSupport::onGameThread([serial, op, outcome, message, data, presets, digest, originOpening, originPage, copiedKey, copiedProfile]() {
+                if (pendingProfileWrite == serial) {
+                    pendingProfileWrite = 0;
+                }
+                if (std::string_view(outcome) == "done" && op == "presets") {
+                    presetRevisions = presets;
+                }
+                if (std::string_view(outcome) == "done" && op == "copyPreview") {
+                    copyProfile = copiedProfile;
+                    copyKey = copiedKey;
+                    copyDigest = digest;
+                }
+                if (std::string_view(outcome) == "unknown") {
+                    spdlog::warn("config_manager_profile_action_unconfirmed op={}", op);
+                }
+                if (isOpen && opening == originOpening && generation == originPage && latestGeneration.load() == originPage) {
+                    sendProfileResult(serial, op, outcome, message, std::string_view(outcome) == "done" ? data : Json());
+                }
+            });
+        };
+        auto canSend = [admitted, originPage]() { return admission.load() == admitted && latestGeneration.load() == originPage; };
+        auto& client = ApiClient::get();
+        bool queued = false;
+        if (verb == Verb::GET) {
+            // A list is a read: it is still dropped by a close or reload through the opening check above.
+            queued = client.get(path, std::move(onAnswer), session.localEpoch);
+        } else if (verb == Verb::DELETE_) {
+            queued = client.del(path, std::move(onAnswer), session.localEpoch, std::move(canSend));
+        } else if (verb == Verb::PUT) {
+            queued = client.put(path, std::move(body), std::move(onAnswer), session.localEpoch, std::move(canSend));
+        } else {
+            queued = client.post(path, std::move(body), std::move(onAnswer), session.localEpoch, std::move(canSend));
+        }
+        if (!queued) {
+            pendingProfileWrite = 0;
+            sendProfileResult(serial, op, "not_sent");
+        }
+    }
+
+    void ConfigManagerView::sendProfileResult(std::uint64_t argWrite, const std::string& argOp, const char* argOutcome,
+        const std::string& argMessage, const nlohmann::json& argData) {
+        // The page matches the outcome to the action it sent by the opening and the action's number.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto result = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(argWrite)}, {"op", argOp},
+            {"outcome", argOutcome}, {"message", argMessage}, {"data", argData}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, PROFILE_RESULT_FUNCTION, result.c_str());
+    }
+
+    RE::Actor* ConfigManagerView::editorActor(std::int64_t argCharacterId) {
+        // The registry is the plugin's own list of the NPCs it met in this game: only an agent the
+        // server managed in this session, whose actor still has the handle it was read with, counts.
+        RE::Actor* found = nullptr;
+        for (const auto& agent : AgentRegistry::get().withState(Agent::State::MANAGED)) {
+            if (agent.characterId != argCharacterId || agent.sessionId != session.sessionId) {
+                continue;
+            }
+            const auto formId = ReferenceResolver::parseRid(agent.rid);
+            auto* actor = formId ? RE::TESForm::LookupByID<RE::Actor>(*formId) : nullptr;
+            if (!actor || actor->IsDeleted() || actor->IsPlayerRef() ||
+                (agent.actorHandle != 0 && agent.actorHandle != actor->GetHandle().native_handle()) ||
+                (ReferenceResolver::isRuntimeForm(*formId) && agent.name != Text::from(actor->GetDisplayFullName()))) {
+                continue;
+            }
+            if (found && found != actor) {
+                // Two actors share this character: none is chosen, so nobody is moved by mistake.
+                return nullptr;
+            }
+            found = actor;
+        }
+        return found;
+    }
+
+    void ConfigManagerView::moveNpc(const nlohmann::json& argCommand, bool argCurrent) {
+        // Game thread, like every move. Every number taken in gets an answer. The NPC is the one the
+        // completed read shows; nothing the page sends but its ID and the kind of move is used.
+        const auto serial = LoadEpoch::parseToken(textOf(argCommand, "write"));
+        if (serial <= moveWrite) {
+            return;
+        }
+        moveWrite = serial;
+        const auto op = textOf(argCommand, "op");
+        if (!argCurrent) {
+            sendMoveResult(serial, op, "not_sent");
+            return;
+        }
+        if (pendingWrite != 0 || pendingProfileWrite != 0) {
+            sendMoveResult(serial, op, "busy");
+            return;
+        }
+        const auto id = recordId(member(argCommand, "id"));
+        const bool isShown = id && loaded.request != 0 && loaded.request == request && loaded.id == *id &&
+            loaded.owner == "npc:" + std::to_string(*id);
+        if (!isShown || (op != "visit" && op != "teleport" && op != "return")) {
+            sendMoveResult(serial, op, "invalid");
+            return;
+        }
+        auto* actor = editorActor(*id);
+        if (!actor) {
+            sendMoveResult(serial, op, "absent");
+            return;
+        }
+        if (op == "visit") {
+            // The player arrives with the window closed, as after the console command. The window is
+            // told first, while it is still open, and is closed only when the move can happen. The
+            // page asked about unsaved edits before it sent the Visit.
+            if (!NpcTravel::canVisit(*actor)) {
+                sendMoveResult(serial, op, "blocked");
+                return;
+            }
+            const auto handle = actor->GetHandle();
+            sendMoveResult(serial, op, "done");
+            close();
+            if (auto* npc = handle.get().get(); npc && npc->As<RE::Actor>()) {
+                NpcTravel::visit(*npc->As<RE::Actor>());
+            }
+            return;
+        }
+        const auto outcome = op == "teleport" ? NpcTravel::teleport(*actor) : NpcTravel::returnBack(*actor);
+        const char* word = "done";
+        if (outcome == NpcTravel::Outcome::BLOCKED) {
+            word = "blocked";
+        } else if (outcome == NpcTravel::Outcome::NO_RETURN) {
+            word = "no_return";
+        } else if (outcome == NpcTravel::Outcome::FULL) {
+            word = "full";
+        }
+        sendMoveResult(serial, op, word);
+    }
+
+    void ConfigManagerView::sendMoveResult(std::uint64_t argWrite, const std::string& argOp, const char* argOutcome) {
+        // The page matches the outcome to the move it sent by the opening and the move's number, and
+        // learns whether a place to return to is kept now.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        auto* actor = loaded.id > 0 ? editorActor(loaded.id) : nullptr;
+        const auto result = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(argWrite)}, {"op", argOp},
+            {"outcome", argOutcome}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, MOVE_RESULT_FUNCTION, result.c_str());
+    }
+
+    void ConfigManagerView::readSchedules(std::uint64_t argRequest) {
+        // Read only: chevo accepts schedule writes from its own web pages only (SameOriginRequest,
+        // npc-schedules), so the plugin never adds, changes or switches off a schedule.
+        if (!isUuid(session.playthroughId)) {
+            sendRelation(SideRead::SCHEDULES, argRequest, "error");
+            return;
+        }
+        const auto npc = loaded.id;
+        const auto path = std::string(EDIT_PATH) + "npc-schedules/" + session.playthroughId + "/" + std::to_string(npc);
+        fetchRelation(path, SideRead::SCHEDULES, [npc, playthrough = session.playthroughId](const ApiResponse& argResponse) {
+            const auto& body = argResponse.body;
+            const auto& items = member(body, "items");
+            const auto most = wholeNumber(member(body, "max"));
+            if (argResponse.status != 200 || !body.is_object()) {
+                sendRelation(SideRead::SCHEDULES, schedulesRequest, "error");
+                return;
+            }
+            // The answer must be of exactly this playthrough and NPC.
+            if (textOf(body, "playthrough_id") != playthrough || recordId(member(body, "character_id")) != npc || !items.is_array() ||
+                items.size() > MAX_SCHEDULES || !most || *most < 0 || *most > static_cast<std::int64_t>(MAX_SCHEDULES)) {
+                sendRelation(SideRead::SCHEDULES, schedulesRequest, "malformed");
+                return;
+            }
+            // Each schedule is copied field by field and checked against the server's own limits.
+            auto schedules = Json::array();
+            for (const auto& item : items) {
+                const auto& name = member(item, "name");
+                const auto kind = textOf(item, "kind");
+                const auto destination = textOf(item, "destination_key");
+                const auto arrive = wholeNumber(member(item, "arrive_minute"));
+                const auto travel = wholeNumber(member(item, "travel_minutes"));
+                const auto duration = wholeNumber(member(item, "duration_minutes"));
+                const auto& enabled = member(item, "enabled");
+                const bool isValid = isDecimalId(member(item, "schedule_id")) && name.is_string() &&
+                    characterCount(name.get_ref<const std::string&>()) <= SCHEDULE_NAME_CHARACTERS &&
+                    name.get_ref<const std::string&>().size() <= SCHEDULE_NAME_CHARACTERS * 4 && (kind == "visit" || kind == "stay") &&
+                    !destination.empty() && destination.size() <= MAX_DESTINATION_KEY_LENGTH && arrive && *arrive >= 0 &&
+                    *arrive < MINUTES_PER_DAY && travel && *travel >= 0 && *travel <= MAX_TRAVEL_MINUTES && duration && *duration >= 1 &&
+                    *travel + *duration <= MINUTES_PER_DAY && enabled.is_boolean();
+                if (!isValid) {
+                    sendRelation(SideRead::SCHEDULES, schedulesRequest, "malformed");
+                    return;
+                }
+                schedules.push_back({{"id", member(item, "schedule_id")}, {"name", name}, {"kind", kind}, {"destination", destination},
+                    {"arrive", *arrive}, {"travel", *travel}, {"duration", *duration}, {"enabled", enabled}});
+            }
+            sendRelation(SideRead::SCHEDULES, schedulesRequest, "ready", {{"schedules", std::move(schedules)}, {"max", *most}});
+        });
+    }
+
+    void ConfigManagerView::readHistory(const nlohmann::json& argCommand, std::uint64_t argRequest) {
+        // Read only: the server's inject and delete routes accept requests from its own web pages
+        // only, so the plugin never writes history. The NPC is the one the editor shows and the
+        // playthrough the one of the game the window was opened in.
+        const auto offset = wholeNumber(member(argCommand, "offset")).value_or(-1);
+        if (offset < 0 || offset > 1000000 || offset % static_cast<std::int64_t>(HISTORY_PAGE_SIZE) != 0 || !isUuid(session.playthroughId)) {
+            sendRelation(SideRead::HISTORY, argRequest, "error");
+            return;
+        }
+        const auto npc = loaded.id;
+        const auto path = std::string(EDIT_PATH) + "npc-history/" + session.playthroughId + "/" + std::to_string(npc) +
+            "?limit=" + std::to_string(HISTORY_PAGE_SIZE) + "&offset=" + std::to_string(offset);
+        fetchRelation(path, SideRead::HISTORY, [npc, offset, playthrough = session.playthroughId](const ApiResponse& argResponse) {
+            if (argResponse.status == 404 && textOf(argResponse.body, "error") == "not_found") {
+                // The playthrough or the NPC is not stored on the server.
+                sendRelation(SideRead::HISTORY, historyRequest, "missing");
+                return;
+            }
+            const auto& body = argResponse.body;
+            const auto& items = member(body, "items");
+            const auto total = wholeNumber(member(body, "total"));
+            if (argResponse.status != 200 || !body.is_object()) {
+                sendRelation(SideRead::HISTORY, historyRequest, "error");
+                return;
+            }
+            // The answer must be of exactly this playthrough, NPC and page.
+            if (textOf(body, "playthrough_id") != playthrough || recordId(member(body, "character_id")) != npc ||
+                wholeNumber(member(body, "offset")) != offset || !items.is_array() || items.size() > HISTORY_PAGE_SIZE ||
+                !total || *total < 0) {
+                sendRelation(SideRead::HISTORY, historyRequest, "malformed");
+                return;
+            }
+            // Each event is copied field by field. Its text is cut for display only; a missing text
+            // stays null and is shown as such.
+            auto events = Json::array();
+            for (const auto& item : items) {
+                const auto id = wholeNumber(member(item, "id"));
+                const auto type = textOf(item, "event_type");
+                const auto time = textOf(item, "recorded_at");
+                const auto& text = member(item, "text");
+                if (!id || *id <= 0 || !(text.is_null() || text.is_string())) {
+                    sendRelation(SideRead::HISTORY, historyRequest, "malformed");
+                    return;
+                }
+                const bool isKnown = std::find(HISTORY_TYPES.begin(), HISTORY_TYPES.end(), type) != HISTORY_TYPES.end();
+                const auto recipients = wholeNumber(member(item, "recipient_count"));
+                events.push_back({{"id", *id}, {"type", isKnown ? type : std::string("other")},
+                    {"time", time.size() <= MAX_TIME_LENGTH ? time : std::string()},
+                    {"text", text.is_string() ? Json(Text::limit(text.get<std::string>(), HISTORY_TEXT_LENGTH)) : Json()},
+                    {"recipients", recipients && *recipients > 0 && *recipients <= 100 ? Json(*recipients) : Json()}});
+            }
+            sendRelation(SideRead::HISTORY, historyRequest, "ready", {{"events", std::move(events)}, {"total", *total},
+                {"offset", offset}, {"pageSize", HISTORY_PAGE_SIZE}});
+        });
+    }
+
+    void ConfigManagerView::fetchRelation(const std::string& argPath, SideRead argKind, AnswerHandler argOnAnswer) {
+        // Like fetch(), with the number of the side read added to what the answer must still find
+        // unchanged. A close, a load, another NPC in the editor and a newer read of the same kind
+        // each drop the answer. No page call or engine read happens on the HTTP worker.
         const auto origin = session;
         const auto originOpening = opening;
         const auto originRequest = request;
         const auto originPage = generation;
-        const auto originRelation = argIsPair ? relationPairRequest : relationListRequest;
+        const auto originSide = latestSideRead(argKind);
         const bool queued = ApiClient::get().get(argPath,
-            [origin, originOpening, originRequest, originPage, originRelation, argIsPair, onAnswer = std::move(argOnAnswer)](const ApiResponse& argResponse) {
-                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, originRelation, argIsPair, onAnswer]() {
+            [origin, originOpening, originRequest, originPage, originSide, argKind, onAnswer = std::move(argOnAnswer)](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, origin, originOpening, originRequest, originPage, originSide, argKind, onAnswer]() {
                     if (!isOpen || opening != originOpening || request != originRequest || generation != originPage ||
-                        latestGeneration.load() != originPage || !LoadEpoch::matches(origin) ||
-                        (argIsPair ? relationPairRequest : relationListRequest) != originRelation) {
+                        latestGeneration.load() != originPage || !LoadEpoch::matches(origin) || latestSideRead(argKind) != originSide) {
                         return;
                     }
                     onAnswer(response);
                 });
             }, origin.localEpoch);
         if (!queued) {
-            sendRelation(argIsPair, originRelation, "error");
+            sendRelation(argKind, originSide, "error");
         }
     }
 
@@ -966,7 +1667,7 @@ namespace chim {
         // One save at a time, also across a close, and only of what the completed read showed as
         // editable. Nothing is sent for a record whose last save has an unknown outcome.
         const auto serial = write;
-        if (pendingWrite != 0) {
+        if (pendingWrite != 0 || pendingProfileWrite != 0) {
             sendSaveResult(serial, "busy");
             return;
         }
@@ -1155,6 +1856,11 @@ namespace chim {
             } else if (column == "lock_profile") {
                 allowed = change.is_boolean();
                 stored = allowed && change.get<bool>() ? 1 : 0;
+            } else if (column == VOICE_TYPE_COLUMN) {
+                allowed = isText && change.get_ref<const std::string&>().size() <= MAX_LABEL_LENGTH &&
+                    change.get_ref<const std::string&>().find_first_of("\r\n") == std::string::npos;
+            } else if (column == VOICE_FILTER_COLUMN) {
+                allowed = change.is_string() && loaded.voiceFilters.contains(change.get<std::string>());
             } else {
                 for (const auto* text : NPC_TEXT_COLUMNS) {
                     allowed = allowed || (isText && column == text);
@@ -1278,13 +1984,21 @@ namespace chim {
         api(prisma)->InteropCall(view, SAVE_RESULT_FUNCTION, result.c_str());
     }
 
-    void ConfigManagerView::sendRelation(bool argIsPair, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData) {
+    void ConfigManagerView::sendRelation(SideRead argKind, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData) {
         // The page matches the answer to the read it sent by the opening, the kind and the number.
         if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
             return;
         }
+        const char* what = "npcs";
+        if (argKind == SideRead::PAIR) {
+            what = "pair";
+        } else if (argKind == SideRead::HISTORY) {
+            what = "history";
+        } else if (argKind == SideRead::SCHEDULES) {
+            what = "schedules";
+        }
         const auto answer = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(argRequest)},
-            {"what", argIsPair ? "pair" : "npcs"}, {"status", argStatus}, {"data", argData}}
+            {"what", what}, {"status", argStatus}, {"data", argData}}
                                 .dump(-1, ' ', false, Json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_RELATION_FUNCTION, answer.c_str());
     }
@@ -1313,6 +2027,17 @@ namespace chim {
         // The next opening numbers its Relationships reads from the start again.
         relationListRequest = 0;
         relationPairRequest = 0;
+        historyRequest = 0;
+        schedulesRequest = 0;
+        shownPair = {};
+        // The page counts relationship saves and profile actions from 1 again after a close or reload.
+        relationWrite = 0;
+        profileWrite = 0;
+        moveWrite = 0;
+        presetRevisions.clear();
+        copyProfile = 0;
+        copyKey.clear();
+        copyDigest.clear();
         relationCandidates.clear();
         relationOther = 0;
     }

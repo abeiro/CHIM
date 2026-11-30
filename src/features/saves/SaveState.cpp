@@ -9,6 +9,7 @@
 #include "features/bgl/BglRoster.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/npcs/NpcTravel.h"
 #include "features/quests/QuestProgress.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -198,6 +199,7 @@ namespace chim {
         QuestProgress::write(*argInterface, quests);
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
+        NpcTravel::write(*argInterface);
         if (epochExhausted) {
             spdlog::warn("save_state_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
             return;
@@ -240,6 +242,10 @@ namespace chim {
                 BglRoster::read(*argInterface, version, length);
                 continue;
             }
+            if (type == NpcTravel::RECORD_TYPE) {
+                NpcTravel::read(*argInterface, version, length);
+                continue;
+            }
             if (type != RECORD_TYPE || version != RECORD_VERSION) {
                 spdlog::warn("save_state_record_skipped type={:08X} version={}", type, version);
                 continue;
@@ -265,6 +271,7 @@ namespace chim {
         RelationshipCheckpoint::reset();
         QuestProgress::reset();
         BglRoster::reset();
+        NpcTravel::reset();
         currentPlaythroughId.clear();
         loadedGamets = -1;
     }
