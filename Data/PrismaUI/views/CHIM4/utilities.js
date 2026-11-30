@@ -30,7 +30,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 5;
+    window.chim4UtilitiesVersion = 6;
     var opening = '';
 
     // Navigation belongs to one native opening; late updates cannot revive an older receipt.
@@ -94,7 +94,7 @@
     // A mouse button is down; pressKeepsQuestion is true when it started in the question's own area.
     var pointerPressed = false;
     var pressKeepsQuestion = false;
-    // The question's own area: the You are at label, Rename and Remove, the place and the status line.
+    // The question's own area: the Saved place here label, Rename and Remove, the place and the status line.
     var placeReadback = placeStatus.parentNode;
     var REMOVE_LABEL = 'Remove';
     var REMOVE_CONFIRM_LABEL = 'Confirm remove';
