@@ -6,6 +6,8 @@
 
 #include <array>
 #include <cmath>
+#include <string>
+#include <string_view>
 
 namespace chim {
     namespace {
@@ -24,27 +26,69 @@ namespace chim {
             return argType == RE::PACKAGE_PROCEDURE_TYPE::kPackage || argType == RE::PACKAGE_PROCEDURE_TYPE::kPackageTemplate;
         }
 
-        // What a package does. A package made from a template reports kPackage as its type, so the
-        // procedure the engine resolved for it (procedureType) is used, then its template's, and only
-        // when neither names a real procedure the type it reports.
-        RE::PACKAGE_PROCEDURE_TYPE procedureOf(const RE::TESPackage& argPackage) {
-            const auto own = argPackage.packData.packType.get();
-            if (!isTemplateType(own)) {
-                return own;
+        // The MSVC RTTI class name of a game object (".?AVBGSProcedureTravel@@"), read from its vtable's
+        // complete object locator, or an empty view when it cannot be read.
+        std::string_view rttiName(const void* argObject) {
+            if (!argObject) {
+                return {};
             }
-            const auto resolved = argPackage.procedureType.get();
-            if (!isTemplateType(resolved) && resolved != RE::PACKAGE_PROCEDURE_TYPE::kNone) {
-                return resolved;
+            const auto* const* vtable = *static_cast<const void* const* const*>(argObject);
+            const auto* locator = vtable ? static_cast<const RE::RTTI::CompleteObjectLocator*>(vtable[-1]) : nullptr;
+            const auto* type = locator ? locator->typeDescriptor.get() : nullptr;
+            return type ? std::string_view(type->mangled_name()) : std::string_view();
+        }
+
+        // The first procedure of a procedure tree, depth first, by its class name without the
+        // "BGSProcedure" prefix ("Travel", "Sandbox", "Sleep", "Eat"...), or an empty string. A branch
+        // (sequence, stacked, random, simultaneous) is followed into its children; at most MAX_TREE_NODES
+        // nodes are visited.
+        std::string firstProcedure(RE::IProcedureTreeItem* argItem, std::size_t& argVisited) {
+            constexpr std::size_t MAX_TREE_NODES = 64;
+            if (!argItem || ++argVisited > MAX_TREE_NODES) {
+                return {};
             }
-            const auto* custom = argPackage.data ? skyrim_cast<const RE::TESCustomPackageData*>(argPackage.data) : nullptr;
-            const auto* parent = custom ? custom->templateParent : nullptr;
-            if (parent) {
-                const auto fromTemplate = parent->procedureType.get();
-                if (!isTemplateType(fromTemplate) && fromTemplate != RE::PACKAGE_PROCEDURE_TYPE::kNone) {
-                    return fromTemplate;
+            if (const auto* leaf = skyrim_cast<RE::BGSProcedureTreeProcedure*>(argItem)) {
+                constexpr std::string_view PREFIX = ".?AVBGSProcedure";
+                constexpr std::string_view SUFFIX = "@@";
+                const auto name = rttiName(leaf->procedure);
+                if (name.starts_with(PREFIX) && name.ends_with(SUFFIX) && name.size() > PREFIX.size() + SUFFIX.size()) {
+                    return std::string(name.substr(PREFIX.size(), name.size() - PREFIX.size() - SUFFIX.size()));
+                }
+                return {};
+            }
+            if (const auto* branch = skyrim_cast<RE::BGSProcedureTreeBranch*>(argItem)) {
+                for (auto* child : branch->conditions) {
+                    auto found = firstProcedure(child, argVisited);
+                    if (!found.empty()) {
+                        return found;
+                    }
                 }
             }
-            return own;
+            return {};
+        }
+
+        // What a package does. A package made from a template reports kPackage as its type, so its
+        // procedure is read from the procedure tree: its own, or else its template's. A package that
+        // is not made from a template keeps its own type's name.
+        std::string procedureOf(const RE::TESPackage& argPackage) {
+            const auto own = argPackage.packData.packType.get();
+            if (!isTemplateType(own)) {
+                return std::string(ActorPosition::procedureName(own));
+            }
+            const auto* package = &argPackage;
+            for (int depth = 0; package && depth < 4; ++depth) {
+                auto* custom = package->data ? skyrim_cast<RE::TESCustomPackageData*>(package->data) : nullptr;
+                if (!custom) {
+                    break;
+                }
+                std::size_t visited = 0;
+                auto        found = firstProcedure(custom->procedureTree, visited);
+                if (!found.empty()) {
+                    return found;
+                }
+                package = custom->templateParent;
+            }
+            return std::string(ActorPosition::procedureName(own));
         }
 
         // Returns the rid of argForm, or null when there is none.
@@ -79,7 +123,7 @@ namespace chim {
             {"package", nullptr},
         };
         if (const auto* package = argActor.GetCurrentPackage()) {
-            const auto procedure = procedureName(procedureOf(*package));
+            const auto procedure = procedureOf(*package);
             // The editor ID is in memory only when a plugin keeps it (po3 Tweaks and the like).
             const std::string editorId = package->GetFormEditorID();
             sample["package"] = {

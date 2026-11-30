@@ -111,9 +111,10 @@ namespace chim {
         // 1. The roster lookup comes first and is lock-free: almost every event ends here.
         // 2. kEnd is followed by the next package's kStart, so only starts and changes count.
         // 3. During a wait or sleep the change is only logged; the end of the skip reports everyone.
-        // 4. Otherwise one report per new package, and one per kChange of the same package (a Travel
-        //    package changes when it reaches its destination: that is the arrival), at most one per
-        //    PACKAGE_DEBOUNCE per NPC.
+        // 4. Otherwise one report per new package, and one per kChange of the same package (a package
+        //    changes state while it runs, so the server sees it sooner), at most one per PACKAGE_DEBOUNCE
+        //    per NPC. A change is not an arrival marker: in game a Travel package changed 3 s after it
+        //    started. The server decides arrivals from the reported positions.
         // The counters and the first-event line show in chim.log that the sink receives events at all.
         if (packageEvents.fetch_add(1) == 0) {
             spdlog::info("bgl_package_sink_alive actor={} package={} type={}", ReferenceResolver::toRid(argActorId),
