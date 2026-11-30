@@ -1287,13 +1287,13 @@
         if (form.affinity.trim() === '' || Math.floor(affinity) !== affinity || affinity < -100 || affinity > 100) {
             return 'Affinity: a whole number from -100 to 100.';
         }
-        if (Array.from(form.relationDetail).length > 512) { return 'Relation Detail: at most 512 characters.'; }
-        if (Array.from(form.customInfo).length > 4096) { return 'Custom Info: at most 4096 characters.'; }
+        if (Array.from(form.relationDetail).length > 512) { return 'Relation detail: at most 512 characters.'; }
+        if (Array.from(form.customInfo).length > 4096) { return 'Custom info: at most 4096 characters.'; }
         if (/\u0000/.test(form.relationDetail + form.customInfo)) { return 'The texts cannot hold a NUL character.'; }
         return '';
     }
 
-    // Enables Save Relationship and shows the form's problem, without drawing the form again.
+    // Enables Save relationship and shows the form's problem, without drawing the form again.
     function markRelationForm() {
         var button = byId('relation-save-button');
         if (!button) { return; }
@@ -1345,15 +1345,15 @@
         render();
     }
 
-    // Draws the pair form: type, affinity, the two texts, the pair's own lock and Save Relationship.
+    // Draws the pair form: type, affinity, the two texts, the pair's own lock and Save relationship.
     function renderRelationForm(box, data) {
         if (!relation.form) { relation.form = relationFormOf(data); }
         var grid = el('div', 'form-grid two-columns');
         grid.appendChild(relationInput('Type', 'type', 0, {maxLength: 50, placeholder: 'friend, rival, liege...'}));
         grid.appendChild(relationInput('Affinity (-100 to 100)', 'affinity', 0, {number: true}));
         box.appendChild(grid);
-        box.appendChild(relationInput('Relation Detail', 'relationDetail', 3));
-        box.appendChild(relationInput('Custom Info', 'customInfo', 5));
+        box.appendChild(relationInput('Relation detail', 'relationDetail', 3));
+        box.appendChild(relationInput('Custom info', 'customInfo', 5));
         var lock = el('label', 'check-field');
         var check = el('input');
         check.type = 'checkbox';
@@ -1383,7 +1383,7 @@
             render();
         });
         bar.appendChild(undo);
-        var button = el('button', 'button primary', 'Save Relationship');
+        var button = el('button', 'button primary', 'Save relationship');
         button.type = 'button';
         button.id = 'relation-save-button';
         button.addEventListener('click', saveRelation);
@@ -1469,8 +1469,8 @@
                 grid.appendChild(relationField('Type', data.type, 0));
                 grid.appendChild(relationField('Affinity (-100 to 100)', data.affinity, 0));
                 box.appendChild(grid);
-                box.appendChild(relationField('Relation Detail', data.relationDetail, 3));
-                box.appendChild(relationField('Custom Info', data.customInfo, 5));
+                box.appendChild(relationField('Relation detail', data.relationDetail, 3));
+                box.appendChild(relationField('Custom info', data.customInfo, 5));
                 box.appendChild(el('p', 'field-note', canSave ? 'This pair cannot be saved from here: a stored value is malformed. ' + WEB_NOTE
                     : READ_ONLY_NOTE));
             }
@@ -1593,6 +1593,15 @@
     // Closing the editor keeps its unsaved edits in memory; the list is read again after a save.
     function closeEditor() {
         if (saving) { return; }
+        // The relationship form is dropped with the editor, so an unsaved change there is shown first.
+        if (isRelationDirty() || relation.saving) {
+            relation.note = relation.saving ? 'A relationship save is still running.'
+                : 'Save or undo this relationship change before closing the NPC.';
+            relation.noteKind = 'error';
+            showEditorTab('relationships');
+            if (byId('relation-save-note')) { byId('relation-save-note').scrollIntoView({block: 'center'}); }
+            return;
+        }
         var id = editorNpc;
         editorNpc = 0;
         resetRelation();
@@ -1646,6 +1655,14 @@
                 list.push({scope: scopeName(scope), field: fieldName(scope, field)});
             });
         });
+        // The relationship form keeps its own edit, apart from the drafts: it is lost on close too.
+        if (isRelationDirty() && relation.other) {
+            var pair = relationPair();
+            var names = {};
+            names[editorNpc] = scopeName('npc:' + editorNpc);
+            names[relation.other.id] = relation.other.name;
+            list.push({scope: scopeName('npc:' + editorNpc), field: 'Relationship: how ' + names[pair.source] + ' sees ' + names[pair.target]});
+        }
         return list;
     }
 
