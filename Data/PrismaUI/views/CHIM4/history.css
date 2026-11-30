@@ -256,9 +256,85 @@ body {
 }
 
 #error-message {
-    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 32px 20px;
     color: #ddd;
     text-align: center;
+}
+
+/* Refresh says what it does; Retry inside the error is the same command. Neither is red. */
+#chim-history-panel .panel-controls .btn-refresh {
+    width: auto;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.btn-retry {
+    min-height: 32px;
+    padding: 0 18px;
+    border: 1px solid rgba(242, 124, 17, 0.6);
+    border-radius: 3px;
+    background: rgba(242, 124, 17, 0.18);
+    color: #f3f0e8;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-retry:hover {
+    background: rgba(242, 124, 17, 0.3);
+}
+
+.btn-retry:focus {
+    outline: 2px solid rgb(242, 124, 17);
+    outline-offset: 2px;
+}
+
+/* One heading per game day; each line then shows only its time of day. */
+.history-day {
+    margin: 6px 0 -2px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(242, 124, 17, 0.25);
+    color: #c9c5ba;
+    font-size: 0.85em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.history-day:first-child {
+    margin-top: 0;
+}
+
+/* Brighter and larger than the theme's dim stamp: the time is read, not decoration. */
+#chim-history-panel .history-entry .entry-timestamp {
+    color: #a9a7a0;
+    font-size: 0.85em;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Rows of the last answer while a Refresh reads. */
+#history-list.is-stale {
+    opacity: 0.55;
+}
+
+.history-cap {
+    padding: 12px 0 4px;
+    color: #a9a7a0;
+    font-size: 0.85em;
+    text-align: center;
+}
+
+.panel-body:focus {
+    outline: none;
+}
+
+.panel-body:focus-visible {
+    box-shadow: inset 0 0 0 1px rgba(242, 124, 17, 0.35);
 }
 
 @media (max-width: 360px) {
