@@ -67,6 +67,7 @@
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/NpcView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
@@ -528,6 +529,7 @@ namespace chim {
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
                 MasterMenuView::init(static_cast<std::uint32_t>(Config::get().menuToggleKey));
                 HistoryView::init();
+                BackgroundLifeView::init();
                 NpcView::init();
                 BrowserView::init();
                 StatusHudView::init();
@@ -552,6 +554,7 @@ namespace chim {
                         if (LoadEpoch::current() == epoch) {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
+                            BackgroundLifeView::onGameEnding();
                             NpcView::close();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();

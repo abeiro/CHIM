@@ -3,7 +3,9 @@
 This slice supplies a local browser shell for a fixed set of the configured
 server's existing pages: Home, Request Logs, and the Roleplay pages for Diaries,
 Background Life and AI Quest Manager. Those three are the server's own pages,
-not native CHIM 4 windows; the packaged debugger is not offered.
+not native CHIM 4 windows; the packaged debugger is not offered. Background Life
+has a native page too (`docs/design/background-life.md`); its Open on server and
+History links open the server's page here.
 
 ## Supported destinations
 
@@ -15,7 +17,8 @@ the configured HTTP base, as chevo routes it in `ui/public/index.php`:
 | `HOME` | `/ui/` | CHIM menu > Server Home |
 | `REQUEST_LOGS` | `/ui/?section=control&tab=requests` | CHIM menu > Request Logs |
 | `DIARIES` | `/ui/?section=roleplay&tab=diaries` | CHIM menu > Diaries |
-| `BACKGROUND_LIFE` | `/ui/?section=roleplay&tab=backgroundlife` | CHIM menu and CHIM Actions > Background Life |
+| `BACKGROUND_LIFE` | `/ui/?section=roleplay&tab=backgroundlife` | Background Life page > Open on server |
+| `BACKGROUND_LIFE_HISTORY` | `/ui/?section=roleplay&tab=backgroundlife&bgl_tab=history` | Background Life page > History > Open history on server |
 | `QUEST_MANAGER` | `/ui/?section=roleplay&tab=questgen` | CHIM menu and CHIM Actions > AI Quest Manager |
 
 `openFromMenu(page)` first takes focus from the CHIM menu. `openAfterHandoff(page)`
@@ -25,7 +28,7 @@ keyboard (CHIM Actions). Both then wait, in checks on the game thread every
 lifted; a game menu or another CHIM window opening meanwhile, a load, or a
 newer request drops the open. Neither accepts a path: an action name that is not on
 the list is ignored by the calling menu, and `browser.js` refuses any URL whose
-query is not one of the same five before it creates a frame.
+query is not one of the same six before it creates a frame.
 A trailing `/api/v1` is removed from the base, matching the native API client.
 Credentials, query strings, fragments, encoded separators, dot segments and
 invalid ports are refused. No address is accepted from the page. No server URL

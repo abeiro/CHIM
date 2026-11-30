@@ -14,7 +14,7 @@
  * badges keep each page's own faces, which stay readable at their sizes and keep their text widths,
  * until a pack sets the body, control or HUD font tokens.
  *
- * All eleven CHIM pages link this file. The browser page themes only its own local frame, buttons and
+ * All twelve CHIM pages link this file. The browser page themes only its own local frame, buttons and
  * close question: the server page inside its frame is remote content and keeps its own look.
  */
 
@@ -154,6 +154,7 @@
 }
 
 #chim-history-panel,
+#bgl-panel,
 #npc-view {
     font-family: var(--chim-font-body, 'Segoe UI', sans-serif);
 }
@@ -230,6 +231,7 @@
 #settings-modal,
 #chim-confirmation .confirmation-panel,
 #chim-history-panel,
+#bgl-panel,
 #chim-overlay,
 #npc-view .corner-panel,
 #npc-view .target-bar,
@@ -1518,4 +1520,166 @@
     outline: 2px solid var(--chim-focus);
     outline-offset: 2px;
     box-shadow: 0 0 0 4px var(--chim-focus-halo);
+}
+
+/* ===== Background Life (background_life.html) ===== */
+/* The page frame, tabs and buttons follow the shared look. Inside the map the dark slate frame and gold
+   pins are the map's own palette; the three state colours keep their meaning in every theme. */
+#bgl-panel {
+    --bgl-map-frame: #1b2026;
+    --bgl-map-edge: rgba(241, 200, 109, 0.45);
+    --bgl-map-gold: #f1c86d;
+    --bgl-map-label-halo: rgba(12, 14, 17, 0.92);
+    --bgl-travel: rgb(242, 124, 17);
+    --bgl-stay: rgb(80, 170, 255);
+    --bgl-own: #c9ccd1;
+    border-color: var(--chim-frame);
+    background: var(--chim-surface);
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.6), inset 0 0 50px rgba(0, 0, 0, 0.4);
+    color: var(--chim-text);
+}
+
+#bgl-panel .panel-header,
+#bgl-panel .bgl-bar {
+    border-bottom-color: var(--chim-frame-dim);
+    background: var(--chim-backdrop-band);
+}
+
+#bgl-panel .panel-title {
+    color: var(--chim-heading);
+    font-family: var(--chim-font-display);
+    letter-spacing: 0.14em;
+}
+
+#bgl-panel .bgl-tab {
+    color: var(--chim-text-muted);
+    font-family: var(--chim-font-control, inherit);
+}
+
+#bgl-panel .bgl-tab:hover {
+    color: var(--chim-text-strong);
+    background: var(--chim-wash-faint);
+}
+
+/* The selected tab keeps its shape and only gains a frame and a light fill. */
+#bgl-panel .bgl-tab[aria-selected="true"] {
+    border-color: var(--chim-frame);
+    background: var(--chim-primary-fill);
+    color: var(--chim-text-strong);
+}
+
+#bgl-panel .panel-controls button,
+#bgl-panel .btn-action {
+    border-color: var(--chim-frame);
+    background: var(--chim-button-fill);
+    color: var(--chim-text);
+    font-family: var(--chim-font-control, inherit);
+}
+
+#bgl-panel .panel-controls button:hover:enabled,
+#bgl-panel .btn-action:hover:enabled {
+    border-color: var(--chim-frame-bright);
+    background: var(--chim-button-fill-hover);
+    color: var(--chim-text-strong);
+}
+
+#bgl-panel .panel-controls .btn-close {
+    border-color: transparent;
+    background: var(--chim-close-image) no-repeat center / contain;
+    color: var(--chim-text-strong);
+}
+
+#bgl-panel .panel-controls .btn-close:hover {
+    border-color: transparent;
+    background-image: var(--chim-close-hover-image);
+}
+
+/* Red is kept for the one risky action, Remove. */
+#bgl-panel .btn-danger {
+    border-color: var(--chim-danger-border);
+    background: var(--chim-danger-fill);
+    color: var(--chim-text-strong);
+    font-family: var(--chim-font-control, inherit);
+}
+
+#bgl-panel .btn-danger:hover:enabled {
+    border-color: var(--chim-danger-border-hover);
+    background: var(--chim-danger-fill-hover);
+}
+
+#bgl-panel button:focus-visible,
+#bgl-panel [tabindex]:focus-visible {
+    outline: 2px solid var(--chim-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--chim-focus-halo);
+}
+
+#bgl-panel .bgl-target strong {
+    color: var(--chim-text-strong);
+}
+
+#bgl-panel .bgl-status,
+#bgl-panel .bgl-note,
+#bgl-panel .bgl-placeholder,
+#bgl-panel .bgl-state,
+#bgl-panel .bgl-roster td small {
+    color: var(--chim-text-muted);
+}
+
+#bgl-panel .bgl-roster th {
+    background: var(--chim-surface-strong);
+    color: var(--chim-text-muted);
+    font-family: var(--chim-font-display);
+}
+
+#bgl-panel .bgl-roster td {
+    border-top-color: var(--chim-frame-dim);
+}
+
+#bgl-panel .bgl-roster tr:hover td {
+    background: var(--chim-wash-faint);
+}
+
+#bgl-panel .bgl-roster tr.is-selected td {
+    background: var(--chim-wash);
+}
+
+#bgl-panel .bgl-name strong {
+    color: var(--chim-heading);
+}
+
+#bgl-panel .bgl-roster td small.bgl-now {
+    color: var(--chim-text);
+}
+
+#bgl-panel .bgl-state-badge.bgl-travel {
+    border-color: var(--bgl-travel);
+    color: var(--bgl-travel);
+}
+
+#bgl-panel .bgl-state-badge.bgl-stay {
+    border-color: var(--bgl-stay);
+    color: var(--bgl-stay);
+}
+
+#bgl-panel .bgl-state-badge.bgl-own {
+    border-color: var(--bgl-own);
+    color: var(--bgl-own);
+}
+
+#bgl-panel .loading-spinner {
+    border-color: var(--chim-frame-dim);
+    border-top-color: var(--chim-frame-bright);
+}
+
+#bgl-panel .bgl-table-wrap::-webkit-scrollbar {
+    width: 6px;
+}
+
+#bgl-panel .bgl-table-wrap::-webkit-scrollbar-track {
+    background: var(--chim-surface-sunken);
+}
+
+#bgl-panel .bgl-table-wrap::-webkit-scrollbar-thumb {
+    background: var(--chim-frame);
 }

@@ -10,6 +10,7 @@
 #include "ui/HistoryView.h"
 #include "ui/InteractView.h"
 #include "ui/NpcView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
@@ -253,7 +254,7 @@ namespace chim {
         } else if (action == "diaries") {
             BrowserView::openFromMenu(BrowserView::Page::DIARIES);
         } else if (action == "backgroundLife") {
-            BrowserView::openFromMenu(BrowserView::Page::BACKGROUND_LIFE);
+            BackgroundLifeView::openFromMenu();
         } else if (action == "questManager") {
             BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER);
         } else if (action == "overlay") {

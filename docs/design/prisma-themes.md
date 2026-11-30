@@ -1,6 +1,6 @@
 # CHIM Prisma theme packs
 
-All eleven CHIM pages in `Data/PrismaUI/views/CHIM4` share one look: dark translucent panels in the
+All twelve CHIM pages in `Data/PrismaUI/views/CHIM4` share one look: dark translucent panels in the
 kit's thin silver knotwork frame, off-white text and a white keyboard focus ring. Red (stop, danger),
 green (online) and cool blue (Soulgaze) keep their meaning. A theme pack changes this look by replacing
 one file, `theme/override.css`, and may add its own images beside it. It cannot add controls or
@@ -8,7 +8,7 @@ settings, and it changes no page logic: no HTML, script or DLL file is replaced.
 
 ## Files and load order
 
-Each of the eleven pages links, in this order:
+Each of the twelve pages links, in this order:
 
 1. its own stylesheet(s), for example `chat.css`;
 2. `theme/default.css`: the tokens below on `:root`, then rules scoped by each page's root element ID;
@@ -31,6 +31,7 @@ as `default.css` does, so it never reaches another page:
 | Terminator View (`aiview.html`) | `#npc-view` |
 | CHIM Settings (`config_manager.html`) | `#settings-shell` (the window, including the unsaved-changes question `#unsaved-dialog`), `#editor-backdrop` (the dimmed layer behind the NPC editor), `#editor-modal` (the NPC editor, inside the backdrop) |
 | Server browser (`browser.html`) | `#browser-container` |
+| Background Life (`background_life.html`) | `#bgl-panel` (the window; its map tokens `--bgl-map-*` and state colours `--bgl-travel`, `--bgl-stay`, `--bgl-own` are set on it) |
 
 ## Install tree
 

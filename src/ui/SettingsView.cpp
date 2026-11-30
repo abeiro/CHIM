@@ -20,6 +20,7 @@
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
 #include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
@@ -141,7 +142,7 @@ namespace chim {
 
         // True while another CHIM window is open, focused or not: the windows Soulgaze stays out of.
         bool isOtherWindowOpen() {
-            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() ||
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
                 BrowserView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
         }
 
@@ -389,16 +390,21 @@ namespace chim {
             }
             handOff(action != "soulgaze", owned);
         } else if (action == "questManager" || action == "backgroundLife") {
-            // AI Quest Manager and Background Life are the server's own pages in the Server browser.
-            // The menu closes first and gives up the keyboard; the browser waits for the pause to lift.
+            // AI Quest Manager is the server's own page in the Server browser; Background Life is CHIM's
+            // own page. The menu closes first and gives up the keyboard; the next window waits for the
+            // pause to lift.
             const bool owned = argEpoch == session.localEpoch && LoadEpoch::matches(session) && api(prisma)->HasFocus(view) &&
                 !ViewSupport::isGameMenuBlocking();
             close();
             if (!owned) {
-                RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+                RE::DebugNotification(action == "questManager" ? "Server browser is unavailable." : "Background Life is unavailable.", nullptr, false);
                 return;
             }
-            BrowserView::openAfterHandoff(action == "questManager" ? BrowserView::Page::QUEST_MANAGER : BrowserView::Page::BACKGROUND_LIFE);
+            if (action == "questManager") {
+                BrowserView::openAfterHandoff(BrowserView::Page::QUEST_MANAGER);
+            } else {
+                BackgroundLifeView::openAfterHandoff();
+            }
         } else {
             spdlog::warn("actions_menu_command_ignored reason=unknown_action");
         }
