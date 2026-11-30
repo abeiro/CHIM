@@ -57,8 +57,11 @@ over, and every roster NPC is read once and posted with `source = request`.
 - `rid`, `gamets`, `loaded`, `interior`;
 - `worldspace_rid` (null indoors), `cell_rid`, `location_rid`;
 - `x`, `y`, `z`;
-- `package` with its `rid` and the `procedure` name (for example `Sandbox` or
-  `Sleep`).
+- `package` with its `rid`, the `procedure` name (for example `Sandbox` or
+  `Sleep`) and its `editor_id` (null unless a plugin such as po3 Tweaks keeps editor
+  IDs in memory). A package built from a Creation Kit template reports `Package` as its
+  own type; the procedure is then the one the engine resolved for it, or its template's,
+  and `Package` only when neither names one.
 
 The cell is the live parent cell, or else the cell the save keeps for an
 unloaded persistent actor. Nothing is resolved in the plugin; the server turns
