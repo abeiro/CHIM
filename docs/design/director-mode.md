@@ -21,7 +21,14 @@ the socket epoch, and those three capability generations captured with it are
 still current. Aborting, cancelling, or replacing the scene removes
 that ticket. Finishing the scene does not. The instruction is sent only to the Director model and
 does not appear as a spoken line. If the instruction does not match an offered
-action, CHIM shows that no supported order was found.
+action, a server that answers instructions with a line sends that companion's
+own spoken line, addressed to the player, as an ordinary NPC reply, then a
+`dialogue.action` with kind `director_spoken`. CHIM plays the reply like any
+other and drops the order offer without a message. An instruction such as "ask
+a personal question" is answered this way. When no order matched and no line
+could be made, the server sends `director_no_action` and CHIM shows that no
+supported order was found, pointing to selecting two or more NPCs in the group
+for a directed conversation between NPCs.
 
 The game submits one companion offer on the current load and chain. It
 receives a regular companion action and applies the existing order checks
