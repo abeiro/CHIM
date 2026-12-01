@@ -46,6 +46,7 @@
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
+#include "features/quests/QuestMilestones.h"
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -816,6 +817,8 @@ namespace chim {
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
             CarriageDestinations::noteStockFerryActivity(argEvent.formID, argEvent.stage);
             VanillaQuestDialogue::get().onQuestStage(argEvent.formID, argEvent.stage);
+            // Only stages the server watches go further; every other stage ends at one hash lookup.
+            QuestMilestones::get().onQuestStage(argEvent.formID, argEvent.stage);
         });
 
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.

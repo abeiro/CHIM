@@ -1,6 +1,7 @@
 // ServerHandshake implementation. See ServerHandshake.h.
 
 #include "features/connection/ServerHandshake.h"
+#include "features/quests/QuestMilestones.h"
 #include "features/quests/VanillaQuestDialogue.h"
 
 #include "features/connection/ConnectionNotice.h"
@@ -455,6 +456,7 @@ namespace chim {
         // A compatible server is asked for its vanilla quest switches again; anything else keeps them as read.
         if (result.state == State::Compatible) {
             VanillaQuestDialogue::get().refreshSettings("connect");
+            QuestMilestones::get().onHandshake();
         }
     }
 

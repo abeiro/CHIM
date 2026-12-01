@@ -149,6 +149,8 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
 		src/features/quests/ObjectiveTransition.h
 		src/features/quests/VanillaQuestDialogue.cpp src/features/quests/VanillaQuestDialogue.h
+		src/features/quests/QuestMilestoneWatch.cpp src/features/quests/QuestMilestoneWatch.h
+		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h

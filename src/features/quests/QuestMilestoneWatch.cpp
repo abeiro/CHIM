@@ -1,0 +1,500 @@
+// Watch list, filter, batching, snapshot difference and progress bodies. See QuestMilestoneWatch.h.
+
+#include "features/quests/QuestMilestoneWatch.h"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <format>
+#include <string_view>
+#include <utility>
+
+namespace chim {
+    namespace {
+        // Text of a JSON string field, or empty; never throws.
+        std::string text(const nlohmann::json& argObject, const char* argKey) {
+            if (!argObject.is_object()) {
+                return {};
+            }
+            const auto field = argObject.find(argKey);
+            return field != argObject.end() && field->is_string() ? field->get<std::string>() : std::string();
+        }
+
+        // A list field that is an array, or null when it is missing; empty optional when it is anything else.
+        std::optional<nlohmann::json> list(const nlohmann::json& argObject, const char* argKey) {
+            const auto field = argObject.find(argKey);
+            if (field == argObject.end() || field->is_null()) {
+                return nlohmann::json::array();
+            }
+            if (!field->is_array()) {
+                return std::nullopt;
+            }
+            return *field;
+        }
+
+        // A stage number the game can hold, or nothing.
+        std::optional<std::uint16_t> stageOf(const nlohmann::json& argValue) {
+            if (!argValue.is_number_integer()) {
+                return std::nullopt;
+            }
+            const auto value = argValue.get<std::int64_t>();
+            if (value < 0 || value > 65535) {
+                return std::nullopt;
+            }
+            return static_cast<std::uint16_t>(value);
+        }
+
+        // The JSON of a form, with its editor ID when one is given.
+        nlohmann::json formJson(const QuestMilestoneWatch::FormKey& argForm, const std::string* argEditorId = nullptr) {
+            nlohmann::json form = {{"plugin", argForm.plugin}, {"form_id", argForm.formId()}};
+            if (argEditorId) {
+                form["editor_id"] = *argEditorId;
+            }
+            return form;
+        }
+
+        // Bytes of a body as ApiClient writes it: compact, with text that is not UTF-8 replaced.
+        std::size_t dumpedSize(const nlohmann::json& argValue) {
+            return argValue.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).size();
+        }
+
+        // The common fields of a progress body.
+        nlohmann::json headerJson(const char* argType, const QuestMilestoneWatch::Header& argHeader) {
+            return {{"type", argType}, {"version", 1}, {"playthrough_id", argHeader.playthroughId}, {"session_id", argHeader.sessionId},
+                {"gamets", argHeader.gamets}, {"gametm", argHeader.gametm}, {"watch_version", argHeader.watchVersion}};
+        }
+    }
+
+    std::string QuestMilestoneWatch::FormKey::key() const {
+        // Skyrim matches plugin names without regard to case, so the key does too.
+        std::string lowered = plugin;
+        std::ranges::transform(lowered, lowered.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+        return lowered + ":" + formId();
+    }
+
+    std::string QuestMilestoneWatch::FormKey::formId() const {
+        // The same spelling VanillaQuestDialogue sends: six upper-case hex digits.
+        return std::format("{:06X}", localId);
+    }
+
+    std::string QuestMilestoneWatch::Item::key() const {
+        // A stage is one milestone per quest and stage number, a death one per actor base.
+        if (kind == Kind::ActorDeath) {
+            return "a:" + form.key();
+        }
+        return std::format("q:{}:{}", form.key(), stage);
+    }
+
+    std::optional<QuestMilestoneWatch::FormKey> QuestMilestoneWatch::parseForm(const nlohmann::json& argForm) {
+        // A plugin file name and a local FormID of 1 to 6 hex digits, not 0.
+        const auto plugin = text(argForm, "plugin");
+        const auto formId = text(argForm, "form_id");
+        if (plugin.empty() || plugin.size() > 255 || formId.empty() || formId.size() > 6) {
+            return std::nullopt;
+        }
+        std::uint32_t localId = 0;
+        const auto    result = std::from_chars(formId.data(), formId.data() + formId.size(), localId, 16);
+        if (result.ec != std::errc() || result.ptr != formId.data() + formId.size() || localId == 0) {
+            return std::nullopt;
+        }
+        return FormKey{plugin, localId};
+    }
+
+    std::optional<QuestMilestoneWatch::Watch> QuestMilestoneWatch::parseWatch(const nlohmann::json& argBody) {
+        // Every field is checked by type before it is read. One malformed entry refuses the whole watch
+        // rather than reporting against half of it; the client then keeps an empty watch.
+        if (!argBody.is_object()) {
+            return std::nullopt;
+        }
+        Watch      watch;
+        const auto enabled = argBody.find("enabled");
+        watch.version = text(argBody, "version");
+        if (watch.version.empty() || watch.version.size() > 64 || enabled == argBody.end() || !enabled->is_boolean()) {
+            return std::nullopt;
+        }
+        watch.enabled = enabled->get<bool>();
+        if (!watch.enabled) {
+            return watch;
+        }
+        const auto quests = list(argBody, "quests");
+        const auto actors = list(argBody, "actors");
+        const auto knownField = argBody.find("known");
+        const auto known = knownField != argBody.end() && knownField->is_object() ? *knownField : nlohmann::json::object();
+        const auto knownStages = list(known, "quest_stages");
+        const auto knownDeaths = list(known, "actor_deaths");
+        if (!quests || !actors || !knownStages || !knownDeaths || (knownField != argBody.end() && !knownField->is_null() && !knownField->is_object())) {
+            return std::nullopt;
+        }
+        std::size_t stageCount = 0;
+        for (const auto& entry : *quests) {
+            auto       form = parseForm(entry);
+            const auto stages = entry.is_object() ? list(entry, "stages") : std::nullopt;
+            const auto aliases = entry.is_object() ? list(entry, "aliases") : std::nullopt;
+            if (!form || !stages || !aliases || aliases->size() > MAX_ALIASES) {
+                return std::nullopt;
+            }
+            WatchedQuest quest{std::move(*form), text(entry, "editor_id"), {}, {}};
+            for (const auto& stage : *stages) {
+                const auto value = stageOf(stage);
+                if (!value) {
+                    return std::nullopt;
+                }
+                quest.stages.push_back(*value);
+            }
+            for (const auto& alias : *aliases) {
+                if (!alias.is_string() || alias.get<std::string>().empty() || alias.get<std::string>().size() > MAX_NAME_BYTES) {
+                    return std::nullopt;
+                }
+                quest.aliases.push_back(alias.get<std::string>());
+            }
+            stageCount += quest.stages.size();
+            if (quest.editorId.empty() || stageCount > MAX_WATCHED_STAGES) {
+                return std::nullopt;
+            }
+            watch.quests.push_back(std::move(quest));
+        }
+        if (actors->size() > MAX_WATCHED_ACTORS || knownStages->size() + knownDeaths->size() > MAX_KNOWN) {
+            return std::nullopt;
+        }
+        for (const auto& entry : *actors) {
+            auto form = parseForm(entry);
+            if (!form) {
+                return std::nullopt;
+            }
+            watch.actors.push_back(std::move(*form));
+        }
+        for (const auto& entry : *knownStages) {
+            auto       form = parseForm(entry);
+            const auto stage = entry.is_object() && entry.contains("stage") ? stageOf(entry["stage"]) : std::nullopt;
+            if (!form || !stage) {
+                return std::nullopt;
+            }
+            watch.knownStages.push_back({std::move(*form), *stage});
+        }
+        for (const auto& entry : *knownDeaths) {
+            auto form = parseForm(entry);
+            if (!form) {
+                return std::nullopt;
+            }
+            watch.knownDeaths.push_back(std::move(*form));
+        }
+        return watch;
+    }
+
+    nlohmann::json QuestMilestoneWatch::itemJson(const Item& argItem, bool argRemove) {
+        // A remove names the milestone only; an add also carries the journal entry and alias fills.
+        if (argItem.kind == Kind::ActorDeath) {
+            return {{"kind", "actor_death"}, {"actor", formJson(argItem.form)}};
+        }
+        nlohmann::json item = {{"kind", "quest_stage"}, {"quest", formJson(argItem.form, &argItem.editorId)}, {"stage", argItem.stage}};
+        if (argRemove) {
+            return item;
+        }
+        item["log_entry"] = argItem.logEntry ? nlohmann::json(*argItem.logEntry) : nlohmann::json(nullptr);
+        auto aliases = nlohmann::json::object();
+        for (const auto& fill : argItem.aliases) {
+            auto form = formJson(fill.form);
+            form["name"] = fill.name;
+            aliases[fill.alias] = std::move(form);
+        }
+        item["aliases"] = std::move(aliases);
+        return item;
+    }
+
+    nlohmann::json QuestMilestoneWatch::liveBody(const Header& argHeader, const std::vector<Item>& argAdd) {
+        // A live body never carries a remove list; the caller passes at most LIVE_BATCH_ITEMS items.
+        auto body = headerJson("live", argHeader);
+        auto add = nlohmann::json::array();
+        for (const auto& item : argAdd) {
+            add.push_back(itemJson(item, false));
+        }
+        body["add"] = std::move(add);
+        return body;
+    }
+
+    std::vector<nlohmann::json> QuestMilestoneWatch::snapshotBodies(const Header& argHeader, const std::vector<Item>& argAdd, const std::vector<Item>& argRemove) {
+        // Items are packed in order, adds first. A body is closed before it would pass the item or byte
+        // limit; every closed body still holds at least one item, so nothing empty is sent.
+        std::vector<nlohmann::json> bodies;
+        const auto                  empty = [&argHeader]() {
+            auto body = headerJson("snapshot", argHeader);
+            body["add"] = nlohmann::json::array();
+            body["remove"] = nlohmann::json::array();
+            return body;
+        };
+        const auto  baseBytes = dumpedSize(empty());
+        auto        current = empty();
+        std::size_t items = 0;
+        std::size_t bytes = baseBytes;
+        const auto  place = [&](const Item& argItem, bool argRemove) {
+            auto       json = itemJson(argItem, argRemove);
+            const auto size = dumpedSize(json) + 1;
+            if (items > 0 && (items >= SNAPSHOT_ITEMS || bytes + size > MAX_BODY_BYTES)) {
+                bodies.push_back(std::move(current));
+                current = empty();
+                items = 0;
+                bytes = baseBytes;
+            }
+            current[argRemove ? "remove" : "add"].push_back(std::move(json));
+            ++items;
+            bytes += size;
+        };
+        for (const auto& item : argAdd) {
+            place(item, false);
+        }
+        for (const auto& item : argRemove) {
+            place(item, true);
+        }
+        if (items > 0) {
+            bodies.push_back(std::move(current));
+        }
+        return bodies;
+    }
+
+    QuestMilestoneWatch::Reply QuestMilestoneWatch::classify(int argStatus, const nlohmann::json& argBody) {
+        // Only the answers the server defines change what happens; any other is logged and dropped.
+        const auto error = text(argBody, "error");
+        if (argStatus == 200) {
+            return Reply::Accepted;
+        }
+        if (argStatus == 409 && (error == "inactive_playthrough" || error == "inactive_session")) {
+            return Reply::Drop;
+        }
+        if (argStatus == 409 && error == "watch_stale") {
+            return Reply::RereadAndResend;
+        }
+        if (argStatus == 503) {
+            return Reply::RetryLater;
+        }
+        return Reply::Failed;
+    }
+
+    std::uint64_t QuestMilestoneWatch::stageKey(std::uint32_t argQuestId, std::uint16_t argStage) {
+        // FormIDs are 32 bits and stages 16, so the pair fits without overlap.
+        return (static_cast<std::uint64_t>(argQuestId) << 16) | argStage;
+    }
+
+    void QuestMilestoneWatch::install(Watch argWatch, const Resolver& argResolve) {
+        // 1. Each watched form is looked up once here, so the event filter is a single hash lookup.
+        // 2. The known set is replaced by the server's; what was marked known locally is now in it or
+        //    was refused there, so the server's list wins.
+        // 3. The sent set and the queue belong to the load, not to the watch, and stay.
+        watch = std::move(argWatch);
+        questRuntimeIds.assign(watch.quests.size(), 0);
+        actorRuntimeIds.assign(watch.actors.size(), 0);
+        stagesByRuntime.clear();
+        actorsByRuntime.clear();
+        watchedKeys.clear();
+        knownItems.clear();
+        known.clear();
+        for (std::size_t index = 0; index < watch.quests.size(); ++index) {
+            auto&      quest = watch.quests[index];
+            const auto runtimeId = argResolve ? argResolve(quest.form, &quest.editorId, false) : 0;
+            questRuntimeIds[index] = runtimeId;
+            for (const auto stage : quest.stages) {
+                watchedKeys.insert(stageItem(index, stage).key());
+                if (runtimeId != 0) {
+                    stagesByRuntime.emplace(stageKey(runtimeId, stage), index);
+                }
+            }
+        }
+        for (std::size_t index = 0; index < watch.actors.size(); ++index) {
+            const auto runtimeId = argResolve ? argResolve(watch.actors[index], nullptr, true) : 0;
+            actorRuntimeIds[index] = runtimeId;
+            watchedKeys.insert(Item{Kind::ActorDeath, watch.actors[index]}.key());
+            if (runtimeId != 0) {
+                actorsByRuntime.emplace(runtimeId, index);
+            }
+        }
+        std::unordered_map<std::string, std::string> editorIds;
+        for (const auto& quest : watch.quests) {
+            editorIds.emplace(quest.form.key(), quest.editorId);
+        }
+        for (const auto& stage : watch.knownStages) {
+            const auto editorId = editorIds.find(stage.quest.key());
+            Item       item{Kind::QuestStage, stage.quest, editorId != editorIds.end() ? editorId->second : std::string(), stage.stage};
+            if (known.insert(item.key()).second) {
+                knownItems.push_back(std::move(item));
+            }
+        }
+        for (const auto& actor : watch.knownDeaths) {
+            Item item{Kind::ActorDeath, actor};
+            if (known.insert(item.key()).second) {
+                knownItems.push_back(std::move(item));
+            }
+        }
+    }
+
+    void QuestMilestoneWatch::clear() {
+        // A load starts from nothing; the next watch read fills it again.
+        watch = {};
+        questRuntimeIds.clear();
+        actorRuntimeIds.clear();
+        stagesByRuntime.clear();
+        actorsByRuntime.clear();
+        watchedKeys.clear();
+        knownItems.clear();
+        known.clear();
+        sent.clear();
+        queue.clear();
+        timerArmed = false;
+    }
+
+    bool QuestMilestoneWatch::enabled() const {
+        // Before the first read the watch is empty and off.
+        return watch.enabled;
+    }
+
+    const std::string& QuestMilestoneWatch::version() const {
+        // Echoed as watch_version in every POST.
+        return watch.version;
+    }
+
+    QuestMilestoneWatch::Item QuestMilestoneWatch::stageItem(std::size_t argQuestIndex, std::uint16_t argStage) const {
+        // The quest's form, editor ID and requested alias names travel with the item.
+        const auto& quest = watch.quests[argQuestIndex];
+        Item        item{Kind::QuestStage, quest.form, quest.editorId, argStage};
+        item.runtimeId = questRuntimeIds.empty() ? 0 : questRuntimeIds[argQuestIndex];
+        item.aliasNames = quest.aliases;
+        return item;
+    }
+
+    std::optional<QuestMilestoneWatch::Item> QuestMilestoneWatch::acceptStage(std::uint32_t argQuestId, std::uint16_t argStage) {
+        // Every unwatched stage, radiant and background quests included, ends at the first lookup.
+        if (!watch.enabled) {
+            return std::nullopt;
+        }
+        const auto found = stagesByRuntime.find(stageKey(argQuestId, argStage));
+        if (found == stagesByRuntime.end()) {
+            return std::nullopt;
+        }
+        auto item = stageItem(found->second, argStage);
+        const auto key = item.key();
+        if (known.contains(key) || !sent.insert(key).second) {
+            return std::nullopt;
+        }
+        return item;
+    }
+
+    std::optional<QuestMilestoneWatch::Item> QuestMilestoneWatch::acceptDeath(std::span<const std::uint32_t> argBaseIds) {
+        // The same filter for a death, by the dead actor's base forms.
+        if (!watch.enabled) {
+            return std::nullopt;
+        }
+        for (const auto baseId : argBaseIds) {
+            const auto found = baseId != 0 ? actorsByRuntime.find(baseId) : actorsByRuntime.end();
+            if (found == actorsByRuntime.end()) {
+                continue;
+            }
+            Item item{Kind::ActorDeath, watch.actors[found->second]};
+            item.runtimeId = baseId;
+            const auto key = item.key();
+            if (known.contains(key) || !sent.insert(key).second) {
+                return std::nullopt;
+            }
+            return item;
+        }
+        return std::nullopt;
+    }
+
+    QuestMilestoneWatch::Flush QuestMilestoneWatch::enqueue(Item argItem) {
+        // A full batch goes at once; the first item of an empty queue starts the one timer.
+        if (queue.size() >= MAX_QUEUED_ITEMS) {
+            return Flush::Dropped;
+        }
+        queue.push_back(std::move(argItem));
+        if (queue.size() >= LIVE_BATCH_ITEMS) {
+            return Flush::Now;
+        }
+        if (!timerArmed) {
+            timerArmed = true;
+            return Flush::StartTimer;
+        }
+        return Flush::Wait;
+    }
+
+    QuestMilestoneWatch::Batch QuestMilestoneWatch::takeBatch(bool argFromTimer) {
+        // Oldest items first. Items left behind by a full batch wait for a timer of their own.
+        Batch batch;
+        if (argFromTimer) {
+            timerArmed = false;
+        }
+        while (!queue.empty() && batch.items.size() < LIVE_BATCH_ITEMS) {
+            batch.items.push_back(std::move(queue.front()));
+            queue.pop_front();
+        }
+        if (!queue.empty() && !timerArmed) {
+            timerArmed = true;
+            batch.rearm = true;
+        }
+        return batch;
+    }
+
+    std::vector<QuestMilestoneWatch::Item> QuestMilestoneWatch::watchedItems() const {
+        // Only loaded forms: a quest or actor of a plugin that is not loaded cannot be done in this game.
+        std::vector<Item> items;
+        if (!watch.enabled) {
+            return items;
+        }
+        for (std::size_t index = 0; index < watch.quests.size(); ++index) {
+            if (questRuntimeIds[index] == 0) {
+                continue;
+            }
+            for (const auto stage : watch.quests[index].stages) {
+                items.push_back(stageItem(index, stage));
+            }
+        }
+        for (std::size_t index = 0; index < watch.actors.size(); ++index) {
+            if (actorRuntimeIds[index] != 0) {
+                Item item{Kind::ActorDeath, watch.actors[index]};
+                item.runtimeId = actorRuntimeIds[index];
+                items.push_back(std::move(item));
+            }
+        }
+        return items;
+    }
+
+    QuestMilestoneWatch::Diff QuestMilestoneWatch::diff(const std::vector<Item>& argDone) const {
+        // Set difference both ways, keeping the order of argDone and of the known list.
+        Diff                            result;
+        std::unordered_set<std::string> doneKeys;
+        for (const auto& item : argDone) {
+            const auto key = item.key();
+            if (doneKeys.insert(key).second && !known.contains(key)) {
+                result.add.push_back(item);
+            }
+        }
+        for (const auto& item : knownItems) {
+            if (!doneKeys.contains(item.key())) {
+                result.remove.push_back(item);
+            }
+        }
+        return result;
+    }
+
+    void QuestMilestoneWatch::markKnown(const std::vector<Item>& argItems) {
+        // Marked as sent too, so a stage event that arrives late for the same milestone is skipped.
+        for (const auto& item : argItems) {
+            const auto key = item.key();
+            sent.insert(key);
+            if (known.insert(key).second) {
+                knownItems.push_back(item);
+            }
+        }
+    }
+
+    std::vector<QuestMilestoneWatch::Item> QuestMilestoneWatch::stillWanted(const std::vector<Item>& argItems) const {
+        // After a re-read only what the new watch still asks for and does not already hold is resent.
+        std::vector<Item> items;
+        if (!watch.enabled) {
+            return items;
+        }
+        for (const auto& item : argItems) {
+            const auto key = item.key();
+            if (watchedKeys.contains(key) && !known.contains(key)) {
+                items.push_back(item);
+            }
+        }
+        return items;
+    }
+}

@@ -83,10 +83,10 @@ namespace chim {
         return enqueue({argPath, nullptr, std::move(argCallback), Method::DELETE_, argOriginEpoch, std::move(argCanSend)});
     }
 
-    bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, LinkHandler argLink) {
+    bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, LinkHandler argLink, Headers argHeaders) {
         // Same queue as the POSTs, so a GET never overtakes an earlier request.
         // argLink replaces the process handler for this request only.
-        return enqueue({argPath, nullptr, std::move(argCallback), Method::GET, argOriginEpoch, {}, {}, std::move(argLink)});
+        return enqueue({argPath, nullptr, std::move(argCallback), Method::GET, argOriginEpoch, {}, {}, std::move(argLink), std::move(argHeaders)});
     }
 
     void ApiClient::withdrawStale() {
@@ -217,7 +217,7 @@ namespace chim {
         const auto  startedAt = std::chrono::steady_clock::now();
         const auto send = [&]() {
             if (argRequest.method == Method::GET) {
-                return argClient.Get(path);
+                return argClient.Get(path, httplib::Headers(argRequest.headers.begin(), argRequest.headers.end()));
             }
             if (argRequest.method == Method::DELETE_) {
                 return argClient.Delete(path);
@@ -244,6 +244,7 @@ namespace chim {
         // Apache answers these itself when the server behind it is not running.
         response.connected = result->status != 502 && result->status != 503 && result->status != 504;
         response.status = result->status;
+        response.etag = result->get_header_value("ETag");
         response.body = nlohmann::json::parse(result->body, nullptr, false);
         if (response.body.is_discarded()) {
             response.body = nullptr;

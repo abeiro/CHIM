@@ -40,6 +40,7 @@ own windows.
 - One named gesture on an ordinary NPC reply: [docs/design/named-gestures.md](docs/design/named-gestures.md).
 - Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
 - The server build and protocol check behind `getChimServerVersion()`: [docs/design/server-version-handshake.md](docs/design/server-version-handshake.md).
+- Watched quest stages and deaths reported for the server's dynamic lore: [docs/design/quest-milestones.md](docs/design/quest-milestones.md).
 
 Save and load sessions: each load or new game starts a new local load epoch (`core/LoadEpoch`) and,
 once the load is set up, a new random `session_id` (`saves/SaveState`). The chat and NPC registration
