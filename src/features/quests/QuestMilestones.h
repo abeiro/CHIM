@@ -6,7 +6,10 @@
 // milestones go out in batches of up to 16 after at most 2 s (POST /api/v1/quests/progress, type
 // "live"); the first read after a load compares the game with the server's known list and sends the
 // difference (type "snapshot"). Game reads happen in SKSE tasks and every request goes through the
-// ApiClient queue, so the game thread never waits for the network.
+// ApiClient queue, so the game thread never waits for the network. Civil War holds are read from the
+// game's CWOwner keyword data on each watched hold location: in the load snapshot, and HOLD_CHECK_DELAY
+// after a stage of a hold probe quest (sieges, the finale, the peace council), when the war's scripts
+// have set the new owner. A changed owner is reported once; a past owner is never removed.
 
 #pragma once
 
@@ -41,7 +44,8 @@ namespace chim {
         // Any thread: a compatible handshake. Reads the watch when a game is being played.
         void onHandshake();
 
-        // Any thread (TESQuestStageEvent sink): one hash lookup; a watched, new stage is queued.
+        // Any thread (TESQuestStageEvent sink): one hash lookup; a watched, new stage is queued, and a
+        // stage of a hold probe quest schedules one hold check.
         void onQuestStage(RE::FormID argQuestId, std::uint16_t argStage);
 
         // Game thread (death event): a watched actor base that died is queued, tracked or not.
@@ -82,6 +86,16 @@ namespace chim {
         // Game thread: checks every watched stage and actor and sends the difference to the known list.
         void sendSnapshot(const LoadSession& argSession);
 
+        // Game thread: reads the side holding each watched hold and returns the changes to report;
+        // argSnapshot as in QuestMilestoneWatch::acceptHolds.
+        std::vector<Item> readHoldChanges(const LoadSession& argSession, bool argSnapshot);
+
+        // Any thread: one hold check HOLD_CHECK_DELAY from now, unless one is already waiting.
+        void scheduleHoldCheck(const LoadSession& argSession);
+
+        // Game thread: the scheduled hold check; changes go out as one live report.
+        void checkHolds(const LoadSession& argSession);
+
         // Any thread: acts on what the queue said about a new live item.
         void afterQueue(const LoadSession& argSession, QuestMilestoneWatch::Flush argFlush);
 
@@ -108,6 +122,8 @@ namespace chim {
         bool                         snapshotPending = false;
         // A snapshot answered watch_stale is recomputed and sent once more, never twice.
         bool                         snapshotMayReread = true;
+        // The load whose hold check is waiting; later probe stages of that load join it.
+        std::optional<LoadSession>   holdCheckPending;
         // Live items answered watch_stale, resent once after the re-read.
         std::vector<Item>            staleLive;
         Cached                       cached;

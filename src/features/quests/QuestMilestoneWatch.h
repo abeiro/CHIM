@@ -1,6 +1,7 @@
 // The plain-data half of quest milestone reporting: the server's watch list (GET /api/v1/quests/watch),
 // the filter and per-load dedupe the TESQuestStageEvent sink runs through, the live batch timing, the
-// load snapshot difference and the POST /api/v1/quests/progress bodies. It holds no game pointers and
+// load snapshot difference and the POST /api/v1/quests/progress bodies. It also holds the watched Civil War
+// holds: which side holds each one is compared with what the server knows, and a change is reported once. It holds no game pointers and
 // takes no lock, so it can be checked outside the game; QuestMilestones owns the one instance, guards
 // it with its mutex and does every game read.
 
@@ -30,6 +31,12 @@ namespace chim {
         // game thread, so the list must stay small (the server sends about 250).
         static constexpr std::size_t MAX_WATCHED_STAGES = 512;
         static constexpr std::size_t MAX_WATCHED_ACTORS = 512;
+        // Civil War holds (nine in Skyrim) and the quests whose stages make the game check them again.
+        static constexpr std::size_t MAX_WATCHED_HOLDS = 64;
+        static constexpr std::size_t MAX_HOLD_PROBES = 16;
+        // A hold's side as the game's CWOwner keyword data holds it, and as the milestone's stage carries it.
+        static constexpr std::uint16_t HOLD_IMPERIAL = 1;
+        static constexpr std::uint16_t HOLD_SONS = 2;
         static constexpr std::size_t MAX_KNOWN = 4096;
         static constexpr std::size_t MAX_ALIASES = 16;
         static constexpr std::size_t MAX_NAME_BYTES = 128;
@@ -59,6 +66,26 @@ namespace chim {
             std::uint16_t stage = 0;
         };
 
+        // A watched hold location: the side holding it when the war began and the sides a rule names.
+        struct WatchedHold {
+            FormKey                    form;
+            std::string                editorId;
+            std::uint16_t              initial = 0;
+            std::vector<std::uint16_t> owners;
+        };
+
+        // A side the server already holds a record of for a hold.
+        struct KnownHold {
+            FormKey       hold;
+            std::uint16_t owner = 0;
+        };
+
+        // The side a watched hold is held by now, as read from the game; 0 when the war has not set it.
+        struct HoldReading {
+            std::size_t   index = 0;
+            std::uint16_t owner = 0;
+        };
+
         // One checked 200 answer of the watch read.
         struct Watch {
             std::string               version;
@@ -67,6 +94,9 @@ namespace chim {
             std::vector<FormKey>      actors;
             std::vector<KnownStage>   knownStages;
             std::vector<FormKey>      knownDeaths;
+            std::vector<WatchedHold>  holds;
+            std::vector<FormKey>      holdProbes;
+            std::vector<KnownHold>    knownHolds;
         };
 
         // A reference or location an alias held, with the name the player sees.
@@ -76,10 +106,10 @@ namespace chim {
             std::string name;
         };
 
-        enum class Kind { QuestStage, ActorDeath };
+        enum class Kind { QuestStage, ActorDeath, HoldOwner };
 
-        // One reported milestone. runtimeId is the loaded quest or actor base, for the game reads made
-        // just before sending; logEntry and fills are those reads.
+        // One reported milestone. runtimeId is the loaded quest, actor base or hold location, for the game
+        // reads made just before sending; logEntry and fills are those reads. A hold's stage is its side.
         struct Item {
             Kind                     kind = Kind::QuestStage;
             FormKey                  form;
@@ -121,10 +151,19 @@ namespace chim {
         // What a progress answer asks the client to do.
         enum class Reply { Accepted, Drop, RereadAndResend, RetryLater, Failed };
 
+        // What a watched form must be in the game.
+        enum class FormKind { Quest, Actor, Location };
+
         // The loaded form behind a watched key, or 0 when its plugin is not loaded or the form is of
-        // the wrong type. argActor says whether an actor base or a quest is wanted. The game side may
-        // also correct the key's plugin spelling and the quest's editor ID to the loaded record's.
-        using Resolver = std::function<std::uint32_t(FormKey& argForm, std::string* argEditorId, bool argActor)>;
+        // the wrong type. The game side may also correct the key's plugin spelling and the quest's
+        // editor ID to the loaded record's.
+        using Resolver = std::function<std::uint32_t(FormKey& argForm, std::string* argEditorId, FormKind argKind)>;
+
+        // The wire name of a hold side ("imperial", "sons"), or empty for any other value.
+        static std::string ownerName(std::uint16_t argOwner);
+
+        // The side a wire name stands for, or 0.
+        static std::uint16_t ownerOf(const std::string& argName);
 
         // Reads a 200 watch body. Empty when anything is malformed or over the limits. A disabled
         // watch keeps its version but holds no lists.
@@ -167,6 +206,19 @@ namespace chim {
         // The same for a death: argBaseIds are the dead actor's base forms; the first watched one counts.
         std::optional<Item> acceptDeath(std::span<const std::uint32_t> argBaseIds);
 
+        // True when a stage of this loaded quest should make the game check the watched holds again.
+        bool isHoldProbe(std::uint32_t argQuestId) const;
+
+        // One item per watched hold in watch order, with its location's runtime ID in Item::runtimeId (0 when
+        // not loaded), for the owner reads; HoldReading::index is the position in this list.
+        std::vector<Item> watchedHolds() const;
+
+        // The hold changes among argReadings: a side a rule names that is neither known nor sent in this
+        // load, and either not the hold's starting side or one taken back after the other side held it.
+        // Those count as sent. Holds another side took come before ones taken back. argSnapshot also
+        // accepts sides sent before in this load (a snapshot recomputed after watch_stale sends them again).
+        std::vector<Item> acceptHolds(const std::vector<HoldReading>& argReadings, bool argSnapshot);
+
         // Queues a live item and says whether to wait, start the 2 s timer or send a full batch now.
         Flush enqueue(Item argItem);
 
@@ -193,6 +245,9 @@ namespace chim {
         // The item of a watched quest's stage, with the alias names that watch entry asks for.
         Item stageItem(std::size_t argQuestIndex, std::uint16_t argStage) const;
 
+        // The item of a watched hold held by argOwner.
+        Item holdItem(std::size_t argHoldIndex, std::uint16_t argOwner) const;
+
         Watch watch;
         // The loaded form of each watched quest and actor, by list index; 0 when not loaded.
         std::vector<std::uint32_t> questRuntimeIds;
@@ -200,6 +255,9 @@ namespace chim {
         // Loaded quest and stage → index of the watched quest; loaded actor base → index of the actor.
         std::unordered_map<std::uint64_t, std::size_t> stagesByRuntime;
         std::unordered_map<std::uint32_t, std::size_t> actorsByRuntime;
+        // The loaded form of each watched hold, and the loaded hold probe quests.
+        std::vector<std::uint32_t>      holdRuntimeIds;
+        std::unordered_set<std::uint32_t> probeRuntimeIds;
         // Item::key() of every watched milestone, loaded or not, for stillWanted.
         std::unordered_set<std::string> watchedKeys;
         // The known milestones in the server's order, then the ones marked here, and their keys.

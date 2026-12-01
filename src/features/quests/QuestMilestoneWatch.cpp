@@ -6,6 +6,7 @@
 #include <cctype>
 #include <charconv>
 #include <format>
+#include <iterator>
 #include <string_view>
 #include <utility>
 
@@ -82,7 +83,32 @@ namespace chim {
         if (kind == Kind::ActorDeath) {
             return "a:" + form.key();
         }
+        if (kind == Kind::HoldOwner) {
+            return std::format("h:{}:{}", form.key(), stage);
+        }
         return std::format("q:{}:{}", form.key(), stage);
+    }
+
+    std::string QuestMilestoneWatch::ownerName(std::uint16_t argOwner) {
+        // The server's names for the game's two CWOwner values.
+        if (argOwner == HOLD_IMPERIAL) {
+            return "imperial";
+        }
+        if (argOwner == HOLD_SONS) {
+            return "sons";
+        }
+        return {};
+    }
+
+    std::uint16_t QuestMilestoneWatch::ownerOf(const std::string& argName) {
+        // The reverse of ownerName; any other text is no side.
+        if (argName == "imperial") {
+            return HOLD_IMPERIAL;
+        }
+        if (argName == "sons") {
+            return HOLD_SONS;
+        }
+        return 0;
     }
 
     std::optional<QuestMilestoneWatch::FormKey> QuestMilestoneWatch::parseForm(const nlohmann::json& argForm) {
@@ -122,8 +148,46 @@ namespace chim {
         const auto known = knownField != argBody.end() && knownField->is_object() ? *knownField : nlohmann::json::object();
         const auto knownStages = list(known, "quest_stages");
         const auto knownDeaths = list(known, "actor_deaths");
-        if (!quests || !actors || !knownStages || !knownDeaths || (knownField != argBody.end() && !knownField->is_null() && !knownField->is_object())) {
+        const auto holds = list(argBody, "holds");
+        const auto holdProbes = list(argBody, "hold_probes");
+        const auto knownHolds = list(known, "hold_owners");
+        if (!quests || !actors || !knownStages || !knownDeaths || !holds || !holdProbes || !knownHolds ||
+            (knownField != argBody.end() && !knownField->is_null() && !knownField->is_object())) {
             return std::nullopt;
+        }
+        if (holds->size() > MAX_WATCHED_HOLDS || holdProbes->size() > MAX_HOLD_PROBES || knownHolds->size() > MAX_KNOWN) {
+            return std::nullopt;
+        }
+        for (const auto& entry : *holds) {
+            auto       form = parseForm(entry);
+            const auto owners = entry.is_object() ? list(entry, "owners") : std::nullopt;
+            WatchedHold hold{form ? std::move(*form) : FormKey{}, text(entry, "editor_id"), ownerOf(text(entry, "initial")), {}};
+            if (!form || !owners || owners->size() > 2 || hold.editorId.empty() || hold.initial == 0) {
+                return std::nullopt;
+            }
+            for (const auto& owner : *owners) {
+                const auto side = owner.is_string() ? ownerOf(owner.get<std::string>()) : std::uint16_t{0};
+                if (side == 0) {
+                    return std::nullopt;
+                }
+                hold.owners.push_back(side);
+            }
+            watch.holds.push_back(std::move(hold));
+        }
+        for (const auto& entry : *holdProbes) {
+            auto form = parseForm(entry);
+            if (!form) {
+                return std::nullopt;
+            }
+            watch.holdProbes.push_back(std::move(*form));
+        }
+        for (const auto& entry : *knownHolds) {
+            auto       form = parseForm(entry);
+            const auto side = ownerOf(text(entry, "owner"));
+            if (!form || side == 0) {
+                return std::nullopt;
+            }
+            watch.knownHolds.push_back({std::move(*form), side});
         }
         std::size_t stageCount = 0;
         for (const auto& entry : *quests) {
@@ -185,6 +249,9 @@ namespace chim {
         // A remove names the milestone only; an add also carries the journal entry and alias fills.
         if (argItem.kind == Kind::ActorDeath) {
             return {{"kind", "actor_death"}, {"actor", formJson(argItem.form)}};
+        }
+        if (argItem.kind == Kind::HoldOwner) {
+            return {{"kind", "hold_owner"}, {"hold", formJson(argItem.form, &argItem.editorId)}, {"owner", ownerName(argItem.stage)}};
         }
         nlohmann::json item = {{"kind", "quest_stage"}, {"quest", formJson(argItem.form, &argItem.editorId)}, {"stage", argItem.stage}};
         if (argRemove) {
@@ -284,12 +351,14 @@ namespace chim {
         actorRuntimeIds.assign(watch.actors.size(), 0);
         stagesByRuntime.clear();
         actorsByRuntime.clear();
+        holdRuntimeIds.assign(watch.holds.size(), 0);
+        probeRuntimeIds.clear();
         watchedKeys.clear();
         knownItems.clear();
         known.clear();
         for (std::size_t index = 0; index < watch.quests.size(); ++index) {
             auto&      quest = watch.quests[index];
-            const auto runtimeId = argResolve ? argResolve(quest.form, &quest.editorId, false) : 0;
+            const auto runtimeId = argResolve ? argResolve(quest.form, &quest.editorId, FormKind::Quest) : 0;
             questRuntimeIds[index] = runtimeId;
             for (const auto stage : quest.stages) {
                 watchedKeys.insert(stageItem(index, stage).key());
@@ -299,11 +368,23 @@ namespace chim {
             }
         }
         for (std::size_t index = 0; index < watch.actors.size(); ++index) {
-            const auto runtimeId = argResolve ? argResolve(watch.actors[index], nullptr, true) : 0;
+            const auto runtimeId = argResolve ? argResolve(watch.actors[index], nullptr, FormKind::Actor) : 0;
             actorRuntimeIds[index] = runtimeId;
             watchedKeys.insert(Item{Kind::ActorDeath, watch.actors[index]}.key());
             if (runtimeId != 0) {
                 actorsByRuntime.emplace(runtimeId, index);
+            }
+        }
+        for (std::size_t index = 0; index < watch.holds.size(); ++index) {
+            holdRuntimeIds[index] = argResolve ? argResolve(watch.holds[index].form, nullptr, FormKind::Location) : 0;
+            for (const auto owner : watch.holds[index].owners) {
+                watchedKeys.insert(holdItem(index, owner).key());
+            }
+        }
+        for (auto& probe : watch.holdProbes) {
+            const auto runtimeId = argResolve ? argResolve(probe, nullptr, FormKind::Quest) : 0;
+            if (runtimeId != 0) {
+                probeRuntimeIds.insert(runtimeId);
             }
         }
         std::unordered_map<std::string, std::string> editorIds;
@@ -323,6 +404,11 @@ namespace chim {
                 knownItems.push_back(std::move(item));
             }
         }
+        // A known hold side is history: it only keeps the same side from being sent again, so it is kept
+        // out of knownItems and never becomes a remove.
+        for (const auto& hold : watch.knownHolds) {
+            known.insert(Item{Kind::HoldOwner, hold.hold, {}, hold.owner}.key());
+        }
     }
 
     void QuestMilestoneWatch::clear() {
@@ -332,6 +418,8 @@ namespace chim {
         actorRuntimeIds.clear();
         stagesByRuntime.clear();
         actorsByRuntime.clear();
+        holdRuntimeIds.clear();
+        probeRuntimeIds.clear();
         watchedKeys.clear();
         knownItems.clear();
         known.clear();
@@ -395,6 +483,71 @@ namespace chim {
             return item;
         }
         return std::nullopt;
+    }
+
+    QuestMilestoneWatch::Item QuestMilestoneWatch::holdItem(std::size_t argHoldIndex, std::uint16_t argOwner) const {
+        // The hold location, its editor ID and the side, which travels as the stage.
+        const auto& hold = watch.holds[argHoldIndex];
+        Item        item{Kind::HoldOwner, hold.form, hold.editorId, argOwner};
+        item.runtimeId = holdRuntimeIds.empty() ? 0 : holdRuntimeIds[argHoldIndex];
+        return item;
+    }
+
+    bool QuestMilestoneWatch::isHoldProbe(std::uint32_t argQuestId) const {
+        // One hash lookup; empty when no hold is watched.
+        return watch.enabled && probeRuntimeIds.contains(argQuestId);
+    }
+
+    std::vector<QuestMilestoneWatch::Item> QuestMilestoneWatch::watchedHolds() const {
+        // One item per watched hold, in watch order, so a reading's index is its position here. An
+        // unloaded location has runtimeId 0 and is not read.
+        std::vector<Item> items;
+        if (!watch.enabled) {
+            return items;
+        }
+        for (std::size_t index = 0; index < watch.holds.size(); ++index) {
+            items.push_back(holdItem(index, 0));
+        }
+        return items;
+    }
+
+    std::vector<QuestMilestoneWatch::Item> QuestMilestoneWatch::acceptHolds(const std::vector<HoldReading>& argReadings, bool argSnapshot) {
+        // 1. A side no rule names, or one already known or sent, is skipped.
+        // 2. The starting side is news only after the other side held the hold (a recapture), so the map
+        //    as the war began sends nothing.
+        // 3. Accepted sides count as sent, so a second check in this load does not repeat them.
+        std::vector<Item> taken;
+        std::vector<Item> retaken;
+        if (!watch.enabled) {
+            return taken;
+        }
+        for (const auto& reading : argReadings) {
+            if (reading.index >= watch.holds.size() || reading.owner == 0) {
+                continue;
+            }
+            const auto& hold = watch.holds[reading.index];
+            if (std::ranges::find(hold.owners, reading.owner) == hold.owners.end()) {
+                continue;
+            }
+            auto       item = holdItem(reading.index, reading.owner);
+            const auto key = item.key();
+            if (known.contains(key) || (!argSnapshot && sent.contains(key))) {
+                continue;
+            }
+            if (reading.owner == hold.initial) {
+                const auto other = holdItem(reading.index, reading.owner == HOLD_IMPERIAL ? HOLD_SONS : HOLD_IMPERIAL).key();
+                if (!known.contains(other) && !sent.contains(other)) {
+                    continue;
+                }
+                sent.insert(key);
+                retaken.push_back(std::move(item));
+                continue;
+            }
+            sent.insert(key);
+            taken.push_back(std::move(item));
+        }
+        taken.insert(taken.end(), std::make_move_iterator(retaken.begin()), std::make_move_iterator(retaken.end()));
+        return taken;
     }
 
     QuestMilestoneWatch::Flush QuestMilestoneWatch::enqueue(Item argItem) {
@@ -465,7 +618,7 @@ namespace chim {
             }
         }
         for (const auto& item : knownItems) {
-            if (!doneKeys.contains(item.key())) {
+            if (item.kind != Kind::HoldOwner && !doneKeys.contains(item.key())) {
                 result.remove.push_back(item);
             }
         }
@@ -477,7 +630,8 @@ namespace chim {
         for (const auto& item : argItems) {
             const auto key = item.key();
             sent.insert(key);
-            if (known.insert(key).second) {
+            // A hold side is history and never a remove, so it is only remembered as known.
+            if (known.insert(key).second && item.kind != Kind::HoldOwner) {
                 knownItems.push_back(item);
             }
         }

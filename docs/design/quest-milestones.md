@@ -38,6 +38,13 @@ record and its local FormID as six upper-case hex digits (light plugins included
   reads the quest log or that offset. Stage-done and death checks do not depend on this key.
 - Alias fills: a requested reference alias gives its reference's base form and display name. Location
   alias fills are not exposed by CommonLibSSE-NG and are left out.
+- Civil War holds (`hold_owner`, added 2026-12-01): the game keeps each hold's owner as `CWOwner`
+  keyword data on its hold location (1 Imperials, 2 Stormcloaks), not in a quest stage. The watch's
+  `holds` list names the locations, their starting side and the sides a rule wants. The plugin reads the
+  value with the `GetKeywordDataForLocation` condition function in every load snapshot and once 10 s
+  after any stage of a `hold_probes` quest (sieges, the finale, the Season Unending council), and reports
+  a side that is neither known nor sent. The starting side is reported only after the other side held the
+  hold. Hold sides are history: they are never removed. A game without the `CWOwner` keyword reports none.
 
 ## Before turning on ReadJournalEntry
 

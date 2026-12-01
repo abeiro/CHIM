@@ -15,6 +15,7 @@
 #include <array>
 #include <chrono>
 #include <format>
+#include <iterator>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -26,6 +27,11 @@ namespace chim {
         // How long a live item waits for others, and how long a 503 waits before its one retry.
         constexpr auto LIVE_DELAY = std::chrono::seconds(2);
         constexpr auto RETRY_DELAY = std::chrono::seconds(5);
+        // How long after a hold probe stage the holds are read: the war's scripts set the new owner in
+        // the stage fragment, which runs after the stage event, and the treaty sets several in a row.
+        constexpr auto HOLD_CHECK_DELAY = std::chrono::seconds(10);
+        // The keyword whose data on a hold location is its owner (CWScript: 1 Imperials, 2 Sons).
+        constexpr auto CW_OWNER_KEYWORD = "CWOwner";
         // Bound on the player's quest log walk; a long playthrough holds a few thousand entries.
         constexpr std::size_t MAX_LOG_NODES = 16384;
         // Live items kept for their one resend after watch_stale.
@@ -69,6 +75,18 @@ namespace chim {
         // GetDeadCount: the game's own count of dead actors of this base, kept for unloaded actors too.
         bool actorDead(RE::TESNPC* argBase) {
             return conditionHolds(RE::FUNCTION_DATA::FunctionID::kGetDeadCount, argBase, nullptr, RE::CONDITION_ITEM_DATA::OpCode::kGreaterThan, 0.0f);
+        }
+
+        // GetKeywordDataForLocation: the side argKeyword's data gives argLocation, 1 or 2, else 0 (the war
+        // has not set it, or a value no side has).
+        std::uint16_t holdOwner(RE::BGSLocation* argLocation, RE::BGSKeyword* argKeyword) {
+            for (const auto side : {QuestMilestoneWatch::HOLD_IMPERIAL, QuestMilestoneWatch::HOLD_SONS}) {
+                if (conditionHolds(RE::FUNCTION_DATA::FunctionID::kGetKeywordDataForLocation, argLocation, argKeyword,
+                        RE::CONDITION_ITEM_DATA::OpCode::kEqualTo, static_cast<float>(side))) {
+                    return side;
+                }
+            }
+            return 0;
         }
 
         // One hash key per quest and stage.
@@ -172,18 +190,21 @@ namespace chim {
             }
         }
 
-        // Game thread: the loaded quest or actor base behind a watched key, with the loaded record's own
-        // plugin spelling and editor ID; 0 when it is not loaded or is another kind of form.
-        std::uint32_t resolve(FormKey& argForm, std::string* argEditorId, bool argActor) {
+        // Game thread: the loaded quest, actor base or location behind a watched key, with the loaded
+        // record's own plugin spelling and editor ID; 0 when it is not loaded or is another kind of form.
+        std::uint32_t resolve(FormKey& argForm, std::string* argEditorId, QuestMilestoneWatch::FormKind argKind) {
             auto* data = RE::TESDataHandler::GetSingleton();
             auto* form = data ? data->LookupForm(argForm.localId, argForm.plugin) : nullptr;
             if (!form) {
                 return 0;
             }
-            if (argActor && !form->Is(RE::FormType::NPC)) {
+            if (argKind == QuestMilestoneWatch::FormKind::Actor && !form->Is(RE::FormType::NPC)) {
                 return 0;
             }
-            if (!argActor) {
+            if (argKind == QuestMilestoneWatch::FormKind::Location && !form->Is(RE::FormType::Location)) {
+                return 0;
+            }
+            if (argKind == QuestMilestoneWatch::FormKind::Quest) {
                 const auto* quest = form->As<RE::TESQuest>();
                 if (!quest) {
                     return 0;
@@ -250,6 +271,10 @@ namespace chim {
             std::lock_guard lock(mutex);
             if (!session || !LoadEpoch::isReady(session->localEpoch)) {
                 return;
+            }
+            const bool probe = state.isHoldProbe(argQuestId);
+            if (probe) {
+                scheduleHoldCheck(*session);
             }
             auto item = state.acceptStage(argQuestId, argStage);
             if (!item) {
@@ -424,14 +449,15 @@ namespace chim {
             return;
         }
         std::size_t unresolved = 0;
-        const auto  resolver = [&unresolved](FormKey& argForm, std::string* argEditorId, bool argActor) {
-            const auto runtimeId = resolve(argForm, argEditorId, argActor);
+        const auto  resolver = [&unresolved](FormKey& argForm, std::string* argEditorId, QuestMilestoneWatch::FormKind argKind) {
+            const auto runtimeId = resolve(argForm, argEditorId, argKind);
             unresolved += runtimeId == 0 ? 1 : 0;
             return runtimeId;
         };
         const auto        quests = argWatch.quests.size();
         const auto        actors = argWatch.actors.size();
-        const auto        known = argWatch.knownStages.size() + argWatch.knownDeaths.size();
+        const auto        holds = argWatch.holds.size();
+        const auto        known = argWatch.knownStages.size() + argWatch.knownDeaths.size() + argWatch.knownHolds.size();
         bool              snapshot = false;
         std::vector<Item> resend;
         {
@@ -445,8 +471,8 @@ namespace chim {
             resend = state.stillWanted(staleLive);
             staleLive.clear();
         }
-        spdlog::info("quest_watch_installed quests={} actors={} known={} unresolved={} snapshot={} resend={}", quests, actors, known, unresolved, snapshot,
-            resend.size());
+        spdlog::info("quest_watch_installed quests={} actors={} holds={} known={} unresolved={} snapshot={} resend={}", quests, actors, holds, known,
+            unresolved, snapshot, resend.size());
         if (snapshot) {
             sendSnapshot(argSession);
         }
@@ -487,6 +513,10 @@ namespace chim {
             diff = state.diff(done);
         }
         fillDetails(diff.add);
+        // Hold sides have no done check and are never removed: only the changes the game now shows are added.
+        auto       holdChanges = readHoldChanges(argSession, true);
+        const auto holdAdds = holdChanges.size();
+        diff.add.insert(diff.add.end(), std::make_move_iterator(holdChanges.begin()), std::make_move_iterator(holdChanges.end()));
         // A known stage of a quest the watch no longer lists has no editor ID yet; the loaded quest
         // gives it. One that is not loaded either cannot be named and is left out.
         std::size_t unnamed = 0;
@@ -494,7 +524,7 @@ namespace chim {
             if (argItem.kind != QuestMilestoneWatch::Kind::QuestStage || !argItem.editorId.empty()) {
                 return false;
             }
-            resolve(argItem.form, &argItem.editorId, false);
+            resolve(argItem.form, &argItem.editorId, QuestMilestoneWatch::FormKind::Quest);
             unnamed += argItem.editorId.empty() ? 1 : 0;
             return argItem.editorId.empty();
         });
@@ -505,14 +535,84 @@ namespace chim {
             mayReread = snapshotMayReread;
         }
         const auto elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
-        spdlog::info("quest_milestone_snapshot checked={} done={} add={} remove={} unnamed={} us={}", candidates.size(), done.size(), diff.add.size(),
-            diff.remove.size(), unnamed, elapsedUs);
+        spdlog::info("quest_milestone_snapshot checked={} done={} add={} holds={} remove={} unnamed={} us={}", candidates.size(), done.size(),
+            diff.add.size(), holdAdds, diff.remove.size(), unnamed, elapsedUs);
         if (diff.add.empty() && diff.remove.empty()) {
             return;
         }
         for (auto& body : QuestMilestoneWatch::snapshotBodies(header(argSession), diff.add, diff.remove)) {
             post({argSession, false, std::move(body), {}, mayReread, true});
         }
+    }
+
+    std::vector<QuestMilestones::Item> QuestMilestones::readHoldChanges(const LoadSession& argSession, bool argSnapshot) {
+        // At most MAX_WATCHED_HOLDS locations, two condition checks each. Without the war keyword (a game
+        // without the Civil War) nothing is read or reported.
+        std::vector<Item> holds;
+        {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession) {
+                return {};
+            }
+            holds = state.watchedHolds();
+        }
+        if (holds.empty()) {
+            return {};
+        }
+        auto* keyword = RE::TESForm::LookupByEditorID<RE::BGSKeyword>(CW_OWNER_KEYWORD);
+        if (!keyword) {
+            spdlog::warn("quest_milestone_holds_skipped reason=no_cwowner_keyword");
+            return {};
+        }
+        std::vector<QuestMilestoneWatch::HoldReading> readings;
+        for (std::size_t index = 0; index < holds.size(); ++index) {
+            auto* location = holds[index].runtimeId != 0 ? RE::TESForm::LookupByID<RE::BGSLocation>(holds[index].runtimeId) : nullptr;
+            if (location) {
+                readings.push_back({index, holdOwner(location, keyword)});
+            }
+        }
+        std::lock_guard lock(mutex);
+        if (!session || *session != argSession) {
+            return {};
+        }
+        return state.acceptHolds(readings, argSnapshot);
+    }
+
+    void QuestMilestones::scheduleHoldCheck(const LoadSession& argSession) {
+        // Called under the mutex. One waiting check covers every probe stage of its load set before it runs.
+        if (holdCheckPending && *holdCheckPending == argSession) {
+            return;
+        }
+        holdCheckPending = argSession;
+        std::thread([argSession]() {
+            std::this_thread::sleep_for(HOLD_CHECK_DELAY);
+            GameTask::add(SKSE::GetTaskInterface(), [argSession]() {
+                get().checkHolds(argSession);
+            });
+        }).detach();
+    }
+
+    void QuestMilestones::checkHolds(const LoadSession& argSession) {
+        // The wait is cleared first, so a probe stage during the read schedules the next check. A check of
+        // an earlier load reads nothing and leaves a later load's wait alone.
+        {
+            std::lock_guard lock(mutex);
+            if (holdCheckPending && *holdCheckPending == argSession) {
+                holdCheckPending.reset();
+            }
+        }
+        if (!LoadEpoch::matches(argSession)) {
+            return;
+        }
+        auto changes = readHoldChanges(argSession, false);
+        if (changes.empty()) {
+            spdlog::debug("quest_milestone_hold_check changes=0");
+            return;
+        }
+        for (const auto& item : changes) {
+            spdlog::info("quest_milestone_hold hold={} owner={}", item.editorId, QuestMilestoneWatch::ownerName(item.stage));
+        }
+        sendLive(argSession, std::move(changes), true);
     }
 
     void QuestMilestones::post(Sent argSent) {
