@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace chim {
@@ -69,6 +70,15 @@ namespace chim {
         // ready epoch and gametm are read once here and passed on to sendFrom.
         static void send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
             const std::string& argChainId = {});
+
+        // An event another mod sent with CHIM_Functions.sendContextEvent (game thread). argEventType is an
+        // extension type (ext.<extension id>.<name>) that the caller already checked; the server refuses it
+        // unless that extension is enabled and declares the type. argCharacters are the actors the mod
+        // named, each with its role. Every witnesses() rid not already listed is added with role present,
+        // the same audience as a spoken line, so the NPCs near the player learn of it as they would hear
+        // a line said there. Same readiness rules as send().
+        static void sendExternal(const std::string& argEventType, const std::vector<std::pair<RE::Actor*, std::string>>& argCharacters,
+            nlohmann::json argPayload);
 
         // The player's followers loaded near the player, as [{rid}] (game thread). Also sent with book reads,
         // which the server turns into context events.

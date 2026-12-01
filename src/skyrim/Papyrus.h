@@ -229,5 +229,25 @@ namespace chim {
         // CHIM_Functions.isDependencyLoaded(name): true when the allowlisted optional mod ("PrismaUI"
         // or "BetterFacialAnimations") has its DLL loaded in the game. Unknown names are logged.
         static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
+
+        // Most actors and longest payload CHIM_Functions.sendContextEvent accepts.
+        static constexpr std::size_t MAX_EVENT_ACTORS = 16;
+        static constexpr std::size_t MAX_EVENT_PAYLOAD_BYTES = 16 * 1024;
+
+        // CHIM_Functions.sendContextEvent(eventType, actors, roles, payloadJson): lets another mod report what
+        // happens in the game as a context event of a server extension. eventType must be
+        // ext.<extension id>.<name>; actors[i] takes roles[i]; payloadJson is a JSON object with the
+        // fields the extension declares (payload.text at least). NPCs near the player are added as
+        // witnesses (ContextEvents::sendExternal). True when the event was queued; false, and logged, when
+        // an argument is invalid or no game is ready. The server may still refuse it.
+        static bool sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
+            std::vector<std::string> argRoles, std::string argPayloadJson);
+
+        // CHIM_Functions.setMouthBusy(npc, busy): another mod says npc's mouth is in use (or free again), so
+        // its AI lines wait for it (MouthBusy). Marks end with the load. Safe from any thread.
+        static void setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy);
+
+        // CHIM_Functions.isMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.
+        static bool isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
     };
 }

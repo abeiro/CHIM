@@ -8,6 +8,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ContextEvents.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
@@ -23,6 +24,7 @@
 #include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
 #include "features/speech/BFA_API.h"
+#include "features/speech/MouthBusy.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorApproach.h"
@@ -39,7 +41,9 @@
 #include <mutex>
 #include <cctype>
 #include <format>
+#include <regex>
 #include <string_view>
+#include <utility>
 
 namespace {
     // Resolve a VM actor again for an engine callback. Identity is compared before the feature
@@ -461,6 +465,10 @@ namespace chim {
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
+        // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy.
+        argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME, sendContextEvent, false);
+        argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, setMouthBusy, true);
+        argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, isMouthBusy, true);
         // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
         PluginActions::get().bind(argVm);
         spdlog::info("papyrus_functions_registered script={}", SCRIPT_NAME);
@@ -981,5 +989,79 @@ namespace chim {
         }
         spdlog::warn("papyrus_dependency_check_refused dependency={}", argDependency);
         return false;
+    }
+    // Checks everything the mod can get wrong here, so a bad call is logged at its source; the server
+    // checks the payload against the extension's declaration. The actors are read again on the game thread.
+    bool Papyrus::sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
+        std::vector<std::string> argRoles, std::string argPayloadJson) {
+        static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        static const std::regex ROLE(R"(^[a-z][a-z0-9_]{0,31}$)");
+        if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=event_type", argEventType.substr(0, 128));
+            return false;
+        }
+        if (argActors.size() != argRoles.size() || argActors.size() > MAX_EVENT_ACTORS) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=actors actors={} roles={}", argEventType, argActors.size(),
+                argRoles.size());
+            return false;
+        }
+        for (const auto& role : argRoles) {
+            if (!std::regex_match(role, ROLE)) {
+                spdlog::warn("papyrus_context_event_refused event_type={} reason=role", argEventType);
+                return false;
+            }
+        }
+        if (argPayloadJson.size() > MAX_EVENT_PAYLOAD_BYTES) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=payload_size bytes={}", argEventType, argPayloadJson.size());
+            return false;
+        }
+        auto payload = nlohmann::json::parse(argPayloadJson, nullptr, false);
+        if (payload.is_discarded() || !payload.is_object()) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=payload_not_object", argEventType);
+            return false;
+        }
+        const auto epoch = LoadEpoch::ready();
+        if (!LoadEpoch::isReady(epoch)) {
+            spdlog::info("papyrus_context_event_refused event_type={} reason=load_not_ready", argEventType);
+            return false;
+        }
+        // Form IDs and pointer identities only; no actor is dereferenced on the game thread unless it is
+        // still the same object.
+        std::vector<std::pair<ProofForm, std::string>> named;
+        named.reserve(argActors.size());
+        for (std::size_t index = 0; index < argActors.size(); ++index) {
+            named.emplace_back(proofForm(argActors[index]), std::move(argRoles[index]));
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=no_task_interface", argEventType);
+            return false;
+        }
+        GameTask::add(tasks, [epoch, type = std::move(argEventType), named = std::move(named), payload = std::move(payload)]() mutable {
+            if (!LoadEpoch::isReady(epoch)) {
+                spdlog::info("papyrus_context_event_dropped event_type={} reason=load_changed", type);
+                return;
+            }
+            std::vector<std::pair<RE::Actor*, std::string>> characters;
+            characters.reserve(named.size());
+            for (auto& [form, role] : named) {
+                if (auto* actor = admitProofForm<RE::Actor>(form)) {
+                    characters.emplace_back(actor, std::move(role));
+                }
+            }
+            ContextEvents::sendExternal(type, characters, std::move(payload));
+        });
+        return true;
+    }
+
+    void Papyrus::setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy) {
+        if (!argNpc) {
+            return;
+        }
+        MouthBusy::set(argNpc->GetFormID(), argBusy);
+    }
+
+    bool Papyrus::isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {
+        return argNpc && MouthBusy::isBusy(argNpc->GetFormID());
     }
 }

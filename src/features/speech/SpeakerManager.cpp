@@ -5,6 +5,7 @@
 #include "skyrim/GameTask.h"
 
 #include "features/speech/FacialAnimation.h"
+#include "features/speech/MouthBusy.h"
 #include "features/speech/NamedGesture.h"
 #include "features/speech/VanillaVoiceMute.h"
 
@@ -23,6 +24,7 @@
 #include <format>
 #include <cmath>
 #include <future>
+#include <thread>
 #include <unordered_map>
 
 namespace chim {
@@ -657,6 +659,15 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+        // Another mod may be using the speaker's mouth (CHIM_Functions.setMouthBusy). The line waits,
+        // before Rechat checks its exchange, and is skipped when the mouth is still busy after
+        // [Audio] MouthBusyWaitSeconds or a stop arrives meanwhile.
+        if (!waitForFreeMouth(argLine, stoppedByInput)) {
+            spdlog::info("speech_line_skipped reason=mouth_busy utterance_id={} speaker={:08X} {}", argLine.utteranceId, argLine.speakerId,
+                playbackIds(argLine));
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         // Rechat follows the line whether it plays audio or timed subtitles.
         const bool trackRechat = argLine.checkRechatOutput && argLine.checkRechatOutput();
         const bool trackScene = static_cast<bool>(argLine.playbackCurrent);
@@ -998,6 +1009,28 @@ namespace chim {
         } else {
             report(argLine, outcome);
         }
+    }
+
+    bool SpeakerManager::waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped) {
+        if (argLine.speakerId == SpeechLine::NARRATOR_ID || !MouthBusy::isBusy(argLine.speakerId)) {
+            return true;
+        }
+        const auto seconds = std::max(0.0f, Config::get().audio.mouthBusyWaitSeconds);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<std::int64_t>(seconds * 1000.0f));
+        spdlog::info("speech_line_waiting reason=mouth_busy utterance_id={} speaker={:08X} wait_seconds={}", argLine.utteranceId,
+            argLine.speakerId, seconds);
+        while (MouthBusy::isBusy(argLine.speakerId)) {
+            bool stopped = false;
+            {
+                std::lock_guard lock(mutex);
+                stopped = argStopped() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
+            }
+            if (stopped || std::chrono::steady_clock::now() >= deadline) {
+                return false;
+            }
+            std::this_thread::sleep_for(MOUTH_BUSY_POLL);
+        }
+        return true;
     }
 
     bool SpeakerManager::isCurrent(std::uint64_t argOriginEpoch) {
