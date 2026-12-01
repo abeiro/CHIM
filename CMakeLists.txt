@@ -86,6 +86,21 @@ target_link_libraries(chim_audio PRIVATE spdlog::spdlog xaudio2 ole32)
 target_compile_definitions(chim_audio PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_audio PRIVATE /utf-8 /permissive- /W4)
 
+# Background Life terrain tiles: DDS decoding (DirectXTex), hill shading and JPEG encoding (WIC); and the
+# game's local map image: its Direct3D 11 readback and JPEG encoding. Separate for the same reason as
+# chim_net: Direct3D 11, DirectXTex and WIC need Windows 10 headers. No CommonLibSSE or game dependency.
+find_package(directxtex CONFIG REQUIRED)
+add_library(
+	chim_terrain STATIC
+	src/features/bgl/TerrainTile.cpp src/features/bgl/TerrainTile.h
+	src/features/bgl/LocalMapImage.cpp src/features/bgl/LocalMapImage.h
+)
+target_compile_features(chim_terrain PUBLIC cxx_std_23)
+target_include_directories(chim_terrain PUBLIC src)
+target_link_libraries(chim_terrain PRIVATE Microsoft::DirectXTex windowscodecs ole32 oleaut32)
+target_compile_definitions(chim_terrain PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_terrain PRIVATE /utf-8 /permissive- /W4)
+
 # add_commonlibsse_plugin generates the SKSE plugin declaration (name and version).
 add_commonlibsse_plugin(
 	chim
@@ -133,6 +148,9 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
 		src/features/quests/ObjectiveTransition.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
+		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
+		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
+		src/features/bgl/BglLocalMap.cpp src/features/bgl/BglLocalMap.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/bgl/BglAssignmentScope.cpp src/features/bgl/BglAssignmentScope.h
 		src/features/schedule/ScheduleTask.cpp src/features/schedule/ScheduleTask.h
@@ -140,6 +158,7 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglEconomyRpc.cpp src/features/bgl/BglEconomyRpc.h
 		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
+		src/features/npcs/NpcTravel.cpp src/features/npcs/NpcTravel.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
@@ -220,6 +239,7 @@ add_commonlibsse_plugin(
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
+		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/NpcView.cpp src/ui/NpcView.h
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
@@ -235,7 +255,7 @@ add_commonlibsse_plugin(
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
 target_include_directories(chim PRIVATE src)
-target_link_libraries(chim PRIVATE chim_net chim_audio runtimeobject windowsapp windowscodecs ole32 crypt32)
+target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobject windowsapp windowscodecs ole32 crypt32)
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
 	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)

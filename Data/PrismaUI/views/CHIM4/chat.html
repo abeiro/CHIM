@@ -3,8 +3,10 @@
     CHIM 4 chat window, laid out like the original CHIM chatbox (CHIM fc56996, chatbox.html).
     While the game has the keyboard only the Recent Context viewer shows, at the bottom left. Opening
     the chat shows the focused window, one modal dialog holding the Targets rail, the chat panel and,
-    under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer keep their
-    place but are disabled and never send anything. The private narrator editor is a CHIM 4 addition,
+    under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer (Mode,
+    LLM Model, Position, Continue Speaking, Vanilla Dialogue and Delete Events) are left out rather than shown
+    disabled. Red is kept for Halt AI Actions, the one risky action, which asks for a second press. The private
+    narrator editor is a CHIM 4 addition,
     opened from the Current Target tile. The window's title is a button that opens the CHIM menu, also
     a CHIM 4 addition, and so is the group conversation list in the Targets rail. Of the original Soulgaze menu only Describe Scene is offered, by the Soulgaze button
     itself; Clear Text clears only the message being typed. Behaviour is in chat.js; the element IDs are part of its wiring.
@@ -20,12 +22,11 @@
 </head>
 <body>
     <p id="narrator-cue" class="narrator-cue" role="status" hidden></p>
-    <p id="chat-unavailable-note" class="sr-only">Not available in CHIM 4.</p>
 
     <div id="chim-chatbox-viewer">
         <section id="chim-chatbox" class="focus-chatbox-context" aria-label="Recent context">
             <div class="focus-chatbox-context-header">
-                <span>Recent Context</span>
+                <span>Recent context</span>
                 <button id="focus-chatbox-context-toggle" class="focus-chatbox-context-toggle" type="button" aria-expanded="true" aria-controls="focus-chatbox-context-body" title="Minimize recent context">&minus;</button>
             </div>
             <div id="focus-chatbox-context-body" class="focus-chatbox-context-body">
@@ -57,6 +58,7 @@
                                     <span id="chat-group-count" class="chatbox-group-count" aria-hidden="true"></span>
                                 </div>
                                 <ul id="chat-group-list" class="chatbox-group-list"></ul>
+                                <p id="chat-group-more" class="chatbox-group-more" aria-hidden="true" hidden>Scroll for more &#9662;</p>
                                 <p id="chat-group-note" class="chatbox-target-empty">Nobody nearby can join a group conversation.</p>
                             </div>
                         </div>
@@ -71,7 +73,7 @@
                         <div class="chatbox-controls">
                             <div class="chatbox-control-grid">
                                 <div class="chatbox-control-block">
-                                    <div class="chatbox-control-label">Current Target</div>
+                                    <div class="chatbox-control-label">Current target</div>
                                     <div class="chatbox-current-target-row">
                                         <div class="chatbox-control-value">
                                             <span id="chat-target" class="target-name no-target">No target</span>
@@ -88,34 +90,15 @@
                                 </div>
 
                                 <div class="chatbox-control-block selector-stack">
-                                    <div class="chatbox-control-label">Mode</div>
+                                    <div class="chatbox-control-label" id="chat-rechat-label">Rechat mode</div>
                                     <div class="chatbox-control-value">
-                                        <button class="chatbox-tile-trigger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">
-                                            <span class="mode-badge paused">Unavailable</span>
-                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div class="chatbox-control-block selector-stack">
-                                    <div class="chatbox-control-label">LLM Model</div>
-                                    <div class="chatbox-control-value">
-                                        <button class="chatbox-tile-trigger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">
-                                            <span class="mode-badge paused">Unavailable</span>
-                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div class="chatbox-control-block selector-stack">
-                                    <div class="chatbox-control-label" id="chat-rechat-label">Rechat Mode</div>
-                                    <div class="chatbox-control-value">
-                                        <!-- CHIM 4: each press asks the plugin for the next of Off, Tight and Conversational. -->
-                                        <button id="chat-rechat" class="chatbox-tile-trigger" type="button" disabled
-                                                aria-describedby="chat-rechat-label" title="Rechat Mode">
-                                            <span id="chat-rechat-mode" class="mode-badge paused">Off</span>
-                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
-                                        </button>
+                                        <!-- CHIM 4: one button per mode. A press asks the plugin for that mode; the pressed
+                                             button moves only when the plugin answers with the mode in use. -->
+                                        <div id="chat-rechat" class="chat-rechat" role="group" aria-labelledby="chat-rechat-label">
+                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="off" aria-pressed="false" disabled title="Rechat off">Off</button>
+                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="tight" aria-pressed="false" disabled title="Tight Rechat">Tight</button>
+                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="conversational" aria-pressed="false" disabled title="Conversational Rechat">Conversational</button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -196,13 +179,19 @@
                                 </div>
                             </div>
                         </div>
-                        <textarea
-                            id="chat-input"
-                            class="focus-chatbox-input"
-                            rows="2"
-                            maxlength="1000"
-                            aria-label="Message"
-                            spellcheck="true"></textarea>
+                        <div class="chat-input-wrap">
+                            <textarea
+                                id="chat-input"
+                                class="focus-chatbox-input"
+                                rows="2"
+                                maxlength="1000"
+                                aria-label="Message"
+                                aria-describedby="chat-director-chip"
+                                title="Shortcuts: @ talks to your narrator, &gt; gives a Director instruction, ((text)) opens a scene note"
+                                spellcheck="true"></textarea>
+                            <!-- Shown while Direct is armed: Enter then gives a Director instruction. -->
+                            <span id="chat-director-chip" class="chat-director-chip" hidden>Director</span>
+                        </div>
                         <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
                             <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
                         </div>
@@ -228,37 +217,24 @@
                             </div>
                             <p id="scene-note-status" class="scene-note-status" role="status" aria-live="polite"></p>
                         </section>
+                        <!-- Talking comes first, Send as the one solid button. Routine stops are neutral; Halt AI Actions,
+                             the one risky action, is red, set apart at the right and asks for a second press. -->
                         <div class="focus-chatbox-actions">
                             <div class="focus-chatbox-actions-row focus-chatbox-actions-row-primary">
-                                <div class="focus-chatbox-position-picker">
-                                    <span class="focus-chatbox-position-label">Position</span>
-                                    <div class="focus-chatbox-position-buttons" role="group" aria-label="Chatbox position, not available in CHIM 4">
-                                        <button class="focus-chatbox-position-btn" type="button" disabled aria-label="Move chatbox to top" aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">&#8593;</button>
-                                        <button class="focus-chatbox-position-btn active" type="button" disabled aria-label="Center chatbox" aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">&#8722;</button>
-                                        <button class="focus-chatbox-position-btn" type="button" disabled aria-label="Move chatbox to bottom" aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">&#8595;</button>
-                                    </div>
-                                </div>
                                 <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
-                                <button id="chat-direct" class="focus-btn" type="button" title="Give the current companion a Director instruction">Direct</button>
+                                <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
                                 <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>
-                                <button class="focus-btn" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Continue Speaking</button>
-                                <button id="chat-clear" class="focus-btn focus-btn-danger" type="button" title="Clear the message you are typing">Clear Text</button>
-                                <button id="chat-cancel" class="focus-btn focus-btn-stop" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
-                                <button id="chat-halt" class="focus-btn focus-btn-stop" type="button" title="Stop replies and end every order CHIM gave an NPC">Halt AI Actions</button>
+                                <!-- The original Soulgaze button without its menu arrow. CHIM 4 offers only its Describe Scene, so the
+                                     button does that directly; chat.js enables it only when Soulgaze is offered for this opening. -->
+                                <button id="chat-soulgaze" class="focus-btn focus-btn-soulgaze" type="button" disabled aria-describedby="chat-soulgaze-note" title="Soulgaze is unavailable here."><span>Soulgaze</span></button>
+                                <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
+                                <span class="focus-chatbox-actions-divider" aria-hidden="true"></span>
                                 <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
                             </div>
                             <div class="focus-chatbox-actions-row focus-chatbox-actions-row-secondary">
-                                <div class="focus-chatbox-capture-controls">
-                                    <button class="focus-btn focus-btn-capture" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Vanilla Dialogue</button>
-                                </div>
-                                <!-- The original Soulgaze button, in its place and size but without its menu arrow. CHIM 4 offers only its
-                                     Describe Scene, so the button does that directly; chat.js enables it only when Soulgaze is offered for this opening. -->
-                                <button id="chat-soulgaze" class="focus-btn focus-btn-soulgaze" type="button" disabled aria-describedby="chat-soulgaze-note" title="Soulgaze is unavailable here."><span>Soulgaze</span></button>
-                                <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
-                                <div class="focus-chatbox-event-controls">
-                                    <span class="focus-chatbox-delete-label">Delete Events</span>
-                                    <button class="focus-btn focus-btn-danger" type="button" disabled aria-describedby="chat-unavailable-note" title="Not available in CHIM 4">Delete</button>
-                                </div>
+                                <button id="chat-cancel" class="focus-btn focus-btn-compact" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
+                                <button id="chat-clear" class="focus-btn focus-btn-compact" type="button" title="Clear the message you are typing">Clear Text</button>
+                                <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                             </div>
                         </div>
                     </div>

@@ -7,6 +7,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "features/bgl/BglDrive.h"
+#include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglRoster.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
@@ -35,6 +36,7 @@
 #include "features/dialogue/PushToTalk.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/PluginActions.h"
+#include "features/bgl/BglPlaces.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
@@ -67,6 +69,7 @@
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/NpcView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
@@ -528,6 +531,7 @@ namespace chim {
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
                 MasterMenuView::init(static_cast<std::uint32_t>(Config::get().menuToggleKey));
                 HistoryView::init();
+                BackgroundLifeView::init();
                 NpcView::init();
                 BrowserView::init();
                 StatusHudView::init();
@@ -552,6 +556,7 @@ namespace chim {
                         if (LoadEpoch::current() == epoch) {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
+                            BackgroundLifeView::onGameEnding();
                             NpcView::close();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
@@ -755,6 +760,13 @@ namespace chim {
                     BackgroundVision::get().onPlayerCellChanged();
                 }));
         }
+        // A reference attached with its cell: a door that is not persistent becomes a building of the
+        // Background Life map. BglPlaces takes only the ID of a door and reads it on the game thread.
+        listen<RE::TESCellAttachDetachEvent>([](const RE::TESCellAttachDetachEvent& argEvent) {
+            if (argEvent.attached && argEvent.reference) {
+                BglPlaces::onReferenceAttached(argEvent.reference.get());
+            }
+        });
         listen<RE::TESMoveAttachDetachEvent>([](const RE::TESMoveAttachDetachEvent& event) {
             if (event.movedRef) {
                 DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
@@ -852,6 +864,10 @@ namespace chim {
                 Training::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 if (argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     CarriageTravel::get().onLoadingMenuOpened();
+                }
+                // The local map is drawn while the map menu is open; Background Life may save it for the town.
+                if (argEvent.menuName == RE::MapMenu::MENU_NAME) {
+                    BglLocalMap::onMapMenu(argEvent.opening);
                 }
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     RoomRental::get().onVanillaDialogueOpened();

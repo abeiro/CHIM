@@ -86,6 +86,13 @@ namespace chim {
         bool patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
             std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
 
+        // Queues a JSON PUT, which replaces a record, with the same load and send admission checks as POST.
+        bool put(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
+            std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
+
+        // Queues a DELETE of argPath without a body, with the same load and send admission checks as POST.
+        bool del(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
+
         // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
         // Same return value and argOriginEpoch as post(). argLink, when set, is told instead of the
         // process link handler, so one request can refuse to change shared connection state.
@@ -123,7 +130,7 @@ namespace chim {
             std::stop_token argStop, const Headers& argHeaders,
             std::chrono::milliseconds argTimeout = std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS),
             std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES) const;
-        enum class Method { GET, POST, PATCH };
+        enum class Method { GET, POST, PATCH, PUT, DELETE_ };
 
         struct Request {
             std::string    path;

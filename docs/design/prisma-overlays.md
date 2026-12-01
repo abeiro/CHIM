@@ -40,7 +40,6 @@ load or a closed display is dropped. Until an answer is known the pages show a d
 | `target.registration` | `AgentRegistry::find()` by the actor's rid, accepted only when the record's `sessionId` is the current `LoadSession` (and, for a runtime FormID, the name still matches) | `active` (managed and AI-driven), `inactive` (managed, not AI-driven), `pending` (`npc.add` sent, no answer yet), `none` |
 | `connected` | `ServerSocket::clientId()` is not empty | The server welcomed this connection. Only the fact is sent, never the id. |
 | `speaking` | `AudioManager::playingId() != 0` | A voice line is playing |
-| `besideOverlay` | Mini HUD only: the card is shown too | Layout only: the HUD moves left of the card, or to the bottom right corner in a view narrower than 580 px, where it does not fit beside the card |
 | `mode` | `llm.conversation_mode`, accepted only as `standard`, `fast`, `powerful`, `experimental` or `rotate` | The LLM mode CHIM Actions shows (`rotate` shows as Rotate); `null` while unknown |
 | `profile` | The registered target's `profile_id`, then that profile's `label` cut to 64 bytes; `Default` for no profile of its own | The profile the NPC answers with; `null` without a registered target or while unknown |
 
@@ -54,7 +53,7 @@ displays and an error in CHIM Actions.
 A state is `{"opening", "status": "shown" | "hidden", "facts"}`. Its only free text is the target
 name, cut to 128 bytes, and the profile label, cut to 64 bytes, before JSON escaping; a page refuses
 a state above 2048 characters. The pages show every value as text, validate the types, and hide
-completely on anything unexpected. Page version 2 for both.
+completely on anything unexpected. Page version 3 for both.
 
 Privacy: no client id, session id, URL, character id, model name, prompt, chat text or setting
 other than the LLM mode word reaches these pages. The pages contain no `fetch`, storage, timer or
@@ -82,7 +81,7 @@ They are omitted, not faked. Each needs the following before it can be shown:
 
 - **Show and hide.** `toggleOverlayFromMenu()` and `toggleStatusFromMenu()` first call
   `MasterMenuView::releaseFocus()` and do nothing unless the menu really owned focus. The two
-  displays are independent. Showing needs a compatible page of the newest load, a ready
+  displays show the same facts, so showing one hides the other. Showing needs a compatible page of the newest load, a ready
   `LoadSession` and no blocking game menu; otherwise the player gets a notice.
 - **No focus.** The views are never focused or unfocused, sit at order `-1` below the CHIM
   windows and use `pointer-events: none`. They register no listener.
@@ -346,16 +345,13 @@ Not done, and not claimed:
 - **Not run in the game.** In particular these need a look on Skyrim SE 1.6.1170 with PrismaUI:
   that `HasFocus()` is true from the frame after `Focus(view, false, false)` (otherwise the
   dialog would close itself as interrupted); that the player update keeps running under that
-  focus; that Escape, Tab and Enter reach the page; that the emoji in the mini HUD render.
+  focus; that Escape, Tab and Enter reach the page; that the mini HUD's inline SVG icons render.
 - The menu list holds the game's own menus. A pausing menu added by another mod is noticed
   only if the game is still paused, or the dialog's focus still lost, at the next player update;
   one that opens and closes between two updates is not seen. A pause without any menu likewise.
-- The narrow layout puts the mini HUD in the bottom right corner because it cannot know the
-  card's height. In a view that is both narrower than 580 px and shorter than about 350 px the
-  two would meet; that size was not measured.
 - A Buy refused as interrupted is reported as a decline, so the notice says "You declined".
 - Terminator View's Settings panel uses the same top-right corner as the status card; shown
-  together they overlap. The mini HUD only makes room for the card.
+  together they overlap.
 - `IsGamepadEnabled()` is true for any enabled gamepad, also one the player is not holding;
   those players keep the game's box.
 - The displays stay on the last state for up to 500 ms.

@@ -52,7 +52,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 2;
+    window.chim4ConfigVersion = 8;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -121,7 +121,40 @@
     // the direction and the pair read for them. receipts holds the number of the newest read of each
     // kind in this opening; an answer with any other number is ignored.
     var relation = newRelation();
-    var relationReceipts = {npcs: '', pair: ''};
+    var relationReceipts = {npcs: '', pair: '', history: '', schedules: ''};
+    // The Schedules tab of the NPC editor: the NPC's schedules as last read.
+    var schedulesTab = {status: 'idle', data: null};
+    // The number of the last relationship save sent; it is not reset with an opening, because the
+    // plugin forgets it only on a close or page reload, after which this page starts again too.
+    var relationWrite = '';
+    // Relationship type as the server stores it: a known type, an alias or an author's own type.
+    var RELATION_TYPE_PATTERN = /^[a-z][a-z0-9_-]{0,49}$/;
+    // Profile actions: the number of the last one sent and of the one awaited, what box is open
+    // ("new", "delete", "presetSave", "presetOverwrite", "copy"), the reviewed copy, the presets as
+    // last listed, and the line that says how the last action ended.
+    var profileWrite = '';
+    // Visit, Teleport and Return: the number of the last one sent, the one awaited and its outcome.
+    var moveWrite = '';
+    // What the unsaved-changes question leads to when its discard button is pressed: '' to close the
+    // window, or 'visit' to go on with a Visit.
+    var unsavedThen = '';
+    var npcMove = {pending: '', note: '', kind: ''};
+    // What is said for each way a move can end.
+    var MOVE_TEXT = {
+        absent: 'This NPC is not in the world of this game right now, or the plugin has not met it yet.',
+        blocked: 'This NPC cannot be moved now: it is disabled or not placed in the world.',
+        no_return: 'Nothing to return to: this NPC was not teleported in this save, or its place no longer exists.',
+        full: 'Too many NPCs are away from home. Return some of them first.',
+        busy: 'A save is still running. Try again in a moment.'
+    };
+    var profileAct = newProfileAct();
+    // The History tab of the NPC editor: one page of events and the type shown. The filter only hides
+    // events of the page already read; the server is asked for every type.
+    var historyTab = newHistory();
+    // What each history event type is called.
+    var HISTORY_LABELS = {dialogue: 'Dialogue', ambient_dialogue: 'Ambient dialogue', menu_dialogue: 'Menu dialogue', location: 'Location',
+        'npc.action': 'NPC action', 'player.action': 'Player action', 'book.read': 'Book read', 'time.skip': 'Time skip',
+        'editor.event': 'Editor note', other: 'Other'};
 
     // Finds one element of the page by its ID.
     function byId(id) { return document.getElementById(id); }
@@ -256,6 +289,7 @@
         }
         if (column === 'profile_id') { return record.profileId; }
         if (column === 'lock_profile') { return record.locked; }
+        if (column === 'voicefilter') { return record.voiceFilter.value; }
         return record.texts[column] ? record.texts[column].value : undefined;
     }
 
@@ -304,7 +338,7 @@
 
     // True while any scope has an unsaved edit.
     function hasEdits() {
-        return Object.keys(drafts).some(function (scope) { return count(drafts, scope) > 0; });
+        return Object.keys(drafts).some(function (scope) { return count(drafts, scope) > 0; }) || isRelationDirty();
     }
 
     // Registers the wrapper of a field so mark() can show its state, and keeps its label for the
@@ -536,6 +570,16 @@
         box.appendChild(control.node);
         box.appendChild(el('small', '', spec.note || spec.description || ''));
         row.appendChild(box);
+        if (scope.indexOf('profile:') === 0 && typeof setting.revision === 'string') {
+            // Copies the stored override (or its absence) of this profile to every other profile.
+            var copy = el('button', 'button secondary compact override-copy', 'Copy to all profiles');
+            copy.type = 'button';
+            copy.setAttribute('data-copy', setting.key);
+            copy.disabled = !canSave || !!saving || !!profileAct.pending || count(drafts, scope) > 0;
+            copy.title = count(drafts, scope) > 0 ? 'Save or undo this profile\'s edits first.' : 'Copies the saved value, not an unsaved edit.';
+            copy.addEventListener('click', function () { startProfileAction('copyPreview', {key: setting.key}); });
+            box.appendChild(copy);
+        }
         toggle.addEventListener('change', function () {
             row.classList.toggle('disabled', !toggle.checked);
             control.node.disabled = !toggle.checked;
@@ -734,6 +778,8 @@
             record.profileId = value;
         } else if (field === 'c:lock_profile') {
             record.locked = value;
+        } else if (field === 'c:voicefilter') {
+            record.voiceFilter.value = value;
         } else if (scope.indexOf('profile:') === 0) {
             connectorOf(field.slice(2)).value = value;
         } else {
@@ -883,7 +929,256 @@
             if (!data.complete) { list.appendChild(el('p', 'field-note', 'Only the first 100 profiles are listed.')); }
         }
         renderProfile();
+        renderProfileActions();
     }
+
+    // ---- Profile actions -----------------------------------------------------------------------
+
+    // The profile actions before anything was asked.
+    function newProfileAct() {
+        return {pending: '', op: '', mode: '', copy: null, presets: null, presetsStatus: 'idle', note: '', noteKind: '', presetNote: '', presetKind: '', draftName: ''};
+    }
+
+    // The profile the editor shows after a completed read, or null.
+    function shownProfile() {
+        return store.profile && store.profile.id === selectedProfile && view.status === 'ready' && view.what === 'profile' ? store.profile : null;
+    }
+
+    // Sends one profile action with the next number; the answer comes to chim4ConfigProfileResult.
+    function startProfileAction(op, extra) {
+        if (profileAct.pending || saving || !canSave) { return; }
+        var profile = shownProfile();
+        var command = {action: 'profileAction', op: op, write: nextNumber(profileWrite)};
+        if (profile) { command.id = profile.id; }
+        Object.keys(extra || {}).forEach(function (key) { command[key] = extra[key]; });
+        profileWrite = command.write;
+        profileAct.pending = command.write;
+        profileAct.op = op;
+        if (op !== 'presets') {
+            profileAct.note = 'Working...';
+            profileAct.noteKind = '';
+        }
+        if (!sendCommand(command)) {
+            profileAct.pending = '';
+            profileAct.note = OUTCOME_TEXT.not_sent;
+            profileAct.noteKind = 'error';
+        }
+        render();
+    }
+
+    // Lists the presets once the Profiles page shows a profile; Apply and the others need it.
+    function startPresets() {
+        if (page === 'profiles' && shownProfile() && canSave && profileAct.presetsStatus === 'idle' && !profileAct.pending && !saving) {
+            profileAct.presetsStatus = 'loading';
+            startProfileAction('presets');
+        }
+    }
+
+    // A one-line name box with a confirm and a cancel button, for New and Save as new.
+    function nameBox(box, label, maxLength, confirmText, onConfirm) {
+        var field = el('label', 'form-field');
+        field.appendChild(el('span', '', label));
+        var input = el('input');
+        input.type = 'text';
+        input.maxLength = maxLength;
+        input.id = box.id + '-name';
+        // What was typed survives a redraw of the box.
+        input.value = profileAct.draftName;
+        field.appendChild(input);
+        box.appendChild(field);
+        var buttons = el('div', 'profile-action-buttons');
+        var cancel = el('button', 'button secondary compact', 'Cancel');
+        cancel.type = 'button';
+        cancel.addEventListener('click', function () { profileAct.mode = ''; render(); });
+        var confirm = el('button', 'button primary compact', confirmText);
+        confirm.type = 'button';
+        confirm.id = box.id + '-confirm';
+        confirm.disabled = input.value.trim() === '';
+        input.addEventListener('input', function () {
+            profileAct.draftName = input.value;
+            confirm.disabled = input.value.trim() === '';
+        });
+        input.addEventListener('keydown', function (event) {
+            if ((event.key === 'Enter' || event.keyCode === 13) && input.value.trim() !== '') {
+                event.preventDefault();
+                onConfirm(input.value.trim());
+            }
+        });
+        confirm.addEventListener('click', function () { onConfirm(input.value.trim()); });
+        buttons.appendChild(cancel);
+        buttons.appendChild(confirm);
+        box.appendChild(buttons);
+    }
+
+    // A question with a confirm and a cancel button, for Delete, Overwrite and Copy.
+    function confirmBox(box, text, confirmText, isDanger, onConfirm) {
+        box.appendChild(el('p', '', text));
+        var buttons = el('div', 'profile-action-buttons');
+        var cancel = el('button', 'button secondary compact', 'Cancel');
+        cancel.type = 'button';
+        cancel.addEventListener('click', function () { profileAct.mode = ''; profileAct.copy = null; render(); });
+        var confirm = el('button', 'button compact ' + (isDanger ? 'danger' : 'primary'), confirmText);
+        confirm.type = 'button';
+        confirm.id = box.id + '-confirm';
+        confirm.addEventListener('click', onConfirm);
+        buttons.appendChild(cancel);
+        buttons.appendChild(confirm);
+        box.appendChild(buttons);
+    }
+
+    // Draws New, Delete, the preset row and the copy question from the current state.
+    function renderProfileActions() {
+        var profile = shownProfile();
+        var busy = !!profileAct.pending || !!saving;
+        var listReady = !!store.profiles && !isLoading('profiles') && !isBroken('profiles');
+        byId('profile-new').disabled = !canSave || busy || !listReady;
+        byId('profile-delete').disabled = !canSave || busy || !profile || profile.isDefault;
+        byId('profile-delete').title = profile && profile.isDefault ? 'The default profile cannot be deleted.' : '';
+        var note = byId('profile-action-note');
+        note.textContent = canSave ? profileAct.note : READ_ONLY_NOTE;
+        note.className = 'field-note ' + profileAct.noteKind;
+
+        var box = byId('profile-action-box');
+        clear(box);
+        box.hidden = profileAct.mode !== 'new' && profileAct.mode !== 'delete';
+        if (profileAct.mode === 'new') {
+            nameBox(box, 'New profile name', 128, 'Create', function (name) { startProfileAction('create', {label: name}); });
+        } else if (profileAct.mode === 'delete' && profile) {
+            confirmBox(box, 'Delete the profile "' + profile.label.value + '"? NPCs that use it go back to the default profile. This cannot be undone here.',
+                'Delete', true, function () { startProfileAction('delete'); });
+        }
+
+        var select = byId('profile-preset-select');
+        var presets = profileAct.presets || [];
+        var chosen = select.value;
+        clear(select);
+        if (!presets.length) {
+            select.appendChild(el('option', '', profileAct.presetsStatus === 'loading' ? 'Loading presets...' : 'No presets'));
+        }
+        presets.forEach(function (preset) {
+            var option = el('option', '', preset.name);
+            option.value = String(preset.id);
+            select.appendChild(option);
+        });
+        if (presets.some(function (preset) { return String(preset.id) === chosen; })) { select.value = chosen; }
+        var hasPreset = presets.length > 0;
+        var unsaved = profile && count(drafts, 'profile:' + profile.id) > 0;
+        select.disabled = !hasPreset || busy;
+        // presetsUsable is false when the profile's settings read could not be named back to the server.
+        var usable = !!profile && profile.presetsUsable === true;
+        byId('profile-preset-apply').disabled = !canSave || busy || !usable || !hasPreset || unsaved;
+        byId('profile-preset-overwrite').disabled = !canSave || busy || !usable || !hasPreset || unsaved;
+        byId('profile-preset-save').disabled = !canSave || busy || !usable || unsaved;
+        var status = byId('profile-preset-status');
+        status.textContent = profileAct.presetNote || (unsaved ? 'Save or undo this profile\'s edits before using presets.'
+            : profile && !usable ? 'Presets cannot be used with this profile here: a stored setting is malformed. ' + WEB_NOTE
+            : 'Presets hold a profile\'s setting overrides. Export and Import need a file, which the game window cannot open.');
+        status.className = 'profile-preset-status ' + profileAct.presetKind;
+        var presetBox = byId('profile-preset-box');
+        clear(presetBox);
+        presetBox.hidden = !profile || ['presetSave', 'presetOverwrite', 'presetApply'].indexOf(profileAct.mode) < 0;
+        var presetName = (presets.filter(function (preset) { return String(preset.id) === select.value; })[0] || {}).name;
+        if (profile && profileAct.mode === 'presetSave') {
+            nameBox(presetBox, 'New preset name', 60, 'Save preset', function (name) { startProfileAction('presetSave', {name: name}); });
+        } else if (profile && profileAct.mode === 'presetApply' && presetName) {
+            confirmBox(presetBox, 'Apply the preset "' + presetName + '" to "' + profile.label.value + '"? The preset\'s settings replace this profile\'s overrides.',
+                'Apply', false, function () { startProfileAction('presetApply', {preset: Number(select.value)}); });
+        } else if (profile && profileAct.mode === 'presetOverwrite' && presetName) {
+            confirmBox(presetBox, 'Replace the preset "' + presetName + '" with the saved overrides of "' + profile.label.value + '"?', 'Overwrite', true,
+                function () { startProfileAction('presetOverwrite', {preset: Number(select.value)}); });
+        }
+
+        var copyBox = byId('profile-copy-box');
+        clear(copyBox);
+        copyBox.hidden = !(profile && profileAct.mode === 'copy' && profileAct.copy);
+        if (!copyBox.hidden) {
+            var copy = profileAct.copy;
+            var names = copy.names.join(', ') + (copy.count > copy.names.length ? ' and ' + (copy.count - copy.names.length) + ' more' : '');
+            confirmBox(copyBox, (copy.present ? 'Copy the saved value of ' : 'Remove the override of ') + labelOf(copy.key) + ' (' + copy.key + ') '
+                + (copy.present ? 'to ' : 'from ') + copy.count + (copy.count === 1 ? ' profile' : ' profiles') + (names ? ': ' + names : '') + '.',
+                copy.present ? 'Copy to all' : 'Remove from all', false, function () { startProfileAction('copy', {key: copy.key}); });
+        }
+    }
+
+    // Takes how a profile action ended. Only the action awaited counts.
+    window.chim4ConfigProfileResult = function (json) {
+        var result;
+        try { result = JSON.parse(json); } catch (error) { return; }
+        if (!result || !active || retired || result.opening !== opening || !profileAct.pending || result.write !== profileAct.pending
+            || typeof result.outcome !== 'string') {
+            return;
+        }
+        var op = profileAct.op;
+        var data = result.data && typeof result.data === 'object' ? result.data : {};
+        var message = typeof result.message === 'string' && result.message ? ' ' + result.message : '';
+        profileAct.pending = '';
+        if (result.outcome !== 'done') {
+            var why = (result.outcome === 'conflict' ? 'It changed on the server meanwhile. Press Reload and try again.'
+                : OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.unknown) + message;
+            if (op === 'presets') {
+                profileAct.presetsStatus = 'error';
+                profileAct.presetNote = 'The presets could not be listed.' + message;
+                profileAct.presetKind = 'error';
+            } else if (op.indexOf('preset') === 0) {
+                profileAct.presetNote = 'Not done. ' + why;
+                profileAct.presetKind = 'error';
+            } else {
+                profileAct.note = 'Not done. ' + why;
+                profileAct.noteKind = 'error';
+            }
+            profileAct.mode = '';
+            profileAct.copy = null;
+            render();
+            return;
+        }
+        profileAct.mode = '';
+        if (op === 'presets') {
+            var list = Array.isArray(data.presets) ? data.presets.filter(function (preset) {
+                return preset && typeof preset.id === 'number' && typeof preset.name === 'string';
+            }) : [];
+            profileAct.presets = list;
+            profileAct.presetsStatus = 'ready';
+            profileAct.note = '';
+        } else if (op === 'create') {
+            profileAct.note = 'Profile created.';
+            profileAct.noteKind = 'ok';
+            if (typeof data.id === 'number') { selectedProfile = data.id; }
+            requestRead('profiles');
+        } else if (op === 'delete') {
+            profileAct.note = 'Profile deleted.';
+            profileAct.noteKind = 'ok';
+            delete drafts['profile:' + selectedProfile];
+            selectedProfile = 0;
+            requestRead('profiles');
+        } else if (op === 'copyPreview') {
+            if (typeof data.count === 'number' && Array.isArray(data.names) && typeof data.key === 'string' && typeof data.present === 'boolean') {
+                profileAct.copy = data;
+                profileAct.mode = 'copy';
+                profileAct.note = '';
+            } else {
+                profileAct.note = 'Not done. ' + OUTCOME_TEXT.unknown;
+                profileAct.noteKind = 'error';
+            }
+        } else if (op === 'copy') {
+            profileAct.copy = null;
+            profileAct.note = 'Copied to ' + data.destinations + (data.destinations === 1 ? ' profile' : ' profiles') + ' (' + data.changed + ' changed).';
+            profileAct.noteKind = 'ok';
+            requestRead('profile', {id: selectedProfile});
+        } else {
+            profileAct.presetNote = op === 'presetApply' ? 'Preset applied: ' + data.updated + ' settings updated.'
+                : op === 'presetSave' ? 'Preset saved.' : 'Preset overwritten.';
+            profileAct.presetKind = 'ok';
+            profileAct.presetsStatus = 'idle';
+            if (op === 'presetApply') { requestRead('profile', {id: selectedProfile}); }
+        }
+        render();
+        // The copy question appears at the top of the overrides; bring it into view with its button focused.
+        if (op === 'copyPreview' && profileAct.mode === 'copy' && byId('profile-copy-box-confirm')) {
+            byId('profile-copy-box').scrollIntoView({block: 'center'});
+            byId('profile-copy-box-confirm').focus();
+        }
+        startPresets();
+    };
 
     // The profile editor: name, slot, prompt, connector choices and setting overrides.
     function renderProfile() {
@@ -1038,9 +1333,16 @@
         var canEdit = editable(scope);
         byId('npc-name').value = npc.name;
         byId('npc-base').value = npc.shown.base;
-        byId('npc-voiceid').value = npc.shown.voiceid;
-        byId('npc-voicefilter').value = npc.shown.voicefilter;
         byId('npc-goals').value = npc.shown.goals;
+
+        // The voice filter is a choice among the filters the server lists; a stored filter outside
+        // that list is shown as it is and can only be replaced by a listed one.
+        var filterField = byId('npc-voicefilter-field');
+        var filter = fieldRow(scope, 'c:voicefilter', {control: 'select', label: 'Voice filter', options: npc.voiceFilter.options,
+            className: 'form-field', note: npc.voiceFilter.editable ? '' : 'Not editable here. ' + WEB_NOTE},
+            npc.voiceFilter.value, canEdit && npc.voiceFilter.editable);
+        filter.id = 'npc-voicefilter-field';
+        filterField.parentNode.replaceChild(filter, filterField);
 
         var profileField = byId('npc-profile-field');
         var options = [{value: null, label: 'Default profile'}].concat(npc.profiles.map(function (profile) {
@@ -1072,20 +1374,26 @@
         Array.prototype.forEach.call(document.querySelectorAll('[data-text]'), function (holder) {
             var column = holder.getAttribute('data-text');
             var text = npc.texts[column];
+            // data-line marks a one-line value with its longest length in bytes.
+            var line = Number(holder.getAttribute('data-line')) || 0;
             clear(holder);
-            holder.appendChild(fieldRow(scope, 'c:' + column, {control: 'multiline', rows: Number(holder.getAttribute('data-rows')),
-                label: holder.getAttribute('data-label'), className: 'form-field',
+            holder.appendChild(fieldRow(scope, 'c:' + column, {control: line ? 'text' : 'multiline', rows: Number(holder.getAttribute('data-rows')),
+                maxBytes: line || undefined, label: holder.getAttribute('data-label'), className: 'form-field',
                 note: text.editable ? '' : 'Too long or not text: not editable here. ' + WEB_NOTE}, text.value, canEdit && text.editable));
         });
         if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
         renderRelation(npc);
+        renderHistory();
+        renderMoves(npc);
+        renderSchedules();
     }
 
     // ---- Relationships -------------------------------------------------------------------------
 
     // The Relationships tab before anything was listed or picked.
     function newRelation() {
-        return {list: {status: 'idle', data: null, offset: 0, search: ''}, other: null, reversed: false, pair: {status: 'none', data: null}};
+        return {list: {status: 'idle', data: null, offset: 0, search: ''}, other: null, reversed: false, pair: {status: 'none', data: null},
+            form: null, saving: '', note: '', noteKind: ''};
     }
 
     // Forgets the list, the NPC picked and the pair. Used when the editor closes or reads its NPC:
@@ -1093,6 +1401,10 @@
     function resetRelation() {
         relation = newRelation();
         byId('relation-search').value = '';
+        historyTab = newHistory();
+        byId('history-type').value = '';
+        npcMove = {pending: '', note: '', kind: ''};
+        schedulesTab = {status: 'idle', data: null};
     }
 
     // Sends one read of the Relationships tab with the next number of its kind. It names the NPC
@@ -1122,13 +1434,216 @@
     function readRelationPair() {
         if (!relation.other || !editorNpc) { return; }
         relation.pair = {status: sendRelationRead('pair', relationPair()) ? 'loading' : 'error', data: null};
+        relation.form = null;
+        relation.note = '';
+        relation.noteKind = '';
         render();
     }
 
-    // The first time the tab is shown for an NPC, its list of other NPCs is read.
+    // The first time a side tab is shown for an NPC, its first read starts: the list of other NPCs
+    // for Relationships, the newest events for History.
     function startRelation() {
-        var isShown = editorNpc && editorTab === 'relationships' && store.npc && store.npc.id === editorNpc && view.status === 'ready' && view.what === 'npc';
-        if (isShown && relation.list.status === 'idle') { readRelationNpcs(); }
+        var isLoaded = editorNpc && store.npc && store.npc.id === editorNpc && view.status === 'ready' && view.what === 'npc';
+        if (isLoaded && editorTab === 'relationships' && relation.list.status === 'idle') { readRelationNpcs(); }
+        if (isLoaded && editorTab === 'history' && historyTab.status === 'idle') { readHistory(); }
+        if (isLoaded && editorTab === 'schedules' && schedulesTab.status === 'idle') { readSchedules(); }
+    }
+
+    // ---- Visit, Teleport and Return -------------------------------------------------------------
+
+    // Sends one move of the NPC the editor shows.
+    function startMove(op) {
+        if (npcMove.pending || saving || !editorNpc || !store.npc || store.npc.id !== editorNpc) { return; }
+        // Visit closes the window, so unsaved edits are asked about first, as when closing.
+        if (op === 'visit' && hasEdits()) {
+            unsavedThen = 'visit';
+            openUnsaved();
+            return;
+        }
+        sendMove(op);
+    }
+
+    // Sends one move of the NPC the editor shows, without asking anything.
+    function sendMove(op) {
+        var command = {action: 'npcMove', op: op, id: editorNpc, write: nextNumber(moveWrite)};
+        moveWrite = command.write;
+        npcMove = {pending: command.write, note: 'Working...', kind: ''};
+        if (!sendCommand(command)) {
+            npcMove = {pending: '', note: OUTCOME_TEXT.not_sent, kind: 'error'};
+        }
+        render();
+    }
+
+    // Draws the three move buttons and the line that says how the last move ended.
+    function renderMoves(npc) {
+        var travel = npc.travel;
+        var busy = !!npcMove.pending || !!saving;
+        byId('npc-visit').disabled = busy || !travel.present;
+        byId('npc-teleport').disabled = busy || !travel.present;
+        byId('npc-return').disabled = busy || !travel.present || !travel.canReturn;
+        var status = byId('npc-move-status');
+        status.textContent = npcMove.note || (travel.present ? '' : MOVE_TEXT.absent);
+        status.className = 'action-status ' + npcMove.kind;
+    }
+
+    // Takes how a move ended. Only the move awaited counts.
+    window.chim4ConfigMoveResult = function (json) {
+        var result;
+        try { result = JSON.parse(json); } catch (error) { return; }
+        if (!result || !active || retired || result.opening !== opening || !npcMove.pending || result.write !== npcMove.pending
+            || typeof result.outcome !== 'string') {
+            return;
+        }
+        if (store.npc && typeof result.canReturn === 'boolean') { store.npc.travel.canReturn = result.canReturn; }
+        var done = {visit: 'The player was moved to this NPC.', teleport: 'This NPC was moved to the player.', 'return': 'This NPC was moved back.'};
+        npcMove = result.outcome === 'done' ? {pending: '', note: done[result.op] || 'Done.', kind: 'ok'}
+            : {pending: '', note: 'Not moved. ' + (MOVE_TEXT[result.outcome] || OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.invalid), kind: 'error'};
+        render();
+    };
+
+    // ---- Schedules -----------------------------------------------------------------------------
+
+    // Reads the NPC's schedules. What was shown leaves the screen.
+    function readSchedules() {
+        if (!editorNpc) { return; }
+        schedulesTab = {status: sendRelationRead('schedules', {}) ? 'loading' : 'error', data: null};
+        render();
+    }
+
+    // A minute of the game day as a 24-hour clock time.
+    function clockOf(minute) {
+        var hours = Math.floor(minute / 60);
+        var minutes = minute % 60;
+        return (hours < 10 ? '0' : '') + hours + ':' + (minutes < 10 ? '0' : '') + minutes;
+    }
+
+    // A length in game minutes, in hours and minutes.
+    function lengthOf(minutes) {
+        var hours = Math.floor(minutes / 60);
+        var rest = minutes % 60;
+        return hours ? hours + ' h' + (rest ? ' ' + rest + ' min' : '') : rest + ' min';
+    }
+
+    // A destination key as the server writes it: "game:<plugin>:<form>", "curated:<id>" or "player:<id>".
+    function destinationOf(key) {
+        var parts = key.split(':');
+        if (parts[0] === 'game' && parts.length === 3) { return parts[1] + ' ' + parts[2]; }
+        if (parts[0] === 'curated' && parts.length === 2) { return 'Named place #' + parts[1]; }
+        if (parts[0] === 'player' && parts.length === 2) { return 'Player place #' + parts[1]; }
+        return key;
+    }
+
+    // Draws the Schedules tab: one card per schedule, in the order the server keeps them.
+    function renderSchedules() {
+        var list = byId('schedules-list');
+        clear(list);
+        var data = schedulesTab.status === 'ready' ? schedulesTab.data : null;
+        byId('schedules-count').textContent = data ? data.schedules.length + ' of at most ' + data.max + ' schedules' : 'Schedules';
+        byId('schedules-refresh').disabled = schedulesTab.status === 'loading';
+        if (schedulesTab.status === 'loading' || schedulesTab.status === 'idle') {
+            list.appendChild(el('p', 'loading-row', 'Loading schedules...'));
+            return;
+        }
+        if (!data) {
+            list.appendChild(el('p', 'field-note error', schedulesTab.status === 'malformed' ? 'Malformed: the server\'s answer cannot be shown.'
+                : 'The schedules could not be read. Press Refresh to try again.'));
+            return;
+        }
+        if (!data.schedules.length) {
+            list.appendChild(el('p', 'field-note', 'This NPC has no schedules in this playthrough.'));
+        }
+        data.schedules.forEach(function (schedule) {
+            var row = el('article', 'history-event');
+            row.setAttribute('role', 'listitem');
+            row.id = 'schedule-' + schedule.id;
+            var head = el('div', 'history-event-head');
+            head.appendChild(el('span', 'pill' + (schedule.enabled ? ' good' : ''), schedule.enabled ? 'On' : 'Off'));
+            head.appendChild(el('span', 'pill nearby', schedule.kind === 'stay' ? 'Stay' : 'Visit'));
+            head.appendChild(el('strong', '', schedule.name));
+            row.appendChild(head);
+            // Sets out "travel" minutes before arriving, and leaves once the stay is over.
+            var setsOut = (schedule.arrive - schedule.travel + 1440) % 1440;
+            var leaves = (schedule.arrive + schedule.duration) % 1440;
+            row.appendChild(el('p', 'history-event-text', 'Sets out at ' + clockOf(setsOut) + ' (' + lengthOf(schedule.travel) + ' of travel), arrives at '
+                + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination) + ', stays ' + lengthOf(schedule.duration)
+                + ' and leaves at ' + clockOf(leaves) + '.'));
+            list.appendChild(row);
+        });
+    }
+
+    // True when data has the parts the Schedules tab draws.
+    function isValidSchedules(data) {
+        return !!data && Array.isArray(data.schedules) && typeof data.max === 'number' && data.schedules.every(function (schedule) {
+            return schedule && typeof schedule.id === 'string' && typeof schedule.name === 'string' && typeof schedule.destination === 'string'
+                && (schedule.kind === 'visit' || schedule.kind === 'stay') && typeof schedule.enabled === 'boolean'
+                && [schedule.arrive, schedule.travel, schedule.duration].every(function (value) { return typeof value === 'number' && value >= 0; });
+        });
+    }
+
+    // ---- History -------------------------------------------------------------------------------
+
+    // The History tab before anything was read.
+    function newHistory() {
+        return {status: 'idle', data: null, offset: 0};
+    }
+
+    // Reads one page of the NPC's events at the current offset. What was shown leaves the screen.
+    function readHistory() {
+        if (!editorNpc) { return; }
+        historyTab.status = sendRelationRead('history', {offset: historyTab.offset}) ? 'loading' : 'error';
+        historyTab.data = null;
+        render();
+    }
+
+    // Draws the History tab: the events of the page read that match the chosen type, and paging.
+    function renderHistory() {
+        var list = byId('history-list');
+        var wanted = byId('history-type').value;
+        clear(list);
+        if (historyTab.status === 'loading' || historyTab.status === 'idle') {
+            list.appendChild(el('p', 'loading-row', 'Loading history...'));
+        } else if (historyTab.status === 'error') {
+            list.appendChild(el('p', 'field-note error', 'The history could not be read. Press Refresh to try again.'));
+        } else if (historyTab.status === 'missing') {
+            list.appendChild(el('p', 'field-note error', 'Missing: the CHIM server does not have the playthrough of this game or this NPC.'));
+        } else if (historyTab.status === 'malformed') {
+            list.appendChild(el('p', 'field-note error', 'Malformed: the server\'s answer cannot be shown.'));
+        } else {
+            var shownEvents = historyTab.data.events.filter(function (event) { return !wanted || event.type === wanted; });
+            if (!historyTab.data.events.length) {
+                list.appendChild(el('p', 'field-note', 'No events are stored for this NPC.'));
+            } else if (!shownEvents.length) {
+                list.appendChild(el('p', 'field-note', 'No events of this type on this page.'));
+            }
+            shownEvents.forEach(function (event) {
+                var row = el('article', 'history-event');
+                row.setAttribute('role', 'listitem');
+                row.id = 'history-event-' + event.id;
+                var head = el('div', 'history-event-head');
+                head.appendChild(el('span', 'pill' + (event.type === 'editor.event' ? ' nearby' : ''), HISTORY_LABELS[event.type] || HISTORY_LABELS.other));
+                if (event.time) { head.appendChild(el('span', '', event.time.replace('T', ' ').slice(0, 16))); }
+                if (event.recipients) { head.appendChild(el('span', '', 'Shared with ' + event.recipients + (event.recipients === 1 ? ' NPC' : ' NPCs'))); }
+                row.appendChild(head);
+                row.appendChild(el('p', 'history-event-text', event.text === null ? '(No text)' : event.text));
+                list.appendChild(row);
+            });
+        }
+        var data = historyTab.status === 'ready' ? historyTab.data : null;
+        var pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+        var current = data ? Math.floor(data.offset / data.pageSize) + 1 : 1;
+        byId('history-page-label').textContent = 'Page ' + current + ' of ' + pages + (data ? ' (' + data.total + ' events)' : '');
+        byId('history-previous').disabled = !data || current <= 1;
+        byId('history-next').disabled = !data || current >= pages;
+        byId('history-refresh').disabled = historyTab.status === 'loading';
+    }
+
+    // True when data has the parts the History tab draws.
+    function isValidHistory(data) {
+        return !!data && Array.isArray(data.events) && typeof data.total === 'number' && typeof data.offset === 'number' && data.pageSize > 0
+            && data.events.every(function (event) {
+                return event && typeof event.id === 'number' && typeof event.type === 'string' && typeof event.time === 'string'
+                    && (event.text === null || typeof event.text === 'string') && (event.recipients === null || typeof event.recipients === 'number');
+            });
     }
 
     // Shows one tab of the NPC editor.
@@ -1162,6 +1677,135 @@
             wrapper.appendChild(el('small', 'field-note error', 'Malformed: the server\'s value for this field cannot be shown.'));
         }
         return wrapper;
+    }
+
+    // ---- Relationship editing ------------------------------------------------------------------
+
+    // The values the pair form starts from: what the last pair read showed.
+    function relationFormOf(data) {
+        return {type: data.type, affinity: String(data.affinity), relationDetail: data.relationDetail, customInfo: data.customInfo,
+            locked: data.locked === true};
+    }
+
+    // True while the pair form holds a value that differs from what the pair read showed.
+    function isRelationDirty() {
+        if (!relation.form || relation.pair.status !== 'ready') { return false; }
+        return !same(relation.form, relationFormOf(relation.pair.data));
+    }
+
+    // Checks the pair form like the server will; returns the problem to show, or ''.
+    function relationProblem() {
+        var form = relation.form;
+        var affinity = Number(form.affinity.trim());
+        if (!RELATION_TYPE_PATTERN.test(form.type)) {
+            return 'Type: lowercase letters, digits, - or _, starting with a letter, at most 50 characters.';
+        }
+        if (form.affinity.trim() === '' || Math.floor(affinity) !== affinity || affinity < -100 || affinity > 100) {
+            return 'Affinity: a whole number from -100 to 100.';
+        }
+        if (Array.from(form.relationDetail).length > 512) { return 'Relation detail: at most 512 characters.'; }
+        if (Array.from(form.customInfo).length > 4096) { return 'Custom info: at most 4096 characters.'; }
+        if (/\u0000/.test(form.relationDetail + form.customInfo)) { return 'The texts cannot hold a NUL character.'; }
+        return '';
+    }
+
+    // Enables Save relationship and shows the form's problem, without drawing the form again.
+    function markRelationForm() {
+        var button = byId('relation-save-button');
+        if (!button) { return; }
+        var problem = relationProblem();
+        var noteNode = byId('relation-save-note');
+        button.disabled = !canSave || !!relation.saving || !isRelationDirty() || !!problem;
+        noteNode.textContent = problem || relation.note;
+        noteNode.className = 'save-note ' + (problem ? 'error' : relation.noteKind);
+    }
+
+    // One editable value of the pair form; typing changes the form only.
+    function relationInput(label, key, rows, extra) {
+        var wrapper = el('label', 'form-field');
+        wrapper.appendChild(el('span', '', label));
+        var box = el(rows ? 'textarea' : 'input');
+        if (rows) { box.rows = rows; } else { box.type = extra && extra.number ? 'number' : 'text'; }
+        if (extra && extra.number) { box.min = '-100'; box.max = '100'; box.step = '1'; }
+        if (extra && extra.maxLength) { box.maxLength = extra.maxLength; }
+        if (extra && extra.placeholder) { box.placeholder = extra.placeholder; }
+        box.id = 'relation-' + key;
+        box.value = relation.form[key];
+        box.disabled = !canSave || !!relation.saving;
+        box.addEventListener('input', function () {
+            relation.form[key] = box.value;
+            relation.note = '';
+            markRelationForm();
+        });
+        wrapper.appendChild(box);
+        return wrapper;
+    }
+
+    // Sends the pair form as one save of the pair on screen, at the revision its read showed.
+    function saveRelation() {
+        if (relation.saving || !canSave || !relation.other || relation.pair.status !== 'ready' || relationProblem() || !isRelationDirty()) { return; }
+        var pair = relationPair();
+        var form = relation.form;
+        var command = {action: 'relationSave', read: request, pair: relationReceipts.pair, write: nextNumber(relationWrite),
+            source: pair.source, target: pair.target, type: form.type, affinity: Number(form.affinity.trim()),
+            relationDetail: form.relationDetail, customInfo: form.customInfo, locked: form.locked};
+        relationWrite = command.write;
+        relation.saving = command.write;
+        relation.note = 'Saving...';
+        relation.noteKind = '';
+        if (!sendCommand(command)) {
+            relation.saving = '';
+            relation.note = 'Not saved. ' + OUTCOME_TEXT.not_sent;
+            relation.noteKind = 'error';
+        }
+        render();
+    }
+
+    // Draws the pair form: type, affinity, the two texts, the pair's own lock and Save relationship.
+    function renderRelationForm(box, data) {
+        if (!relation.form) { relation.form = relationFormOf(data); }
+        var grid = el('div', 'form-grid two-columns');
+        grid.appendChild(relationInput('Type', 'type', 0, {maxLength: 50, placeholder: 'friend, rival, liege...'}));
+        grid.appendChild(relationInput('Affinity (-100 to 100)', 'affinity', 0, {number: true}));
+        box.appendChild(grid);
+        box.appendChild(relationInput('Relation detail', 'relationDetail', 3));
+        box.appendChild(relationInput('Custom info', 'customInfo', 5));
+        var lock = el('label', 'check-field');
+        var check = el('input');
+        check.type = 'checkbox';
+        check.id = 'relation-locked';
+        check.checked = relation.form.locked;
+        check.disabled = !canSave || !!relation.saving;
+        check.addEventListener('change', function () {
+            relation.form.locked = check.checked;
+            relation.note = '';
+            markRelationForm();
+        });
+        lock.appendChild(check);
+        lock.appendChild(el('span', '', 'Lock automatic updates of this pair'));
+        box.appendChild(lock);
+        var bar = el('div', 'relation-save');
+        var noteNode = el('span', 'save-note');
+        noteNode.id = 'relation-save-note';
+        noteNode.setAttribute('role', 'status');
+        bar.appendChild(noteNode);
+        var undo = el('button', 'button secondary compact', 'Undo changes');
+        undo.type = 'button';
+        undo.id = 'relation-undo';
+        undo.disabled = !!relation.saving;
+        undo.addEventListener('click', function () {
+            relation.form = relationFormOf(data);
+            relation.note = '';
+            render();
+        });
+        bar.appendChild(undo);
+        var button = el('button', 'button primary', 'Save relationship');
+        button.type = 'button';
+        button.id = 'relation-save-button';
+        button.addEventListener('click', saveRelation);
+        bar.appendChild(button);
+        box.appendChild(bar);
+        markRelationForm();
     }
 
     // Draws the Relationships tab: the list to pick from, the direction line and the pair.
@@ -1207,8 +1851,8 @@
         var to = relation.other && relation.reversed ? name : relation.other ? relation.other.name : '';
         byId('relation-direction-label').textContent = relation.other ? 'How ' + from + ' sees ' + to
             : 'Choose another NPC to see how ' + name + ' sees them.';
-        byId('relation-switch').disabled = !relation.other || pair.status === 'loading';
-        byId('relation-reload').disabled = !relation.other || pair.status === 'loading';
+        byId('relation-switch').disabled = !relation.other || pair.status === 'loading' || !!relation.saving;
+        byId('relation-reload').disabled = !relation.other || pair.status === 'loading' || !!relation.saving;
         var box = byId('relation-view');
         clear(box);
         if (pair.status === 'loading') {
@@ -1234,12 +1878,18 @@
             if (gone.length) {
                 box.appendChild(el('p', 'field-note error', 'Kept on the server, but no longer stored there: ' + gone.join(', ') + '.'));
             }
-            var grid = el('div', 'form-grid two-columns');
-            grid.appendChild(relationField('Type', data.type, 0));
-            grid.appendChild(relationField('Affinity (-100 to 100)', data.affinity, 0));
-            box.appendChild(grid);
-            box.appendChild(relationField('Relation Detail', data.relationDetail, 3));
-            box.appendChild(relationField('Custom Info', data.customInfo, 5));
+            if (data.editable && canSave) {
+                renderRelationForm(box, data);
+            } else {
+                var grid = el('div', 'form-grid two-columns');
+                grid.appendChild(relationField('Type', data.type, 0));
+                grid.appendChild(relationField('Affinity (-100 to 100)', data.affinity, 0));
+                box.appendChild(grid);
+                box.appendChild(relationField('Relation detail', data.relationDetail, 3));
+                box.appendChild(relationField('Custom info', data.customInfo, 5));
+                box.appendChild(el('p', 'field-note', canSave ? 'This pair cannot be saved from here: a stored value is malformed. ' + WEB_NOTE
+                    : READ_ONLY_NOTE));
+            }
         }
     }
 
@@ -1254,7 +1904,10 @@
         return typeof data.stored === 'boolean' && !!data.exists && typeof data.exists.playthrough === 'boolean'
             && typeof data.exists.source === 'boolean' && typeof data.exists.target === 'boolean'
             && isText(data.relationDetail) && isText(data.customInfo) && isText(data.type)
-            && (data.affinity === null || typeof data.affinity === 'number');
+            && (data.affinity === null || typeof data.affinity === 'number')
+            && typeof data.editable === 'boolean' && (data.locked === null || typeof data.locked === 'boolean')
+            && (!data.editable || (typeof data.type === 'string' && typeof data.affinity === 'number' && typeof data.locked === 'boolean'
+                && typeof data.relationDetail === 'string' && typeof data.customInfo === 'string'));
     }
 
     // Takes the answer of a Relationships read. Only the newest read of its kind in this opening is
@@ -1262,12 +1915,25 @@
     window.chim4ConfigSetRelation = function (json) {
         var answer;
         try { answer = JSON.parse(json); } catch (error) { return; }
+        if (answer && active && !retired && answer.opening === opening && answer.what === 'pairSave') {
+            takeRelationSave(answer);
+            return;
+        }
         if (!answer || !active || retired || answer.opening !== opening || !editorNpc
-            || (answer.what !== 'npcs' && answer.what !== 'pair') || answer.request !== relationReceipts[answer.what]
+            || ['npcs', 'pair', 'history', 'schedules'].indexOf(answer.what) < 0 || answer.request !== relationReceipts[answer.what]
             || ['ready', 'missing', 'malformed', 'error'].indexOf(answer.status) < 0) {
             return;
         }
-        if (answer.what === 'npcs') {
+        if (answer.what === 'schedules') {
+            if (schedulesTab.status !== 'loading') { return; }
+            var isSchedules = answer.status === 'ready' && isValidSchedules(answer.data);
+            schedulesTab = {status: answer.status === 'ready' && !isSchedules ? 'malformed' : answer.status, data: isSchedules ? answer.data : null};
+        } else if (answer.what === 'history') {
+            if (historyTab.status !== 'loading') { return; }
+            var isPage = answer.status === 'ready' && isValidHistory(answer.data) && answer.data.offset === historyTab.offset;
+            historyTab.status = answer.status === 'ready' && !isPage ? 'malformed' : answer.status;
+            historyTab.data = isPage ? answer.data : null;
+        } else if (answer.what === 'npcs') {
             if (relation.list.status !== 'loading') { return; }
             var isList = answer.status === 'ready' && isValidRelation('npcs', answer.data);
             relation.list.status = isList ? 'ready' : 'error';
@@ -1282,6 +1948,25 @@
         }
         render();
     };
+
+    // How a relationship save ended. Only a confirmed save reads the pair again, which brings its new
+    // revision; any other outcome keeps the form as typed and says why.
+    function takeRelationSave(answer) {
+        if (!relation.saving || answer.request !== relation.saving || typeof answer.status !== 'string') { return; }
+        relation.saving = '';
+        if (answer.status === 'saved') {
+            readRelationPair();
+            relation.note = 'Relationship saved.';
+            relation.noteKind = 'ok';
+            render();
+            return;
+        }
+        relation.note = 'Not saved. ' + (answer.status === 'conflict'
+            ? 'It changed on the server meanwhile. Press Read again, check the values and save again.'
+            : OUTCOME_TEXT[answer.status] || OUTCOME_TEXT.unknown);
+        relation.noteKind = 'error';
+        render();
+    }
 
     // ---- Navigation ----------------------------------------------------------------------------
 
@@ -1328,6 +2013,15 @@
     // Closing the editor keeps its unsaved edits in memory; the list is read again after a save.
     function closeEditor() {
         if (saving) { return; }
+        // The relationship form is dropped with the editor, so an unsaved change there is shown first.
+        if (isRelationDirty() || relation.saving) {
+            relation.note = relation.saving ? 'A relationship save is still running.'
+                : 'Save or undo this relationship change before closing the NPC.';
+            relation.noteKind = 'error';
+            showEditorTab('relationships');
+            if (byId('relation-save-note')) { byId('relation-save-note').scrollIntoView({block: 'center'}); }
+            return;
+        }
         var id = editorNpc;
         editorNpc = 0;
         resetRelation();
@@ -1381,6 +2075,14 @@
                 list.push({scope: scopeName(scope), field: fieldName(scope, field)});
             });
         });
+        // The relationship form keeps its own edit, apart from the drafts: it is lost on close too.
+        if (isRelationDirty() && relation.other) {
+            var pair = relationPair();
+            var names = {};
+            names[editorNpc] = scopeName('npc:' + editorNpc);
+            names[relation.other.id] = relation.other.name;
+            list.push({scope: scopeName('npc:' + editorNpc), field: 'Relationship: how ' + names[pair.source] + ' sees ' + names[pair.target]});
+        }
         return list;
     }
 
@@ -1411,7 +2113,8 @@
         first.hidden = list.length === 0;
         var edits = list.length === 1 ? '1 unsaved change' : list.length + ' unsaved changes';
         byId('unsaved-title').textContent = list.length ? 'Discard unsaved changes?' : saving ? 'Close while saving?' : 'Close settings?';
-        byId('unsaved-discard').textContent = list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
+        byId('unsaved-discard').textContent = unsavedThen === 'visit' ? (list.length ? 'Discard and visit' : 'Visit')
+            : list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
         // A save that ended while the question was open can leave nothing to lose.
         byId('unsaved-summary').textContent = (list.length ? 'You have ' + edits + '. Closing discards ' + (list.length === 1 ? 'it' : 'them') + '.' : '')
             + (saving ? (list.length ? ' ' : '') + 'A save is still running; after closing you will not see whether it was stored.' : '')
@@ -1433,6 +2136,7 @@
     // Hides the question. Keep editing gives the keyboard back to the control that had it.
     function hideUnsaved(restoreFocus) {
         if (!isUnsavedOpen()) { return; }
+        unsavedThen = '';
         byId('unsaved-backdrop').hidden = true;
         var target = focusBeforeUnsaved;
         focusBeforeUnsaved = null;
@@ -1447,6 +2151,7 @@
     // or a running save ask first, because closing discards what is on the page. A window that already
     // asked to close, or that no opening has filled, asks nothing more.
     function closeWindow() {
+        unsavedThen = '';
         if (!active || retired) {
             return;
         }
@@ -1500,7 +2205,8 @@
             captions = {};
             hideUnsaved(false);
             resetRelation();
-            relationReceipts = {npcs: '', pair: ''};
+            relationReceipts = {npcs: '', pair: '', history: '', schedules: ''};
+            profileAct = newProfileAct();
             byId('search-input').value = '';
             ['globals', 'profile:0', 'npc:0'].forEach(function (scope) { note(scope, '', ''); });
             byId('tab-globals').focus();
@@ -1538,6 +2244,7 @@
         render();
         // An NPC read that ended while its Relationships tab is shown is followed by the list there.
         startRelation();
+        startPresets();
         // The profile list is followed by the selected profile, so the editor never shows old values.
         if (view.status === 'ready' && view.what === 'profiles' && page === 'profiles' && selectedProfile) {
             var exists = store.profiles.profiles.some(function (profile) { return profile.id === selectedProfile; });
@@ -1577,6 +2284,11 @@
         if (what === 'npc') {
             return data.id === id && hasSettings && hasProfiles && typeof data.name === 'string' && !!data.shown && !!data.texts
                 && typeof data.favorite === 'boolean' && typeof data.locked === 'boolean'
+                && !!data.travel && typeof data.travel.present === 'boolean' && typeof data.travel.canReturn === 'boolean'
+                && !!data.voiceFilter && typeof data.voiceFilter.value === 'string' && typeof data.voiceFilter.editable === 'boolean'
+                && isList(data.voiceFilter.options) && data.voiceFilter.options.every(function (option) {
+                    return option && typeof option.value === 'string' && typeof option.label === 'string';
+                })
                 && Object.keys(data.texts).every(function (column) { return data.texts[column] && typeof data.texts[column].value === 'string'; });
         }
         return false;
@@ -1645,11 +2357,41 @@
     });
     byId('relation-reload').addEventListener('click', readRelationPair);
 
-    byId('reload-button').addEventListener('click', function () { if (!saving) { reload(); } });
+    // History: the type filter only redraws; Refresh, Newer and Older read a page.
+    byId('history-type').addEventListener('change', function () { render(); });
+    byId('history-refresh').addEventListener('click', readHistory);
+    byId('schedules-refresh').addEventListener('click', readSchedules);
+    byId('npc-visit').addEventListener('click', function () { startMove('visit'); });
+    byId('npc-teleport').addEventListener('click', function () { startMove('teleport'); });
+    byId('npc-return').addEventListener('click', function () { startMove('return'); });
+    byId('history-previous').addEventListener('click', function () {
+        historyTab.offset = Math.max(0, historyTab.offset - historyTab.data.pageSize);
+        readHistory();
+    });
+    byId('history-next').addEventListener('click', function () {
+        historyTab.offset += historyTab.data.pageSize;
+        readHistory();
+    });
+
+    byId('reload-button').addEventListener('click', function () {
+        if (saving) { return; }
+        // A preset list that failed is asked for again with the profile.
+        if (profileAct.presetsStatus === 'error') { profileAct.presetsStatus = 'idle'; profileAct.presetNote = ''; }
+        reload();
+    });
     byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });
     byId('close-button').addEventListener('click', closeWindow);
     byId('unsaved-keep').addEventListener('click', function () { hideUnsaved(true); });
-    byId('unsaved-discard').addEventListener('click', sendClose);
+    byId('unsaved-discard').addEventListener('click', function () {
+        // The question asked before a Visit goes on with the Visit, which closes the window itself.
+        if (unsavedThen === 'visit') {
+            unsavedThen = '';
+            hideUnsaved(false);
+            sendMove('visit');
+            return;
+        }
+        sendClose();
+    });
     byId('unsaved-more').addEventListener('click', function () {
         var more = byId('unsaved-more');
         more.setAttribute('aria-expanded', more.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');
@@ -1669,6 +2411,20 @@
         event.preventDefault();
         if (editorNpc) { startSave('npc:' + editorNpc); }
     });
+
+    byId('profile-new').addEventListener('click', function () { profileAct.mode = profileAct.mode === 'new' ? '' : 'new'; profileAct.draftName = ''; profileAct.note = ''; render();
+        if (byId('profile-action-box-name')) { byId('profile-action-box-name').focus(); }
+    });
+    byId('profile-delete').addEventListener('click', function () { profileAct.mode = profileAct.mode === 'delete' ? '' : 'delete'; profileAct.note = ''; render(); });
+    byId('profile-preset-apply').addEventListener('click', function () {
+        // Apply replaces overrides, so it asks first, like Overwrite and Delete.
+        if (Number(byId('profile-preset-select').value)) { profileAct.mode = 'presetApply'; profileAct.presetNote = ''; render(); }
+    });
+    byId('profile-preset-save').addEventListener('click', function () { profileAct.mode = 'presetSave'; profileAct.draftName = ''; profileAct.presetNote = ''; render();
+        if (byId('profile-preset-box-name')) { byId('profile-preset-box-name').focus(); }
+    });
+    byId('profile-preset-overwrite').addEventListener('click', function () { profileAct.mode = 'presetOverwrite'; profileAct.presetNote = ''; render(); });
+    byId('profile-preset-select').addEventListener('change', function () { profileAct.mode = ''; render(); });
 
     byId('refresh-button').addEventListener('click', function () { if (!saving) { readNpcs(); } });
     byId('previous-page').addEventListener('click', function () {

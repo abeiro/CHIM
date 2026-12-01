@@ -3,7 +3,7 @@
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 3;
+    window.chim4ConfirmationVersion = 4;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
@@ -67,8 +67,8 @@
         message.textContent = '';
     }
 
-    // Shows only the buttons of nextKind and names the dialog for it. data-kind lets the stylesheet
-    // give the purchase's Cancel its own tint without changing the other questions.
+    // Shows only the buttons of nextKind and names the dialog for it. data-kind names the question
+    // on the root, so a theme can style one kind apart from the others.
     function applyKind(nextKind, kindName) {
         kind = nextKind;
         root.setAttribute('data-kind', kindName);
