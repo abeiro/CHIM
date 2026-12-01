@@ -7,6 +7,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/bgl/BglLetterCourier.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/GiveGoldTo.h"
@@ -429,6 +430,9 @@ namespace chim {
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
         argVm->RegisterFunction("notifyGiveGold", SCRIPT_NAME, notifyGiveGold, false);
         argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
+        argVm->RegisterFunction("letterCourierCurrent", SCRIPT_NAME, letterCourierCurrent, false);
+        argVm->RegisterFunction("letterCourierArrived", SCRIPT_NAME, letterCourierArrived, false);
+        argVm->RegisterFunction("letterCourierFailed", SCRIPT_NAME, letterCourierFailed, false);
         argVm->RegisterFunction("toastCurrent", SCRIPT_NAME, toastCurrent, false);
         argVm->RegisterFunction("toastMayRelease", SCRIPT_NAME, toastMayRelease, false);
         argVm->RegisterFunction("toastStopOwned", SCRIPT_NAME, toastStopOwned, false);
@@ -551,6 +555,23 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argRecipient), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "GiveGoldApproach", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=GiveGoldApproach", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::letterCourierTrip(RE::Actor* argPlayer, RE::TESNPC* argBase, const std::string& argName, float argDistance, const std::string& argToken) {
+        // The helper places, walks and removes the courier, and reports back through the letterCourier natives.
+        // False means no report will come, so the caller charges without a courier.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argPlayer || !argBase || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argPlayer), std::move(argBase), RE::BSFixedString(argName), std::move(argDistance),
+            RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LetterCourierTrip", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=LetterCourierTrip", HELPERS_SCRIPT);
             return false;
         }
         return true;
@@ -897,6 +918,25 @@ namespace chim {
                 GiveGoldTo::get().onResult(actor, token, outcomeReason);
             }
         });
+    }
+
+    bool Papyrus::letterCourierCurrent(RE::StaticFunctionTag*, std::string argToken) {
+        // Reads the trip under its own lock; no engine object is touched.
+        return BglLetterCourier::get().isWalking(argToken);
+    }
+
+    void Papyrus::letterCourierArrived(RE::StaticFunctionTag*, RE::Actor* argCourier, std::string argToken) {
+        // The gold moves on the game thread; a courier that changed identity on the way is not charged into.
+        runActorCallback(argCourier, [token = std::move(argToken)](RE::Actor* actor, bool changed) {
+            if (changed || !BglLetterCourier::get().onArrived(actor, token)) {
+                BglLetterCourier::get().onFailed(token, "courier_changed");
+            }
+        });
+    }
+
+    void Papyrus::letterCourierFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason) {
+        // Marks the trip under its lock; the server then sends the letters without the fee.
+        BglLetterCourier::get().onFailed(argToken, argReason);
     }
 
     bool Papyrus::giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {

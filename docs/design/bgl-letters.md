@@ -35,17 +35,26 @@ for a game that does not know the method) and `wrong_session`.
 2. A new trip waits (`pending`, nothing remembered) while the player is dead, in combat, in
    dialogue or the game is paused. The server asks again on its next pass and gives up after
    `bgl.courier.timeout_seconds`, sending the letters free.
-3. Otherwise the courier takes the fee from the player's Gold001, as much of it as the player
-   carries (the old plugin's courier did the same), shows "<courier> took N letters for X gold.",
-   and the trip is `collected`.
-4. Without the player or Gold001 the trip is `failed` and the server sends the letters free.
-
-No actor appears yet. A courier that walks up to the player, as the old plugin's did, needs a
-courier actor base to place; that is the next step and does not change this call.
+3. The courier is a copy of the vanilla courier, the actor of the `Courier` alias of Skyrim.esm's
+   `WICourier` quest (`00039F82`, checked by editor ID), as the old plugin used that quest. chim.dll
+   queues `CHIM_Helpers.LetterCourierTrip`, and the trip stays `pending` while it walks:
+   - the copy is placed disabled, moved 1500 units behind the player (600 indoors), put on the
+     nearest navmesh, renamed with `courier_name`, and faded in;
+   - it walks up with `KeepOffsetFromActor`, checking `CHIM_Functions.letterCourierCurrent` every
+     half second, for at most 90 seconds;
+   - within 256 units, `letterCourierArrived` takes the fee from the player's Gold001 into the
+     courier, as much of it as the player carries (the old plugin's courier did the same), shows
+     "<courier> took N letters for X gold." and answers `collected` on the next call;
+   - otherwise `letterCourierFailed` answers `failed`, and the server sends the letters free;
+   - either way the copy walks off for 8 seconds, fades out and is deleted.
+4. A walking trip that has not ended after 150 seconds is `failed`, so a helper lost to a load never
+   holds the letters. A load changes the session, so the server's next call starts a new trip.
+5. Without that courier actor (the quest is missing, renamed, or its alias is empty), or when the
+   helper cannot be queued, the fee is taken at once with the same notice and no actor.
 
 ## Not covered
 
 `bgl.letter.queue` and `bgl.letter.status`, the vanilla courier for letters from an NPC to the
 player, are still not answered by this plugin; the server keeps those letters stored.
 
-Compiler and source review only; nothing here was run in the game.
+Compiled with MSVC; the Papyrus helper is compiled by the `papyrus` target. Nothing here was run in the game.
