@@ -1,6 +1,7 @@
 // ServerHandshake implementation. See ServerHandshake.h.
 
 #include "features/connection/ServerHandshake.h"
+#include "features/quests/VanillaQuestDialogue.h"
 
 #include "features/connection/ConnectionNotice.h"
 #include "features/actions/CastSpellRequest.h"
@@ -450,6 +451,10 @@ namespace chim {
             InteractCompositions::get().onHandshake(toldGeneration);
         } else {
             InteractCompositions::get().clearOffers();
+        }
+        // A compatible server is asked for its vanilla quest switches again; anything else keeps them as read.
+        if (result.state == State::Compatible) {
+            VanillaQuestDialogue::get().refreshSettings("connect");
         }
     }
 

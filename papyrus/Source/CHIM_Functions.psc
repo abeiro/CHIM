@@ -91,6 +91,14 @@ bool function isServerConnected() Global Native
 ; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
 bool function isDependencyLoaded(String dependency) Global Native
 
+; Vanilla quest dialogue switches, owned by the server (quest.vanilla.enabled and quest.vanilla.shadow).
+; setting is "enabled" or "shadow". get returns 1 on, 0 off, -1 not read from the server yet. set asks
+; the server to store a value and returns false when it could not be sent; the page shows the server's
+; answer after refresh, the next time it opens.
+int function getVanillaQuestSetting(String setting) Global Native
+bool function setVanillaQuestSetting(String setting, bool value) Global Native
+function refreshVanillaQuestSettings() Global Native
+
 ; A pending native capture owns the request ID and receives the journal counters.
 Function reportSkyrimStats(String requestId, Int[] values) Global Native
 

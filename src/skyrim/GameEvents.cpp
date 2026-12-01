@@ -44,6 +44,7 @@
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
+#include "features/quests/VanillaQuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -753,6 +754,7 @@ namespace chim {
                 new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
                     DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
                     BackgroundVision::get().onPlayerCellChanged();
+                    VanillaQuestDialogue::get().invalidate("cell_change");
                 }));
         }
         listen<RE::TESMoveAttachDetachEvent>([](const RE::TESMoveAttachDetachEvent& event) {
@@ -788,11 +790,16 @@ namespace chim {
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicBegin) {
                 VanillaVoiceMute::onTopicInfoBegin(argEvent.speakerRef.get());
             }
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
+                const auto speakerRef = argEvent.speakerRef.get();
+                VanillaQuestDialogue::get().onTopicInfoEnded(speakerRef ? speakerRef->GetFormID() : 0, argEvent.topicInfoFormID);
+            }
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
             CarriageDestinations::noteStockFerryActivity(argEvent.formID, argEvent.stage);
+            VanillaQuestDialogue::get().onQuestStage(argEvent.formID, argEvent.stage);
         });
 
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.

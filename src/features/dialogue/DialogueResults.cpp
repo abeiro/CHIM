@@ -25,6 +25,7 @@
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/Toast.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/quests/VanillaQuestDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/saves/SaveState.h"
@@ -2036,9 +2037,11 @@ namespace chim {
                     outcome, subtitleDispatched);
             };
         } else if (!isPlayerLine) {
-            // An NPC line reports how it ended. Latency durations are not attached.
+            // An NPC line reports how it ended. Latency durations are not attached. An ordinary reply said
+            // to the player may also have meant a vanilla quest line; that is asked after the report.
+            const bool directReply = kind == "npc_reply" && line->listenerId == SpeechLine::PLAYER_ID && !result.contains("rechat");
             line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId,
-                                speakerId = line->speakerId, relationship, completed = line->relationshipOutputCompleted](SpeechOutcome argOutcome) {
+                                speakerId = line->speakerId, relationship, completed = line->relationshipOutputCompleted, directReply](SpeechOutcome argOutcome) {
                 const bool spoken = argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED ||
                     argOutcome == SpeechOutcome::TEXT_COMPLETED;
                 EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
@@ -2047,6 +2050,10 @@ namespace chim {
                     postRelationshipOutput(*relationship, argMessageId, requestId, chainId);
                 } else {
                     reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
+                }
+                // Only a reply the server records as spoken can be quest evidence.
+                if (directReply && (argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED)) {
+                    VanillaQuestDialogue::get().onReplyPlayed(argMessageId, speakerId, argOriginEpoch, sessionId);
                 }
             };
         }
