@@ -140,6 +140,14 @@ namespace chim {
             float vanillaDialogueMaxDistance = 1024.0f;
         } quests;
 
+        // [QuestMilestones]: watched quest stages reported for the server's dynamic lore (QuestMilestones).
+        struct QuestMilestones {
+            // ReadJournalEntry: 1 reads log_entry from the player's quest log at an engine offset that has
+            // not been checked in game yet (1.6.1170 only); 0, the default, sends log_entry as null and
+            // never touches that memory.
+            bool readJournalEntry = false;
+        } questMilestones;
+
         // [LipSync]: mouth animation while a line plays.
         struct LipSync {
             float resolutionMicroseconds = 16000.0f;  // Resolution: time between mouth updates, about one frame at 60 fps (old _lip_res was 500)

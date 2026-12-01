@@ -30,12 +30,31 @@ record and its local FormID as six upper-case hex digits (light plugins included
 - Answers: `409 inactive_playthrough` / `inactive_session` drop the request; `409 watch_stale` reads
   the watch again and resends once; `503` retries once after 5 s; anything else is logged and dropped.
   The next load's snapshot repairs anything lost.
-- `log_entry` is read from the player's quest log (`PlayerCharacter::questLog`): among the logged
-  entries of that quest stage that have text, the lowest entry index whose conditions pass now, or
-  `null`. An entry the game never wrote to the log cannot be seen, so it never counts. The list is read
-  at its runtime offset on 1.6.1170 only (next to the objective array `QuestJournal` reads); on any
-  other runtime `log_entry` is always `null`.
+- `log_entry` is `null` by default. With `[QuestMilestones] ReadJournalEntry=1` in `chim.ini` it is
+  read from the player's quest log (`PlayerCharacter::questLog`): among the logged entries of that
+  quest stage that have text, the lowest entry index whose conditions pass now, or `null`. An entry
+  the game never wrote to the log cannot be seen, so it never counts. The list is read at its runtime
+  offset on 1.6.1170 only; on any other runtime `log_entry` stays `null`. With the key at 0 nothing
+  reads the quest log or that offset. Stage-done and death checks do not depend on this key.
 - Alias fills: a requested reference alias gives its reference's base form and display name. Location
   alias fills are not exposed by CommonLibSSE-NG and are left out.
+
+## Before turning on ReadJournalEntry
+
+The quest log read uses engine memory that has not been checked in game. Verify on 1.6.1170 first:
+
+1. **Offset.** `BSSimpleList<TESQuestStageItem*>` at `PlayerCharacter + 0x578`. It comes from
+   CommonLibSSE-NG's single-runtime layout (`questLog` at 0x570, `objectives` at 0x580, plus 8 from
+   1.6.629), and the repository already reads `objectives` at 0x588 (`QuestJournal`). Check that the
+   first nodes' `owner` are quests the player has journal text for and `owningStage->data.index` are
+   their stages.
+2. **`index`.** `TESQuestStageItem::index` must be the entry's 0-based position in its stage's log
+   entry list, in record order, counting entries without text. Compare with xEdit for a stage with
+   several entries, such as CWSiegeObj (Skyrim.esm 096E71) stage 9000 (expect 1 to 4, never 0) and
+   DLC1VQ08 (Dawnguard.esm 007C25) stage 20.
+3. **`hasLogEntry`.** It must be true exactly for entries with journal text (CNAM), so the
+   empty-text entry 0 of CWSiegeObj 9000 is skipped.
+
+The `quest_milestone_sent` log lines and the server's stored rows show the values that were sent.
 
 Log lines start with `quest_watch_` and `quest_milestone_`.

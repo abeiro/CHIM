@@ -3,6 +3,7 @@
 
 #include "features/quests/QuestMilestones.h"
 
+#include "core/Config.h"
 #include "core/Log.h"
 #include "core/Text.h"
 #include "features/context/ContextEvents.h"
@@ -83,12 +84,14 @@ namespace chim {
         // CommonLibSSE-NG build does not name the player's runtime members, so the list is read at its
         // place on 1.6.1170 only: directly before the objective array QuestJournal reads at 0x588, as in
         // CommonLibSSE-NG's single-runtime layout (questLog 0x570, objectives 0x580 before 1.6.629's +8).
-        // Any other runtime gets no index and every log_entry is null.
+        // Any other runtime gets no index and every log_entry is null. The offset has not been checked in
+        // game, so the read only happens with [QuestMilestones] ReadJournalEntry=1; otherwise the memory is
+        // never touched.
         LogIndex indexQuestLog(const std::unordered_set<RE::FormID>& argQuests) {
             constexpr std::ptrdiff_t QUEST_LOG_OFFSET = 0x578;
             LogIndex                 index;
             auto*                    player = RE::PlayerCharacter::GetSingleton();
-            if (!player || argQuests.empty() || !QuestJournal::supported()) {
+            if (!Config::get().questMilestones.readJournalEntry || !player || argQuests.empty() || !QuestJournal::supported()) {
                 return index;
             }
             auto&       questLog = REL::RelocateMember<RE::BSSimpleList<RE::TESQuestStageItem*>>(player, QUEST_LOG_OFFSET);
