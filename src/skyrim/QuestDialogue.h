@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -13,7 +14,8 @@
 #include <vector>
 
 namespace chim {
-    // Game thread only, except record(), which locks, and noteLineEnded(), which queues itself.
+    // Game thread only, except record(), which locks; buildIndex() runs once on the main thread at data load
+    // and hands the plugin file scan to a background thread.
     class QuestDialogue {
     public:
         // The most offered lines one listing returns; the server accepts no more.
@@ -72,7 +74,8 @@ namespace chim {
 
         static QuestDialogue& get();
 
-        // kDataLoaded, main thread: groups every topic by its owner quest and notes branch starts.
+        // kDataLoaded, main thread: groups every topic by its owner quest, notes branch starts, and starts a
+        // background thread that indexes the INFO records of every plugin that wins a player quest line.
         void buildIndex();
 
         // Lists the lines argSpeaker could be asked now, ranked, at most MAX_OPTIONS. A line whose
@@ -80,14 +83,19 @@ namespace chim {
         // text, invalid UTF-8) is left out and counted in argDropped.
         std::vector<Option> list(RE::Actor* argSpeaker, std::size_t& argDropped);
 
-        // True when argInfo's conditions pass for (speaker, player) inside argQuest.
+        // True when argQuest's own dialogue conditions and then argInfo's conditions pass for (speaker, player).
         static bool conditionsPass(RE::TESTopicInfo* argInfo, RE::Actor* argSpeaker, RE::TESQuest* argQuest);
 
-        // The fragment record of argInfo, read once from the winning plugin file. Any thread.
+        // The fragment record of argInfo, read once from the winning plugin file. Until the background
+        // index is ready it returns an empty record (not found) and caches nothing. Any thread.
         FragmentRecord record(RE::TESTopicInfo* argInfo);
 
-        // A dialogue line ended (any thread): the topics it links to become offered for that speaker.
-        void noteLineEnded(RE::FormID argSpeakerId, RE::FormID argInfoId);
+        // Game thread: a player-dialogue line ended; the topics it links to (none included) replace what
+        // that speaker offered next. A line of any other topic type is ignored.
+        void noteLineEnded(RE::FormID argSpeakerId, RE::TESTopicInfo* argInfo);
+
+        // Game thread: a load forgets every speaker's linked topics, as the menu starts fresh.
+        void clearLinks();
 
         // Runs argInfo's begin and end fragments with argSpeaker as akSpeakerRef, then marks a say-once
         // info said and links its topics. argDone runs on the game thread once the end fragment
@@ -107,13 +115,19 @@ namespace chim {
             OTHER,      // a child topic not linked right now: not reachable, never listed
         };
 
+        // True when every condition of argConditions passes, with Bethesda's OR-before-AND grouping.
+        static bool evaluate(const RE::TESCondition& argConditions, RE::Actor* argSpeaker, RE::TESQuest* argQuest);
+
+        // Background thread: maps each INFO of argFiles to its file offset, then publishes the tables.
+        void indexFiles(std::vector<std::string> argFiles);
+
         // The prompt of argInfo as the menu shows it, or empty when it cannot be shown as plain text.
         std::string promptFor(RE::TESQuest* argQuest, RE::TESTopic* argTopic, const FragmentRecord& argRecord) const;
 
         // Whether the fragment can run, checked against the script type when it is already loaded.
         static FragmentState fragmentState(const FragmentRecord& argRecord);
 
-        // Topics grouped by owner quest, built once at kDataLoaded and only read afterwards.
+        // Topics grouped by owner quest, built once at kDataLoaded and only read afterwards (game thread).
         std::unordered_map<RE::TESQuest*, std::vector<RE::TESTopic*>> topicsByQuest;
         // Branch flags of each starting topic.
         std::unordered_map<RE::TESTopic*, std::uint32_t> branchStartFlags;
@@ -121,6 +135,8 @@ namespace chim {
         std::mutex                                                                         recordMutex;
         std::unordered_map<RE::FormID, FragmentRecord>                                     records;
         std::unordered_map<std::string, std::unordered_map<std::uint32_t, std::uint64_t>> infoOffsets;
+        // Set once the background scan has published infoOffsets.
+        std::atomic<bool> offsetsReady{false};
         // Topics the last line of each speaker links to (by speaker FormID). Game thread only.
         std::unordered_map<RE::FormID, std::vector<RE::FormID>> linkedBySpeaker;
     };

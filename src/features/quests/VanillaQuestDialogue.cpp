@@ -1,5 +1,6 @@
 // Vanilla quest progression from CHIM dialogue: lists the offered quest lines after a played reply,
-// asks the server which one the exchange meant, and runs it only under every guard. See the header.
+// asks the server which one the exchange meant on a worker of its own, and runs it only under every
+// guard. See the header.
 
 #include "features/quests/VanillaQuestDialogue.h"
 
@@ -7,7 +8,6 @@
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "features/references/ReferenceResolver.h"
-#include "net/ApiClient.h"
 #include "skyrim/GameTask.h"
 
 #include <algorithm>
@@ -24,6 +24,12 @@ namespace chim {
         constexpr std::size_t MAX_APPLIED_ACTIONS = 64;
         // While the switch is not on, a played reply reads it again at most this often.
         constexpr std::int64_t REPLY_REFRESH_MS = 60000;
+        // The server's limits (VanillaQuestDecisionRequest): stage sets per option, the highest stage,
+        // characters in a name, and bytes in a body.
+        constexpr std::size_t MAX_STAGE_SETS = 16;
+        constexpr int         MAX_STAGE = 65535;
+        constexpr std::size_t MAX_NAME_CHARS = 128;
+        constexpr std::size_t MAX_BODY_BYTES = 256 * 1024;
 
         // True when argText can be sent as an editor ID: 1 to 128 letters, digits, "_", "." or "-".
         bool validEditorId(const char* argText) {
@@ -46,7 +52,7 @@ namespace chim {
 
         // A quest as the server names it: its form key and editor ID.
         std::optional<nlohmann::json> questKey(const RE::TESQuest* argQuest) {
-            auto key = formKey(argQuest);
+            auto        key = formKey(argQuest);
             const char* editorId = argQuest ? argQuest->GetFormEditorID() : nullptr;
             if (!key || !validEditorId(editorId)) {
                 return std::nullopt;
@@ -99,14 +105,38 @@ namespace chim {
             }
         }
 
-        // A display name the server accepts (1 to 128 characters, one line), or empty.
+        // A display name the server accepts: valid UTF-8 on one line, cut to 128 characters; empty when
+        // the game's text is not valid UTF-8.
         std::string displayName(const char* argName) {
-            std::string name = argName ? argName : "";
-            if (name.empty() || name.size() > 128 * 4 ||
-                std::ranges::any_of(name, [](unsigned char argChar) { return argChar < 32 || argChar == 127; })) {
-                return {};
+            const std::string name = argName ? argName : "";
+            std::string       result;
+            std::size_t       characters = 0;
+            std::size_t       index = 0;
+            while (index < name.size() && characters < MAX_NAME_CHARS) {
+                const auto  lead = static_cast<unsigned char>(name[index]);
+                std::size_t length = 0;
+                if (lead >= 32 && lead < 127) {
+                    length = 1;
+                } else if ((lead >> 5) == 0x6) {
+                    length = 2;
+                } else if ((lead >> 4) == 0xE) {
+                    length = 3;
+                } else if ((lead >> 3) == 0x1E) {
+                    length = 4;
+                }
+                if (length == 0 || index + length > name.size()) {
+                    return {};
+                }
+                for (std::size_t next = 1; next < length; ++next) {
+                    if ((static_cast<unsigned char>(name[index + next]) & 0xC0) != 0x80) {
+                        return {};
+                    }
+                }
+                result.append(name, index, length);
+                index += length;
+                ++characters;
             }
-            return name;
+            return result;
         }
 
         // A prompt's words in lowercase, without punctuation, joined by single spaces, so two lines the
@@ -128,17 +158,28 @@ namespace chim {
             return words;
         }
 
-        // Reads a six-hex-digit local FormID; 0 when it is not one.
+        // Reads a local FormID of 1 to 6 hex digits; 0 when it is not one.
         RE::FormID localFormId(const std::string& argText) {
             RE::FormID value = 0;
+            if (argText.empty() || argText.size() > 6) {
+                return 0;
+            }
             const auto result = std::from_chars(argText.data(), argText.data() + argText.size(), value, 16);
             return result.ec == std::errc() && result.ptr == argText.data() + argText.size() ? value : 0;
         }
 
-        // Text of a JSON string field, or empty.
+        // Text of a JSON string field, or empty; never throws.
         std::string text(const nlohmann::json& argObject, const char* argKey) {
+            if (!argObject.is_object()) {
+                return {};
+            }
             const auto field = argObject.find(argKey);
             return field != argObject.end() && field->is_string() ? field->get<std::string>() : std::string();
+        }
+
+        // Steady-clock milliseconds, for rate limits.
+        std::int64_t nowMs() {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         }
     }
 
@@ -158,7 +199,7 @@ namespace chim {
         // between does not withdraw them. A failed read leaves the switch unknown (off for enabled).
         for (const bool shadow : {false, true}) {
             const std::string path = std::string("/api/v1/edit/config/") + (shadow ? SHADOW_KEY : ENABLED_KEY);
-            const bool queued = ApiClient::get().get(path, [shadow, argReason](const ApiResponse& argResponse) {
+            const bool        queued = ApiClient::get().get(path, [shadow, argReason](const ApiResponse& argResponse) {
                 if (!argResponse.withdrawn) {
                     get().storeSetting(shadow, argResponse, argReason);
                 }
@@ -170,34 +211,44 @@ namespace chim {
     }
 
     void VanillaQuestDialogue::storeSetting(bool argShadow, const ApiResponse& argResponse, const char* argReason) {
-        // The answer must name the key and hold a boolean (stored or the server's default).
-        auto&       mirror = argShadow ? shadowMirror : enabledMirror;
-        const char* key = argShadow ? SHADOW_KEY : ENABLED_KEY;
-        const auto  item = argResponse.status == 200 && argResponse.body.is_object() ? argResponse.body.value("item", nlohmann::json::object())
-                                                                                       : nlohmann::json::object();
-        const auto  value = item.find("value");
-        if (text(item, "key") != key || value == item.end() || !value->is_boolean()) {
-            mirror.state = -1;
-            spdlog::warn("vanilla_quest_setting_unknown reason={} key={} http_status={}", argReason, key, argResponse.status);
+        // The answer must name the key and hold a boolean (stored or the server's default). A change is
+        // logged once; an unchanged state is not.
+        auto&          mirror = argShadow ? shadowMirror : enabledMirror;
+        const char*    key = argShadow ? SHADOW_KEY : ENABLED_KEY;
+        nlohmann::json item = nlohmann::json::object();
+        if (argResponse.status == 200 && argResponse.body.is_object()) {
+            const auto found = argResponse.body.find("item");
+            if (found != argResponse.body.end() && found->is_object()) {
+                item = *found;
+            }
+        }
+        const auto value = item.find("value");
+        int        state = -1;
+        if (text(item, "key") == key && value != item.end() && value->is_boolean()) {
+            state = value->get<bool>() ? 1 : 0;
+        }
+        const int before = mirror.state.exchange(state);
+        if (before == state) {
             return;
         }
-        const int before = mirror.state.exchange(value->get<bool>() ? 1 : 0);
-        if (before != mirror.state.load()) {
-            spdlog::info("vanilla_quest_setting reason={} key={} value={} source={}", argReason, key, value->get<bool>(), text(item, "source"));
+        if (state < 0) {
+            spdlog::warn("vanilla_quest_setting_unknown reason={} key={} http_status={}", argReason, key, argResponse.status);
+        } else {
+            spdlog::info("vanilla_quest_setting reason={} key={} value={} source={}", argReason, key, state == 1, text(item, "source"));
         }
     }
 
     void VanillaQuestDialogue::onReplyPlayed(std::int64_t argMessageId, RE::FormID argSpeakerId, std::uint64_t argOriginEpoch,
         const std::string& argSessionId) {
-        // The played report was queued as a game task just before this one, so this request reaches the
-        // server's ordered queue after it, and the server finds the reply already played.
+        // Runs on the request worker once the played report was answered 200, so the server already
+        // has the reply recorded as played. The listing itself needs the game thread.
         if (argMessageId < 1 || argSpeakerId == 0) {
             return;
         }
         if (!enabled()) {
             // Off or not read yet: nothing is listed or sent. The switch is read again, at most once a
             // minute, so turning it on in the server's settings reaches a running game without a load.
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            const auto now = nowMs();
             auto       last = lastReplyRefresh.load();
             if (now - last >= REPLY_REFRESH_MS && lastReplyRefresh.compare_exchange_strong(last, now)) {
                 refreshSettings("reply_while_off");
@@ -215,25 +266,47 @@ namespace chim {
     }
 
     void VanillaQuestDialogue::invalidate(const char* argReason) {
-        // Only a counter: a decision captured under an older value is refused when it would run.
-        if (!enabled()) {
-            return;
-        }
+        // Always counted, even while the switch is off or unknown, so a decision captured before a newer
+        // line, cancel or cell change can never run after it.
         ++generation;
         spdlog::debug("vanilla_quest_invalidated reason={}", argReason);
     }
 
     void VanillaQuestDialogue::onTopicInfoEnded(RE::FormID argSpeakerId, RE::FormID argInfoId) {
-        // Linked topics are tracked as the dialogue menu tracks them.
-        if (enabled()) {
-            QuestDialogue::get().noteLineEnded(argSpeakerId, argInfoId);
+        // Only a player-dialogue line changes what the menu offers next; anything else is not queued.
+        auto* info = RE::TESForm::LookupByID<RE::TESTopicInfo>(argInfoId);
+        if (!info || !info->parentTopic || info->parentTopic->data.type.get() != RE::DIALOGUE_TYPE::kPlayerDialogue || argSpeakerId == 0) {
+            return;
+        }
+        if (const auto* tasks = SKSE::GetTaskInterface()) {
+            GameTask::add(tasks, [argSpeakerId, argInfoId]() {
+                QuestDialogue::get().noteLineEnded(argSpeakerId, RE::TESForm::LookupByID<RE::TESTopicInfo>(argInfoId));
+            });
+        }
+    }
+
+    void VanillaQuestDialogue::onLoadStarted() {
+        // A loaded or new game keeps nothing of the old one: no run waits for it, no action ID blocks a
+        // run, no decision in flight is used, and no speaker has linked topics.
+        ++generation;
+        {
+            std::lock_guard lock(stateMutex);
+            pending.reset();
+            appliedActions.clear();
+            if (inFlight) {
+                inFlight->request_stop();
+                inFlight.reset();
+            }
+        }
+        if (const auto* tasks = SKSE::GetTaskInterface()) {
+            GameTask::add(tasks, []() { QuestDialogue::get().clearLinks(); });
         }
     }
 
     void VanillaQuestDialogue::sendDecision(std::int64_t argMessageId, RE::FormID argSpeakerId, std::uint64_t argOriginEpoch,
         const std::string& argSessionId, std::uint64_t argGeneration) {
-        // Lists the speaker's offered quest lines and posts them. Nothing is sent when no line has a
-        // fragment, since nothing could then change a quest.
+        // Lists the speaker's offered quest lines and posts them on a worker of their own. Nothing is
+        // sent when no line has a fragment, since nothing could then change a quest.
         const auto session = LoadEpoch::sessionOf(argOriginEpoch);
         if (!session || session->sessionId != argSessionId || generation.load() != argGeneration) {
             return;
@@ -241,11 +314,6 @@ namespace chim {
         auto* speaker = RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
         if (!speaker || !speaker->Is3DLoaded()) {
             return;
-        }
-        // The index costs one pass over every topic, so it is built the first time the feature is used.
-        if (!indexBuilt) {
-            QuestDialogue::get().buildIndex();
-            indexBuilt = true;
         }
         // The listing runs on the game thread; its cost is logged so it can be watched in play.
         std::size_t dropped = 0;
@@ -282,29 +350,58 @@ namespace chim {
                 continue;
             }
             list.push_back(std::move(*entry));
-            sent.options.push_back({option.info->GetFormID(), option.quest->GetFormID(), normalizedWords(option.prompt)});
+            sent.options.push_back({option.info->GetFormID(), option.quest->GetFormID(), option.quest->GetCurrentStageID(), normalizedWords(option.prompt)});
         }
         if (list.empty()) {
             return;
         }
-        nlohmann::json body = {{"type", "vanilla_quest.decide"}, {"version", 1}, {"playthrough_id", session->playthroughId},
+        const nlohmann::json request = {{"type", "vanilla_quest.decide"}, {"version", 1}, {"playthrough_id", session->playthroughId},
             {"session_id", argSessionId}, {"message_id", argMessageId}, {"speaker", std::move(*speakerKey)}, {"options", std::move(list)}};
+        // Raw UTF-8 (not \u escapes) keeps the body small; text the game holds that is not UTF-8 is replaced.
+        auto body = request.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        if (body.size() > MAX_BODY_BYTES) {
+            spdlog::warn("vanilla_quest_not_sent message_id={} reason=body_too_large bytes={}", argMessageId, body.size());
+            return;
+        }
         spdlog::info("vanilla_quest_decision_sent message_id={} speaker={:08X} options={} dropped={} list_us={}", argMessageId, argSpeakerId,
             sent.options.size(), dropped, listUs);
-        ApiClient::get().post(DECIDE_PATH, std::move(body), [sent](const ApiResponse& argResponse) {
-            if (!argResponse.withdrawn) {
-                get().onAnswer(sent, argResponse.status, argResponse.body);
+        // One decision in flight: a newer one cancels the older request.
+        auto stop = std::make_shared<std::stop_source>();
+        {
+            std::lock_guard lock(stateMutex);
+            if (inFlight) {
+                inFlight->request_stop();
             }
-        }, argOriginEpoch);
+            inFlight = stop;
+        }
+        std::thread([sent = std::move(sent), body = std::move(body), stop]() {
+            ApiResponse response;
+            try {
+                response = ApiClient::get().postVanillaDecision(body, stop->get_token());
+            } catch (const std::exception& error) {
+                spdlog::warn("vanilla_quest_decision_failed message_id={} reason=exception what={}", sent.messageId, error.what());
+            }
+            auto& self = get();
+            {
+                std::lock_guard lock(self.stateMutex);
+                if (self.inFlight == stop) {
+                    self.inFlight.reset();
+                }
+            }
+            if (!stop->stop_requested()) {
+                self.onAnswer(sent, response);
+            }
+        }).detach();
     }
 
     std::optional<nlohmann::json> VanillaQuestDialogue::optionJson(const QuestDialogue::Option& argOption) {
-        // Every form must have a stable name; a quest whose stage a fragment sets must be nameable too,
-        // so the server can apply its cross-quest rules.
+        // Every form must have a stable name, a quest whose stage a fragment sets must be nameable too (so
+        // the server can apply its cross-quest rules), and everything must be within the server's limits;
+        // otherwise the line is left out rather than the whole request refused.
         auto info = formKey(argOption.info);
         auto topic = formKey(argOption.topic);
         auto quest = questKey(argOption.quest);
-        if (!info || !topic || !quest) {
+        if (!info || !topic || !quest || argOption.stageSets.size() > MAX_STAGE_SETS) {
             return std::nullopt;
         }
         (*quest)["name"] = displayName(argOption.quest->GetFullName());
@@ -317,7 +414,7 @@ namespace chim {
                 return std::nullopt;
             }
             nlohmann::json stage = nullptr;
-            if (set.stage) {
+            if (set.stage && *set.stage >= 0 && *set.stage <= MAX_STAGE) {
                 stage = *set.stage;
             }
             stageSets.push_back({{"quest", std::move(*target)}, {"stage", std::move(stage)}, {"when", set.end ? "end" : "begin"}});
@@ -326,51 +423,104 @@ namespace chim {
             {"speech_check", argOption.speechCheck}, {"fragment", fragmentName(argOption.fragment)}, {"sets_stages", std::move(stageSets)}};
     }
 
-    void VanillaQuestDialogue::onAnswer(const Sent& argSent, int argStatus, const nlohmann::json& argBody) {
-        // Every answer is logged. Only a live "run" goes further, and only while the plugin's own shadow
-        // switch is off and nothing newer came first.
-        if (argStatus != 200 || !argBody.is_object()) {
-            spdlog::warn("vanilla_quest_decision_failed message_id={} http_status={} {}", argSent.messageId, argStatus, Log::answer(argBody));
-            return;
+    std::optional<VanillaQuestDialogue::RunOrder> VanillaQuestDialogue::parseRun(const nlohmann::json& argRun) {
+        // Every field is checked by type before it is read; anything unexpected is no order at all.
+        if (!argRun.is_object()) {
+            return std::nullopt;
         }
-        const auto outcome = text(argBody, "outcome");
-        // The server is the switch: an "off" answer means it was turned off since the last read.
-        if (outcome == "off" && enabledMirror.state.exchange(0) != 0) {
-            spdlog::info("vanilla_quest_setting reason=decision_answer key={} value=false", ENABLED_KEY);
-        }
-        spdlog::info("vanilla_quest_decision message_id={} outcome={} mode={} reason={} replayed={}", argSent.messageId, outcome,
-            text(argBody, "mode"), text(argBody, "reason"), argBody.value("replayed", false));
-        for (const char* key : {"would_run", "run"}) {
-            const auto chosen = argBody.find(key);
-            if (chosen != argBody.end() && chosen->is_object()) {
-                const auto info = chosen->value("info", nlohmann::json::object());
-                const auto quest = chosen->value("quest", nlohmann::json::object());
-                spdlog::info("vanilla_quest_choice message_id={} kind={} info={}:{} quest={} expected_stage={}", argSent.messageId, key,
-                    text(info, "plugin"), text(info, "form_id"), text(quest, "editor_id"), chosen->value("expected_stage", -1));
+        const auto formOf = [](const nlohmann::json& argForm) -> std::optional<FormKey> {
+            const auto plugin = text(argForm, "plugin");
+            const auto localId = localFormId(text(argForm, "form_id"));
+            if (plugin.empty() || plugin.size() > 255 || localId == 0) {
+                return std::nullopt;
             }
+            return FormKey{plugin, localId};
+        };
+        const auto info = argRun.find("info");
+        const auto quest = argRun.find("quest");
+        const auto expected = argRun.find("expected_stage");
+        const auto sets = argRun.find("sets_stages");
+        if (info == argRun.end() || quest == argRun.end() || expected == argRun.end() || !expected->is_number_integer() || sets == argRun.end() ||
+            !sets->is_array()) {
+            return std::nullopt;
         }
-        if (outcome != "run") {
-            return;
+        const auto expectedStage = expected->get<std::int64_t>();
+        RunOrder   order;
+        const auto infoKey = formOf(*info);
+        const auto questKeyValue = formOf(*quest);
+        order.actionId = text(argRun, "action_id");
+        if (!infoKey || !questKeyValue || expectedStage < 0 || expectedStage > MAX_STAGE || order.actionId.empty() || order.actionId.size() > 64) {
+            return std::nullopt;
         }
-        // A second guard: the mirrored shadow switch must have been read as off too.
-        if (shadowMirror.state.load() != 0) {
-            spdlog::info("vanilla_quest_run_skipped message_id={} reason=shadow_not_off", argSent.messageId);
-            refreshSettings("run_answer");
-            return;
+        order.info = *infoKey;
+        order.quest = *questKeyValue;
+        order.expectedStage = static_cast<int>(expectedStage);
+        for (const auto& set : *sets) {
+            const auto target = set.is_object() && set.contains("quest") ? formOf(set["quest"]) : std::nullopt;
+            if (!target || order.targetQuests.size() >= MAX_STAGE_SETS) {
+                return std::nullopt;
+            }
+            order.targetQuests.push_back(*target);
         }
-        if (generation.load() != argSent.generation) {
-            spdlog::info("vanilla_quest_run_refused message_id={} reason=superseded", argSent.messageId);
-            return;
-        }
-        const auto* tasks = SKSE::GetTaskInterface();
-        const auto  run = argBody.find("run");
-        if (!tasks || run == argBody.end() || !run->is_object()) {
-            return;
-        }
-        GameTask::add(tasks, [argSent, runCopy = *run]() { get().apply(argSent, runCopy); });
+        return order;
     }
 
-    void VanillaQuestDialogue::apply(const Sent& argSent, const nlohmann::json& argRun) {
+    void VanillaQuestDialogue::onAnswer(const Sent& argSent, const ApiResponse& argResponse) {
+        // Every answer is logged. Only a live "run" goes further, and only while the mirrored shadow
+        // switch is off and nothing newer came first. The JSON is read here, on the worker, inside a
+        // try; the game thread only ever gets the checked order.
+        try {
+            const auto& body = argResponse.body;
+            if (argResponse.status != 200 || !body.is_object()) {
+                spdlog::warn("vanilla_quest_decision_failed message_id={} http_status={} error={} {}", argSent.messageId, argResponse.status,
+                    argResponse.error, Log::answer(body));
+                return;
+            }
+            const auto outcome = text(body, "outcome");
+            // The server is the switch: an "off" answer means it was turned off since the last read.
+            if (outcome == "off" && enabledMirror.state.exchange(0) != 0) {
+                spdlog::info("vanilla_quest_setting reason=decision_answer key={} value=false", ENABLED_KEY);
+            }
+            const auto replayed = body.find("replayed");
+            spdlog::info("vanilla_quest_decision message_id={} outcome={} mode={} reason={} replayed={}", argSent.messageId, outcome,
+                text(body, "mode"), text(body, "reason"), replayed != body.end() && replayed->is_boolean() && replayed->get<bool>());
+            for (const char* key : {"would_run", "run"}) {
+                const auto chosen = body.find(key);
+                if (chosen != body.end() && chosen->is_object()) {
+                    const auto info = chosen->contains("info") ? (*chosen)["info"] : nlohmann::json();
+                    const auto quest = chosen->contains("quest") ? (*chosen)["quest"] : nlohmann::json();
+                    spdlog::info("vanilla_quest_choice message_id={} kind={} info={}:{} quest={}", argSent.messageId, key, text(info, "plugin"),
+                        text(info, "form_id"), text(quest, "editor_id"));
+                }
+            }
+            if (outcome != "run") {
+                return;
+            }
+            // A second guard: the mirrored shadow switch must have been read as off too.
+            if (shadowMirror.state.load() != 0) {
+                spdlog::info("vanilla_quest_run_skipped message_id={} reason=shadow_not_off", argSent.messageId);
+                refreshSettings("run_answer");
+                return;
+            }
+            if (generation.load() != argSent.generation) {
+                spdlog::info("vanilla_quest_run_refused message_id={} reason=superseded", argSent.messageId);
+                return;
+            }
+            const auto run = body.find("run");
+            const auto order = run == body.end() ? std::nullopt : parseRun(*run);
+            if (!order) {
+                spdlog::warn("vanilla_quest_run_refused message_id={} reason=malformed_answer", argSent.messageId);
+                return;
+            }
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [argSent, order = *order]() { get().apply(argSent, order); });
+            }
+        } catch (const std::exception& error) {
+            spdlog::warn("vanilla_quest_decision_failed message_id={} reason=unreadable_answer what={}", argSent.messageId, error.what());
+        }
+    }
+
+    void VanillaQuestDialogue::apply(const Sent& argSent, const RunOrder& argRun) {
         // Every guard is checked again here, on the game thread, right before the line runs. A refusal
         // is logged with its reason and changes nothing.
         const auto refuse = [&argSent](const char* argReason) {
@@ -384,29 +534,26 @@ namespace chim {
             refuse("superseded");
             return;
         }
-        const auto infoKey = argRun.value("info", nlohmann::json::object());
-        const auto actionId = text(argRun, "action_id");
         auto*      data = RE::TESDataHandler::GetSingleton();
-        const auto localId = localFormId(text(infoKey, "form_id"));
-        auto*      info = data && localId ? data->LookupForm<RE::TESTopicInfo>(localId, text(infoKey, "plugin")) : nullptr;
+        auto*      info = data ? data->LookupForm<RE::TESTopicInfo>(argRun.info.localId, argRun.info.plugin) : nullptr;
         const auto sentOption = info ? std::ranges::find(argSent.options, info->GetFormID(), &SentOption::infoId) : argSent.options.end();
-        if (!info || sentOption == argSent.options.end() || actionId.empty()) {
+        if (!info || sentOption == argSent.options.end()) {
             refuse("not_offered");
             return;
         }
         // Two offered lines with the same words cannot be told apart; neither runs.
-        const auto twins = std::ranges::count(argSent.options, sentOption->normalizedPrompt, &SentOption::normalizedPrompt);
-        if (twins > 1) {
+        if (std::ranges::count(argSent.options, sentOption->normalizedPrompt, &SentOption::normalizedPrompt) > 1) {
             refuse("duplicate_prompt");
             return;
         }
         auto* quest = info->parentTopic ? info->parentTopic->ownerQuest : nullptr;
-        const auto expected = argRun.value("expected_stage", -1);
-        if (!quest || quest->GetFormID() != sentOption->questId || !quest->IsRunning()) {
+        auto* namedQuest = data->LookupForm<RE::TESQuest>(argRun.quest.localId, argRun.quest.plugin);
+        if (!quest || quest != namedQuest || quest->GetFormID() != sentOption->questId || !quest->IsRunning()) {
             refuse("quest_not_running");
             return;
         }
-        if (static_cast<int>(quest->GetCurrentStageID()) != expected) {
+        // The stage the line was listed at, the stage the server expects and the stage now must agree.
+        if (argRun.expectedStage != static_cast<int>(sentOption->listedStage) || quest->GetCurrentStageID() != sentOption->listedStage) {
             refuse("stage_moved");
             return;
         }
@@ -416,10 +563,12 @@ namespace chim {
             refuse("speaker_gone");
             return;
         }
-        auto*      speakerCell = speaker->GetParentCell();
-        auto*      playerCell = player->GetParentCell();
-        const bool sameSpace = speakerCell && playerCell &&
-            (speakerCell == playerCell || (!speakerCell->IsInteriorCell() && !playerCell->IsInteriorCell()));
+        auto* speakerCell = speaker->GetParentCell();
+        auto* playerCell = player->GetParentCell();
+        bool  sameSpace = speakerCell && playerCell && speakerCell == playerCell;
+        if (!sameSpace && speakerCell && playerCell && !speakerCell->IsInteriorCell() && !playerCell->IsInteriorCell()) {
+            sameSpace = speaker->GetWorldspace() != nullptr && speaker->GetWorldspace() == player->GetWorldspace();
+        }
         if (!sameSpace || speaker->GetPosition().GetDistance(player->GetPosition()) > Config::get().quests.vanillaDialogueMaxDistance) {
             refuse("speaker_away");
             return;
@@ -428,6 +577,7 @@ namespace chim {
             refuse("conditions_failed");
             return;
         }
+        const auto& actionId = argRun.actionId;
         {
             std::lock_guard lock(stateMutex);
             if (std::ranges::find(appliedActions, actionId) != appliedActions.end()) {
@@ -440,10 +590,8 @@ namespace chim {
             }
             // The owner quest and every quest the server says the fragment sets can confirm the run.
             Pending waiting{{{quest->GetFormID(), quest->GetCurrentStageID()}}, actionId};
-            for (const auto& set : argRun.value("sets_stages", nlohmann::json::array())) {
-                const auto target = set.value("quest", nlohmann::json::object());
-                const auto targetId = localFormId(text(target, "form_id"));
-                auto*      targetQuest = data && targetId ? data->LookupForm<RE::TESQuest>(targetId, text(target, "plugin")) : nullptr;
+            for (const auto& target : argRun.targetQuests) {
+                auto* targetQuest = data->LookupForm<RE::TESQuest>(target.localId, target.plugin);
                 if (targetQuest && targetQuest != quest) {
                     waiting.stagesBefore.emplace_back(targetQuest->GetFormID(), targetQuest->GetCurrentStageID());
                 }
@@ -451,29 +599,41 @@ namespace chim {
             pending = std::move(waiting);
         }
 
-        const auto epoch = argSent.originEpoch;
+        const auto                epoch = argSent.originEpoch;
+        const auto                stageBefore = quest->GetCurrentStageID();
         QuestDialogue::RunOutcome outcome;
         if (Config::get().quests.vanillaDialogueRunMethod == "say") {
             outcome = QuestDialogue::get().runSay(speaker, info);
-            // The game runs the fragments as the line plays; the stage event, or the wait, confirms it.
-            std::thread([actionId, epoch]() {
-                std::this_thread::sleep_for(CONFIRM_WAIT * 3);
-                if (const auto* tasks = SKSE::GetTaskInterface()) {
-                    GameTask::add(tasks, [actionId, epoch]() { get().confirm(actionId, epoch); });
-                }
-            }).detach();
+            if (outcome == QuestDialogue::RunOutcome::QUEUED) {
+                // The game runs the fragments as the line plays; the stage event, or the wait, confirms it.
+                std::thread([actionId, epoch]() {
+                    std::this_thread::sleep_for(CONFIRM_WAIT * 3);
+                    if (const auto* tasks = SKSE::GetTaskInterface()) {
+                        GameTask::add(tasks, [actionId, epoch]() { get().confirm(actionId, epoch); });
+                    }
+                }).detach();
+            }
         } else {
             outcome = QuestDialogue::get().runFragments(speaker, info, epoch, [actionId, epoch](bool argFinished) {
                 if (argFinished) {
                     get().confirm(actionId, epoch);
+                } else {
+                    get().dropPending(actionId, "run_stopped");
                 }
             });
         }
         spdlog::info("vanilla_quest_run message_id={} action_id={} info={:08X} quest={} stage_before={} method={} outcome={}", argSent.messageId,
-            actionId, info->GetFormID(), quest->GetFormEditorID(), quest->GetCurrentStageID(), Config::get().quests.vanillaDialogueRunMethod,
-            static_cast<int>(outcome));
+            actionId, info->GetFormID(), quest->GetFormEditorID(), stageBefore, Config::get().quests.vanillaDialogueRunMethod, static_cast<int>(outcome));
         if (outcome != QuestDialogue::RunOutcome::QUEUED && outcome != QuestDialogue::RunOutcome::NO_FRAGMENT) {
-            std::lock_guard lock(stateMutex);
+            dropPending(actionId, "not_run");
+        }
+    }
+
+    void VanillaQuestDialogue::dropPending(const std::string& argActionId, const char* argReason) {
+        // The run ended without its fragments returning, so it waits for nothing any more.
+        std::lock_guard lock(stateMutex);
+        if (pending && pending->actionId == argActionId) {
+            spdlog::info("vanilla_quest_run_ended action_id={} reason={}", argActionId, argReason);
             pending.reset();
         }
     }
@@ -516,9 +676,6 @@ namespace chim {
 
     void VanillaQuestDialogue::onQuestStage(RE::FormID argQuestId, std::uint16_t argStage) {
         // The stage event of the quest a run is waiting for confirms it.
-        if (!enabled()) {
-            return;
-        }
         std::lock_guard lock(stateMutex);
         if (pending && std::ranges::any_of(pending->stagesBefore, [argQuestId](const auto& argEntry) { return argEntry.first == argQuestId; })) {
             spdlog::info("vanilla_quest_applied action_id={} quest={:08X} stage={} confirmed_by=stage_event", pending->actionId, argQuestId, argStage);

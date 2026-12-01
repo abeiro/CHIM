@@ -132,7 +132,9 @@ namespace chim {
         LoadEpoch::readyEpoch = epoch;
         spdlog::info("load_session_started epoch={} session_id={} playthrough_id={} gamets={}", epoch, sessionId, currentPlaythroughId, argGamets);
         NarratorCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
-        // The vanilla quest switches are the server's; a load reads them again, after save/loaded.
+        // A load forgets the old game's vanilla quest runs and links, and reads the server's switches
+        // again, after save/loaded.
+        VanillaQuestDialogue::get().onLoadStarted();
         VanillaQuestDialogue::get().refreshSettings("load");
         if (readyHandler) {
             readyHandler();

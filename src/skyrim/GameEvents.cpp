@@ -45,6 +45,7 @@
 #include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/quests/VanillaQuestDialogue.h"
+#include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -466,6 +467,9 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
+                // INFO records on a background thread, so no listing ever scans a file on the game thread.
+                QuestDialogue::get().buildIndex();
                 // Companion orders, trading, the narrator welcome and the narrator book reading need the player
                 // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
                 // an unqualified runtime or slot the hook is refused and the reason is logged.

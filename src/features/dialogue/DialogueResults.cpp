@@ -146,9 +146,11 @@ namespace chim {
 
         // Sends the ordinary terminal receipt once, adding the exact full-output observation.
         // Latency durations stay off the body. A server that used to read optional timing must accept the omission.
-        void postRelationshipOutput(RelationshipOutput proof, std::int64_t message, std::string request, std::string chain) {
+        void postRelationshipOutput(RelationshipOutput proof, std::int64_t message, std::string request, std::string chain,
+            std::function<void()> onRecorded = {}) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                GameTask::add(tasks, [proof = std::move(proof), message, request = std::move(request), chain = std::move(chain)]() {
+                GameTask::add(tasks, [proof = std::move(proof), message, request = std::move(request), chain = std::move(chain),
+                                         onRecorded = std::move(onRecorded)]() {
                     const auto& session = proof.witness.session;
                     if (!LoadEpoch::matches(session)) {
                         return;
@@ -157,8 +159,11 @@ namespace chim {
                         {"session_id", session.sessionId}, {"message_id", message}, {"request_id", request}, {"chain_id", chain},
                         {"status", "spoken"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
                         {"relationship_output", {{"version", 1}, {"outcome", "audio_completed"}, {"grant", proof.witness.grant}}}};
-                    ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [proof](const ApiResponse& response) {
+                    ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [proof, onRecorded](const ApiResponse& response) {
                         acknowledgeRelationshipOutput(proof, response);
+                        if (onRecorded && !response.withdrawn && response.status == 200) {
+                            onRecorded();
+                        }
                     }, session.localEpoch);
                 });
             }
@@ -2046,14 +2051,19 @@ namespace chim {
                     argOutcome == SpeechOutcome::TEXT_COMPLETED;
                 EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                 noteSharedReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
-                if (relationship && completed && completed->load() && argOutcome == SpeechOutcome::SPOKEN) {
-                    postRelationshipOutput(*relationship, argMessageId, requestId, chainId);
-                } else {
-                    reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
-                }
-                // Only a reply the server records as spoken can be quest evidence.
+                // Only a reply the server recorded as spoken can be quest evidence, so the vanilla quest
+                // decision starts from the played report's own answer, never before it.
+                std::function<void()> onRecorded;
                 if (directReply && (argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED)) {
-                    VanillaQuestDialogue::get().onReplyPlayed(argMessageId, speakerId, argOriginEpoch, sessionId);
+                    onRecorded = [argMessageId, speakerId, argOriginEpoch, sessionId]() {
+                        VanillaQuestDialogue::get().onReplyPlayed(argMessageId, speakerId, argOriginEpoch, sessionId);
+                    };
+                }
+                if (relationship && completed && completed->load() && argOutcome == SpeechOutcome::SPOKEN) {
+                    postRelationshipOutput(*relationship, argMessageId, requestId, chainId, std::move(onRecorded));
+                } else {
+                    reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId, nullptr, false, std::nullopt,
+                        std::move(onRecorded));
                 }
             };
         }
@@ -2297,7 +2307,7 @@ namespace chim {
 
     void DialogueResults::reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
         std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation, bool argSubtitleDispatched,
-        std::optional<std::vector<SpeechOutputProof>> argPartProofs) {
+        std::optional<std::vector<SpeechOutputProof>> argPartProofs, std::function<void()> argOnRecorded) {
         // Speaker thread: the playthrough and the game time are read on the game thread, then the
         // request is queued like any other. A report of a replaced game or session never borrows the
         // new one. The caller passes part proofs only for a result that echoed part receipts. An empty
@@ -2324,7 +2334,7 @@ namespace chim {
         }
         // Game time is read on the game thread. Latency durations are left off the report.
         GameTask::add(tasks, [argMessageId, argRequestId, argChainId, status, argOriginEpoch, argSessionId, argPresentation, argSubtitleDispatched,
-                           parts = std::move(parts)]() {
+                           parts = std::move(parts), argOnRecorded = std::move(argOnRecorded)]() {
             if (!LoadEpoch::matches(argOriginEpoch, argSessionId)) {
                 spdlog::info("dialogue_spoken_dropped message_id={} reason=game_replaced {}", argMessageId, turnIds(argRequestId, argChainId, argSessionId));
                 return;
@@ -2340,12 +2350,15 @@ namespace chim {
             if (parts) {
                 body["presentation_parts"] = *parts;
             }
-            const auto onAnswer = [argMessageId, argRequestId, argChainId, argSessionId, status](const ApiResponse& argResponse) {
+            const auto onAnswer = [argMessageId, argRequestId, argChainId, argSessionId, status, argOnRecorded](const ApiResponse& argResponse) {
                 if (argResponse.withdrawn) {
                     return;
                 }
                 if (argResponse.status == 200) {
                     spdlog::info("dialogue_spoken_recorded message_id={} status={} {}", argMessageId, status, turnIds(argRequestId, argChainId, argSessionId));
+                    if (argOnRecorded && std::string_view(status) == "spoken") {
+                        argOnRecorded();
+                    }
                 } else {
                     spdlog::warn("dialogue_spoken_failed message_id={} status={} http_status={} {} {}", argMessageId, status, argResponse.status,
                         turnIds(argRequestId, argChainId, argSessionId), Log::answer(argResponse.body));

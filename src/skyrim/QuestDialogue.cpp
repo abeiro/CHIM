@@ -14,6 +14,8 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <thread>
+#include <unordered_set>
 
 namespace chim {
     namespace {
@@ -28,6 +30,8 @@ namespace chim {
         // VMAD property types read here.
         constexpr std::uint8_t PROPERTY_OBJECT = 1;
         constexpr std::uint8_t PROPERTY_INT = 3;
+        // The highest stage the server accepts; a quest stage is a 16-bit index.
+        constexpr std::int32_t MAX_STAGE = 65535;
 
         // A four-character record or subrecord signature as stored in the file.
         constexpr std::uint32_t signature(const char (&argText)[5]) {
@@ -205,8 +209,15 @@ namespace chim {
                         if (auto* quest = form ? form->As<RE::TESQuest>() : nullptr) {
                             quests.push_back(quest);
                         }
-                    } else if (type == PROPERTY_INT && value >= 0 && lower(propertyName).find("stage") != std::string::npos) {
-                        stages.emplace_back(lower(propertyName), value);
+                    } else if (type == PROPERTY_INT && value >= 0 && value <= MAX_STAGE) {
+                        // A stage a fragment sets: an int property named like "stage", "beginStage" or
+                        // "endStage". Prerequisite and minimum stages ("PrereqStage", "MinStage") are
+                        // compared, not set, so they are left out. This is a naming heuristic.
+                        const auto name = lower(propertyName);
+                        if (name.find("stage") != std::string::npos && name.find("prereq") == std::string::npos &&
+                            name.find("min") == std::string::npos && name.find("required") == std::string::npos) {
+                            stages.emplace_back(name, value);
+                        }
                     }
                 }
             }
@@ -244,7 +255,8 @@ namespace chim {
             return true;
         }
 
-        // Scans argPath's DIAL group once and maps each INFO's raw FormID to its file offset.
+        // Finds argPath's top-level DIAL group by its group headers, reads that whole group into memory in
+        // one read, and maps each INFO's raw FormID to its file offset. File I/O only: any thread.
         bool indexInfoOffsets(const std::string& argPath, std::unordered_map<std::uint32_t, std::uint64_t>& argOffsets) {
             std::ifstream file(argPath, std::ios::binary);
             if (!file) {
@@ -258,36 +270,56 @@ namespace chim {
             }
             std::uint64_t position = sizeof(RecordHeader) + header.size;
             while (position + sizeof(RecordHeader) <= fileSize && readHeader(file, position, header)) {
-                if (header.type != signature("GRUP") || header.size < sizeof(RecordHeader)) {
+                if (header.type != signature("GRUP") || header.size < sizeof(RecordHeader) || position + header.size > fileSize) {
                     return false;
                 }
-                if (header.formId == 0 && header.flags == signature("DIAL")) {
-                    const auto end = position + header.size;
-                    auto       inner = position + sizeof(RecordHeader);
-                    while (inner + sizeof(RecordHeader) <= end && readHeader(file, inner, header)) {
-                        if (header.type != signature("GRUP")) {
-                            inner += sizeof(RecordHeader) + header.size;
-                            continue;
-                        }
-                        if (header.formId == 7) {
-                            const auto groupEnd = inner + header.size;
-                            auto       record = inner + sizeof(RecordHeader);
-                            while (record + sizeof(RecordHeader) <= groupEnd && readHeader(file, record, header)) {
-                                if (header.type == signature("INFO")) {
-                                    argOffsets[header.formId] = record;
-                                    record += sizeof(RecordHeader) + header.size;
-                                } else {
-                                    record += header.type == signature("GRUP") ? header.size : sizeof(RecordHeader) + header.size;
-                                }
-                            }
-                            inner = groupEnd;
-                        } else {
-                            inner += header.size;
-                        }
-                    }
-                    return true;
+                if (header.formId != 0 || header.flags != signature("DIAL")) {
+                    position += header.size;
+                    continue;
                 }
-                position += header.size;
+                std::vector<std::uint8_t> group(header.size);
+                file.clear();
+                file.seekg(static_cast<std::streamoff>(position));
+                file.read(reinterpret_cast<char*>(group.data()), static_cast<std::streamsize>(group.size()));
+                if (file.gcount() != static_cast<std::streamsize>(group.size())) {
+                    return false;
+                }
+                // Walks the group in memory: topic groups (type 7) hold the INFO records.
+                const auto headerAt = [&group](std::uint64_t argAt, RecordHeader& argOut) {
+                    if (argAt + sizeof(RecordHeader) > group.size()) {
+                        return false;
+                    }
+                    std::memcpy(&argOut, group.data() + argAt, sizeof(RecordHeader));
+                    return true;
+                };
+                std::uint64_t inner = sizeof(RecordHeader);
+                while (headerAt(inner, header)) {
+                    if (header.type != signature("GRUP")) {
+                        inner += sizeof(RecordHeader) + header.size;
+                        continue;
+                    }
+                    if (header.size < sizeof(RecordHeader)) {
+                        return false;
+                    }
+                    if (header.formId == 7) {
+                        const auto groupEnd = inner + header.size;
+                        auto       record = inner + sizeof(RecordHeader);
+                        while (record < groupEnd && headerAt(record, header)) {
+                            if (header.type == signature("INFO")) {
+                                argOffsets[header.formId] = position + record;
+                                record += sizeof(RecordHeader) + header.size;
+                            } else if (header.type == signature("GRUP")) {
+                                record += std::max<std::uint64_t>(header.size, sizeof(RecordHeader));
+                            } else {
+                                record += sizeof(RecordHeader) + header.size;
+                            }
+                        }
+                        inner = groupEnd;
+                    } else {
+                        inner += header.size;
+                    }
+                }
+                return true;
             }
             return true;
         }
@@ -376,18 +408,34 @@ namespace chim {
     }
 
     void QuestDialogue::buildIndex() {
-        // Groups every topic by its owner quest and remembers which topics start a branch.
+        // Groups every topic by its owner quest and remembers which topics start a branch. The plugins
+        // that win a player quest line are noted here, on the main thread; their files are scanned on a
+        // background thread, which only reads files.
         auto* data = RE::TESDataHandler::GetSingleton();
-        if (!data) {
-            spdlog::warn("quest_dialogue_index_failed reason=no_data_handler");
+        if (!data || !topicsByQuest.empty()) {
+            if (!data) {
+                spdlog::warn("quest_dialogue_index_failed reason=no_data_handler");
+            }
             return;
         }
-        const auto  started = std::chrono::steady_clock::now();
-        std::size_t topicCount = 0;
+        const auto                      started = std::chrono::steady_clock::now();
+        std::size_t                     topicCount = 0;
+        std::unordered_set<std::string> files;
         for (auto* topic : data->GetFormArray<RE::TESTopic>()) {
-            if (topic && topic->ownerQuest) {
-                topicsByQuest[topic->ownerQuest].push_back(topic);
-                ++topicCount;
+            if (!topic || !topic->ownerQuest) {
+                continue;
+            }
+            topicsByQuest[topic->ownerQuest].push_back(topic);
+            ++topicCount;
+            if (topic->data.type.get() != RE::DIALOGUE_TYPE::kPlayerDialogue || !topic->topicInfos) {
+                continue;
+            }
+            for (std::uint32_t index = 0; index < topic->numTopicInfos; ++index) {
+                auto* info = topic->topicInfos[index];
+                const auto* winner = info ? info->GetFile(-1) : nullptr;
+                if (winner) {
+                    files.insert(std::string("Data/") + winner->fileName);
+                }
             }
         }
         for (auto* branch : data->GetFormArray<RE::BGSDialogueBranch>()) {
@@ -396,10 +444,34 @@ namespace chim {
             }
         }
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
-        spdlog::info("quest_dialogue_index quests={} topics={} branches={} ms={}", topicsByQuest.size(), topicCount, branchStartFlags.size(), elapsed);
+        spdlog::info("quest_dialogue_index quests={} topics={} branches={} plugins={} ms={}", topicsByQuest.size(), topicCount,
+            branchStartFlags.size(), files.size(), elapsed);
+        std::thread([files = std::vector<std::string>(files.begin(), files.end())]() mutable { get().indexFiles(std::move(files)); }).detach();
     }
 
-    bool QuestDialogue::conditionsPass(RE::TESTopicInfo* argInfo, RE::Actor* argSpeaker, RE::TESQuest* argQuest) {
+    void QuestDialogue::indexFiles(std::vector<std::string> argFiles) {
+        // Each file is read once, its DIAL group in one buffered read; the tables are published together.
+        const auto started = std::chrono::steady_clock::now();
+        std::unordered_map<std::string, std::unordered_map<std::uint32_t, std::uint64_t>> tables;
+        std::size_t                                                                         infos = 0;
+        std::size_t                                                                         failed = 0;
+        for (auto& path : argFiles) {
+            auto& table = tables[path];
+            if (!indexInfoOffsets(path, table)) {
+                ++failed;
+            }
+            infos += table.size();
+        }
+        {
+            std::lock_guard lock(recordMutex);
+            infoOffsets = std::move(tables);
+        }
+        offsetsReady = true;
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+        spdlog::info("quest_dialogue_plugins_indexed plugins={} infos={} failed={} ms={}", argFiles.size(), infos, failed, elapsed);
+    }
+
+    bool QuestDialogue::evaluate(const RE::TESCondition& argConditions, RE::Actor* argSpeaker, RE::TESQuest* argQuest) {
         // The speaker is the subject and the player the target, as in the dialogue menu. The quest is
         // set so alias conditions resolve (TESCondition::IsTrue does not set it). OR binds tighter than
         // AND: consecutive OR items form one group, as the game evaluates them.
@@ -408,7 +480,7 @@ namespace chim {
         params.quest = argQuest;
         bool pendingOr = false;
         bool orValue = false;
-        for (auto* item = argInfo->objConditions.head; item; item = item->next) {
+        for (auto* item = argConditions.head; item; item = item->next) {
             const bool value = item->IsTrue(params);
             if (item->data.flags.isOR) {
                 orValue = orValue || value;
@@ -425,9 +497,18 @@ namespace chim {
         return pendingOr ? orValue : true;
     }
 
+    bool QuestDialogue::conditionsPass(RE::TESTopicInfo* argInfo, RE::Actor* argSpeaker, RE::TESQuest* argQuest) {
+        // The quest's own dialogue conditions (QUST CTDA) gate every one of its lines, as in the menu.
+        return evaluate(argQuest->objConditions, argSpeaker, argQuest) && evaluate(argInfo->objConditions, argSpeaker, argQuest);
+    }
+
     QuestDialogue::FragmentRecord QuestDialogue::record(RE::TESTopicInfo* argInfo) {
-        // Offsets are indexed once per plugin, then the VMAD, TCLT and RNAM subrecords of this one INFO
-        // are read from the file that wins it. A compressed record is not read.
+        // The offsets come from the background index; then the VMAD, TCLT and RNAM subrecords of this one
+        // INFO are read from the file that wins it. A compressed record is not read. Before the index is
+        // ready nothing is cached, so the record is read once it is.
+        if (!offsetsReady.load()) {
+            return {};
+        }
         std::lock_guard lock(recordMutex);
         const auto      cached = records.find(argInfo->GetFormID());
         if (cached != records.end()) {
@@ -451,6 +532,7 @@ namespace chim {
         const std::string   path = std::string("Data/") + winner->fileName;
         auto                offsets = infoOffsets.find(path);
         if (offsets == infoOffsets.end()) {
+            // A plugin the data-load scan did not see (none should exist); scanned here once, buffered.
             const auto started = std::chrono::steady_clock::now();
             offsets = infoOffsets.emplace(path, std::unordered_map<std::uint32_t, std::uint64_t>{}).first;
             const bool indexed = indexInfoOffsets(path, offsets->second);
@@ -551,13 +633,11 @@ namespace chim {
     }
 
     std::string QuestDialogue::promptFor(RE::TESQuest* argQuest, RE::TESTopic* argTopic, const FragmentRecord& argRecord) const {
-        // The info's own prompt wins; a localized one cannot be read here, so the topic's text (which
-        // the game has already localized) stands in only when the info has no prompt of its own.
+        // The info's own prompt wins. A localized one (a string ID) cannot be read here, so the topic's
+        // text, which the game has already localized, stands in for it: an approximation the menu uses
+        // when an info has no prompt of its own. Speech checks are then read from that text.
         std::string raw = argRecord.promptText;
         if (raw.empty()) {
-            if (argRecord.localizedPrompt) {
-                return {};
-            }
             raw = Text::from(argTopic->GetFullName());
         }
         if (raw.empty()) {
@@ -591,7 +671,8 @@ namespace chim {
         const auto* linked = linkedEntry == linkedBySpeaker.end() ? nullptr : &linkedEntry->second;
         bool        anyBlocking = false;
         for (auto& [quest, topics] : topicsByQuest) {
-            if (!quest->IsRunning()) {
+            // The quest's own dialogue conditions gate all of its lines, so they are checked once here.
+            if (!quest->IsRunning() || !evaluate(quest->objConditions, argSpeaker, quest)) {
                 continue;
             }
             for (auto* topic : topics) {
@@ -616,7 +697,7 @@ namespace chim {
                     if (!info || (info->data.flags.all(RE::TOPIC_INFO_DATA::TOPIC_INFO_FLAGS::kSayOnce) && info->saidOnce)) {
                         continue;
                     }
-                    if (conditionsPass(info, argSpeaker, quest)) {
+                    if (evaluate(info->objConditions, argSpeaker, quest)) {
                         chosen = info;
                         break;
                     }
@@ -666,26 +747,28 @@ namespace chim {
         return options;
     }
 
-    void QuestDialogue::noteLineEnded(RE::FormID argSpeakerId, RE::FormID argInfoId) {
-        // The menu offers a line's linked topics (TCLT) next; the same is remembered for the next listing.
-        onGameThread([argSpeakerId, argInfoId]() {
-            auto* info = RE::TESForm::LookupByID<RE::TESTopicInfo>(argInfoId);
-            if (!info || argSpeakerId == 0) {
-                return;
-            }
-            auto& reader = get();
-            const auto linked = reader.record(info).linkedTopics;
-            if (!linked.empty()) {
-                reader.linkedBySpeaker[argSpeakerId] = linked;
-            }
-        });
+    void QuestDialogue::noteLineEnded(RE::FormID argSpeakerId, RE::TESTopicInfo* argInfo) {
+        // The menu offers a player line's linked topics (TCLT) next and nothing else from its branch, so
+        // the speaker's entry is replaced, with no links too. Other topic types do not change it.
+        const auto* topic = argInfo ? argInfo->parentTopic : nullptr;
+        if (argSpeakerId == 0 || !topic || topic->data.type.get() != RE::DIALOGUE_TYPE::kPlayerDialogue) {
+            return;
+        }
+        linkedBySpeaker[argSpeakerId] = record(argInfo).linkedTopics;
+    }
+
+    void QuestDialogue::clearLinks() {
+        // A load starts every conversation fresh.
+        linkedBySpeaker.clear();
     }
 
     QuestDialogue::RunOutcome QuestDialogue::runFragments(RE::Actor* argSpeaker, RE::TESTopicInfo* argInfo, std::uint64_t argEpoch,
         std::function<void(bool)> argDone) {
         // Finds the TIF script bound to the info and calls its begin fragment, then its end fragment once
-        // the begin call returned, each with the speaker as akSpeakerRef. A missing function is never
-        // called. A say-once info is then marked said, which the save keeps through the change flag.
+        // the begin call returned, each with the speaker as akSpeakerRef. A function the script lacks is
+        // skipped, as the game skips it; when neither exists nothing runs. A say-once info is then marked
+        // said, which the save keeps through the change flag. A refused dispatch is reported: the begin
+        // one as UNAVAILABLE, the end one through argDone(false).
         const auto fragment = record(argInfo);
         auto*      vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
         auto*      policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
@@ -708,9 +791,7 @@ namespace chim {
                     info->saidOnce = true;
                     info->AddChange(RE::TESTopicInfo::ChangeFlags::kSaidOnce);
                 }
-                if (!linked.empty()) {
-                    get().linkedBySpeaker[speakerId] = linked;
-                }
+                get().linkedBySpeaker[speakerId] = linked;
                 if (argDone) {
                     argDone(true);
                 }
@@ -725,12 +806,17 @@ namespace chim {
             spdlog::warn("quest_dialogue_run_refused reason=script_unknown info={:08X} script={}", infoId, fragment.script);
             return RunOutcome::UNAVAILABLE;
         }
-        for (const auto* name : {&fragment.beginFragment, &fragment.endFragment}) {
+        std::string begin = fragment.beginFragment;
+        std::string end = fragment.endFragment;
+        for (auto* name : {&begin, &end}) {
             if (!name->empty() && !scriptHasFunction(type.get(), *name)) {
-                // The game would not run it either: running nothing is the vanilla result.
                 spdlog::warn("quest_dialogue_fragment_missing info={:08X} script={} function={}", infoId, fragment.script, *name);
-                return RunOutcome::MISSING_FUNCTION;
+                name->clear();
             }
+        }
+        if (begin.empty() && end.empty()) {
+            // The game would not run them either: running nothing is the vanilla result.
+            return RunOutcome::MISSING_FUNCTION;
         }
         const auto                                handle = policy->GetHandleForObject(RE::FormType::Info, argInfo);
         RE::BSTSmartPointer<RE::BSScript::Object> object;
@@ -738,7 +824,8 @@ namespace chim {
             spdlog::warn("quest_dialogue_run_refused reason=unbound info={:08X} script={}", infoId, fragment.script);
             return RunOutcome::UNBOUND;
         }
-        // One call: dispatches argFragment on the bound script, then argNext once it returned.
+        // One call: dispatches argFragment on the bound script, then argNext once it returned; false when
+        // the script engine refused it.
         auto call = [object, speakerId, infoId](const std::string& argFragment, std::function<void()> argNext) mutable {
             auto* machine = RE::BSScript::Internal::VirtualMachine::GetSingleton();
             auto* speaker = RE::TESForm::LookupByID<RE::TESObjectREFR>(speakerId);
@@ -746,8 +833,9 @@ namespace chim {
             auto*      args = RE::MakeFunctionArguments(std::move(speaker));
             const bool queued = machine && machine->DispatchMethodCall(object, argFragment.c_str(), args, done);
             spdlog::info("quest_dialogue_fragment_dispatched info={:08X} fragment={} queued={}", infoId, argFragment, queued);
+            return queued;
         };
-        auto endStep = [call, end = fragment.endFragment, finish, infoId, argEpoch, argDone]() mutable {
+        auto endStep = [call, end, finish, infoId, argEpoch, argDone]() mutable {
             if (end.empty()) {
                 finish();
                 return;
@@ -760,15 +848,16 @@ namespace chim {
                     }
                     return;
                 }
-                call(end, finish);
+                if (!call(end, finish) && argDone) {
+                    argDone(false);
+                }
             });
         };
-        if (fragment.beginFragment.empty()) {
+        if (begin.empty()) {
             endStep();
-        } else {
-            call(fragment.beginFragment, endStep);
+            return RunOutcome::QUEUED;
         }
-        return RunOutcome::QUEUED;
+        return call(begin, endStep) ? RunOutcome::QUEUED : RunOutcome::UNAVAILABLE;
     }
 
     QuestDialogue::RunOutcome QuestDialogue::runSay(RE::Actor* argSpeaker, RE::TESTopicInfo* argInfo) {
