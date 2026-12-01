@@ -118,6 +118,11 @@ namespace chim {
         // Sends a short JSON request independently of the ordered dialogue queue.
         ApiResponse postSpeechTarget(const std::string& argBody, std::stop_token argStop) const;
 
+        // Sends a vanilla quest decision request (POST /api/v1/quests/vanilla-decide) outside the ordered
+        // queue, because the server may wait seconds for its decision model. Blocks up to 8 s; call it
+        // from a worker thread. argStop cancels it as for postWav().
+        ApiResponse postVanillaDecision(const std::string& argBody, std::stop_token argStop) const;
+
     private:
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
             std::stop_token argStop, const Headers& argHeaders,

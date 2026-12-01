@@ -1,6 +1,7 @@
 // Save timeline, playthrough ID and load session. See SaveState.h.
 
 #include "features/saves/SaveState.h"
+#include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
@@ -131,6 +132,10 @@ namespace chim {
         LoadEpoch::readyEpoch = epoch;
         spdlog::info("load_session_started epoch={} session_id={} playthrough_id={} gamets={}", epoch, sessionId, currentPlaythroughId, argGamets);
         NarratorCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
+        // A load forgets the old game's vanilla quest runs and links, and reads the server's switches
+        // again, after save/loaded.
+        VanillaQuestDialogue::get().onLoadStarted();
+        VanillaQuestDialogue::get().refreshSettings("load");
         if (readyHandler) {
             readyHandler();
         }

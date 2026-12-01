@@ -44,6 +44,8 @@
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
+#include "features/quests/VanillaQuestDialogue.h"
+#include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -465,6 +467,9 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
+                // INFO records on a background thread, so no listing ever scans a file on the game thread.
+                QuestDialogue::get().buildIndex();
                 // Companion orders, trading, the narrator welcome and the narrator book reading need the player
                 // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
                 // an unqualified runtime or slot the hook is refused and the reason is logged.
@@ -753,6 +758,7 @@ namespace chim {
                 new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
                     DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
                     BackgroundVision::get().onPlayerCellChanged();
+                    VanillaQuestDialogue::get().invalidate("cell_change");
                 }));
         }
         listen<RE::TESMoveAttachDetachEvent>([](const RE::TESMoveAttachDetachEvent& event) {
@@ -788,11 +794,16 @@ namespace chim {
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicBegin) {
                 VanillaVoiceMute::onTopicInfoBegin(argEvent.speakerRef.get());
             }
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
+                const auto speakerRef = argEvent.speakerRef.get();
+                VanillaQuestDialogue::get().onTopicInfoEnded(speakerRef ? speakerRef->GetFormID() : 0, argEvent.topicInfoFormID);
+            }
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
             CarriageDestinations::noteStockFerryActivity(argEvent.formID, argEvent.stage);
+            VanillaQuestDialogue::get().onQuestStage(argEvent.formID, argEvent.stage);
         });
 
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
