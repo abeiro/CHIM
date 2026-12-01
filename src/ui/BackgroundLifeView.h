@@ -1,22 +1,31 @@
 // The in-game Background Life page: the roster of the current load with each NPC's modes, state, last
-// seen and last run, read from the server, plus where each NPC is now, read from the game. The page
-// never calls the server; native code does, fenced by the load session and the opening.
+// seen and last run, read from the server, plus where each NPC is now, read from the game; Run now for
+// one NPC; and one NPC's History, a page at a time. The page never calls the server; native code does,
+// fenced by the load session and the opening.
 #pragma once
 
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
+#include <vector>
 #include "core/LoadEpoch.h"
+#include "features/bgl/BglTerrain.h"
 
 namespace chim {
     class BackgroundLifeView {
     public:
         // background_life.js sets window.chim4BglVersion; a page that answers another version is never shown.
-        static constexpr auto PAGE_VERSION = "1";
+        static constexpr auto PAGE_VERSION = "7";
         static constexpr auto ROSTER_PATH = "/api/v1/bgl/game-roster";
         static constexpr auto RULES_PATH = "/api/v1/bgl/npc-rules";
+        static constexpr auto RUN_PATH = "/api/v1/bgl/game-run";
+        static constexpr auto JOURNAL_PATH = "/api/v1/bgl/game-journal";
+        // History entries one read asks for, and the newest entries the server lets a page reach.
+        static constexpr int HISTORY_PAGE = 20;
+        static constexpr int HISTORY_WINDOW = 200;
         // Most roster rows the page is sent; the server sends at most this many too.
         static constexpr std::size_t MAX_NPCS = 200;
         // Created after the other views; there is no new shortcut or saved setting.
@@ -49,9 +58,20 @@ namespace chim {
         static void refresh(std::uint64_t argRequest = 0);
         // Enrols (argEnabled true) or removes one NPC through the server's rules write.
         static void writeEnabled(std::uint64_t argWrite, RE::FormID argActor, bool argEnabled);
+        // Queues a Run now for one roster NPC; a clear answer reads the roster again.
+        static void runNow(std::uint64_t argRun, std::int64_t argCharacterId);
+        // Reads one page of an NPC's History; each read retires the last one.
+        static void readHistory(std::uint64_t argRead, std::int64_t argCharacterId, int argOffset);
         // Sends only constructed DTOs, never an HTTP body or error text.
         static void sendState(const std::string& argStatus, const std::string& argData = "null");
+        // The places of the map (BglPlaces) and the saved local maps (BglLocalMap), once per opening.
+        static void sendPlaces();
+        // Terrain tiles that became known (BglTerrain), to the open page: [level, x, y, src], [level, x, y] when
+        // missing, and [level, x, y] to ask for again when a full queue dropped it.
+        static void sendTerrain(const std::vector<BglTerrain::Tile>& argTiles);
         static void sendWrite(std::uint64_t argWrite, const std::string& argOutcome, const std::string& argMessage);
+        static void sendRun(std::uint64_t argRun, std::int64_t argCharacterId, const std::string& argOutcome, const std::string& argMessage);
+        static void sendHistory(std::uint64_t argRead, const std::string& argStatus, const std::string& argData = "null");
         // Closes this view and opens the server's own page in the Server browser.
         static void openOnServer(bool argHistory);
         // Releases input and retires the current opening.
@@ -63,6 +83,9 @@ namespace chim {
         static inline std::uint64_t opening = 0;
         static inline std::uint64_t request = 0;
         static inline std::uint64_t write = 0;
+        // The newest Run now and History read the page asked for in this opening.
+        static inline std::uint64_t run = 0;
+        static inline std::uint64_t historyRead = 0;
         static inline bool compatible = false;
         static inline bool isOpen = false;
         static inline LoadSession session;
@@ -71,6 +94,8 @@ namespace chim {
         static inline std::string targetName;
         // character_id => the actor found in this game by the last read, for Remove.
         static inline std::map<std::int64_t, RE::FormID> actorsById;
+        // Every character_id of the last roster read, for Run now and History.
+        static inline std::set<std::int64_t> rosterIds;
         // Changes when an open is requested, started or dropped, and on every close.
         static inline std::atomic<std::uint64_t> pendingOpen{0};
     };

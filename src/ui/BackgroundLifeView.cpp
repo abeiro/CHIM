@@ -1,8 +1,11 @@
-// Native Background Life page: lifecycle, the server reads and writes, and the live positions read in
-// the game. HTTP callbacks keep their load, opening and request, so an answer cannot fill another
+// Native Background Life page: lifecycle, the server reads and writes (roster, rules, Run now and
+// History), and the live positions read in the game. HTTP callbacks keep their load, opening and request, so an answer cannot fill another
 // save, a later refresh or a reopened page. Engine reads happen only on the game thread.
 #include "ui/BackgroundLifeView.h"
 #include "core/Text.h"
+#include "features/bgl/BglLocalMap.h"
+#include "features/bgl/BglPlaces.h"
+#include "features/bgl/BglTerrain.h"
 #include "features/bgl/BglRoster.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
@@ -34,12 +37,16 @@ namespace chim {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
 
-        // Skyrim's own worldspace. The page's parchment map is drawn in its coordinates.
-        constexpr RE::FormID TAMRIEL = 0x3C;
         // Longest text values sent to the page.
         constexpr std::size_t MAX_NAME = 128;
         constexpr std::size_t MAX_TEXT = 160;
         constexpr std::size_t MAX_WORD = 32;
+        // Longest History texts sent to the page, in bytes; the server caps them in characters.
+        constexpr std::size_t MAX_ENTRY_TEXT = 4000;
+        constexpr std::size_t MAX_ENTRY_TITLE = 480;
+        constexpr std::size_t MAX_ENTRY_NOTE = 800;
+        // Most entries one History answer may hold (the server sends at most 50).
+        constexpr std::size_t MAX_ENTRIES = 50;
 
         // Where an NPC is on a map, as the page draws it.
         struct Placement {
@@ -54,16 +61,6 @@ namespace chim {
             // location's map marker), "server" (the server's newest sample) or "none".
             std::string source = "none";
         };
-
-        // True for Tamriel and for the worldspaces inside it (the walled cities), which share its coordinates.
-        bool onSkyrimMap(const RE::TESWorldSpace* argWorld) {
-            for (int depth = 0; argWorld && depth < 8; ++depth, argWorld = argWorld->parentWorld) {
-                if (argWorld->GetFormID() == TAMRIEL) {
-                    return true;
-                }
-            }
-            return false;
-        }
 
         // A worldspace's name for the page: its display name, else its editor ID.
         std::string worldName(const RE::TESWorldSpace& argWorld) {
@@ -86,7 +83,9 @@ namespace chim {
             if (!world || !std::isfinite(position.x) || !std::isfinite(position.y)) {
                 return false;
             }
-            argOut.map = onSkyrimMap(world) ? "skyrim" : "other";
+            // Only Tamriel and the worldspaces that share its coordinates are drawn on the map;
+            // Blackreach, Sovngarde and the like sit below Tamriel but have coordinates of their own.
+            argOut.map = BglPlaces::onSkyrimMap(world) ? "skyrim" : "other";
             argOut.worldspace = worldName(*world);
             argOut.x = position.x;
             argOut.y = position.y;
@@ -220,6 +219,40 @@ namespace chim {
             }
             return "The server refused the change.";
         }
+
+        // What a Run now answer means to the player. The outcome is from the server's fixed list; the
+        // page is told whether it was queued, refused or unclear.
+        std::pair<std::string, std::string> runAnswer(const std::string& argOutcome) {
+            if (argOutcome == "queued") {
+                return {"queued", "Queued for the next Background Life pass."};
+            }
+            if (argOutcome == "already_pending") {
+                return {"queued", "Already queued for the next Background Life pass."};
+            }
+            if (argOutcome == "not_on_roster") {
+                return {"refused", "No longer on the Background Life roster."};
+            }
+            if (argOutcome == "model_requests_off") {
+                return {"refused", "Background Life model requests are off on the server."};
+            }
+            if (argOutcome == "budget") {
+                return {"refused", "This hour's Background Life budget is used up. Try later."};
+            }
+            if (argOutcome == "no_game_time") {
+                return {"refused", "The server has no game time for this save yet. Play a little first."};
+            }
+            return {"unknown", "No clear answer from the server. Refresh to see whether it was queued."};
+        }
+
+        // The History entry kinds the page shows, as the server names them.
+        bool isEntryKind(const std::string& argKind) {
+            for (const auto* kind : {"thought", "diary", "letter", "deal", "move", "conversation", "inception"}) {
+                if (argKind == kind) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     void BackgroundLifeView::init() {
@@ -237,6 +270,8 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        // Terrain tiles reach the page whenever they are ready; an answer for a closed page is dropped.
+        BglTerrain::setSink([](const std::vector<BglTerrain::Tile>& argTiles) { sendTerrain(argTiles); });
         api(prisma)->RegisterJSListener(view, "chim4BglCommand", [](const char* argJson) {
             const auto page = latestGeneration.load();
             const auto epoch = LoadEpoch::ready();
@@ -353,9 +388,17 @@ namespace chim {
         targetActor = target ? target->GetFormID() : 0;
         targetName = target ? Text::limit(Text::from(target->GetDisplayFullName()), MAX_NAME) : std::string();
         actorsById.clear();
+        rosterIds.clear();
+        // Run now and History receipts start again with each opening; the page's do too.
+        run = 0;
+        historyRead = 0;
         ++opening;
         isOpen = true;
+        // Background Life is in use for this load: the game's local maps are saved from now on.
+        BglLocalMap::onPageOpened();
         sendState("loading");
+        // The places are walked on the first opening of the process; later openings reuse them.
+        sendPlaces();
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {
             close();
@@ -400,6 +443,7 @@ namespace chim {
                         return;
                     }
                     actorsById.clear();
+                    rosterIds.clear();
                     auto npcs = nlohmann::json::array();
                     bool targetEnrolled = false;
                     for (const auto& npc : data["npcs"]) {
@@ -410,6 +454,7 @@ namespace chim {
                             return;
                         }
                         const auto characterId = id.get<std::int64_t>();
+                        rosterIds.insert(characterId);
                         // The first actor reference that is found in this game; its live position wins.
                         RE::Actor* actor = nullptr;
                         if (npc.contains("actors") && npc["actors"].is_array()) {
@@ -551,7 +596,25 @@ namespace chim {
             const auto found = command.find(argKey);
             return found != command.end() && found->is_string() ? LoadEpoch::parseToken(found->get<std::string>()) : 0;
         };
-        if (action == "refresh") {
+        if (action == "terrain") {
+            // One range of terrain tiles of one level; BglTerrain checks it and answers through sendTerrain.
+            const auto number = [&command](const char* argKey, int& argOut) {
+                const auto found = command.find(argKey);
+                if (found == command.end() || !found->is_number_integer()) {
+                    return false;
+                }
+                const auto value = found->get<std::int64_t>();
+                if (value < -1024 || value > 1024) {
+                    return false;
+                }
+                argOut = static_cast<int>(value);
+                return true;
+            };
+            int level = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            if (number("level", level) && number("x0", x0) && number("y0", y0) && number("x1", x1) && number("y1", y1)) {
+                BglTerrain::request(level, x0, y0, x1, y1);
+            }
+        } else if (action == "refresh") {
             const auto next = readToken("request");
             if (next > request) {
                 refresh(next);
@@ -576,6 +639,156 @@ namespace chim {
                 return;
             }
             writeEnabled(next, actor, action == "enrol");
+        } else if (action == "run") {
+            const auto next = readToken("run");
+            if (next <= run) {
+                return;
+            }
+            const auto characterId = static_cast<std::int64_t>(readToken("id"));
+            if (!rosterIds.contains(characterId)) {
+                run = next;
+                sendRun(next, characterId, "refused", "They're not on the roster this page read. Refresh and try again.");
+                return;
+            }
+            runNow(next, characterId);
+        } else if (action == "history") {
+            const auto next = readToken("history");
+            if (next <= historyRead) {
+                return;
+            }
+            const auto characterId = static_cast<std::int64_t>(readToken("id"));
+            // "0" is the first page; any other offset must parse and stay inside the server's window.
+            const auto offsetValue = command.value("offset", nlohmann::json());
+            const bool first = offsetValue == "0";
+            const auto offset = first ? 0 : readToken("offset");
+            if (!rosterIds.contains(characterId) || (!first && (offset == 0 || offset + HISTORY_PAGE > HISTORY_WINDOW))) {
+                historyRead = next;
+                sendHistory(next, "error");
+                return;
+            }
+            readHistory(next, characterId, static_cast<int>(offset));
+        }
+    }
+
+    void BackgroundLifeView::runNow(std::uint64_t argRun, std::int64_t argCharacterId) {
+        // One Run now: the server queues it for the bgl-life worker, or says why not. A clear answer
+        // reads the roster again so the row shows Queued; the page keeps the outcome beside it.
+        run = argRun;
+        const auto origin = session;
+        const auto originOpening = opening;
+        const auto originPage = generation;
+        const auto body = nlohmann::json{{"type", "bgl.game.run"}, {"playthrough_id", origin.playthroughId}, {"session_id", origin.sessionId},
+            {"character_id", argCharacterId}};
+        const bool queued = ApiClient::get().post(RUN_PATH, body,
+            [origin, originOpening, originPage, argRun, argCharacterId](const ApiResponse& argResponse) {
+                // No page calls occur on the HTTP worker.
+                const auto response = argResponse;
+                ViewSupport::onGameThread([response, origin, originOpening, originPage, argRun, argCharacterId]() {
+                    if (!isOpen || opening != originOpening || generation != originPage || latestGeneration.load() != originPage ||
+                        !LoadEpoch::matches(origin)) {
+                        return;
+                    }
+                    const auto& data = response.body;
+                    if (response.status == 200 && data.is_object() && data.value("type", nlohmann::json()) == "bgl.game.run" &&
+                        data.value("playthrough_id", nlohmann::json()) == origin.playthroughId &&
+                        data.value("session_id", nlohmann::json()) == origin.sessionId &&
+                        data.value("character_id", nlohmann::json()) == argCharacterId && data.contains("outcome") && data["outcome"].is_string()) {
+                        const auto [outcome, message] = runAnswer(data["outcome"].get<std::string>());
+                        sendRun(argRun, argCharacterId, outcome, message);
+                        if (outcome != "unknown") {
+                            refresh();
+                        }
+                        return;
+                    }
+                    if (response.status == 409) {
+                        sendRun(argRun, argCharacterId, "refused", rulesMessage("inactive_session"));
+                        return;
+                    }
+                    if (response.status == 404 || response.status == 405) {
+                        sendRun(argRun, argCharacterId, "refused", "This server can't run Background Life from the game yet. Update the server, or use Open on server.");
+                        return;
+                    }
+                    if (response.status == 400 || response.status == 403) {
+                        sendRun(argRun, argCharacterId, "refused", "The server refused the request.");
+                        return;
+                    }
+                    sendRun(argRun, argCharacterId, "unknown", "No clear answer from the server. Refresh to see whether it was queued.");
+                });
+            }, origin.localEpoch);
+        if (!queued) {
+            sendRun(argRun, argCharacterId, "not_sent", "Not sent: the server link is busy or down.");
+        }
+    }
+
+    void BackgroundLifeView::readHistory(std::uint64_t argRead, std::int64_t argCharacterId, int argOffset) {
+        // One page of History. Each entry is copied field by field into a fixed shape; the page shows
+        // every text as plain text.
+        historyRead = argRead;
+        sendHistory(argRead, "loading");
+        const auto origin = session;
+        const auto originOpening = opening;
+        const auto originPage = generation;
+        const auto body = nlohmann::json{{"type", "bgl.game.journal"}, {"playthrough_id", origin.playthroughId}, {"session_id", origin.sessionId},
+            {"character_id", argCharacterId}, {"limit", HISTORY_PAGE}, {"offset", argOffset}};
+        const bool queued = ApiClient::get().post(JOURNAL_PATH, body,
+            [origin, originOpening, originPage, argRead, argCharacterId, argOffset](const ApiResponse& argResponse) {
+                const auto response = argResponse;
+                ViewSupport::onGameThread([response, origin, originOpening, originPage, argRead, argCharacterId, argOffset]() {
+                    if (!isOpen || opening != originOpening || generation != originPage || latestGeneration.load() != originPage ||
+                        historyRead != argRead || !LoadEpoch::matches(origin)) {
+                        return;
+                    }
+                    const auto& data = response.body;
+                    if (response.status == 409) {
+                        sendHistory(argRead, "stale");
+                        return;
+                    }
+                    if (response.status == 404 || response.status == 405) {
+                        sendHistory(argRead, "unsupported");
+                        return;
+                    }
+                    if (response.status != 200 || !data.is_object() || data.value("type", nlohmann::json()) != "bgl.game.journal" ||
+                        data.value("playthrough_id", nlohmann::json()) != origin.playthroughId ||
+                        data.value("session_id", nlohmann::json()) != origin.sessionId ||
+                        data.value("character_id", nlohmann::json()) != argCharacterId || data.value("offset", nlohmann::json()) != argOffset ||
+                        !data.contains("entries") || !data["entries"].is_array() || data["entries"].size() > MAX_ENTRIES) {
+                        sendHistory(argRead, "error");
+                        return;
+                    }
+                    auto entries = nlohmann::json::array();
+                    for (const auto& entry : data["entries"]) {
+                        const auto kind = entry.is_object() ? entry.value("kind", nlohmann::json()) : nlohmann::json();
+                        const auto id = entry.is_object() ? entry.value("id", nlohmann::json()) : nlohmann::json();
+                        const auto text = entry.is_object() ? entry.value("text", nlohmann::json()) : nlohmann::json();
+                        if (!kind.is_string() || !isEntryKind(kind.get<std::string>()) || !id.is_number_integer() || id.get<std::int64_t>() < 1 ||
+                            !text.is_string()) {
+                            sendHistory(argRead, "error");
+                            return;
+                        }
+                        entries.push_back({
+                            {"key", kind.get<std::string>() + ":" + std::to_string(id.get<std::int64_t>())},
+                            {"kind", kind},
+                            {"date", textOrNull(entry, "date", MAX_WORD * 2)},
+                            {"time", textOrNull(entry, "time", MAX_WORD)},
+                            {"text", Text::limit(text.get<std::string>(), MAX_ENTRY_TEXT)},
+                            {"title", textOrNull(entry, "title", MAX_ENTRY_TITLE)},
+                            {"note", textOrNull(entry, "note", MAX_ENTRY_NOTE)},
+                        });
+                    }
+                    // Another page is offered only while it stays inside the server's window.
+                    const auto next = data.value("next_offset", nlohmann::json());
+                    const bool more = next.is_number_integer() && next.get<std::int64_t>() > argOffset &&
+                                      next.get<std::int64_t>() + HISTORY_PAGE <= HISTORY_WINDOW;
+                    const auto history = nlohmann::json{{"id", std::to_string(argCharacterId)},
+                        {"name", textOrNull(data, "name", MAX_NAME)}, {"onRoster", flagOf(data, "on_roster")},
+                        {"offset", std::to_string(argOffset)}, {"entries", std::move(entries)},
+                        {"nextOffset", more ? nlohmann::json(std::to_string(next.get<std::int64_t>())) : nlohmann::json()},
+                        {"capped", flagOf(data, "capped") || (next.is_number_integer() && !more)}};
+                    sendHistory(argRead, "ready", history.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+                });
+            }, origin.localEpoch);
+        if (!queued) {
+            sendHistory(argRead, "error");
         }
     }
 
@@ -595,6 +808,42 @@ namespace chim {
         }
     }
 
+    void BackgroundLifeView::sendPlaces() {
+        // Built from the game only; the opening lets the page drop places meant for an earlier one.
+        if (prisma && view && compatible && generation == latestGeneration.load()) {
+            const auto message = "{\"opening\":\"" + std::to_string(opening) + "\",\"places\":" + BglPlaces::payload() + "}";
+            api(prisma)->InteropCall(view, "chim4BglSetPlaces", message.c_str());
+            // The game's own local maps saved on the player's visits (BglLocalMap), after the towns they belong to.
+            const auto maps = "{\"opening\":\"" + std::to_string(opening) + "\",\"localMaps\":" + BglLocalMap::payload() + "}";
+            api(prisma)->InteropCall(view, "chim4BglSetLocalMaps", maps.c_str());
+        }
+    }
+
+    void BackgroundLifeView::sendTerrain(const std::vector<BglTerrain::Tile>& argTiles) {
+        // Tiles are facts of the game's textures, not of an opening; only an open page is sent them.
+        if (!prisma || !view || !compatible || !isOpen || generation != latestGeneration.load()) {
+            return;
+        }
+        for (std::size_t start = 0; start < argTiles.size(); start += BglTerrain::MAX_REQUEST) {
+            auto tiles = nlohmann::json::array();
+            auto missing = nlohmann::json::array();
+            auto retry = nlohmann::json::array();
+            for (std::size_t i = start; i < argTiles.size() && i < start + BglTerrain::MAX_REQUEST; ++i) {
+                const auto& tile = argTiles[i];
+                if (tile.retry) {
+                    retry.push_back({tile.level, tile.x, tile.y});
+                } else if (tile.src.empty()) {
+                    missing.push_back({tile.level, tile.x, tile.y});
+                } else {
+                    tiles.push_back({tile.level, tile.x, tile.y, tile.src});
+                }
+            }
+            const auto message = nlohmann::json{{"opening", std::to_string(opening)}, {"tiles", std::move(tiles)}, {"missing", std::move(missing)},
+                {"retry", std::move(retry)}}.dump();
+            api(prisma)->InteropCall(view, "chim4BglSetTerrain", message.c_str());
+        }
+    }
+
     void BackgroundLifeView::sendWrite(std::uint64_t argWrite, const std::string& argOutcome, const std::string& argMessage) {
         if (prisma && view && compatible && generation == latestGeneration.load()) {
             const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"write", std::to_string(argWrite)},
@@ -604,9 +853,29 @@ namespace chim {
         }
     }
 
+    void BackgroundLifeView::sendRun(std::uint64_t argRun, std::int64_t argCharacterId, const std::string& argOutcome, const std::string& argMessage) {
+        if (prisma && view && compatible && generation == latestGeneration.load()) {
+            const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"run", std::to_string(argRun)},
+                {"id", std::to_string(argCharacterId)}, {"outcome", argOutcome}, {"message", argMessage}}
+                                   .dump();
+            api(prisma)->InteropCall(view, "chim4BglSetRun", state.c_str());
+        }
+    }
+
+    void BackgroundLifeView::sendHistory(std::uint64_t argRead, const std::string& argStatus, const std::string& argData) {
+        if (prisma && view && compatible && generation == latestGeneration.load()) {
+            const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"history", std::to_string(argRead)},
+                {"status", argStatus}, {"data", nlohmann::json::parse(argData, nullptr, false)}}
+                                   .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+            api(prisma)->InteropCall(view, "chim4BglSetHistory", state.c_str());
+        }
+    }
+
     void BackgroundLifeView::close() {
         // Retire the page receipt before hiding, so delayed answers cannot fill its rows again.
         sendState("closed");
+        // No terrain is read from the game once the page is closed; the page asks again when it reopens.
+        BglTerrain::cancel();
         ++opening;
         ++request;
         pendingOpen.fetch_add(1);
@@ -621,6 +890,7 @@ namespace chim {
         targetActor = 0;
         targetName.clear();
         actorsById.clear();
+        rosterIds.clear();
     }
 
     void BackgroundLifeView::onGameEnding() {

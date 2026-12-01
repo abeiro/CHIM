@@ -1,17 +1,25 @@
-/* Background Life page. Every value comes from the native view through chim4BglSetState and
-   chim4BglSetWrite; every action goes back through chim4BglCommand. The page makes no requests and
-   keeps no storage. Commands from an earlier opening, and answers to an earlier read, are ignored.
+/* Background Life page. Every value comes from the native view through chim4BglSetState,
+   chim4BglSetWrite, chim4BglSetRun, chim4BglSetHistory, chim4BglSetPlaces (the map's places, read
+   from the game once per opening), chim4BglSetLocalMaps (the game's own local maps saved on the
+   player's visits, once per opening) and chim4BglSetTerrain (terrain tiles built from the game's own
+   textures, as they become ready or are dropped); every action goes back through
+   chim4BglCommand. The page makes no requests and keeps no storage. Commands from an earlier opening,
+   and answers to an earlier read, are ignored. Server text is only ever set as plain text.
 
    Commands, each with the opening of the last state:
-     {"action": "close"}                       close the page
-     {"action": "refresh", "request"}          read the roster again
-     {"action": "enrol", "write"}              enrol the NPC under the crosshair
-     {"action": "remove", "write", "id"}       take NPC id off the roster
-     {"action": "server" | "serverHistory"}    close and open the server's page (or its History)
+     {"action": "close"}                            close the page
+     {"action": "refresh", "request"}               read the roster again
+     {"action": "enrol", "write"}                   enrol the NPC under the crosshair
+     {"action": "remove", "write", "id"}            take NPC id off the roster
+     {"action": "run", "run", "id"}                 queue a Run now for NPC id
+     {"action": "history", "history", "id", "offset"}  read a page of NPC id's History ("0" is the first)
+     {"action": "server" | "serverHistory"}         close and open the server's page (or its History)
+     {"action": "terrain", "level", "x0", "y0", "x1", "y1"}  build or find the terrain tiles of one level,
+                                                    south-west cells x0..x1, y0..y1 (numbers)
 */
 (function () {
     'use strict';
-    window.chim4BglVersion = 1;
+    window.chim4BglVersion = 7;
     var STATES = {travel: 'Travelling', stay: 'Kept by Background Life', own: 'Own routine'};
     var STAY_WORDS = {sleep: 'Sleeping at', eat: 'Eating at', work: 'Working at', socialize: 'With others at', relax: 'Staying at'};
     var MESSAGES = {
@@ -19,11 +27,21 @@
         stale: 'The server follows another game. Load the save again, then refresh.',
         unsupported: "This server doesn't offer the in-game roster yet. Update the server, or use Open on server."
     };
-    var RUN_NOW_HELP = "Run now isn't available in game yet. Use Open on server.";
+    // The web History's names for each kind of entry.
+    var KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation', inception: 'Inception'};
+    var HISTORY_MESSAGES = {
+        error: "History couldn't be read.",
+        stale: 'The server follows another game. Load the save again, then refresh.',
+        unsupported: "This server doesn't offer History in game yet. Update the server, or use Open on server."
+    };
     var number = /^(0|[1-9][0-9]{0,19})$/;
     var characterId = /^[1-9][0-9]{0,18}$/;
     var opening = '', request = '', write = '0', active = false, retired = false, pendingWrite = '';
     var npcs = [], target = null, selectedId = '', currentTab = 'roster';
+    // Run now: the newest receipt, and per NPC id the pending receipt or the last outcome shown in its row.
+    var runSerial = '0', runs = {};
+    // History: the NPC shown, its entries so far, the next page and the newest read asked for.
+    var historySerial = '0', history = {id: '', name: '', entries: [], keys: {}, nextOffset: null, capped: false, pending: '', status: ''};
     var panel = document.getElementById('bgl-panel');
     var rows = document.getElementById('bgl-rows');
     var status = document.getElementById('bgl-status');
@@ -31,7 +49,12 @@
     var tabs = Array.prototype.slice.call(document.querySelectorAll('.bgl-tab'));
     var sections = {roster: document.getElementById('bgl-roster'), map: document.getElementById('bgl-map'), history: document.getElementById('bgl-history')};
     // The map tab's renderer (bgl_map.js), when this build ships it.
-    var map = window.ChimBglMap ? window.ChimBglMap.create(sections.map, {onOpen: openInRoster}) : null;
+    var map = window.ChimBglMap ? window.ChimBglMap.create(sections.map, {onOpen: openInRoster, onHistory: openHistory, onTerrain: askTerrain}) : null;
+    var historyNpc = document.getElementById('bgl-history-npc');
+    var historyList = document.getElementById('bgl-history-list');
+    var historyState = document.getElementById('bgl-history-state');
+    var historyMore = document.getElementById('bgl-history-more');
+    var historyCount = document.getElementById('bgl-history-count');
 
     // Decimal receipts stay exact even beyond JavaScript's integer precision.
     function newer(left, right) {
@@ -173,18 +196,34 @@
             row.appendChild(run);
 
             var actions = element('td', 'bgl-actions');
-            var runNow = element('button', 'btn-action', npc.runPending ? 'Queued' : 'Run now');
+            var buttons = element('div', 'bgl-action-buttons');
+            var runState = runs[npc.id] || null;
+            var sending = !!(runState && runState.pending);
+            var runNow = element('button', 'btn-action', sending ? 'Queuing...' : (npc.runPending ? 'Queued' : 'Run now'));
             runNow.type = 'button';
-            runNow.disabled = true;
-            runNow.title = npc.runPending ? 'A run is already queued.' : RUN_NOW_HELP;
-            actions.appendChild(runNow);
+            runNow.disabled = sending || npc.runPending;
+            runNow.title = npc.runPending ? 'A run is already queued. The next Background Life pass runs it.'
+                : 'Queue a Background Life run for ' + npc.name + ' now';
+            runNow.addEventListener('click', function () { startRun(npc); });
+            buttons.appendChild(runNow);
+            var historyButton = element('button', 'btn-action', 'History');
+            historyButton.type = 'button';
+            historyButton.title = 'Show what ' + npc.name + ' thought, wrote and did';
+            historyButton.addEventListener('click', function () { openHistory(npc.id); });
+            buttons.appendChild(historyButton);
+            actions.appendChild(buttons);
             // Only the confirming Remove inside the row is red.
             var remove = element('button', 'btn-action', 'Remove…');
             remove.type = 'button';
             remove.disabled = !npc.found || pendingWrite !== '';
             remove.title = npc.found ? 'Take ' + npc.name + ' off the Background Life roster' : 'This NPC is not in this game.';
             remove.addEventListener('click', function () { askRemove(actions, npc); });
-            actions.appendChild(remove);
+            buttons.appendChild(remove);
+            if (runState && runState.message) {
+                var note = element('small', 'bgl-run-note' + (runState.outcome === 'queued' || runState.pending ? '' : ' is-refused'), runState.message);
+                note.setAttribute('role', 'status');
+                actions.appendChild(note);
+            }
             row.appendChild(actions);
             rows.appendChild(row);
         });
@@ -224,6 +263,120 @@
         if (row) { row.focus(); }
     }
 
+    // Run now for one NPC. Rows of other NPCs stay usable while it is sent.
+    function startRun(npc) {
+        if (!active || retired || (runs[npc.id] && runs[npc.id].pending) || npc.runPending) { return; }
+        var serial = next(runSerial);
+        if (!serial) { return; }
+        runSerial = serial;
+        // The button says Queuing... meanwhile; the row's note waits for the answer.
+        runs[npc.id] = {serial: serial, pending: true, outcome: '', message: ''};
+        renderRows();
+        focusRun(npc.id);
+        command('run', {run: serial, id: npc.id});
+    }
+
+    function focusRun(id) {
+        var button = rows.querySelector('tr[data-id="' + id + '"] .bgl-action-buttons button');
+        if (button && !button.disabled) { button.focus(); } else { focusRow(id); }
+    }
+
+    function npcById(id) {
+        for (var i = 0; i < npcs.length; i++) { if (npcs[i].id === id) { return npcs[i]; } }
+        return null;
+    }
+
+    // The NPC picker lists the roster; an NPC chosen before a refresh stays chosen while still listed.
+    function renderHistoryPicker() {
+        historyNpc.textContent = '';
+        npcs.forEach(function (npc) {
+            var option = element('option', '', npc.name);
+            option.value = npc.id;
+            historyNpc.appendChild(option);
+        });
+        historyNpc.disabled = npcs.length === 0;
+        if (history.id && npcById(history.id)) { historyNpc.value = history.id; }
+    }
+
+    function setHistoryState(text) {
+        historyState.textContent = text;
+        historyState.hidden = !text;
+    }
+
+    function renderHistory() {
+        historyList.textContent = '';
+        history.entries.forEach(function (entry) {
+            var item = element('li', 'bgl-entry bgl-entry-' + entry.kind);
+            var head = element('div', 'bgl-entry-head');
+            head.appendChild(element('span', 'bgl-kind bgl-kind-' + entry.kind, KINDS[entry.kind]));
+            head.appendChild(element('span', 'bgl-entry-time', when(entry) || 'Unknown time'));
+            item.appendChild(head);
+            if (entry.title) { item.appendChild(element('strong', 'bgl-entry-title', entry.title)); }
+            if (entry.text) { item.appendChild(element('p', 'bgl-entry-text', entry.text)); }
+            if (entry.note) { item.appendChild(element('small', 'bgl-entry-note', entry.note)); }
+            historyList.appendChild(item);
+        });
+        var loading = history.pending !== '';
+        historyMore.hidden = history.nextOffset === null || !!history.status;
+        historyMore.disabled = loading;
+        historyMore.textContent = loading && history.entries.length > 0 ? 'Loading...' : 'Load more';
+        var name = history.name || (npcById(history.id) || {}).name || 'this NPC';
+        historyCount.textContent = history.entries.length > 0
+            ? history.entries.length + (history.entries.length === 1 ? ' entry' : ' entries') + ', newest first' : '';
+        if (history.status) {
+            setHistoryState(HISTORY_MESSAGES[history.status] || HISTORY_MESSAGES.error);
+        } else if (loading && history.entries.length === 0) {
+            setHistoryState('Loading...');
+        } else if (!history.id) {
+            setHistoryState(npcs.length === 0 ? 'No NPC is on the Background Life roster yet.' : 'Choose an NPC to see their History.');
+        } else if (history.entries.length === 0) {
+            setHistoryState(name + ' has no Background Life entries yet.');
+        } else if (history.nextOffset === null && history.capped) {
+            setHistoryState('Only the newest 200 entries can be shown here. Use Open history on server for the rest.');
+        } else {
+            setHistoryState('');
+        }
+    }
+
+    // Reads the first page (more false) or the next page of the chosen NPC's History.
+    function loadHistory(id, more) {
+        if (!active || retired || !id) { return; }
+        if (more && (history.pending !== '' || history.nextOffset === null || history.id !== id)) { return; }
+        var serial = next(historySerial);
+        if (!serial) { return; }
+        historySerial = serial;
+        if (!more) {
+            history = {id: id, name: (npcById(id) || {}).name || '', entries: [], keys: {}, nextOffset: null, capped: false, pending: '', status: ''};
+        }
+        history.pending = serial;
+        history.status = '';
+        var offset = more ? history.nextOffset : '0';
+        renderHistory();
+        command('history', {history: serial, id: id, offset: offset});
+    }
+
+    // A roster row, a map pin or its card opens that NPC's History.
+    function openHistory(id) {
+        if (!npcById(id)) { return; }
+        selectedId = id;
+        // Loaded first, so the tab does not also load its default NPC.
+        loadHistory(id, false);
+        selectTab('history');
+        historyNpc.value = id;
+        historyNpc.focus();
+    }
+
+    function validEntry(entry) {
+        return entry && typeof entry.key === 'string' && typeof KINDS[entry.kind] === 'string' && typeof entry.text === 'string'
+            && (entry.date === null || typeof entry.date === 'string') && (entry.time === null || typeof entry.time === 'string')
+            && (entry.title === null || typeof entry.title === 'string') && (entry.note === null || typeof entry.note === 'string');
+    }
+
+    // The map asks for terrain tiles; native code answers through chim4BglSetTerrain.
+    function askTerrain(range) {
+        if (!retired) { command('terrain', range); }
+    }
+
     // A pin or list entry of the map opens that NPC's row in the roster.
     function openInRoster(id) {
         selectedId = id;
@@ -246,6 +399,12 @@
         });
         Object.keys(sections).forEach(function (key) { sections[key].hidden = key !== name || !document.getElementById('bgl-message').hidden; });
         if (name === 'map' && map) { map.show(); }
+        // The History tab shows the chosen NPC, else the first on the roster.
+        if (name === 'history' && !history.id && npcs.length > 0 && active && !retired) {
+            var first = selectedId && npcById(selectedId) ? selectedId : npcs[0].id;
+            historyNpc.value = first;
+            loadHistory(first, false);
+        }
     }
 
     window.chim4BglSetState = function (json) {
@@ -264,8 +423,15 @@
             npcs = [];
             target = null;
             selectedId = '';
+            runSerial = '0';
+            runs = {};
+            historySerial = '0';
+            history = {id: '', name: '', entries: [], keys: {}, nextOffset: null, capped: false, pending: '', status: ''};
             status.textContent = '';
             rows.textContent = '';
+            historyNpc.textContent = '';
+            historyList.textContent = '';
+            historyCount.textContent = '';
             if (map) { map.clear(); }
             selectTab('roster');
             document.getElementById('bgl-tab-roster').focus();
@@ -277,6 +443,7 @@
         if (data.status === 'closed') {
             active = false;
             rows.textContent = '';
+            historyList.textContent = '';
             if (map) { map.clear(); }
             return;
         }
@@ -306,11 +473,94 @@
         document.getElementById('bgl-truncated').hidden = payload.truncated !== true;
         renderTarget();
         renderRows();
+        renderHistoryPicker();
+        renderHistory();
         if (map) { map.setNpcs(npcs); }
         if (npcs.length === 0) {
             showMessage('No NPC is on the Background Life roster yet. To enrol one, look at them, open this page and choose Enrol.', false);
         }
         selectTab(currentTab);
+    };
+
+    // The map's places as BglPlaces builds them; the limits are its own.
+    function finiteNumber(value) {
+        return typeof value === 'number' && isFinite(value);
+    }
+
+    function validPlaceName(value) {
+        return typeof value === 'string' && value.length > 0 && value.length <= 200;
+    }
+
+    function validPlaces(places) {
+        return !!places && Array.isArray(places.markers) && places.markers.length <= 2000 && Array.isArray(places.towns) && places.towns.length <= 200
+            && places.markers.every(function (marker) {
+                return marker && validPlaceName(marker.name) && ['capital', 'town', 'place'].indexOf(marker.kind) >= 0 && finiteNumber(marker.x) && finiteNumber(marker.y)
+                    && typeof marker.discovered === 'boolean';
+            })
+            && places.towns.every(function (town) {
+                return town && validPlaceName(town.name) && typeof town.capital === 'boolean' && typeof town.discovered === 'boolean'
+                    && finiteNumber(town.x) && finiteNumber(town.y)
+                    && Array.isArray(town.buildings) && town.buildings.length <= 120 && town.buildings.every(function (building) {
+                        return building && validPlaceName(building.name) && finiteNumber(building.x) && finiteNumber(building.y)
+                            && Array.isArray(building.doors) && building.doors.length >= 1 && building.doors.length <= 8 && building.doors.every(function (door) {
+                                return Array.isArray(door) && door.length === 2 && finiteNumber(door[0]) && finiteNumber(door[1]);
+                            });
+                    });
+            });
+    }
+
+    window.chim4BglSetPlaces = function (json) {
+        var data;
+        try { data = JSON.parse(json); } catch (error) { return; }
+        if (!data || data.opening !== opening || !active || retired || !map || !validPlaces(data.places)) { return; }
+        map.setPlaces(data.places);
+    };
+
+    // Terrain tiles as BackgroundLifeView::sendTerrain builds them: ready [level, x, y, src]; missing and retry
+    // (dropped from native code's full queue, to ask for again) [level, x, y].
+    function validTile(entry, withSource) {
+        if (!Array.isArray(entry) || entry.length !== (withSource ? 4 : 3) || [4, 8, 16, 32].indexOf(entry[0]) < 0) { return false; }
+        for (var i = 1; i <= 2; i++) {
+            if (typeof entry[i] !== 'number' || entry[i] % 1 !== 0 || entry[i] % entry[0] !== 0 || entry[i] < -96 || entry[i] > 96 - entry[0]) { return false; }
+        }
+        return !withSource || (typeof entry[3] === 'string' && window.ChimBglMap.TERRAIN_SRC.test(entry[3])
+            && entry[3].indexOf('/' + entry[0] + '.' + entry[1] + '.' + entry[2] + '.') > 0);
+    }
+
+    // A saved local map as BglLocalMap::payload builds it.
+    function validPoint(point) {
+        return Array.isArray(point) && point.length === 2 && point.every(function (value) {
+            return typeof value === 'number' && isFinite(value) && Math.abs(value) < 1e6;
+        });
+    }
+
+    function validLocalMap(entry) {
+        return !!entry && typeof entry.town === 'string' && entry.town.length > 0 && entry.town.length <= 96
+            && typeof entry.src === 'string' && window.ChimBglMap.LOCALMAP_SRC.test(entry.src)
+            && validPoint(entry.nw) && validPoint(entry.ne) && validPoint(entry.sw)
+            && [entry.w, entry.h].every(function (side) { return typeof side === 'number' && side % 1 === 0 && side > 0 && side <= 4096; })
+            && typeof entry.day === 'number' && isFinite(entry.day) && typeof entry.date === 'string' && entry.date.length <= 64;
+    }
+
+    window.chim4BglSetLocalMaps = function (json) {
+        var data;
+        try { data = JSON.parse(json); } catch (error) { return; }
+        var maps = data && data.localMaps;
+        if (!data || data.opening !== opening || !active || retired || !map || !maps || !maps.now || !Array.isArray(maps.maps) || maps.maps.length > 200
+            || typeof maps.now.day !== 'number' || !isFinite(maps.now.day) || typeof maps.now.date !== 'string' || maps.now.date.length > 64
+            || !maps.maps.every(validLocalMap)) { return; }
+        map.setLocalMaps(maps.maps, maps.now);
+    };
+
+    window.chim4BglSetTerrain = function (json) {
+        var data;
+        try { data = JSON.parse(json); } catch (error) { return; }
+        if (!data || data.opening !== opening || !active || retired || !map || !Array.isArray(data.tiles) || !Array.isArray(data.missing)
+            || !Array.isArray(data.retry) || data.tiles.length + data.missing.length + data.retry.length > 64
+            || !data.tiles.every(function (entry) { return validTile(entry, true); })
+            || !data.missing.every(function (entry) { return validTile(entry, false); })
+            || !data.retry.every(function (entry) { return validTile(entry, false); })) { return; }
+        map.setTerrain(data.tiles, data.missing, data.retry);
     };
 
     window.chim4BglSetWrite = function (json) {
@@ -322,6 +572,46 @@
         status.textContent = data.outcome === 'done' ? 'Saved. Reading the roster again...' : data.message;
         renderRows();
         renderTarget();
+    };
+
+    window.chim4BglSetRun = function (json) {
+        var data;
+        try { data = JSON.parse(json); } catch (error) { return; }
+        if (!data || data.opening !== opening || !active || retired || typeof data.run !== 'string' || typeof data.id !== 'string'
+            || !runs[data.id] || runs[data.id].serial !== data.run || !runs[data.id].pending
+            || ['queued', 'refused', 'unknown', 'not_sent'].indexOf(data.outcome) < 0 || typeof data.message !== 'string') { return; }
+        var hadFocus = rows.contains(document.activeElement);
+        runs[data.id] = {serial: data.run, pending: false, outcome: data.outcome, message: data.message};
+        renderRows();
+        if (hadFocus) { focusRun(data.id); }
+    };
+
+    window.chim4BglSetHistory = function (json) {
+        var data;
+        try { data = JSON.parse(json); } catch (error) { return; }
+        if (!data || data.opening !== opening || !active || retired || typeof data.history !== 'string' || data.history !== history.pending
+            || ['loading', 'ready', 'error', 'stale', 'unsupported'].indexOf(data.status) < 0) { return; }
+        if (data.status === 'loading') { return; }
+        history.pending = '';
+        var payload = data.data;
+        if (data.status !== 'ready' || !payload || payload.id !== history.id || !Array.isArray(payload.entries) || payload.entries.length > 50
+            || !payload.entries.every(validEntry) || (payload.nextOffset !== null && (typeof payload.nextOffset !== 'string' || !number.test(payload.nextOffset)))) {
+            history.status = data.status === 'ready' ? 'error' : data.status;
+            renderHistory();
+            return;
+        }
+        if (typeof payload.name === 'string' && payload.name) { history.name = payload.name; }
+        // A page read after new entries arrived can repeat older ones; each is shown once.
+        payload.entries.forEach(function (entry) {
+            if (!history.keys[entry.key]) {
+                history.keys[entry.key] = true;
+                history.entries.push(entry);
+            }
+        });
+        history.nextOffset = payload.nextOffset;
+        history.capped = payload.capped === true;
+        history.status = '';
+        renderHistory();
     };
 
     function refresh() {
@@ -336,12 +626,15 @@
             document.getElementById('bgl-loading').hidden = false;
         }
         command('refresh', {request: serial});
+        // On the History tab the shown NPC is read again from the newest entry.
+        if (currentTab === 'history' && history.id) { loadHistory(history.id, false); }
     }
 
     function closePage() {
         command('close');
         retired = true;
         rows.textContent = '';
+        historyList.textContent = '';
         if (map) { map.clear(); }
     }
 
@@ -356,6 +649,13 @@
     document.getElementById('bgl-server').addEventListener('click', function () { openServer(false); });
     document.getElementById('bgl-history-server').addEventListener('click', function () { openServer(true); });
     enrol.addEventListener('click', function () { startWrite('enrol', null); });
+    historyNpc.addEventListener('change', function () {
+        if (historyNpc.value) {
+            selectedId = historyNpc.value;
+            loadHistory(historyNpc.value, false);
+        }
+    });
+    historyMore.addEventListener('click', function () { loadHistory(history.id, true); });
     tabs.forEach(function (tab, index) {
         tab.addEventListener('click', function () { selectTab(tab.dataset.tab); });
         tab.addEventListener('keydown', function (event) {

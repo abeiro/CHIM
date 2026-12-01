@@ -1,0 +1,398 @@
+// Places for the Background Life map. See BglPlaces.h. The engine is read only on the game thread;
+// the payload is built once and rebuilt only when a loaded cell adds a door.
+
+#include "features/bgl/BglPlaces.h"
+
+#include "core/Text.h"
+#include "skyrim/GameTask.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <unordered_map>
+
+namespace chim {
+    namespace {
+        // Skyrim's own worldspace; the page's map is drawn in its coordinates.
+        constexpr RE::FormID TAMRIEL = 0x3C;
+        // Parent levels looked through; guards against a mod that makes worldspaces each other's parent.
+        constexpr int MAX_PARENT_DEPTH = 8;
+
+        bool belowTamriel(const RE::TESWorldSpace* argWorld) {
+            for (int depth = 0; argWorld && depth < MAX_PARENT_DEPTH; ++depth, argWorld = argWorld->parentWorld) {
+                if (argWorld->GetFormID() == TAMRIEL) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // The capital marker types: the generic city and each hold capital's own icon.
+        bool isCapital(std::uint16_t argType) {
+            using Type = RE::MARKER_TYPE;
+            switch (static_cast<Type>(argType)) {
+                case Type::kCity:
+                case Type::kRiftenCapitol:
+                case Type::kWindhelmCapitol:
+                case Type::kWhiterunCapitol:
+                case Type::kSolitudeCapitol:
+                case Type::kMarkarthCapitol:
+                case Type::kWinterholdCapitol:
+                case Type::kMorthalCapitol:
+                case Type::kFalkreathCapitol:
+                case Type::kDawnstarCapitol:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        bool isTown(std::uint16_t argType) {
+            return argType == static_cast<std::uint16_t>(RE::MARKER_TYPE::kTown) || argType == static_cast<std::uint16_t>(RE::MARKER_TYPE::kSettlement);
+        }
+
+        bool hasText(const std::string& argText) {
+            return argText.find_first_not_of(" \t\r\n") != std::string::npos;
+        }
+
+        RE::TESObjectCELL* cellOf(const RE::TESObjectREFR& argReference) {
+            auto* cell = argReference.GetParentCell();
+            return cell ? cell : argReference.GetSaveParentCell();
+        }
+
+        // The other side of a load door, or null when the door has none or it is not in memory.
+        RE::NiPointer<RE::TESObjectREFR> linkedDoorOf(const RE::TESObjectREFR& argReference) {
+            const auto* teleport = argReference.extraList.GetByType<RE::ExtraTeleport>();
+            return teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : RE::NiPointer<RE::TESObjectREFR>();
+        }
+
+        bool isLoadDoor(const RE::TESObjectREFR& argReference) {
+            return argReference.extraList.HasType<RE::ExtraTeleport>();
+        }
+
+        // Whether the player has discovered the place of a map marker: the flag that lets the world map
+        // fast travel there. A marker the player has only heard of is shown greyed on the world map
+        // without it, and is left out here.
+        bool isDiscovered(const RE::MapMarkerData& argData) {
+            return argData.flags.all(RE::MapMarkerData::Flag::kCanTravelTo);
+        }
+    }
+
+    void BglPlaces::update() {
+        if (!walked) {
+            walk();
+        }
+    }
+
+    const std::string& BglPlaces::payload() {
+        update();
+        if (readDiscovered() || dirty) {
+            build();
+        }
+        return text;
+    }
+
+    bool BglPlaces::onSkyrimMap(const RE::TESWorldSpace* argWorld) {
+        update();
+        return argWorld && sharedWorlds.contains(argWorld->GetFormID());
+    }
+
+    void BglPlaces::walk() {
+        // One pass over each persistent cell collects the markers, the doors and whether the worldspace
+        // opens onto Tamriel at its own position; the shared ones are kept afterwards.
+        walked = true;
+        dirty = true;
+        const auto started = std::chrono::steady_clock::now();
+        auto* dataHandler = RE::TESDataHandler::GetSingleton();
+        if (!dataHandler) {
+            return;
+        }
+        std::vector<Marker> foundMarkers;
+        std::vector<std::pair<Door, RE::FormID>> foundDoors;
+        std::size_t worlds = 0, references = 0;
+        for (auto* world : dataHandler->GetFormArray<RE::TESWorldSpace>()) {
+            if (!world || !world->persistentCell || !belowTamriel(world) || worlds >= MAX_WORLDS) {
+                continue;
+            }
+            ++worlds;
+            const auto worldId = world->GetFormID();
+            bool shared = worldId == TAMRIEL || (world->parentWorld && world->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseMapData));
+            world->persistentCell->ForEachReference([&](RE::TESObjectREFR* argReference) {
+                ++references;
+                if (!argReference || argReference->IsDeleted()) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                if (const auto* marker = argReference->extraList.GetByType<RE::ExtraMapMarker>(); marker && marker->mapData) {
+                    auto       name = Text::limit(Text::from(marker->mapData->locationName.GetFullName()), MAX_NAME);
+                    const auto position = argReference->GetPosition();
+                    if (hasText(name) && std::isfinite(position.x) && std::isfinite(position.y) && foundMarkers.size() < MAX_MARKERS) {
+                        foundMarkers.push_back({std::move(name), marker->mapData->type.underlying(), worldId, position.x, position.y,
+                            argReference->GetFormID(), isDiscovered(*marker->mapData)});
+                    }
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                if (!isLoadDoor(*argReference)) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                // A door that lands in Tamriel next to itself shows this worldspace sits on Tamriel's map.
+                const auto linked = linkedDoorOf(*argReference);
+                if (!shared && linked) {
+                    const auto* linkedCell = cellOf(*linked);
+                    const auto* linkedWorld = linkedCell && !linkedCell->IsInteriorCell() ? linked->GetWorldspace() : nullptr;
+                    if (linkedWorld && linkedWorld->GetFormID() == TAMRIEL &&
+                        argReference->GetPosition().GetDistance(linked->GetPosition()) < GATE_DISTANCE) {
+                        shared = true;
+                    }
+                }
+                Door door;
+                if (foundDoors.size() < MAX_DOORS && readDoor(*argReference, worldId, door)) {
+                    foundDoors.emplace_back(std::move(door), argReference->GetFormID());
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            if (shared) {
+                sharedWorlds.insert(worldId);
+            }
+        }
+        for (auto& marker : foundMarkers) {
+            if (sharedWorlds.contains(marker.world)) {
+                markers.push_back(std::move(marker));
+            }
+        }
+        for (auto& [door, reference] : foundDoors) {
+            if (sharedWorlds.contains(door.world) && doorRefs.insert(reference).second) {
+                doors.push_back(std::move(door));
+            }
+        }
+        persistentDoors = doors.size();
+
+        // Doors of the cells loaded now that are not persistent, which the walk above cannot see.
+        if (auto* tes = RE::TES::GetSingleton()) {
+            std::vector<RE::FormID> loaded;
+            tes->ForEachReference([&loaded](RE::TESObjectREFR* argReference) {
+                if (argReference && !argReference->IsPersistent() && isLoadDoor(*argReference)) {
+                    loaded.push_back(argReference->GetFormID());
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            for (const auto reference : loaded) {
+                addLoadedDoor(reference);
+            }
+        }
+        walkMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        listening.store(true);
+        spdlog::info("bgl_places_walk worlds={} shared_worlds={} references={} markers={} persistent_doors={} loaded_doors={} unresolved_doors={} ms={:.1f}",
+            worlds, sharedWorlds.size(), references, markers.size(), persistentDoors, loadedDoors, unresolvedDoors, walkMs);
+    }
+
+    bool BglPlaces::readDoor(RE::TESObjectREFR& argReference, RE::FormID argWorld, Door& argOut) {
+        // The building's name is the location of the interior the door leads into.
+        const auto linked = linkedDoorOf(argReference);
+        if (!linked) {
+            ++unresolvedDoors;
+            return false;
+        }
+        const auto* cell = cellOf(*linked);
+        const auto* location = cell && cell->IsInteriorCell() ? cell->GetLocation() : nullptr;
+        auto        name = Text::limit(Text::from(location ? location->GetFullName() : nullptr), MAX_NAME);
+        const auto  position = argReference.GetPosition();
+        if (!hasText(name) || !std::isfinite(position.x) || !std::isfinite(position.y)) {
+            return false;
+        }
+        argOut = {std::move(name), argWorld, position.x, position.y};
+        return true;
+    }
+
+    void BglPlaces::onReferenceAttached(RE::TESObjectREFR* argReference) {
+        // Called for every attached reference: only a door's ID is taken here, and only after the walk.
+        if (!listening.load() || !argReference) {
+            return;
+        }
+        const auto* base = argReference->GetBaseObject();
+        if (!base || !base->Is(RE::FormType::Door)) {
+            return;
+        }
+        if (const auto* tasks = SKSE::GetTaskInterface()) {
+            GameTask::add(tasks, [reference = argReference->GetFormID()]() { addLoadedDoor(reference); });
+        }
+    }
+
+    void BglPlaces::addLoadedDoor(RE::FormID argReference) {
+        // Persistent doors were all read by the walk; this adds the others once each.
+        if (doors.size() >= MAX_DOORS || doorRefs.contains(argReference)) {
+            return;
+        }
+        auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(argReference);
+        const auto* cell = reference ? cellOf(*reference) : nullptr;
+        if (!reference || reference->IsPersistent() || !cell || cell->IsInteriorCell() || !isLoadDoor(*reference)) {
+            return;
+        }
+        const auto* world = reference->GetWorldspace();
+        Door door;
+        if (!world || !sharedWorlds.contains(world->GetFormID()) || !readDoor(*reference, world->GetFormID(), door)) {
+            return;
+        }
+        doorRefs.insert(argReference);
+        doors.push_back(std::move(door));
+        ++loadedDoors;
+        dirty = true;
+        spdlog::info("bgl_places_loaded_door name={} loaded_doors={}", doors.back().name, loadedDoors);
+    }
+
+    bool BglPlaces::readDiscovered() {
+        // Discovery only ever turns on in a game, but another save may have discovered less, so both ways count.
+        bool changed = false;
+        for (auto& marker : markers) {
+            const auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(marker.reference);
+            const auto* data = reference ? reference->extraList.GetByType<RE::ExtraMapMarker>() : nullptr;
+            const bool  discovered = data && data->mapData && isDiscovered(*data->mapData);
+            if (discovered != marker.discovered) {
+                marker.discovered = discovered;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    void BglPlaces::build() {
+        // Towns are the capital, town and settlement markers. A capital with its own worldspace (a walled
+        // city) takes every door of that worldspace; any other door joins the nearest town within reach.
+        dirty = false;
+        struct Town {
+            const Marker*                            marker = nullptr;
+            bool                                     capital = false;
+            RE::FormID                               ownWorld = 0;
+            // Each building: its name and its doors; a name can repeat for doors far apart.
+            std::vector<std::pair<std::string, std::vector<const Door*>>> buildings;
+        };
+        std::vector<Town> towns;
+        std::unordered_map<std::string, std::size_t> byName;
+        for (const auto& marker : markers) {
+            const bool capital = isCapital(marker.type);
+            if ((!capital && !isTown(marker.type)) || towns.size() >= MAX_TOWNS) {
+                continue;
+            }
+            // The first marker of a name wins, except that a capital replaces a town of the same name.
+            const auto found = byName.find(marker.name);
+            if (found != byName.end()) {
+                if (capital && !towns[found->second].capital) {
+                    towns[found->second] = {&marker, true, marker.world != TAMRIEL ? marker.world : 0, {}};
+                }
+                continue;
+            }
+            byName.emplace(marker.name, towns.size());
+            towns.push_back({&marker, capital, capital && marker.world != TAMRIEL ? marker.world : 0, {}});
+        }
+        std::unordered_map<RE::FormID, std::size_t> cityOfWorld;
+        for (std::size_t index = 0; index < towns.size(); ++index) {
+            if (towns[index].ownWorld != 0) {
+                cityOfWorld.emplace(towns[index].ownWorld, index);
+            }
+        }
+        for (const auto& door : doors) {
+            Town* home = nullptr;
+            if (const auto city = cityOfWorld.find(door.world); city != cityOfWorld.end()) {
+                home = &towns[city->second];
+            } else {
+                // Tamriel doors go to towns in Tamriel; doors of another shared worldspace may join any town.
+                float best = 0.0f;
+                for (auto& town : towns) {
+                    if (door.world == TAMRIEL && town.marker->world != TAMRIEL) {
+                        continue;
+                    }
+                    const float distance = std::hypot(door.x - town.marker->x, door.y - town.marker->y);
+                    const float reach = town.capital ? CAPITAL_RADIUS : TOWN_RADIUS;
+                    if (distance < reach && (!home || distance < best)) {
+                        home = &town;
+                        best = distance;
+                    }
+                }
+            }
+            if (!home) {
+                continue;
+            }
+            // The door joins the building of its name whose first door is close, else starts a building.
+            auto building = std::find_if(home->buildings.begin(), home->buildings.end(), [&door](const auto& argBuilding) {
+                const auto* first = argBuilding.second.front();
+                return argBuilding.first == door.name && std::hypot(door.x - first->x, door.y - first->y) < BUILDING_SPREAD;
+            });
+            if (building != home->buildings.end()) {
+                building->second.push_back(&door);
+            } else if (home->buildings.size() < MAX_BUILDINGS) {
+                home->buildings.push_back({door.name, {&door}});
+            }
+        }
+
+        // Every marker and town is sent with its discovered flag; the page draws only discovered ones.
+        auto        markerList = nlohmann::json::array();
+        std::size_t discoveredCount = 0;
+        for (const auto& marker : markers) {
+            const char* kind = isCapital(marker.type) ? "capital" : (isTown(marker.type) ? "town" : "place");
+            markerList.push_back({{"name", marker.name}, {"kind", kind}, {"x", std::lround(marker.x)}, {"y", std::lround(marker.y)},
+                {"discovered", marker.discovered}});
+            discoveredCount += marker.discovered ? 1 : 0;
+        }
+        auto townList = nlohmann::json::array();
+        townAreas.clear();
+        std::size_t buildingCount = 0;
+        for (const auto& town : towns) {
+            auto buildings = nlohmann::json::array();
+            for (const auto& [name, entrances] : town.buildings) {
+                double sumX = 0.0, sumY = 0.0;
+                auto   points = nlohmann::json::array();
+                for (const auto* door : entrances) {
+                    sumX += door->x;
+                    sumY += door->y;
+                    if (points.size() < MAX_DOORS_PER_BUILDING) {
+                        points.push_back({std::lround(door->x), std::lround(door->y)});
+                    }
+                }
+                const auto count = static_cast<double>(entrances.size());
+                buildings.push_back({{"name", name}, {"x", std::lround(sumX / count)}, {"y", std::lround(sumY / count)}, {"doors", std::move(points)}});
+            }
+            buildingCount += buildings.size();
+            townAreas.push_back({town.marker->name, town.capital, town.marker->discovered, !buildings.empty(), town.ownWorld, town.marker->world,
+                town.marker->x, town.marker->y});
+            townList.push_back({{"name", town.marker->name}, {"capital", town.capital}, {"discovered", town.marker->discovered}, {"x", std::lround(town.marker->x)},
+                {"y", std::lround(town.marker->y)}, {"buildings", std::move(buildings)}});
+        }
+        const nlohmann::json places{{"markers", std::move(markerList)}, {"towns", std::move(townList)},
+            {"stats", {{"worlds", sharedWorlds.size()}, {"doors", doors.size()}, {"loadedDoors", loadedDoors}, {"buildings", buildingCount},
+                          {"ms", std::lround(walkMs)}}}};
+        text = places.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        spdlog::info("bgl_places_payload towns={} buildings={} markers={} discovered={} bytes={}", towns.size(), buildingCount, markers.size(),
+            discoveredCount, text.size());
+    }
+
+    std::optional<BglPlaces::TownHere> BglPlaces::townAt(const RE::TESWorldSpace* argWorld, float argX, float argY) {
+        if (!argWorld || !std::isfinite(argX) || !std::isfinite(argY) || !onSkyrimMap(argWorld)) {
+            return std::nullopt;
+        }
+        // payload() rebuilds the towns when a door was added or a marker discovered since the last build.
+        payload();
+        const auto      world = argWorld->GetFormID();
+        const TownArea* home = nullptr;
+        float           best = 0.0f;
+        for (const auto& town : townAreas) {
+            if (town.ownWorld != 0 && town.ownWorld == world) {
+                home = &town;
+                break;
+            }
+            if (world == TAMRIEL && town.markerWorld != TAMRIEL) {
+                continue;
+            }
+            const float distance = std::hypot(argX - town.x, argY - town.y);
+            const float reach = town.capital ? CAPITAL_RADIUS : TOWN_RADIUS;
+            if (distance < reach && (!home || distance < best)) {
+                home = &town;
+                best = distance;
+            }
+        }
+        if (!home || !home->discovered || !home->hasBuildings) {
+            return std::nullopt;
+        }
+        return TownHere{home->name, home->capital};
+    }
+}
