@@ -356,6 +356,7 @@ namespace chim {
         watchedKeys.clear();
         knownItems.clear();
         known.clear();
+        knownHoldOwners.clear();
         for (std::size_t index = 0; index < watch.quests.size(); ++index) {
             auto&      quest = watch.quests[index];
             const auto runtimeId = argResolve ? argResolve(quest.form, &quest.editorId, FormKind::Quest) : 0;
@@ -404,10 +405,10 @@ namespace chim {
                 knownItems.push_back(std::move(item));
             }
         }
-        // A known hold side is history: it only keeps the same side from being sent again, so it is kept
-        // out of knownItems and never becomes a remove.
+        // The server lists each hold once, with the side of its newest change. It is the hold's current
+        // owner, kept out of knownItems, so it never becomes a remove.
         for (const auto& hold : watch.knownHolds) {
-            known.insert(Item{Kind::HoldOwner, hold.hold, {}, hold.owner}.key());
+            knownHoldOwners[hold.hold.key()] = hold.owner;
         }
     }
 
@@ -423,7 +424,9 @@ namespace chim {
         watchedKeys.clear();
         knownItems.clear();
         known.clear();
+        knownHoldOwners.clear();
         sent.clear();
+        sentHoldOwners.clear();
         queue.clear();
         timerArmed = false;
     }
@@ -512,10 +515,11 @@ namespace chim {
     }
 
     std::vector<QuestMilestoneWatch::Item> QuestMilestoneWatch::acceptHolds(const std::vector<HoldReading>& argReadings, bool argSnapshot) {
-        // 1. A side no rule names, or one already known or sent, is skipped.
-        // 2. The starting side is news only after the other side held the hold (a recapture), so the map
-        //    as the war began sends nothing.
-        // 3. Accepted sides count as sent, so a second check in this load does not repeat them.
+        // 1. A side no rule names, or the side the hold already has, is skipped. The current side is this
+        //    load's last report (live checks), else the server's newest recorded change.
+        // 2. With no change recorded, the starting side is the map as the war began and sends nothing.
+        // 3. An accepted side becomes this load's report for the hold, so the same side is not sent twice
+        //    in a row, but a hold that changes hands again is reported again.
         std::vector<Item> taken;
         std::vector<Item> retaken;
         if (!watch.enabled) {
@@ -529,22 +533,22 @@ namespace chim {
             if (std::ranges::find(hold.owners, reading.owner) == hold.owners.end()) {
                 continue;
             }
-            auto       item = holdItem(reading.index, reading.owner);
-            const auto key = item.key();
-            if (known.contains(key) || (!argSnapshot && sent.contains(key))) {
+            const auto    holdKey = hold.form.key();
+            std::uint16_t current = 0;
+            const auto    sentOwner = sentHoldOwners.find(holdKey);
+            const auto    knownOwner = knownHoldOwners.find(holdKey);
+            if (!argSnapshot && sentOwner != sentHoldOwners.end()) {
+                current = sentOwner->second;
+            } else if (knownOwner != knownHoldOwners.end()) {
+                current = knownOwner->second;
+            }
+            if (reading.owner == current || (current == 0 && reading.owner == hold.initial)) {
                 continue;
             }
-            if (reading.owner == hold.initial) {
-                const auto other = holdItem(reading.index, reading.owner == HOLD_IMPERIAL ? HOLD_SONS : HOLD_IMPERIAL).key();
-                if (!known.contains(other) && !sent.contains(other)) {
-                    continue;
-                }
-                sent.insert(key);
-                retaken.push_back(std::move(item));
-                continue;
-            }
-            sent.insert(key);
-            taken.push_back(std::move(item));
+            sentHoldOwners[holdKey] = reading.owner;
+            auto item = holdItem(reading.index, reading.owner);
+            sent.insert(item.key());
+            (reading.owner == hold.initial ? retaken : taken).push_back(std::move(item));
         }
         taken.insert(taken.end(), std::make_move_iterator(retaken.begin()), std::make_move_iterator(retaken.end()));
         return taken;

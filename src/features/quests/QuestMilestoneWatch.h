@@ -213,10 +213,12 @@ namespace chim {
         // not loaded), for the owner reads; HoldReading::index is the position in this list.
         std::vector<Item> watchedHolds() const;
 
-        // The hold changes among argReadings: a side a rule names that is neither known nor sent in this
-        // load, and either not the hold's starting side or one taken back after the other side held it.
-        // Those count as sent. Holds another side took come before ones taken back. argSnapshot also
-        // accepts sides sent before in this load (a snapshot recomputed after watch_stale sends them again).
+        // The hold changes among argReadings: a side a rule names that differs from the hold's current
+        // owner (this load's last report, else the server's newest change), and is not the starting side
+        // of a hold no change was ever recorded for. Each becomes the hold's current owner, so a hold that
+        // changes hands again is reported again. Holds another side took come before ones taken back.
+        // argSnapshot compares with the server's owner only (a snapshot recomputed after watch_stale sends
+        // this load's changes again).
         std::vector<Item> acceptHolds(const std::vector<HoldReading>& argReadings, bool argSnapshot);
 
         // Queues a live item and says whether to wait, start the 2 s timer or send a full batch now.
@@ -264,6 +266,10 @@ namespace chim {
         std::vector<Item>               knownItems;
         std::unordered_set<std::string> known;
         std::unordered_set<std::string> sent;
+        // Each watched hold's side by FormKey::key(): after the server's newest recorded change, and after
+        // this load's last report. A side the hold already has is not news.
+        std::unordered_map<std::string, std::uint16_t> knownHoldOwners;
+        std::unordered_map<std::string, std::uint16_t> sentHoldOwners;
         std::deque<Item>                queue;
         bool                            timerArmed = false;
     };
