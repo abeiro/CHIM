@@ -11,13 +11,14 @@
     let opening = '0';
     let retired = true;
     let frame = null;
-    window.chim4BrowserVersion = 2;
+    window.chim4BrowserVersion = 3;
     // The only server pages this shell frames, by query under the server's /ui/ path, with their
     // frame titles. The plugin builds the URL from the same fixed list; anything else is refused.
     const PAGES = {
         '': 'CHIM server home',
         '?section=control&tab=requests': 'CHIM recorded request logs',
         '?section=roleplay&tab=backgroundlife': 'CHIM Background Life',
+        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history',
         '?section=roleplay&tab=diaries': 'CHIM Diaries',
         '?section=roleplay&tab=questgen': 'CHIM AI Quest Manager'
     };

@@ -85,6 +85,36 @@ too old.
   lists the actors not found in this game.
 - **Errors:** a malformed list answers `bad_params`.
 
+## Background Life page
+
+`BackgroundLifeView` (`Data/PrismaUI/views/CHIM4/background_life.*`) is the
+in-game page. The CHIM menu and CHIM Actions open it; **Open on server** closes it
+and opens the server's own page in the Server browser. It has three tabs:
+
+- **Roster**: each NPC with its modes (schedule, control, relation), its state
+  (Travelling, Kept by Background Life or Own routine, with what it is doing),
+  where and when it was last seen, where the game says it is now, and its last
+  run. **Enrol** adds the NPC under the crosshair when the page opened, and
+  **Remove** (confirmed in the row) takes one off; both write `enabled` through
+  `POST /api/v1/bgl/npc-rules`, then ask for the roster again
+  (`BglRoster::synchronize`) so the package watcher follows. **Run now** is shown
+  but disabled: the server's Run now route only answers its own web page.
+- **Map**: a placeholder until the map renderer lands.
+- **History**: a link to the server's History page until the journal has a
+  game-facing read.
+
+The page never calls the server. Native code reads the roster with
+`POST /api/v1/bgl/game-roster` (`{"type": "bgl.game.roster", "playthrough_id",
+"session_id"}`), which the server answers only for the load it follows. On the
+game thread it then finds each NPC's actor from its `{plugin, refid}` and reads
+where it is: outdoors its own worldspace and x/y; indoors the outside end of a
+door out of its cell, else the map marker of its location (or a parent location).
+Unloaded persistent actors keep the cell and position the save holds. An NPC the
+game can't place keeps the server's newest map position. Tamriel and the
+worldspaces inside it (the walled cities) share Tamriel's coordinates; any other
+worldspace is named instead. Every answer is fenced by the load session, the
+opening and the request number, and closing the page releases its focus.
+
 ## Log lines
 
 `bgl_roster_loaded`, `bgl_roster_synchronized`, `bgl_roster_applied`,

@@ -14,9 +14,10 @@
  *                                       home page opens
  *   {"action": "requestLogs", "opening"}  the Request Logs button: the menu closes and the server's
  *                                       request logs open
- *   {"action": "diaries" | "backgroundLife" | "questManager", "opening"}  the Diaries, Background
- *                                       Life and AI Quest Manager buttons: the menu closes and that
- *                                       server page opens in the Server browser
+ *   {"action": "diaries" | "questManager", "opening"}  the Diaries and AI Quest Manager buttons: the
+ *                                       menu closes and that server page opens in the Server browser
+ *   {"action": "backgroundLife", "opening"}  the Background Life button: the menu closes and CHIM's
+ *                                       Background Life page opens
  *   {"action": "overlay", "opening"}    the Status Bar button: the menu closes and the passive
  *                                       Status Bar is shown or hidden
  *   {"action": "statusHud", "opening"}  the MiniHUD button: the menu closes and the passive MiniHUD
@@ -231,7 +232,8 @@
     // Server Home and Request Logs are server pages, handed over once per opening like the panels above.
     document.getElementById('browser-home-button').addEventListener('click', function () { handOver('browserHome'); });
     document.getElementById('request-logs-button').addEventListener('click', function () { handOver('requestLogs'); });
-    // Diaries, Background Life and AI Quest Manager are the server's own pages, opened the same way.
+    // Diaries and AI Quest Manager are the server's own pages, opened the same way; Background Life is
+    // CHIM's own page, handed over once per opening like History.
     document.getElementById('diaries-button').addEventListener('click', function () { handOver('diaries'); });
     document.getElementById('background-life-button').addEventListener('click', function () { handOver('backgroundLife'); });
     document.getElementById('quest-manager-button').addEventListener('click', function () { handOver('questManager'); });

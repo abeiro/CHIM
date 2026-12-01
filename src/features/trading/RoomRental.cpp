@@ -16,6 +16,7 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
 #include "ui/UtilitiesView.h"
@@ -1141,7 +1142,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BrowserView::isVisible() || SettingsView::isVisible() ||
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || SettingsView::isVisible() ||
             ConfigManagerView::isVisible() || ConfirmationView::isVisible()) {
             return;
         }
