@@ -29,6 +29,23 @@ namespace chim {
             return argText ? std::string(argText) : std::string();
         }
 
+        // The text trimmed of outer spaces and tabs, with ASCII letters lowered, for comparing display names
+        // ("  Iron Ore " and "iron ore" fold the same). Other bytes are kept as they are.
+        static std::string folded(std::string_view argText) {
+            const auto first = argText.find_first_not_of(" \t");
+            if (first == std::string_view::npos) {
+                return {};
+            }
+            const auto last = argText.find_last_not_of(" \t");
+            std::string result(argText.substr(first, last - first + 1));
+            for (auto& character : result) {
+                if (character >= 'A' && character <= 'Z') {
+                    character = static_cast<char>(character - 'A' + 'a');
+                }
+            }
+            return result;
+        }
+
         // Encodes bytes as standard base64 (with "=" padding), for binary data sent inside JSON.
         static std::string base64(std::string_view argBytes) {
             static constexpr char ALPHABET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
