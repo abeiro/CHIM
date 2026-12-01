@@ -11,6 +11,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/quests/QuestMilestones.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -91,6 +92,8 @@ namespace chim {
     void ActionEvents::onDeath(RE::Actor* argVictim, RE::Actor* argKiller) {
         // With a killer the killer is the actor and the victim the target; otherwise the victim
         // simply died. Reported when either side is tracked, so a follower's kill far away counts.
+        // A death the server watches for its lore is queued first, whether or not anyone is tracked.
+        QuestMilestones::get().onActorDeath(argVictim);
         if (!argVictim || (!isTracked(argVictim) && !isTracked(argKiller))) {
             return;
         }

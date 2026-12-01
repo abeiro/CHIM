@@ -11,6 +11,7 @@
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/npcs/NpcTravel.h"
+#include "features/quests/QuestMilestones.h"
 #include "features/quests/QuestProgress.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -121,6 +122,9 @@ namespace chim {
         const auto sessionId = Uuid::random();
         RelationshipCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
         QuestProgress::bind({epoch, sessionId, currentPlaythroughId});
+        // Before save/loaded is queued, so its answer always finds this session: quest milestones forget
+        // the old game and read their watch once the server answers it.
+        QuestMilestones::get().onLoadStarted({epoch, sessionId, currentPlaythroughId});
         if (argNewGame) {
             post(CREATED_PATH, "save.created", argGamets, sessionId, epoch);
         } else {
@@ -307,7 +311,7 @@ namespace chim {
             body["relationship_retention"] = true;
         }
         const auto sessionId = argSessionId;
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession](const ApiResponse& argResponse) {
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, argGamets](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
@@ -315,6 +319,8 @@ namespace chim {
                 // save/created uses epoch 0 and does not open another sync.
                 if (postedSession.localEpoch != 0) {
                     NarratorDialogue::onSaveServerReady(postedSession);
+                    // The server now plays this save, so its quest watch can be read at the save's time.
+                    QuestMilestones::get().onSaveServerReady(postedSession, argGamets);
                 }
                 if (relationshipLoad && argResponse.body.is_object() && argResponse.body.contains("relationship_checkpoint")) {
                     const auto& reply = argResponse.body["relationship_checkpoint"];

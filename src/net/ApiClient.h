@@ -38,6 +38,8 @@ namespace chim {
         // was replaced (see LoadEpoch). Nothing reached the server; status is 0 and the link
         // handler is not told.
         bool           withdrawn = false;
+        // The answer's ETag header as sent, quotes included; empty when it had none.
+        std::string    etag;
     };
 
     // Single shared client. Requests are sent strictly in the order they were queued, which lets a
@@ -96,7 +98,8 @@ namespace chim {
         // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
         // Same return value and argOriginEpoch as post(). argLink, when set, is told instead of the
         // process link handler, so one request can refuse to change shared connection state.
-        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0, LinkHandler argLink = {});
+        // argHeaders are sent with this GET only (such as If-None-Match), short and without line breaks.
+        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0, LinkHandler argLink = {}, Headers argHeaders = {});
 
         // Game thread, right after a new LoadEpoch started: withdraws every queued request of an
         // older epoch, so none of them is sent. Their callbacks run on the worker with withdrawn set.
@@ -150,6 +153,8 @@ namespace chim {
             PrepareBody    prepareBody;
             // When set, called instead of the process link handler after this request is sent.
             LinkHandler    linkHandler;
+            // Extra headers of a GET; empty for every other request.
+            Headers        headers;
         };
 
         // Adds argRequest to the queue unless the client is stopped or the queue is full.

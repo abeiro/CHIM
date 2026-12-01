@@ -156,6 +156,8 @@ namespace chim {
                 }
             } else if (section == "quests" && key == "vanilladialoguemaxdistance") {
                 number(key, value, 64.0f, 100000.0f, config.quests.vanillaDialogueMaxDistance);
+            } else if (section == "questmilestones" && key == "readjournalentry") {
+                config.questMilestones.readJournalEntry = flag(value);
             } else if (section == "lipsync" && key == "resolution") {
                 number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
             } else if (section == "lipsync" && key == "intensity") {
@@ -230,6 +232,7 @@ namespace chim {
         spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={}", config.rechatMode,
             static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
+        spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
     }
 
     void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {
