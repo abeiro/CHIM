@@ -250,6 +250,11 @@ namespace chim {
         return argActorId != 0 && actors.load()->contains(argActorId);
     }
 
+    bool BglRoster::active() {
+        // One atomic load; the set is replaced whole, never changed in place.
+        return !actors.load()->empty();
+    }
+
     void BglRoster::publish(ActorSet argActors) {
         // Readers keep the set they loaded until they are done with it.
         actors.store(std::make_shared<const ActorSet>(std::move(argActors)));

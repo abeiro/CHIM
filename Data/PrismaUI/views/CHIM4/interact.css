@@ -80,9 +80,8 @@ body {
     font-family: var(--chim-font-display, 'Arial Narrow', Arial, sans-serif);
     font-size: 18px;
     font-weight: 600;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.04em;
     line-height: 1.25;
-    text-transform: uppercase;
 }
 
 /* The target's name, as native code captured it when the player pressed Interact. */
@@ -92,23 +91,6 @@ body {
     font-size: 15px;
     line-height: 1.3;
     overflow-wrap: anywhere;
-}
-
-.interact-close {
-    flex: none;
-    width: 32px;
-    height: 32px;
-    border: 1px solid transparent;
-    border-radius: 3px;
-    background: url('images/close.png') no-repeat center / contain;
-    color: var(--chim-text-strong, #f6f2e9);
-    font-size: 24px;
-    line-height: 1;
-    cursor: pointer;
-}
-
-.interact-close:hover {
-    background-image: url('images/close-hover.png');
 }
 
 .interact-status {
@@ -247,9 +229,9 @@ body {
     flex: 1;
     min-width: 0;
     margin: 0;
-    /* Lighter than the dim token so the 13px hint stays above 4.5:1 on the panel. */
-    color: var(--chim-text-muted, #a9a7a0);
-    font-size: 13px;
+    /* The body text colour at 14px: the hint is how a keyboard player learns the keys. */
+    color: var(--chim-text, #e9e5dc);
+    font-size: 14px;
 }
 
 .interact-button {
@@ -270,8 +252,7 @@ body {
     background: var(--chim-button-fill-hover, linear-gradient(180deg, rgba(76, 80, 86, 0.94), rgba(32, 34, 38, 0.94)));
 }
 
-.interact-button:focus,
-.interact-close:focus {
+.interact-button:focus {
     outline: 2px solid var(--chim-focus, #ffffff);
     outline-offset: 3px;
     border-color: var(--chim-focus, #ffffff);

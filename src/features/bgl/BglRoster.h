@@ -50,6 +50,8 @@ namespace chim {
 
         // True when argActorId is on the roster. Lock-free, any thread.
         static bool contains(RE::FormID argActorId);
+        // True while the roster of the loaded game has any NPC. Any thread.
+        static bool active();
 
         // Co-save callbacks, called by SaveState on the game thread.
         static void write(SKSE::SerializationInterface& argInterface);

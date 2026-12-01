@@ -1,9 +1,10 @@
 /* Passive CHIM mini HUD rendering. Native code pushes state in; the page sends nothing out and
    fetches, stores and schedules nothing. Version 2 adds "mode" (the LLM mode word or null), shown as
-   a badge, and "profile" (the targeted NPC's profile name or null), shown in the target row. */
+   a badge, and "profile" (the targeted NPC's profile name or null), shown in the target row. Version 3
+   drops "besideOverlay": the Status card and this HUD are never shown together any more. */
 (function () {
     'use strict';
-    window.chim4StatusHudVersion = 2;
+    window.chim4StatusHudVersion = 3;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
@@ -73,7 +74,6 @@
         modeBadge.textContent = facts.mode ? MODE_TEXT[facts.mode] : '';
         targetProfile.hidden = !facts.profile || !facts.target;
         targetProfile.textContent = facts.profile && facts.target ? clip(facts.profile, MAX_PROFILE_LENGTH) : '';
-        hud.classList.toggle('beside-overlay', facts.besideOverlay === true);
         linkStatus.classList.toggle('active', facts.connected);
         linkStatus.classList.toggle('offline', !facts.connected);
         linkBadge.classList.toggle('on', facts.connected);

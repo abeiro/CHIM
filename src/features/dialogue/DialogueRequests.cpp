@@ -2363,10 +2363,11 @@ namespace chim {
     }
 
     std::string DialogueRequests::describeTarget() {
-        // Shown in the chat header when it opens.
+        // Shown in the chat header when it opens; empty when nobody would answer, which the chat shows as
+        // No target with Send and Direct disabled.
         const char* reason = nullptr;
         auto*       listener = chooseListener(reason, true);
-        return listener ? Text::from(listener->GetDisplayFullName()) : std::string("nobody nearby");
+        return listener ? Text::from(listener->GetDisplayFullName()) : std::string();
     }
 
     RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup) {

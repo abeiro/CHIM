@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
-    CHIM Actions groups companion, diary and profile actions by purpose. CHIM Chat owns Standard,
-    Private narrator and Direct. LLM profile shows the active model mode, and Assign profile shows
-    the profile of the NPC under the crosshair. Unsupported actions explain their availability.
+    CHIM Actions groups companion, diary and profile actions by purpose. Chat modes open CHIM Chat
+    with the private narrator or with Direct armed; CHIM Chat owns the modes themselves. LLM profile
+    shows the active model mode, and Assign profile shows the profile of the NPC under the crosshair.
+    AI Quest Manager opens the server's page in the Server browser; Background Life opens CHIM's own
+    Background Life page. Unsupported
+    actions explain their availability.
     Controls show help in the footer and in a compact tip where there is space.
 -->
 <html lang="en">
@@ -27,10 +30,21 @@
             <section class="settings-group" aria-labelledby="group-general">
                 <h2 id="group-general" class="group-title">General</h2>
                 <div class="options-grid options-grid-half">
-                    <button type="button" class="setting-btn" data-help="Open AI Quest Manager"
-                            data-reason="CHIM 4 has no Quest Manager window yet.">AI Quest Manager</button>
-                    <button type="button" class="setting-btn" data-help="Manage Background Life NPCs, settings, history, and rumors"
-                            data-reason="CHIM 4 has no Background Life window yet.">Background Life</button>
+                    <!-- Both open the server's own page in the Server browser. -->
+                    <button type="button" class="setting-btn" data-command="questManager"
+                            data-help="Open the server's AI Quest Manager page in the Server browser">AI Quest Manager</button>
+                    <button type="button" class="setting-btn" data-command="backgroundLife"
+                            data-help="See Background Life NPCs, where they are and what they're doing">Background Life</button>
+                </div>
+            </section>
+
+            <section class="settings-group" aria-labelledby="group-chat-modes">
+                <h2 id="group-chat-modes" class="group-title">Chat modes</h2>
+                <div class="options-grid options-grid-half">
+                    <button type="button" class="setting-btn" data-command="narrator"
+                            data-help="Open CHIM Chat talking privately to your narrator (or start a line with @)">Narrator mode</button>
+                    <button type="button" class="setting-btn" data-command="director"
+                            data-help="Open CHIM Chat with Direct armed, so Enter gives the NPCs an order (or start a line with &gt;)">Director mode</button>
                 </div>
             </section>
 
