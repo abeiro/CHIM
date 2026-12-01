@@ -74,6 +74,53 @@ namespace {
         });
     }
 
+    // Papyrus keeps one copy of each string whatever its case, so a literal such as "actors" or "true"
+    // may reach a native as "Actors" or "TRUE", the case another script used first. JSON written in
+    // Papyrus is therefore lowercased outside its string values (true, false, null, numbers and
+    // structure), so its literals parse; string values keep their case.
+    std::string papyrusJson(const std::string& argJson) {
+        std::string result = argJson;
+        bool        inString = false;
+        bool        escaped = false;
+        for (auto& character : result) {
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (character == '\\') {
+                    escaped = true;
+                } else if (character == '"') {
+                    inString = false;
+                }
+            } else if (character == '"') {
+                inString = true;
+            } else {
+                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+            }
+        }
+        return result;
+    }
+
+    // The keys of a payload built in Papyrus may have the wrong case for the same reason. Extension
+    // fields are snake_case, so every object key is lowercased, at any depth.
+    nlohmann::json lowercaseKeys(nlohmann::json argValue) {
+        if (argValue.is_array()) {
+            for (auto& item : argValue) {
+                item = lowercaseKeys(std::move(item));
+            }
+            return argValue;
+        }
+        if (!argValue.is_object()) {
+            return argValue;
+        }
+        auto result = nlohmann::json::object();
+        for (auto& [key, value] : argValue.items()) {
+            std::string lower = key;
+            std::ranges::transform(lower, lower.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+            result[lower] = lowercaseKeys(std::move(value));
+        }
+        return result;
+    }
+
     // Form id and pointer identity for one proof hop. The engine pointer is not kept across the task.
     struct ProofForm {
         RE::FormID formId = 0;
@@ -1015,11 +1062,12 @@ namespace chim {
             spdlog::warn("papyrus_context_event_refused event_type={} reason=payload_size bytes={}", argEventType, argPayloadJson.size());
             return false;
         }
-        auto payload = nlohmann::json::parse(argPayloadJson, nullptr, false);
+        auto payload = nlohmann::json::parse(papyrusJson(argPayloadJson), nullptr, false);
         if (payload.is_discarded() || !payload.is_object()) {
             spdlog::warn("papyrus_context_event_refused event_type={} reason=payload_not_object", argEventType);
             return false;
         }
+        payload = lowercaseKeys(std::move(payload));
         const auto epoch = LoadEpoch::ready();
         if (!LoadEpoch::isReady(epoch)) {
             spdlog::info("papyrus_context_event_refused event_type={} reason=load_not_ready", argEventType);
