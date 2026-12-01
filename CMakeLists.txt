@@ -188,6 +188,7 @@ add_commonlibsse_plugin(
 		src/features/speech/NamedGesture.cpp src/features/speech/NamedGesture.h
 		src/features/speech/FacialAnimation.cpp src/features/speech/FacialAnimation.h src/features/speech/BFA_API.h
 		src/features/speech/VanillaVoiceMute.cpp src/features/speech/VanillaVoiceMute.h
+		src/features/speech/MouthBusy.cpp src/features/speech/MouthBusy.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h

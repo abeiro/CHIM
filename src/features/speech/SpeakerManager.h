@@ -166,6 +166,8 @@ namespace chim {
         static constexpr auto        GAME_THREAD_TIMEOUT = std::chrono::seconds(3);
         // Silence after the line's end before the next line starts, as the old plugin did.
         static constexpr double      TRAILING_SECONDS = 0.10;
+        // How often a line waiting for a busy mouth checks it again.
+        static constexpr auto        MOUTH_BUSY_POLL = std::chrono::milliseconds(250);
 
         // Returns the shared speaker. It lives for the whole process and is never destroyed.
         static SpeakerManager& get();
@@ -286,6 +288,11 @@ namespace chim {
         // Notes how one part of argGroup ended and, after its last part, reports the group once.
         static void recordGroupPart(const std::shared_ptr<GroupState>& argGroup, std::size_t argPart, SpeechOutcome argOutcome,
             SpeechOutputProof argProof);
+
+        // Speaker thread. Waits while another mod marks argLine's speaker mouth-busy (MouthBusy), up to
+        // [Audio] MouthBusyWaitSeconds. False when the mouth is still busy then, or argStopped, a microphone
+        // hold or a new load ends the wait first. The narrator never waits.
+        bool waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped);
 
         // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
         static bool isCurrent(std::uint64_t argOriginEpoch);

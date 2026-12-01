@@ -332,6 +332,31 @@ namespace chim {
         sendCaptured(argEventType, std::move(characters), party(), std::move(argPayload), originEpoch, gametm, argChainId);
     }
 
+    void ContextEvents::sendExternal(const std::string& argEventType, const std::vector<std::pair<RE::Actor*, std::string>>& argCharacters,
+        nlohmann::json argPayload) {
+        // As sendSpoken: the epoch and gametm are read once, then the named actors and the witnesses.
+        const auto originEpoch = LoadEpoch::ready();
+        const auto gametm = currentGametm();
+        if (!LoadEpoch::isReady(originEpoch) || SaveState::playthroughId().empty()) {
+            spdlog::info("context_event_external_dropped event_type={} reason=not_ready", argEventType);
+            return;
+        }
+        auto                     characters = nlohmann::json::array();
+        std::vector<std::string> listed;
+        for (const auto& [actor, role] : argCharacters) {
+            if (actor) {
+                listed.push_back(ReferenceResolver::toRid(actor->GetFormID()));
+                characters.push_back({{"rid", listed.back()}, {"role", role}});
+            }
+        }
+        for (const auto& rid : witnesses()) {
+            if (std::ranges::find(listed, rid) == listed.end()) {
+                characters.push_back({{"rid", rid}, {"role", "present"}});
+            }
+        }
+        sendCaptured(argEventType.c_str(), std::move(characters), party(), std::move(argPayload), originEpoch, gametm);
+    }
+
     void ContextEvents::sendFrom(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
         const std::string& argChainId, std::uint64_t argOriginEpoch, std::int64_t argGametm) {
         // The audience is read now, at the moment of the event.

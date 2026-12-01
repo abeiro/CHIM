@@ -119,3 +119,17 @@ function noteHireCarriageTravel(Actor driver, ObjectReference destination, Strin
 bool function beginMakeFollower(Actor npc, String token) Global Native
 ; MakeFollower calls this immediately after SetFollower returns. This records that call.
 function noteMakeFollower(Actor npc, String token) Global Native
+
+; Integration for other mods (docs/mod-integration.md).
+; Sends a context event of a CHIM server extension, so NPCs know what happens. eventType is
+; "ext.<extension id>.<name>" and the extension must declare it and be enabled on the server.
+; actors[i] takes roles[i] (both arrays the same length, at most 16; None entries are skipped).
+; payloadJson is a JSON object with the extension's fields, "text" at least (the line NPCs read).
+; NPCs near the player are added as witnesses, as for a spoken line. True when the event was queued.
+bool function sendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
+; Marks npc's mouth as busy (true) or free (false), for example while an animation uses it. Its AI
+; lines wait for the mouth to be free, up to [Audio] MouthBusyWaitSeconds in chim.ini, and are
+; skipped after that. Marks end when another save is loaded.
+function setMouthBusy(Actor npc, bool busy) Global Native
+; True while npc is marked mouth-busy.
+bool function isMouthBusy(Actor npc) Global Native

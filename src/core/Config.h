@@ -91,6 +91,9 @@ namespace chim {
             // VanillaVoiceRestoreSeconds: how long an NPC that spoke or was spoken to keeps its vanilla
             // voice silent after the line; another line in that time keeps it silent. 0 restores at once.
             float vanillaVoiceRestoreSeconds = 4.0f;
+            // MouthBusyWaitSeconds: how long an NPC's AI line waits while another mod marks its mouth
+            // busy (CHIM_Functions.setMouthBusy) before the line is skipped. 0 skips it at once.
+            float mouthBusyWaitSeconds = 20.0f;
         } audio;
 
         // [Soulgaze] Key: DirectInput key code. Zero disables window capture.
