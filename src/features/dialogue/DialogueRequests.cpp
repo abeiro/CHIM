@@ -3,6 +3,7 @@
 // notes; optional fields whose allowed values are not known yet are left out.
 
 #include "features/dialogue/DialogueRequests.h"
+#include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "skyrim/ActorApproach.h"
@@ -948,6 +949,8 @@ namespace chim {
         }
         const auto observationTicket = invalidateObservation();
         invalidateCompanionComment();
+        // A new player line ends any vanilla quest decision still in flight for an earlier reply.
+        VanillaQuestDialogue::get().invalidate("new_request");
         // The request is queued after the npc.add for the listener, so the server knows them both.
         // argSession is the session the caller checked; it is not read again here. The world fields
         // are sampled now, on the game thread, within that session.
@@ -2253,6 +2256,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelReplies() {
+        VanillaQuestDialogue::get().invalidate("player_cancel");
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
         PluginDialogue::get().noteDirectLine({}, std::nullopt, "player_cancel");

@@ -5,8 +5,9 @@ Status: built (game side, server side), 2026-11-27. Not yet tested in game. Back
 (sections "Economy (simulated)" and "Economy (real) and buying from merchants").
 
 The server decides every deal and its price; the game only reads merchants and moves what the server
-already decided. Both calls live in `src/features/bgl/BglEconomyRpc` and run on the game thread
-(`RpcDispatcher::Thread::Game`).
+already decided. The calls live in `src/features/bgl/BglEconomyRpc` and run on the game thread
+(`RpcDispatcher::Thread::Game`). Work shifts (2026-11-30: miner, farmer, services) use the `produce`
+shape of `bgl.transfer` and `bgl.item.find`.
 
 ## `bgl.merchant.get`
 
@@ -63,6 +64,9 @@ Accepted shapes (anything else is `bad_params`):
 | Sale to the market | null | give | > 0, added to the NPC; the item is removed from the game |
 | Sale to a merchant | set | give | > 0, from the merchant's container |
 | Purchase | set | take | < 0, the NPC pays the merchant's container |
+| Production | null | neither; `produce` set | 0 to 100000, added to the NPC (0: no pay) |
+
+A services shift is a plain wage. A miner's or farmer's shift is a production (see below).
 
 An item is `{plugin, baseid}` or `{rid}`, never gold or a leveled list; count is 1 to 100 and gold at
 most 100000 either way.
@@ -93,6 +97,52 @@ The answer of a success holds the NPC's new `item_count` and `gold`, and the con
 and `merchant_item_count`. Log lines: `bgl_merchant_read`, `bgl_transfer_started`, `bgl_transfer_done`,
 `bgl_transfer_refused`, `bgl_transfer_item_not_exact`, `bgl_transfer_gold_not_exact`,
 `bgl_transfer_repeated`.
+
+### Production (`produce`)
+
+```json
+{"transfer_id": "job-17", "actor": {"plugin": "skyrim.esm", "refid": "0001A694"},
+ "merchant": null, "give": null, "take": null,
+ "produce": {"item": {"plugin": "Skyrim.esm", "baseid": "00071CF3"}, "count": 3}, "gold": 10}
+```
+
+A work shift's output: `count` units of the item are made from nothing in the NPC's inventory
+(`AddObjectToContainer`), then the pay, when `gold` is above 0, made from nothing too. `merchant`, `give`
+and `take` must be null or absent and `gold` 0 to 100000 (absent counts as 0), else `bad_params`.
+
+The item must be producible: a misc object (ore, ingots, pelts...), an ingredient or a food, playable,
+named, not gold, not deleted and not a leveled list. Weapons, armor, books, keys, potions and scrolls are
+left out. Refusals before anything moves: `bad_item` (the reference names no producible item), `bad_count`
+(not 1 to 100), `item_not_plain` (the NPC's stack of that item holds quest, worn or enchanted units or
+other extra data, or would pass 1000000), `gold_not_plain`, `busy`, `gold_unavailable`.
+
+The id, the repeat rule and the before/after checks are the ones above: the item total must grow by
+exactly `count` with the gold unchanged (else `item_not_moved` when nothing changed, `uncertain`
+otherwise), then the gold by exactly `gold`. When no pay arrived at all the units are removed again
+(`kRemove`) and only an exact undo answers `gold_not_moved`; anything else is `uncertain`.
+
+A success answers `{"transfer_id", "item_count", "gold", "merchant_gold": null, "merchant_item_count":
+null}` with the NPC's new totals. The log line `bgl_transfer_started` names `produce=<FormID>`.
+
+## `bgl.item.find`
+
+Params: `name` (1 to 255 characters) and optional `limit` (default 5, 1 to 20). Finds the producible items
+(the rule above) whose display name equals `name`, ignoring ASCII case and outer spaces, so the server can
+turn a name typed in its UI into the item reference `produce` takes. Every form of the game's form map is
+read once under its lock (`TESForm::GetAllForms`), like `bgl.actor.find`.
+
+Answer, ordered by FormID:
+
+```json
+{"items": [{"rid": "00071CF3", "plugin": "Skyrim.esm", "baseid": "00071CF3", "name": "Iron Ore",
+            "value": 7, "type": "misc"}],
+ "truncated": false}
+```
+
+`rid` is the loaded FormID; `plugin` and `baseid` (the local FormID) are null for a form made at run time.
+`value` is the base gold value; `type` is `misc`, `ingredient` or `food`. `truncated` says more items
+matched than the limit. Errors: `bad_params`; RpcDispatcher answers `not_in_game` before a save is loaded.
+Log line: `bgl_item_find`.
 
 ## Not yet
 
