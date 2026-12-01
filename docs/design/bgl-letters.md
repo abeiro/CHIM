@@ -38,8 +38,8 @@ for a game that does not know the method) and `wrong_session`.
 3. The courier is a copy of the vanilla courier, the actor of the `Courier` alias of Skyrim.esm's
    `WICourier` quest (`00039F82`, checked by editor ID), as the old plugin used that quest. chim.dll
    queues `CHIM_Helpers.LetterCourierTrip`, and the trip stays `pending` while it walks:
-   - the copy is placed disabled, moved 1500 units behind the player (600 indoors), put on the
-     nearest navmesh, renamed with `courier_name`, and faded in;
+   - the copy is placed disabled, moved 1500 units behind the player (600 indoors), renamed with
+     `courier_name`, and faded in (vanilla Papyrus has no navmesh snap; the engine grounds a moved actor);
    - it walks up with `KeepOffsetFromActor`, checking `CHIM_Functions.letterCourierCurrent` every
      half second, for at most 90 seconds;
    - within 256 units, `letterCourierArrived` takes the fee from the player's Gold001 into the

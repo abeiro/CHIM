@@ -635,7 +635,7 @@ endFunction
 
 function LetterCourierTrip(Actor player, ActorBase courierBase, String courierName, float distance, String token) global
 	; Called by chim.dll for bgl.letter.collect. A copy of the vanilla courier appears distance units
-	; behind the player, on the nearest navmesh, walks up and, once close, chim.dll takes the fee
+	; behind the player (the engine sets an actor on the ground when it is moved), walks up and, once close, chim.dll takes the fee
 	; (letterCourierArrived). Then it walks off and fades away; it is deleted, so none is left behind.
 	; The walk gives up after 90 seconds, or when chim.dll no longer waits for this token.
 	if (!player || !courierBase || !token)
@@ -649,7 +649,6 @@ function LetterCourierTrip(Actor player, ActorBase courierBase, String courierNa
 		return
 	endIf
 	courier.MoveTo(player, -distance * Math.Sin(angle), -distance * Math.Cos(angle), 0.0, true)
-	courier.MoveToNearestNavmeshLocation()
 	courier.SetDisplayName(courierName, true)
 	courier.Enable(true)
 	Debug.Trace("[CHIM] LetterCourierTrip " + token + ": start, distance " + courier.GetDistance(player))
