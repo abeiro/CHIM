@@ -92,9 +92,11 @@ namespace chim {
         // argOriginEpoch and argSessionId are the session the reply belongs to; a report of a replaced
         // game or session is dropped. argPartProofs, when set, is the echoed result's part proofs; a
         // none is sent as skipped and an empty list is left off. The report omits latency durations.
+        // argOnRecorded, when set, runs on the request worker once the server answered 200 to a "spoken"
+        // report, so work that needs the reply recorded as played can start after it.
         static void reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
             std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation = nullptr, bool argSubtitleDispatched = false,
-            std::optional<std::vector<SpeechOutputProof>> argPartProofs = std::nullopt);
+            std::optional<std::vector<SpeechOutputProof>> argPartProofs = std::nullopt, std::function<void()> argOnRecorded = {});
 
         // API worker: the answer to GET /api/v1/messages/{id}. argMicrophoneEpoch is the speaker's
         // microphone epoch when the message was announced, so a reply announced before push-to-talk

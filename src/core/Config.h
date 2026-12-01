@@ -128,6 +128,18 @@ namespace chim {
             std::vector<std::string> excludeKeywords;
         } seat;
 
+        // [Quests]: how vanilla quest progression from CHIM dialogue runs a chosen line. Whether it is on,
+        // and whether it only logs (shadow mode), are the server's quest.vanilla.enabled and
+        // quest.vanilla.shadow settings, which the plugin mirrors (VanillaQuestDialogue).
+        struct Quests {
+            // VanillaDialogueRunMethod: "fragment" calls the chosen line's script fragments directly (the
+            // default); "say" lets the NPC say the line's topic and the game runs it.
+            std::string vanillaDialogueRunMethod = "fragment";
+            // VanillaDialogueMaxDistance: the NPC must still be loaded and within this distance of the
+            // player (game units) when the line runs.
+            float vanillaDialogueMaxDistance = 1024.0f;
+        } quests;
+
         // [LipSync]: mouth animation while a line plays.
         struct LipSync {
             float resolutionMicroseconds = 16000.0f;  // Resolution: time between mouth updates, about one frame at 60 fps (old _lip_res was 500)

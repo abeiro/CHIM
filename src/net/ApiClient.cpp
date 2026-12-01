@@ -285,6 +285,11 @@ namespace chim {
         return postBinary("/api/v1/speech/target", argBody, "application/json", argStop, {}, std::chrono::milliseconds(1800), 1024);
     }
 
+    ApiResponse ApiClient::postVanillaDecision(const std::string& argBody, std::stop_token argStop) const {
+        // The server's whole decision is bounded at about 12 s, its model call at 4 s; the answer is small.
+        return postBinary("/api/v1/quests/vanilla-decide", argBody, "application/json", argStop, {}, std::chrono::seconds(8), 64 * 1024);
+    }
+
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
         std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that

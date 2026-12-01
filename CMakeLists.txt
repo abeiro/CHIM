@@ -127,6 +127,7 @@ add_commonlibsse_plugin(
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
     src/skyrim/ActorSkills.cpp src/skyrim/ActorSkills.h
     src/skyrim/QuestJournal.cpp src/skyrim/QuestJournal.h
+    src/skyrim/QuestDialogue.cpp src/skyrim/QuestDialogue.h
 	src/skyrim/ActorEffects.cpp src/skyrim/ActorEffects.h
 	src/skyrim/ActorFactions.cpp src/skyrim/ActorFactions.h
 	src/skyrim/GuardBounty.cpp src/skyrim/GuardBounty.h
@@ -147,6 +148,7 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
 		src/features/quests/ObjectiveTransition.h
+		src/features/quests/VanillaQuestDialogue.cpp src/features/quests/VanillaQuestDialogue.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h

@@ -632,3 +632,11 @@ bool function MakeFollower(Actor npc, String token) global
 	CHIM_Functions.noteMakeFollower(npc, token)
 	return true
 endFunction
+
+; Vanilla quest dialogue, "say" run method: the NPC says the topic, and the game picks the line by its
+; own conditions and runs its script fragments the normal way. Called by chim.dll.
+function SayTopic(ObjectReference speaker, Topic dialogueTopic) global
+	if speaker && dialogueTopic
+		speaker.Say(dialogueTopic)
+	endif
+endFunction
