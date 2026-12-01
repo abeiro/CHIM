@@ -143,6 +143,8 @@ namespace chim {
         }
 
         // The live stack whose base rid and plugin are exactly the snapshot identity, when it is one stack.
+        // A stack of identical copies is one equip target: EquipItem takes the base form and equips one of them.
+        // The live count must still equal the snapshot count, and more than one extra list stays ambiguous.
         // worn is read before GetInventory releases the entry. The object pointer is the base form.
         struct LiveStack {
             RE::TESBoundObject* object = nullptr;
@@ -157,7 +159,7 @@ namespace chim {
             std::int32_t argCount, EquipGear::ItemBlock& argBlock) {
             argBlock = EquipGear::ItemBlock::Absent;
             const auto formIdWanted = ReferenceResolver::parseRid(argRid);
-            if (!canonicalRid(argRid) || !formIdWanted || *formIdWanted == 0 || argPlugin.empty() || argCount != 1) {
+            if (!canonicalRid(argRid) || !formIdWanted || *formIdWanted == 0 || argPlugin.empty() || argCount < 1) {
                 argBlock = EquipGear::ItemBlock::Ambiguous;
                 return std::nullopt;
             }
@@ -255,7 +257,7 @@ namespace chim {
                 const auto rid = text(item, "base_rid");
                 const auto plugin = inventoryPlugin(text(item, "base_plugin"));
                 const auto count = integer(item, "count");
-                if (!canonicalRid(rid) || plugin.empty() || plugin.size() > 255 || count != 1) {
+                if (!canonicalRid(rid) || plugin.empty() || plugin.size() > 255 || !count || *count < 1 || *count > std::numeric_limits<std::int32_t>::max()) {
                     continue;
                 }
                 const auto existing = std::ranges::find_if(identities, [&](const Identity& argIdentity) {
