@@ -24,6 +24,10 @@ an enabled chevo extension declares that type in `event_types` of its `extension
   player's followers go to `party`.
 - `payloadJson`: a JSON object, at most 16 KiB. `text` (the line the prompt shows) is required by the
   server; every other field must be declared by the extension.
+- Papyrus keeps one copy of each string whatever its case, so `"actors"` or `"true"` written in a
+  script may arrive as `"Actors"` or `TRUE`. The plugin therefore lowercases everything outside string
+  values before parsing (so `TRUE`, `False`, `NULL` parse) and then every object key. String values
+  keep their case. Keys must be snake_case anyway.
 - Returns true when the event was queued for the game thread. False (logged as
   `papyrus_context_event_refused`) for an invalid argument or while no game is loaded. The server may
   still refuse a queued event.
