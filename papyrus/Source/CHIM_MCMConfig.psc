@@ -26,10 +26,6 @@ int[] helpOptions
 string[] helpTexts
 int helpCount
 
-; Option IDs of the two vanilla quest switches on the Dialogue page; -1 when not shown as toggles.
-int vanillaEnabledOption = -1
-int vanillaShadowOption = -1
-
 ; A new game: SkyUI runs this once, from OnInit and before it listens for the menu manager, so the
 ; name set here is the one the menu is first registered under.
 event OnConfigInit()
@@ -73,8 +69,6 @@ event OnPageReset(string a_page)
 	helpOptions = new int[32]
 	helpTexts = new string[32]
 	helpCount = 0
-	vanillaEnabledOption = -1
-	vanillaShadowOption = -1
 	SetCursorFillMode(TOP_TO_BOTTOM)
 
 	if CHIM_Functions.getPluginVersion() == ""
@@ -164,19 +158,6 @@ function ShowDialogue()
 	SetCursorPosition(1)
 	AddHeaderOption("HUD")
 	AddFlag("Recent Context at Startup", "Chat.ShowRecentContext", "Shows the Recent Context viewer when the game starts. The CHIM menu still shows or hides it until you quit.")
-
-	; The two switches are the server's; this page shows the values chim.dll last read and writes changes back.
-	AddHeaderOption("Vanilla Quests")
-	CHIM_Functions.refreshVanillaQuestSettings()
-	vanillaEnabledOption = AddServerSwitch("Quest Lines From Dialogue", "enabled", false, "After an NPC answers you, the quest lines the game would offer that NPC are sent to the server, which decides whether your exchange meant one of them. Stored on the server (quest.vanilla.enabled); off by default.")
-	vanillaShadowOption = AddServerSwitch("Shadow Mode (Log Only)", "shadow", true, "On: decisions are only logged and no quest line ever runs. Stored on the server (quest.vanilla.shadow); on by default. Turn off only after checking the logs.")
-	string method = CHIM_Functions.getConfigText("Quests.VanillaDialogueRunMethod")
-	string methodName = "Script fragments"
-	if method == "say"
-		methodName = "NPC says the topic"
-	endif
-	AddHelp(AddTextOption("Run Method", methodName, OPTION_FLAG_DISABLED), ConfigHelp("Quests.VanillaDialogueRunMethod", "How a chosen quest line runs: its script fragments directly (fragment), or the NPC saying the line's topic (say)."))
-	AddNumber("Max NPC Distance", "Quests.VanillaDialogueMaxDistance", "{0} units", "", "The NPC must still be this close when the quest line runs.")
 endFunction
 
 ; Distances that decide which NPCs CHIM sees and hears, and the Sit companion order.
@@ -234,40 +215,6 @@ function AddNumber(string a_label, string a_setting, string a_format, string a_z
 	endif
 	AddHelp(option, ConfigHelp(a_setting, a_help))
 endFunction
-
-; A server switch: on or off as chim.dll last read it, changeable while it is known. a_unknownIsOn is
-; how an unread value is treated (shadow mode counts as on until read).
-int function AddServerSwitch(string a_label, string a_setting, bool a_unknownIsOn, string a_help)
-	int switchValue = CHIM_Functions.getVanillaQuestSetting(a_setting)
-	int option
-	if switchValue < 0
-		option = AddTextOption(a_label, "Not read yet", OPTION_FLAG_DISABLED)
-		AddHelp(option, a_help + " Not read from the server yet: connect to the server, then reopen this page. Treated as " + StatusText(a_unknownIsOn, "on", "off") + " until then.")
-		return -1
-	endif
-	option = AddToggleOption(a_label, switchValue == 1)
-	AddHelp(option, a_help + " Changes are sent to the server; reopen this page to see the stored value.")
-	return option
-endFunction
-
-; Toggles a server switch and asks the server to store it; the server's answer decides what stays.
-event OnOptionSelect(int a_option)
-	string setting = ""
-	if a_option == vanillaEnabledOption && vanillaEnabledOption >= 0
-		setting = "enabled"
-	elseif a_option == vanillaShadowOption && vanillaShadowOption >= 0
-		setting = "shadow"
-	endif
-	if setting == ""
-		return
-	endif
-	bool wanted = CHIM_Functions.getVanillaQuestSetting(setting) != 1
-	if CHIM_Functions.setVanillaQuestSetting(setting, wanted)
-		SetToggleOptionValue(a_option, wanted)
-	else
-		ShowMessage("The server could not be asked. Check the connection on the Status page and try again.", false)
-	endif
-endEvent
 
 ; An on/off setting.
 function AddFlag(string a_label, string a_setting, string a_help)

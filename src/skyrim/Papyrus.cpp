@@ -10,7 +10,6 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/GiveGoldTo.h"
-#include "features/quests/VanillaQuestDialogue.h"
 #include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
@@ -281,7 +280,6 @@ namespace {
         {"Context.NearbyDistance", [](const chim::Config& argConfig) { return argConfig.nearbyDistance; }},
         {"Seat.SearchRadius", [](const chim::Config& argConfig) { return argConfig.seat.searchRadius; }},
         {"Seat.DurationGameHours", [](const chim::Config& argConfig) { return argConfig.seat.durationGameHours; }},
-        {"Quests.VanillaDialogueMaxDistance", [](const chim::Config& argConfig) { return argConfig.quests.vanillaDialogueMaxDistance; }},
     };
 
     constexpr ReadableSetting<bool> FLAG_SETTINGS[] = {
@@ -296,7 +294,6 @@ namespace {
         {"Dialogue.RechatMode", [](const chim::Config& argConfig) { return argConfig.rechatMode; }},
         {"Connection.ApiUrl", [](const chim::Config& argConfig) { return argConfig.apiUrl; }},
         {"Connection.SocketUrl", [](const chim::Config& argConfig) { return argConfig.socketUrl; }},
-        {"Quests.VanillaDialogueRunMethod", [](const chim::Config& argConfig) { return argConfig.quests.vanillaDialogueRunMethod; }},
     };
 
     // Optional mods the MCM reports: the name scripts pass and the DLL that mod loads.
@@ -464,10 +461,6 @@ namespace chim {
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
-        // The vanilla quest switch is the server's; these only read the plugin's mirror or queue a request.
-        argVm->RegisterFunction("getVanillaQuestSetting", SCRIPT_NAME, getVanillaQuestSetting, true);
-        argVm->RegisterFunction("setVanillaQuestSetting", SCRIPT_NAME, setVanillaQuestSetting, true);
-        argVm->RegisterFunction("refreshVanillaQuestSettings", SCRIPT_NAME, refreshVanillaQuestSettings, true);
         // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
         PluginActions::get().bind(argVm);
         spdlog::info("papyrus_functions_registered script={}", SCRIPT_NAME);
@@ -977,27 +970,6 @@ namespace chim {
     // when the link drops, so it is the plugin's own signal of a live connection.
     bool Papyrus::isServerConnected(RE::StaticFunctionTag*) {
         return !ServerSocket::get().clientId().empty();
-    }
-
-    std::int32_t Papyrus::getVanillaQuestSetting(RE::StaticFunctionTag*, std::string argSetting) {
-        // -1 while the server's value has not been read; any other name is -1 too.
-        if (argSetting != "enabled" && argSetting != "shadow") {
-            return -1;
-        }
-        return VanillaQuestDialogue::get().settingState(argSetting == "shadow");
-    }
-
-    bool Papyrus::setVanillaQuestSetting(RE::StaticFunctionTag*, std::string argSetting, bool argValue) {
-        // Queues the change for the server; the mirror follows the server's answer, not this call.
-        if (argSetting != "enabled" && argSetting != "shadow") {
-            return false;
-        }
-        return VanillaQuestDialogue::get().requestSetting(argSetting == "shadow", argValue);
-    }
-
-    void Papyrus::refreshVanillaQuestSettings(RE::StaticFunctionTag*) {
-        // Reads both settings again, so the next opening of the page shows the server's values.
-        VanillaQuestDialogue::get().refreshSettings("mcm");
     }
 
     // The same module lookup PrismaUI's API header and FacialAnimation make before using those mods.

@@ -229,17 +229,5 @@ namespace chim {
         // CHIM_Functions.isDependencyLoaded(name): true when the allowlisted optional mod ("PrismaUI"
         // or "BetterFacialAnimations") has its DLL loaded in the game. Unknown names are logged.
         static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
-
-        // CHIM_Functions.getVanillaQuestSetting("enabled" | "shadow"): the server's quest.vanilla.enabled or
-        // quest.vanilla.shadow as the plugin last read it: 1 on, 0 off, -1 not read (treated as off for
-        // enabled and on for shadow). Any thread.
-        static std::int32_t getVanillaQuestSetting(RE::StaticFunctionTag*, std::string argSetting);
-
-        // CHIM_Functions.setVanillaQuestSetting(setting, value): asks the server to store the value, guarded
-        // by the value last read. False when it could not be queued (not read yet, or not connected).
-        static bool setVanillaQuestSetting(RE::StaticFunctionTag*, std::string argSetting, bool argValue);
-
-        // CHIM_Functions.refreshVanillaQuestSettings(): reads both settings from the server again.
-        static void refreshVanillaQuestSettings(RE::StaticFunctionTag*);
     };
 }

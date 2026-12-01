@@ -1,7 +1,9 @@
-// Vanilla and modded quest progression from CHIM dialogue. It is switched on and off on the server
-// (quest.vanilla.enabled, off by default; quest.vanilla.shadow, on by default), which the plugin mirrors:
-// it reads both at connect and load, after the CHIM MCM changes one and when the MCM page opens. A
-// value not read yet counts as off (enabled) and on (shadow). After an NPC's reply to the player has
+// Vanilla and modded quest progression from CHIM dialogue. It is switched on and off only in the
+// server's settings (quest.vanilla.enabled, on by default; quest.vanilla.shadow, on by default), which
+// the plugin mirrors: it reads both at connect and at every load, flips to off when a decision answer
+// says off, and while it holds off (or nothing yet) a played reply reads them again, at most once a
+// minute. A value not read yet counts as off (enabled) and on (shadow), so nothing is listed or sent
+// until the first read answers. After an NPC's reply to the player has
 // played, the quest lines the game would offer that NPC are sent to the server, which reads the
 // exchange from its own records and picks the line it meant, if any. In shadow mode (the default) the
 // answer is only logged; otherwise the chosen line runs, but only while its quest is still at the
@@ -38,12 +40,6 @@ namespace chim {
         // Any thread: reads both server switches again (GET /api/v1/edit/config/{key}); argReason is logged.
         void refreshSettings(const char* argReason);
 
-        // Any thread: a mirrored switch as 1 on, 0 off or -1 not read; argShadow picks quest.vanilla.shadow.
-        int settingState(bool argShadow) const;
-
-        // Any thread: asks the server to store argValue for one switch, guarded by the value last read
-        // (PATCH /api/v1/edit/config/{key}). False when it was not read yet or could not be queued.
-        bool requestSetting(bool argShadow, bool argValue);
 
         // Speaker thread: an ordinary NPC reply to the player was reported played. Lists the NPC's
         // offered quest lines on the game thread and asks the server, after the played report.
@@ -95,18 +91,18 @@ namespace chim {
         // The request body of one option, or null when a form cannot be named for the server.
         static std::optional<nlohmann::json> optionJson(const QuestDialogue::Option& argOption);
 
-        // One mirrored server switch: its value (-1 not read) and whether the server stores it (as opposed
-        // to its default), which a change must quote back.
+        // One mirrored server switch: 1 on, 0 off, -1 not read.
         struct Mirror {
-            std::atomic<int>  state{-1};
-            std::atomic<bool> stored{false};
+            std::atomic<int> state{-1};
         };
 
-        // Worker thread: stores one GET or PATCH answer for a switch; anything unusable makes it unknown.
+        // Worker thread: stores one GET answer for a switch; anything unusable makes it unknown.
         void storeSetting(bool argShadow, const ApiResponse& argResponse, const char* argReason);
 
         Mirror enabledMirror;
         Mirror shadowMirror;
+        // Steady-clock milliseconds of the last re-read a played reply asked for while the switch was not on.
+        std::atomic<std::int64_t> lastReplyRefresh{0};
         // The topic index is built the first time it is needed, on the game thread.
         bool indexBuilt = false;
         // Bumped by every invalidation; a decision made under another generation never runs.

@@ -22,6 +22,8 @@ namespace chim {
         constexpr auto CONFIRM_WAIT = std::chrono::seconds(2);
         // Action IDs remembered per game, so a repeated answer never runs a line twice.
         constexpr std::size_t MAX_APPLIED_ACTIONS = 64;
+        // While the switch is not on, a played reply reads it again at most this often.
+        constexpr std::int64_t REPLY_REFRESH_MS = 60000;
 
         // True when argText can be sent as an editor ID: 1 to 128 letters, digits, "_", "." or "-".
         bool validEditorId(const char* argText) {
@@ -168,7 +170,7 @@ namespace chim {
     }
 
     void VanillaQuestDialogue::storeSetting(bool argShadow, const ApiResponse& argResponse, const char* argReason) {
-        // The answer must name the key and hold a boolean; its source says whether the server stores it.
+        // The answer must name the key and hold a boolean (stored or the server's default).
         auto&       mirror = argShadow ? shadowMirror : enabledMirror;
         const char* key = argShadow ? SHADOW_KEY : ENABLED_KEY;
         const auto  item = argResponse.status == 200 && argResponse.body.is_object() ? argResponse.body.value("item", nlohmann::json::object())
@@ -180,54 +182,26 @@ namespace chim {
             return;
         }
         const int before = mirror.state.exchange(value->get<bool>() ? 1 : 0);
-        mirror.stored = text(item, "source") == "global";
         if (before != mirror.state.load()) {
-            spdlog::info("vanilla_quest_setting reason={} key={} value={} stored={}", argReason, key, value->get<bool>(), mirror.stored.load());
+            spdlog::info("vanilla_quest_setting reason={} key={} value={} source={}", argReason, key, value->get<bool>(), text(item, "source"));
         }
-    }
-
-    int VanillaQuestDialogue::settingState(bool argShadow) const {
-        return (argShadow ? shadowMirror : enabledMirror).state.load();
-    }
-
-    bool VanillaQuestDialogue::requestSetting(bool argShadow, bool argValue) {
-        // The server stores the value only while the one last read is still stored, as the CHIM menu's
-        // other setting saves do. The answer, or a fresh read on failure, updates the mirror.
-        auto&      mirror = argShadow ? shadowMirror : enabledMirror;
-        const int  current = mirror.state.load();
-        const bool stored = mirror.stored.load();
-        if (current < 0) {
-            return false;
-        }
-        const char*    key = argShadow ? SHADOW_KEY : ENABLED_KEY;
-        nlohmann::json expectedValue = nullptr;
-        if (stored) {
-            expectedValue = current == 1;
-        }
-        nlohmann::json body = {{"present", true}, {"value", argValue}, {"expected", {{"present", stored}, {"value", std::move(expectedValue)}}}};
-        const bool     queued = ApiClient::get().patch(std::string("/api/v1/edit/config/") + key, std::move(body),
-                [argShadow](const ApiResponse& argResponse) {
-                    if (argResponse.withdrawn) {
-                        return;
-                    }
-                    if (argResponse.status == 200) {
-                        get().storeSetting(argShadow, argResponse, "mcm_saved");
-                    } else {
-                        spdlog::warn("vanilla_quest_setting_refused key={} http_status={} {}", argShadow ? SHADOW_KEY : ENABLED_KEY, argResponse.status,
-                            Log::answer(argResponse.body));
-                        get().refreshSettings("mcm_refused");
-                    }
-                },
-                0, {});
-        spdlog::info("vanilla_quest_setting_requested key={} value={} queued={}", key, argValue, queued);
-        return queued;
     }
 
     void VanillaQuestDialogue::onReplyPlayed(std::int64_t argMessageId, RE::FormID argSpeakerId, std::uint64_t argOriginEpoch,
         const std::string& argSessionId) {
         // The played report was queued as a game task just before this one, so this request reaches the
         // server's ordered queue after it, and the server finds the reply already played.
-        if (!enabled() || argMessageId < 1 || argSpeakerId == 0) {
+        if (argMessageId < 1 || argSpeakerId == 0) {
+            return;
+        }
+        if (!enabled()) {
+            // Off or not read yet: nothing is listed or sent. The switch is read again, at most once a
+            // minute, so turning it on in the server's settings reaches a running game without a load.
+            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            auto       last = lastReplyRefresh.load();
+            if (now - last >= REPLY_REFRESH_MS && lastReplyRefresh.compare_exchange_strong(last, now)) {
+                refreshSettings("reply_while_off");
+            }
             return;
         }
         const auto* tasks = SKSE::GetTaskInterface();
