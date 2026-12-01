@@ -198,7 +198,8 @@ namespace chim {
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
                     GameTask::add(tasks, [session = *session]() {
                         if (LoadEpoch::matches(session)) {
-                            ChatView::addLine({}, "Director Mode found no supported order.", "system");
+                            // One companion only takes orders. A line or a conversation needs a selected group (a scene).
+                            ChatView::addLine({}, "Director Mode found no supported order. With one companion it can only give orders such as Follow, Wait, Release, Sit or Sleep. To direct a conversation, add two or more NPCs to the group in the chat first.", "system");
                         }
                     });
                 }

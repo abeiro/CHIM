@@ -21,7 +21,10 @@ the socket epoch, and those three capability generations captured with it are
 still current. Aborting, cancelling, or replacing the scene removes
 that ticket. Finishing the scene does not. The instruction is sent only to the Director model and
 does not appear as a spoken line. If the instruction does not match an offered
-action, CHIM shows that no supported order was found.
+action, CHIM shows that no supported order was found, says that one companion
+only takes orders, and points to selecting two or more NPCs in the group for a
+directed conversation. An instruction such as "ask a personal question" is not
+an order, so the single-companion path answers it this way.
 
 The game submits one companion offer on the current load and chain. It
 receives a regular companion action and applies the existing order checks
