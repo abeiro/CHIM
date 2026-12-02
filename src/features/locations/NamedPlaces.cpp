@@ -66,7 +66,20 @@ namespace chim {
         send({{"action", "look"}});
     }
 
-    void NamedPlaces::create(const std::string& argName, double argRadius, bool argShared) {
+    nlohmann::json NamedPlaces::tagsOf(const std::vector<std::string>& argTags) {
+        // The server checks every type against its own list; this only keeps the request small.
+        auto tags = nlohmann::json::array();
+        for (const auto& tag : argTags) {
+            const auto clean = trimmed(tag);
+            if (!clean.empty() && clean.size() <= MAX_TAG_BYTES && tags.size() < MAX_TAGS) {
+                tags.push_back(clean);
+            }
+        }
+        return tags;
+    }
+
+    void NamedPlaces::create(const std::string& argName, double argRadius, bool argShared, const std::vector<std::string>& argTags,
+        const std::string& argDescription) {
         // The server checks the name and size again; checking here saves a request and gives a clearer line.
         const auto name = trimmed(argName);
         if (name.empty() || name.size() > MAX_NAME_BYTES) {
@@ -79,7 +92,41 @@ namespace chim {
             report();
             return;
         }
-        send({{"action", "create"}, {"kind", argShared ? "curated" : "player"}, {"name", name}, {"radius", argRadius}});
+        const auto description = trimmed(argDescription);
+        if (description.size() > MAX_DESCRIPTION_BYTES) {
+            state.message = "Keep the description to at most 1000 characters.";
+            report();
+            return;
+        }
+        nlohmann::json body{{"action", "create"}, {"kind", argShared ? "curated" : "player"}, {"name", name}, {"radius", argRadius},
+            {"tags", tagsOf(argTags)}};
+        if (!description.empty()) {
+            body["description"] = description;
+        }
+        send(std::move(body));
+    }
+
+    void NamedPlaces::update(std::int64_t argPlaceId, const std::string& argName, const std::vector<std::string>& argTags,
+        const std::string& argDescription) {
+        // Only a place the server named in an earlier answer can be updated. An empty name keeps the current one.
+        const auto name = trimmed(argName);
+        const auto description = trimmed(argDescription);
+        if (argPlaceId <= 0) {
+            state.message = "There is no saved place here to update.";
+            report();
+            return;
+        }
+        if (name.size() > MAX_NAME_BYTES || description.size() > MAX_DESCRIPTION_BYTES) {
+            state.message = "Keep the name to 80 characters and the description to 1000.";
+            report();
+            return;
+        }
+        nlohmann::json body{{"action", "update"}, {"location_id", argPlaceId}, {"tags", tagsOf(argTags)},
+            {"description", description.empty() ? nlohmann::json() : nlohmann::json(description)}};
+        if (!name.empty()) {
+            body["name"] = name;
+        }
+        send(std::move(body), argPlaceId);
     }
 
     void NamedPlaces::rename(std::int64_t argPlaceId, const std::string& argName) {
@@ -144,7 +191,12 @@ namespace chim {
             state.placeId = 0;
             state.placeName.clear();
             state.placeKind.clear();
-            state.message = "Places can only be saved outdoors.";
+            state.placeTags.clear();
+            state.placeDescription.clear();
+            state.placeParent.clear();
+            state.placeHold.clear();
+            state.bglPlace = false;
+            state.message = "Custom locations can only be saved outdoors.";
             report();
             return;
         }
@@ -210,6 +262,19 @@ namespace chim {
             answer.placeName = Text::limit(textOf(*here, "name"), MAX_NAME_BYTES);
             answer.placeKind = textOf(*here, "kind");
             answer.hasPlace = answer.placeId > 0 && !answer.placeName.empty();
+            // Sent by servers that know types; an older server leaves them empty.
+            if (const auto tags = here->find("tags"); tags != here->end() && tags->is_array()) {
+                for (const auto& tag : *tags) {
+                    if (tag.is_string() && answer.placeTags.size() < MAX_TAGS) {
+                        answer.placeTags.push_back(Text::limit(tag.get<std::string>(), MAX_TAG_BYTES));
+                    }
+                }
+            }
+            answer.placeDescription = Text::limit(textOf(*here, "description"), MAX_DESCRIPTION_BYTES);
+            answer.placeParent = Text::limit(textOf(*here, "parent"), MAX_NAME_BYTES);
+            answer.placeHold = Text::limit(textOf(*here, "hold"), MAX_NAME_BYTES);
+            const auto bgl = here->find("bgl_place");
+            answer.bglPlace = bgl != here->end() && bgl->is_boolean() && bgl->get<bool>();
         }
         return answer;
     }
@@ -233,6 +298,11 @@ namespace chim {
             state.placeId = argAnswer.hasPlace ? argAnswer.placeId : 0;
             state.placeName = argAnswer.hasPlace ? argAnswer.placeName : std::string();
             state.placeKind = argAnswer.hasPlace ? argAnswer.placeKind : std::string();
+            state.placeTags = argAnswer.hasPlace ? argAnswer.placeTags : std::vector<std::string>();
+            state.placeDescription = argAnswer.hasPlace ? argAnswer.placeDescription : std::string();
+            state.placeParent = argAnswer.hasPlace ? argAnswer.placeParent : std::string();
+            state.placeHold = argAnswer.hasPlace ? argAnswer.placeHold : std::string();
+            state.bglPlace = argAnswer.hasPlace && argAnswer.bglPlace;
             state.count = argAnswer.count;
             state.limit = argAnswer.limit;
         } else {
@@ -243,6 +313,11 @@ namespace chim {
                 state.placeId = 0;
                 state.placeName.clear();
                 state.placeKind.clear();
+                state.placeTags.clear();
+                state.placeDescription.clear();
+                state.placeParent.clear();
+                state.placeHold.clear();
+                state.bglPlace = false;
             }
         }
         state.message = messageFor(argAnswer);
@@ -256,7 +331,10 @@ namespace chim {
         }
         if (argAnswer.status == 200) {
             if (argAnswer.outcome == "created") {
-                return "Saved this place.";
+                return "Saved this custom location.";
+            }
+            if (argAnswer.outcome == "updated") {
+                return "Saved the changes.";
             }
             if (argAnswer.outcome == "renamed") {
                 return "Renamed.";
@@ -280,6 +358,9 @@ namespace chim {
         }
         if (argAnswer.error == "place_limit") {
             return "No more places can be saved; remove one first.";
+        }
+        if (argAnswer.error == "unknown_tag") {
+            return "The server does not know one of the types; update the server.";
         }
         if (argAnswer.error == "name_taken") {
             return "Another place already has that name.";

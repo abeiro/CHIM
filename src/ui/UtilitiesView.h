@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Single Utilities window. Every public method runs on the game's main thread; PrismaUI callbacks,
@@ -23,17 +24,20 @@ namespace chim {
         static constexpr auto SET_LOCATION_EXPORT_FUNCTION = "chim4UtilitiesSetLocationExport";
         static constexpr auto SET_NAMED_PLACE_FUNCTION = "chim4UtilitiesSetNamedPlace";
         // utilities.js sets window.chim4UtilitiesVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "6";
+        static constexpr auto PAGE_VERSION = "7";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4UtilitiesVersion)";
         static constexpr auto SET_OPENING_FUNCTION = "chim4UtilitiesSetOpening";
 
         // Called when the player presses a tool's button.
         using ActionHandler = std::function<void()>;
 
-        // The Name this place card's buttons: name the spot with a name, a size and whether every
-        // playthrough keeps it; rename or remove the place with this server ID.
-        using CreatePlaceHandler = std::function<void(const std::string& argName, double argRadius, bool argShared)>;
-        using RenamePlaceHandler = std::function<void(std::int64_t argPlaceId, const std::string& argName)>;
+        // The Custom location card's buttons: save the spot with a name, a size, whether every
+        // playthrough keeps it, its types and a description; update (name, types, description) or
+        // remove the place with this server ID.
+        using CreatePlaceHandler = std::function<void(const std::string& argName, double argRadius, bool argShared,
+            const std::vector<std::string>& argTags, const std::string& argDescription)>;
+        using RenamePlaceHandler = std::function<void(std::int64_t argPlaceId, const std::string& argName,
+            const std::vector<std::string>& argTags, const std::string& argDescription)>;
         using RemovePlaceHandler = std::function<void(std::int64_t argPlaceId)>;
 
         // What the Name this place card shows.
@@ -44,6 +48,11 @@ namespace chim {
             std::int64_t placeId = 0;
             std::string  placeName;
             std::string  placeKind;
+            std::vector<std::string> placeTags;
+            std::string  placeDescription;
+            std::string  placeParent;
+            std::string  placeHold;
+            bool         bglPlace = false;
             std::size_t  count = 0;
             std::size_t  limit = 0;
             std::string  message;

@@ -65,26 +65,31 @@ The first time the player enters a named location in a game session (process), `
 give the event its stable location ID even for locations added by a mod after the last full export. The upsert also
 carries the cleared flag for the current playthrough.
 
-## Named places
+## Custom locations (named places)
 
-Status: implemented 2026-11-20 (`features/locations/NamedPlaces`, the Name this place card of `ui/UtilitiesView`).
+Status: implemented 2026-11-20 (`features/locations/NamedPlaces`, the Custom location card of `ui/UtilitiesView`);
+types and description added 2026-12-01.
 Not tested in game yet. Server side: `POST /api/v1/locations/place` (`managers/LocationManager/README.md`).
 
-1. The Utilities window has a **Name this place** card: a name (up to 80 characters), a size (512, 1024, 2048 or
-   4096 game units) and **Keep for every playthrough**. Unticked, the place belongs to the current playthrough
+1. The Utilities window has a **Custom location** card: a name (up to 80 characters), a size (512, 1024, 2048 or
+   4096 game units), **Type** chips (Camp, Home, Town, City, Inn, Shop...), an optional description (up to 1000
+   characters) and **Keep for every playthrough**. Unticked, the place belongs to the current playthrough
    (`kind: "player"`); ticked, every playthrough sees it (`kind: "curated"`).
 2. The DLL reads the player's position on the game thread (`ActorPosition::mapPosition`) and sends it with the
    worldspace, in the shape a location marker uses, and the current named location as `location_rid` (sent first
    with the first-entry upsert, so the server knows the parent). Indoors nothing is sent and the card says so.
-3. Opening the window sends `look`, so the card shows the named place the player stands in, with Rename (the name
-   typed above) and Remove. One request is on its way at a time; a request made before a load is withdrawn.
+3. Opening the window sends `look`, so the card shows the custom location the player stands in, its types, the game
+   location and hold the server hung it from, and whether Background Life can send NPCs there (typed Home, Town or
+   City and under a game location). Standing in a place fills the fields with its values; **Save changes** sends
+   `update` with the name, types and description typed above, and **Remove** removes it. One request is on its way at a time; a request made before a load is withdrawn.
 4. The DLL decides nothing about places: the server keeps them, checks names and caps, and answers which place
    holds the position.
 
 Every `dialogue.request` made outdoors also carries `location.position = {"worldspace_rid", "x", "y", "z"}`, so
 the server can tell the NPC "At <place>", "Near <location>" and so on. An older server ignores the key; an older
-server without the place route answers `404`, and the card says the server must be updated.
+server without the place route answers `404`, and the card says the server must be updated. A server older than
+the Custom Locations change ignores `tags` and `description` on `create` and refuses `update`.
 
 ## Not done yet
 
-Editing locations in the web UI is a later phase of the server plan.
+Interior custom locations: a place needs a map position, which an interior does not have.

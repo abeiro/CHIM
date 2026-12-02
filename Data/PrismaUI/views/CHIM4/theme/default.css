@@ -917,6 +917,32 @@
     color: var(--chim-text-muted);
 }
 
+/* Custom location: the type chips, the card title and the Background Life note. */
+#utilities-modal .tool-card-title {
+    color: var(--chim-heading);
+}
+
+#utilities-modal .tool-chip {
+    border-color: var(--chim-frame-dim);
+    border-radius: 3px;
+    background: var(--chim-surface-sunken);
+    color: var(--chim-text);
+}
+
+#utilities-modal .tool-chip.is-checked {
+    border-color: var(--chim-toggle-on-border);
+    background: var(--chim-toggle-on-fill);
+    color: var(--chim-text-strong);
+}
+
+#utilities-modal .tool-note {
+    color: var(--chim-text);
+}
+
+#utilities-modal .tool-note.is-ready {
+    color: var(--chim-good-text);
+}
+
 #utilities-modal .tool-progress {
     border-color: var(--chim-frame);
     border-radius: 3px;
