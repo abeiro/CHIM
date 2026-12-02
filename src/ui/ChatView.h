@@ -71,18 +71,14 @@ namespace chim {
         // second press and an empty target name means nobody would answer; the commands are unchanged.
         // Version 29 brings back the original chatbox's dropdowns: Speech mode (whisper, normal, shout) and Mood
         // of the player's next line, LLM Model and Rechat Mode, plus the window position and the % and !!
-        // one-line speech shortcuts. Version 30 brings back Delete Events and the delete button of each Recent
-        // Context line, answered by chim4ChatDeleteResult.
-        // one-line speech shortcuts. Version 30 adds the original chatbox's Profile menu and Add BGL button
-        // (ChatProfilePanel), so a version 29 page that lacks them is never opened.
-        // one-line speech shortcuts. Version 30 adds the Mode dropdown and Continue Speaking ({"action":"continue"}).
-        // one-line speech shortcuts.
-        // Version 30 brings back the original Soulgaze menu (Capture Visual Description, Update Targeted NPC
-        // Portrait, Describe Scene) with its stored-description dot, and the per-save Vanilla Dialogue switch.
-        // one-line speech shortcuts. Version 30 adds the original's Close speech mode and %% shortcut, a typed
-        // Custom mood ("custom" with "customMood" text) and the Group and Random Rechat modes; a version 29 page
-        // would show none of them, and would read "close", "custom", "group" or "random" as unknown.
-        static constexpr auto PAGE_VERSION = "30";
+        // one-line speech shortcuts. Version 30 was taken by five separate additions, each alone on its own
+        // branch: Delete Events with the delete button of each Recent Context line (chim4ChatDeleteResult); the
+        // Profile menu and Add BGL button (ChatProfilePanel); the Mode dropdown and Continue Speaking; the
+        // Soulgaze menu with its stored-description dot and the per-save Vanilla Dialogue switch; and Close
+        // speech, a typed Custom mood and the Group and Random Rechat modes. Version 31 joins all five in the
+        // streamlined layout: the composer with Scene and Advanced drawers. A version 30 page lacks four of the
+        // five, so it is never opened.
+        static constexpr auto PAGE_VERSION = "31";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,

@@ -170,7 +170,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 30;
+    window.chim4ChatVersion = 31;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -205,7 +205,6 @@
     var moodSelector = tileSelector('mood', 'mood');
     var modelSelector = tileSelector('model', 'model');
     var deleteSelector = tileSelector('delete', 'count');
-    var TILE_SELECTORS = [speechSelector, moodSelector, modelSelector, rechatSelector, deleteSelector];
     // Delete Events: the count chosen, the button, and the group that is marked busy while a delete runs.
     var deleteGroup = document.querySelector('.chat-delete-events');
     var deleteButton = document.getElementById('chat-delete-events');
@@ -222,7 +221,6 @@
     var deletePending = null;
     var deleteRequest = 0;
     var modeSelector = tileSelector('mode', 'chatmode');
-    var TILE_SELECTORS = [speechSelector, modeSelector, moodSelector, modelSelector, rechatSelector];
     var continueButton = document.getElementById('chat-continue');
     // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
     var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director'};
@@ -235,7 +233,8 @@
     var lastContinueAt = 0;
     // The Soulgaze menu uses the same dropdown; its tiles are actions, never a choice that stays selected.
     var soulgazeSelector = tileSelector('soulgaze', 'soulgazeAction');
-    var TILE_SELECTORS = [speechSelector, moodSelector, modelSelector, rechatSelector, soulgazeSelector];
+    // Every dropdown, so opening one closes the others and Esc or an outside click closes any.
+    var TILE_SELECTORS = [speechSelector, modeSelector, moodSelector, modelSelector, rechatSelector, deleteSelector, soulgazeSelector];
     // The window position buttons, and the key this page keeps the choice under in its own storage.
     var positionButtons = Array.prototype.slice.call(document.querySelectorAll('.focus-chatbox-position-btn'));
     var POSITION_STORAGE_KEY = 'chim4_chat_position';
@@ -2255,8 +2254,6 @@
         if (inject && inject[1].trim() !== '') {
             return {kind: 'injectChat', text: inject[1].trim()};
         }
-        // The original's one-line speech shortcuts: !! shouts and % whispers this line only. %% (the original's
-        // Close) has no CHIM 4 server support, so it stays plain text like any other symbol.
         // The original's one-line speech shortcuts: !! shouts, %% talks close (the nearby group hears) and %
         // whispers this line only. %% is read first, so it never becomes a whisper of "%text".
         var loud = /^!!\s*(\S[\s\S]*)$/.exec(text);
