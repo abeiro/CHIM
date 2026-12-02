@@ -175,6 +175,8 @@ namespace chim {
             OpenInventory::get().onPlayerUpdate();
             // A training menu waiting for its open expires here even when no later menu event arrives.
             Training::get().onPlayerUpdate();
+            // A toast waiting for its release idle is checked here. It returns at once when none has started.
+            Toast::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
             // A due web-authored narrator sync is sent from here; it returns at once when none is waiting.
