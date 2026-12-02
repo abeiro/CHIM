@@ -9,6 +9,8 @@
  *   {"action": "menu", "opening"}      the title: the chat closes and the CHIM menu opens
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14)
  *   {"action": "continue", "token", "opening"}  Continue Speaking: the NPC keeps talking (page version 30)
+ *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14); from page
+ *     version 30 it may carry "kind": "describe", "capture" or "portrait" (see below)
  * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
  * whose token is not the game being played, so text typed for a previous game is never sent. opening
  * is the one given by the last chim4ChatSetTarget; a command of an earlier opening is ignored. page is
@@ -138,6 +140,18 @@
  * window.chim4ChatDeleteResult(json) {"page", "opening", "request", "mode", "outcome", "deleted": [{"kind", "text"}],
  * "message", ...} and adds the message to the Recent Context as a system line; the deleted lines are taken out of it.
  * One delete runs at a time.
+ * Soulgaze menu and Vanilla Dialogue (page version 30): the Soulgaze button is the original's dropdown again. Its
+ * "soulgaze" data also carries "capture" and "portrait" (booleans) with "captureReason" and "portraitReason"; each
+ * action is enabled only when offered. {"action": "soulgaze", "kind", "token", "opening"} sends Capture Visual
+ * Description ("capture", the player's location), Update Targeted NPC Portrait ("portrait", the NPC who would
+ * answer, named by "listener") or Describe Scene ("describe", the same as no kind). Any of them closes the chat, so
+ * one is sent at most once per opening. window.chim4ChatSetVisualContext(json) {"page", "opening", "state":
+ * "stored" | "missing" | "unknown", "location"} sets the dot on the trigger: filled when the location has a stored
+ * visual description, a hollow ring when it has none, dim while the server has not said. chim4ChatSetTarget also
+ * carries "vanillaDialogue" (true, false or null while unknown), the per-save Vanilla Dialogue switch. Its button
+ * stays disabled until a boolean is reported; a press sends {"action": "vanillaDialogue", "enabled", "opening"} with
+ * the value wanted, and the button waits, disabled, for window.chim4ChatSetVanillaDialogue(json) {"page", "opening",
+ * "enabled"} with the value in use.
  */
 (function () {
     'use strict';
@@ -213,6 +227,9 @@
     // Continue Speaking ignores presses closer together than this, so a double click asks only once.
     var CONTINUE_REPEAT_MS = 1500;
     var lastContinueAt = 0;
+    // The Soulgaze menu uses the same dropdown; its tiles are actions, never a choice that stays selected.
+    var soulgazeSelector = tileSelector('soulgaze', 'soulgazeAction');
+    var TILE_SELECTORS = [speechSelector, moodSelector, modelSelector, rechatSelector, soulgazeSelector];
     // The window position buttons, and the key this page keeps the choice under in its own storage.
     var positionButtons = Array.prototype.slice.call(document.querySelectorAll('.focus-chatbox-position-btn'));
     var POSITION_STORAGE_KEY = 'chim4_chat_position';
@@ -413,11 +430,27 @@
     var webPending = null;
     var webExpiryTimer = 0;
 
-    var soulgazeButton = document.getElementById('chat-soulgaze');
+    var soulgazeButton = soulgazeSelector.toggle;
     var soulgazeNote = document.getElementById('chat-soulgaze-note');
+    var soulgazeDot = document.getElementById('chat-soulgaze-status-dot');
+    var soulgazeStatusText = document.getElementById('chat-soulgaze-status-text');
+    var soulgazeCaptureTile = document.getElementById('chat-soulgaze-capture');
+    var soulgazePortraitTile = document.getElementById('chat-soulgaze-portrait');
+    var soulgazeDescribeTile = document.getElementById('chat-soulgaze-describe');
     var SOULGAZE_UNAVAILABLE = 'Soulgaze is unavailable here.';
-    // The opening whose Describe Scene was sent; that opening never sends a second one.
+    var SOULGAZE_KINDS = ['capture', 'portrait', 'describe'];
+    // The opening whose Soulgaze action was sent; every action closes the chat, so that opening sends no second one.
     var soulgazeSentOpening = '';
+    // What the plugin last said about the current location's stored visual description.
+    var visualContextState = 'unknown';
+    var visualContextLocation = '';
+    // Why no Soulgaze action is offered in this opening, or '' when one is.
+    var soulgazeUnavailable = SOULGAZE_UNAVAILABLE;
+
+    var vanillaButton = document.getElementById('chat-vanilla-dialogue');
+    var vanillaStateChip = document.getElementById('chat-vanilla-dialogue-state');
+    // The per-save Vanilla Dialogue switch as the plugin reported it; null while unknown or while a change waits.
+    var vanillaEnabled = null;
 
     var groupBox = document.getElementById('chat-group');
     var groupLabel = document.getElementById('chat-group-label');
@@ -1180,32 +1213,95 @@
         }
     }
 
-    // Shows whether this opening offers Soulgaze, as the plugin read it when the window opened. Anything
-    // malformed counts as not offered, and an opening that already sent the scene does not offer it again.
+    // Enables one Soulgaze action tile, or disables it with the reason as its tooltip.
+    function showSoulgazeAction(tile, offered, text, reason) {
+        tile.disabled = !offered;
+        tile.title = offered ? text : (reason || SOULGAZE_UNAVAILABLE);
+    }
+
+    // Shows which Soulgaze actions this opening offers, as the plugin read them when the window opened.
+    // Anything malformed counts as not offered, and an opening that already sent an action offers none again.
     function showSoulgaze(data) {
-        var offered = !!(data && data.offered === true && soulgazeSentOpening !== opening);
-        var listener = offered && typeof data.listener === 'string' ? data.listener : '';
+        var fresh = !!data && soulgazeSentOpening !== opening;
+        var describe = fresh && data.offered === true;
+        var capture = fresh && data.capture === true;
+        var portrait = fresh && data.portrait === true;
+        var listener = fresh && typeof data.listener === 'string' ? data.listener : '';
         var reason = data && typeof data.reason === 'string' && data.reason !== '' ? data.reason : SOULGAZE_UNAVAILABLE;
-        var text = offered ? 'Describe Scene: closes the chat and describes what you are looking at' +
-            (listener ? ', for ' + listener + ' to comment on.' : '.') : reason;
-        soulgazeButton.disabled = !offered;
+        showSoulgazeAction(soulgazeDescribeTile, describe, 'Describe Scene: closes the chat and describes what you are looking at' +
+            (listener ? ', for ' + listener + ' to comment on.' : '.'), reason);
+        showSoulgazeAction(soulgazeCaptureTile, capture, 'Closes the chat and stores a visual description of the current location.',
+            data && typeof data.captureReason === 'string' ? data.captureReason : '');
+        showSoulgazeAction(soulgazePortraitTile, portrait, 'Closes the chat and refreshes the portrait of ' +
+            (listener || 'the NPC you are looking at') + '.', data && typeof data.portraitReason === 'string' ? data.portraitReason : '');
+        var any = describe || capture || portrait;
+        if (!any) {
+            closeTileMenu(soulgazeSelector, false);
+        }
+        soulgazeButton.disabled = !any;
+        soulgazeUnavailable = any ? '' : reason;
+        renderSoulgazeStatus();
+    }
+
+    // The trigger always reads "Soulgaze"; the dot, its tooltip and the announced text carry whether the current
+    // location has a stored visual description. While no action is offered the tooltip says why instead.
+    function renderSoulgazeStatus() {
+        var place = visualContextLocation || 'the current location';
+        var status = visualContextState === 'stored' ? 'Visual description stored for ' + place + '. Capture again to refresh it.' :
+            visualContextState === 'missing' ? 'No visual description stored for ' + place + '.' :
+            'The server has not said whether ' + place + ' has a stored visual description.';
+        soulgazeDot.className = 'soulgaze-status-dot is-' + visualContextState;
+        soulgazeStatusText.textContent = status;
+        soulgazeCaptureTile.textContent = visualContextState === 'stored' ? 'Refresh Visual Description' : 'Capture Visual Description';
+        var text = soulgazeUnavailable || 'Soulgaze. ' + status;
         soulgazeButton.title = text;
         soulgazeNote.textContent = text;
     }
 
-    // Sends Describe Scene once for this opening. The plugin closes the chat when it goes on; when the
+    // Sends one Soulgaze action once for this opening. The plugin closes the chat when it goes on; when the
     // command did not reach it, the chat stays as it was and the status line says so.
-    function describeScene() {
-        if (soulgazeButton.disabled || soulgazeSentOpening === opening) {
+    function sendSoulgaze(kind) {
+        var tile = kind === 'capture' ? soulgazeCaptureTile : kind === 'portrait' ? soulgazePortraitTile : soulgazeDescribeTile;
+        if (SOULGAZE_KINDS.indexOf(kind) < 0 || tile.disabled || soulgazeButton.disabled || soulgazeSentOpening === opening) {
             return;
         }
-        var result = sendCommand({action: 'soulgaze', token: draftToken, opening: opening});
+        var result = sendCommand({action: 'soulgaze', kind: kind, token: draftToken, opening: opening});
         if (result === 'sent') {
             soulgazeSentOpening = opening;
             soulgazeButton.disabled = true;
             return;
         }
         showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Soulgaze did not reach CHIM. Press Soulgaze to try again.');
+    }
+
+    // Native owns the Vanilla Dialogue value, so anything but a boolean leaves the button pending and disabled.
+    function showVanillaDialogue(enabled) {
+        vanillaEnabled = enabled === true || enabled === false ? enabled : null;
+        var pending = vanillaEnabled === null;
+        var description = pending ? 'Waiting for the current setting.' : vanillaEnabled ?
+            'On. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are added to AI context.' :
+            'Off. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are not added to AI context. Normal dialogue and subtitles still work.';
+        vanillaStateChip.textContent = pending ? '\u2026' : (vanillaEnabled ? 'ON' : 'OFF');
+        vanillaButton.className = 'focus-btn focus-btn-capture ' + (pending ? 'is-pending' : (vanillaEnabled ? 'is-on' : 'is-off'));
+        // 'mixed' is the honest ARIA value while the value in use is unknown.
+        vanillaButton.setAttribute('aria-pressed', pending ? 'mixed' : String(vanillaEnabled));
+        vanillaButton.disabled = pending;
+        vanillaButton.title = 'Vanilla Dialogue. ' + description;
+        vanillaButton.setAttribute('aria-label', 'Vanilla Dialogue. ' + description);
+    }
+
+    // Asks the plugin for the other value and waits, disabled, for the value it then uses; nothing is assumed.
+    function toggleVanillaDialogue() {
+        if (vanillaEnabled === null) {
+            return;
+        }
+        var wanted = !vanillaEnabled;
+        showVanillaDialogue(null);
+        var result = sendCommand({action: 'vanillaDialogue', enabled: wanted, opening: opening});
+        if (result !== 'sent') {
+            showVanillaDialogue(!wanted);
+            showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Vanilla Dialogue did not reach CHIM. Press it again to retry.');
+        }
     }
 
     // Empties the message being typed and puts the cursor back in it. Counts as an edit, so a line
@@ -1253,7 +1349,8 @@
         opening = data.opening;
         // The game closed the chat: only the public Recent Context stays, back in the idle viewer.
         setNarratorPanelOpen(false, false);
-        // The Soulgaze button belongs to the opening just closed; the next opening enables it again.
+        // The Soulgaze menu belongs to the opening just closed; the next opening enables it again.
+        closeTileMenu(soulgazeSelector, false);
         soulgazeButton.disabled = true;
         chat.hidden = true;
         setContextPlacement(false);
@@ -1966,7 +2063,11 @@
         // The web editor state of an earlier opening is never shown or answered; the plugin sends this one's next.
         clearWebCode();
         showWeb(null);
+        // The dot of the previous opening may be of another place; the plugin sends this one's next.
+        visualContextState = 'unknown';
+        visualContextLocation = '';
         showSoulgaze(data.soulgaze);
+        showVanillaDialogue(data.vanillaDialogue);
         if (data.narratorStatus) {
             showStatus(data.narratorStatus, true);
         } else if (statusFromNarrator) {
@@ -2484,8 +2585,9 @@
         });
     });
 
-    // The Soulgaze button sends Describe Scene; Clear Text empties the typed message.
-    soulgazeButton.addEventListener('click', describeScene);
+    // The Soulgaze menu sends its actions; Vanilla Dialogue asks for the other value; Clear Text empties the typed message.
+    bindTileSelector(soulgazeSelector, sendSoulgaze);
+    vanillaButton.addEventListener('click', toggleVanillaDialogue);
     document.getElementById('chat-clear').addEventListener('click', clearDraft);
 
     closeButton.addEventListener('click', function () {
@@ -2617,6 +2719,26 @@
             modelAsked = false;
             showStatus('LLM Model: ' + modelSelector.badge.textContent + '. It applies to every conversation from the next line.');
         }
+    };
+
+    // Whether the player's current location has a stored visual description, for this page and opening.
+    window.chim4ChatSetVisualContext = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        visualContextState = data.state === 'stored' || data.state === 'missing' ? data.state : 'unknown';
+        visualContextLocation = typeof data.location === 'string' ? data.location.trim() : '';
+        renderSoulgazeStatus();
+    };
+
+    // The plugin's answer to the Vanilla Dialogue button: the value now in use, for this page and opening.
+    window.chim4ChatSetVanillaDialogue = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showVanillaDialogue(data.enabled);
     };
 
     // The plugin's answer to the Rechat Mode control: the mode now in use, for this page and opening.

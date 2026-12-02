@@ -70,6 +70,8 @@ namespace chim {
                 number(key, value, 1.0f, 100000.0f, config.nearbyDistance);
             } else if (section == "context" && key == "locationsettleseconds") {
                 number(key, value, 0.0f, 120.0f, config.locationSettleSeconds);
+            } else if (section == "context" && key == "vanilladialogue") {
+                config.vanillaDialogue = flag(value);
             } else if (section == "dialogue" && key == "rechatmode") {
                 const auto mode = lower(value);
                 if (mode == "off" || mode == "tight" || mode == "conversational") {
