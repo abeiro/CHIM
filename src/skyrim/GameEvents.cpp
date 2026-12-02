@@ -968,6 +968,10 @@ namespace chim {
                 CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
         });
+        // Level-ups and learned shouts and Words of Power arrive as the game's tracked statistics, once each.
+        listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
+            ActionEvents::onTrackedStat(argEvent.stat);
+        });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
             ActionEvents::onSleep(true, false);
             BglRoster::onTimeSkip(true, "sleep");
