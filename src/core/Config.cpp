@@ -74,7 +74,7 @@ namespace chim {
                 config.vanillaDialogue = flag(value);
             } else if (section == "dialogue" && key == "rechatmode") {
                 const auto mode = lower(value);
-                if (mode == "off" || mode == "tight" || mode == "conversational") {
+                if (mode == "off" || mode == "tight" || mode == "conversational" || mode == "group" || mode == "random") {
                     config.rechatMode = mode;
                 }
             } else if (section == "dialogue" && key == "rechatmaxturns") {

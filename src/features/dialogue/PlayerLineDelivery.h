@@ -1,7 +1,9 @@
-// How the player delivers their next line: the speech volume (whisper, normal, shout) and the player's mood,
+// How the player delivers their next line: the speech volume (whisper, close, normal, shout) and the player's mood,
 // chosen in the chat window. They are sent as dialogue.speech_mode and dialogue.player_mood on ordinary typed
 // and spoken lines only (input_mode "standard" or "voice"). "normal" and "neutral" are never sent, so the
 // request is then exactly what it was before; a server that does not know the fields ignores them.
+// A mood the player typed (the "custom" mood) is sent as dialogue.player_mood_custom in place of
+// dialogue.player_mood; it is kept only as one line of at most CUSTOM_MOOD_MAX_CHARACTERS characters.
 // The speech volume is for one line: it returns to normal once a line carries it. The mood stays until the
 // player changes it; it starts at [Dialogue] PlayerMood. Nothing is saved with the game.
 
@@ -11,6 +13,9 @@
 
 #include <array>
 #include <atomic>
+#include <mutex>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace chim {
@@ -19,19 +24,33 @@ namespace chim {
         // The request fields inside "dialogue", as the server names them.
         static constexpr auto SPEECH_MODE_FIELD = "speech_mode";
         static constexpr auto MOOD_FIELD = "player_mood";
+        static constexpr auto CUSTOM_MOOD_FIELD = "player_mood_custom";
         // Every value the server accepts, in the order the chat shows them. The first of each is the default
-        // and is never sent.
-        static constexpr std::array<std::string_view, 3> SPEECH_MODES{"normal", "whisper", "shout"};
+        // and is never sent. "close" is the original chatbox's close-range talk that the nearby group hears.
+        static constexpr std::array<std::string_view, 4> SPEECH_MODES{"normal", "whisper", "close", "shout"};
         static constexpr std::array<std::string_view, 16> MOODS{"neutral", "happy", "sad", "angry", "fearful",
             "surprised", "disgusted", "calm", "amused", "proud", "grateful", "hopeful", "worried", "ashamed",
             "affectionate", "curious"};
+        // What mood() reports while a typed mood is in use; never sent as dialogue.player_mood.
+        static constexpr std::string_view CUSTOM_MOOD = "custom";
+        // The most characters (Unicode code points) a typed mood may have, as the server and the original chatbox allow.
+        static constexpr std::size_t CUSTOM_MOOD_MAX_CHARACTERS = 80;
 
-        // Any thread: the speech mode and mood the next ordinary line would carry.
+        // Any thread: the speech mode and mood the next ordinary line would carry. mood() is CUSTOM_MOOD while
+        // a typed mood is in use; customMood() is its text then, and "" otherwise.
         static std::string_view speechMode();
         static std::string_view mood();
-        // Any thread: uses the value when it is one of the lists above and returns false otherwise.
+        static std::string customMood();
+        // Any thread: uses the value when it is one of the lists above and returns false otherwise. setMood
+        // does not take CUSTOM_MOOD; setCustomMood does.
         static bool setSpeechMode(std::string_view argMode);
         static bool setMood(std::string_view argMood);
+        // Any thread: uses argText as the mood when it is one line of 1 to CUSTOM_MOOD_MAX_CHARACTERS characters
+        // once runs of spaces, tabs and line breaks are one space and the ends are trimmed; returns false otherwise
+        // and keeps the mood in use.
+        static bool setCustomMood(std::string_view argText);
+        // The text setCustomMood would keep for argText, or nothing when it would refuse it.
+        static std::optional<std::string> normalizeCustomMood(std::string_view argText);
 
         // Adds the fields to argBody["dialogue"] when they are not normal or neutral, and puts the speech mode
         // back to normal. The caller passes only an ordinary typed or spoken line. Returns true when the speech
@@ -39,8 +58,13 @@ namespace chim {
         static bool attach(nlohmann::json& argBody);
 
     private:
-        // Indexes into SPEECH_MODES and MOODS; -1 for the mood means [Dialogue] PlayerMood is in use.
+        // Indexes into SPEECH_MODES and MOODS; -1 for the mood means [Dialogue] PlayerMood is in use, and
+        // CUSTOM_CHOICE that customText is.
+        static constexpr int CUSTOM_CHOICE = -2;
         static inline std::atomic<int> speechChoice{0};
         static inline std::atomic<int> moodChoice{-1};
+        // The typed mood. Written with moodChoice under customMutex, so a reader never pairs one with the other's old value.
+        static inline std::mutex customMutex;
+        static inline std::string customText;
     };
 }

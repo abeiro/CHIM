@@ -79,6 +79,9 @@ namespace chim {
         // one-line speech shortcuts.
         // Version 30 brings back the original Soulgaze menu (Capture Visual Description, Update Targeted NPC
         // Portrait, Describe Scene) with its stored-description dot, and the per-save Vanilla Dialogue switch.
+        // one-line speech shortcuts. Version 30 adds the original's Close speech mode and %% shortcut, a typed
+        // Custom mood ("custom" with "customMood" text) and the Group and Random Rechat modes; a version 29 page
+        // would show none of them, and would read "close", "custom", "group" or "random" as unknown.
         static constexpr auto PAGE_VERSION = "30";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
@@ -195,7 +198,7 @@ namespace chim {
         // The Rechat Mode control (game thread): uses argMode when valid and tells the page what is in use.
         static void onRechatCommand(const std::string& argMode);
         // The Speech and Mood controls (game thread): uses each value that is valid and tells the page what is in use.
-        static void onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood);
+        static void onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood, const std::string& argCustomMood);
         // The LLM Model control (game thread). readModelMode asks the server for the mode in use for this
         // opening; onModelCommand changes it only while the value read is still stored; showModelMode tells
         // the page what is in use ("" when unknown) and argProblem when a change did not happen.
