@@ -9,6 +9,7 @@
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglLetterNotes.h"
 #include "features/bgl/BglLocalMap.h"
+#include "features/bgl/BglMapTiles.h"
 #include "features/bgl/BglRoster.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
@@ -627,6 +628,7 @@ namespace chim {
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
                 LocationExport::get().onGameEnding();
+                BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CastSpellCapture::get().clear();
@@ -672,6 +674,7 @@ namespace chim {
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
                 LocationExport::get().onGameEnding();
+                BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CastSpellCapture::get().clear();
@@ -742,6 +745,13 @@ namespace chim {
             UtilitiesView::setLocationExport({argProgress.running, argProgress.total, argProgress.sent, argProgress.stored, argProgress.refused, argProgress.message});
         };
         LocationExport::get().setProgressHandler(showLocations);
+        const auto showMapTiles = [](const BglMapTiles::Progress& argProgress) {
+            UtilitiesView::setMapTiles({argProgress.running, argProgress.total, argProgress.done, argProgress.ready, argProgress.missing, argProgress.uploaded,
+                argProgress.refused, argProgress.message});
+        };
+        BglMapTiles::get().setProgressHandler(showMapTiles);
+        // Every terrain tile that finishes, the in-game map's as well, is sent to the server from here on.
+        BglMapTiles::get().init();
         NamedPlaces::get().setStateHandler([](const NamedPlaces::State& argState) {
             UtilitiesView::setNamedPlace({argState.busy, argState.outdoors, argState.hasPlace, argState.placeId, argState.placeName, argState.placeKind,
                 argState.placeTags, argState.placeDescription, argState.placeParent, argState.placeHold, argState.bglPlace, argState.count,
@@ -749,13 +759,15 @@ namespace chim {
         });
         UtilitiesView::init(
             static_cast<std::uint32_t>(Config::get().utilitiesToggleKey), []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
-            [showProgress, showLocations]() {
+            [showProgress, showLocations, showMapTiles]() {
                 showProgress(VoiceExport::get().getProgress());
                 showLocations(LocationExport::get().getProgress());
+                showMapTiles(BglMapTiles::get().getProgress());
                 // Opening the window asks which named place the player stands in.
                 NamedPlaces::get().look();
             });
         UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
+        UtilitiesView::setMapTileActions([]() { BglMapTiles::get().start(); }, []() { BglMapTiles::get().stop(); });
         UtilitiesView::setPlaceActions(
             [](const std::string& argName, double argRadius, bool argShared, const std::vector<std::string>& argTags, const std::string& argDescription) {
                 NamedPlaces::get().create(argName, argRadius, argShared, argTags, argDescription);

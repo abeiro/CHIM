@@ -1,6 +1,6 @@
 // The Utilities window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/utilities.html) separate from
 // the chat. A key opens it; it holds maintenance tools that are run now and then rather than during
-// play: the voice export, the location export and naming the place the player stands on. The page is laid out like the Tools foldout of the
+// play: the voice export, the location export, building the Background Life map tiles and naming the place the player stands on. The page is laid out like the Tools foldout of the
 // original CHIM master menu. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
@@ -23,8 +23,9 @@ namespace chim {
         static constexpr auto SET_VOICE_EXPORT_FUNCTION = "chim4UtilitiesSetVoiceExport";
         static constexpr auto SET_LOCATION_EXPORT_FUNCTION = "chim4UtilitiesSetLocationExport";
         static constexpr auto SET_NAMED_PLACE_FUNCTION = "chim4UtilitiesSetNamedPlace";
+        static constexpr auto SET_MAP_TILES_FUNCTION = "chim4UtilitiesSetMapTiles";
         // utilities.js sets window.chim4UtilitiesVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "7";
+        static constexpr auto PAGE_VERSION = "8";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4UtilitiesVersion)";
         static constexpr auto SET_OPENING_FUNCTION = "chim4UtilitiesSetOpening";
 
@@ -78,6 +79,18 @@ namespace chim {
             std::string message;
         };
 
+        // What the Build map tiles section shows.
+        struct MapTilesState {
+            bool        running = false;
+            std::size_t total = 0;
+            std::size_t done = 0;
+            std::size_t ready = 0;
+            std::size_t missing = 0;
+            std::size_t uploaded = 0;
+            std::size_t refused = 0;
+            std::string message;
+        };
+
         // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key).
         // Called once at kDataLoaded. argOnOpen runs each time the window opens, to refresh what it shows.
         static void init(std::uint32_t argToggleKey, ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen);
@@ -98,6 +111,12 @@ namespace chim {
         // Shows the location export progress. Kept by the page while the window is hidden.
         static void setLocationExport(const LocationExportState& argState);
 
+        // Sets what the Build map tiles buttons do. Call once, right after init().
+        static void setMapTileActions(ActionHandler argOnBuildMapTiles, ActionHandler argOnStopMapTiles);
+
+        // Shows the map tile build progress. Kept by the page while the window is hidden.
+        static void setMapTiles(const MapTilesState& argState);
+
         // Sets what the Name this place buttons do. Call once, right after init().
         static void setPlaceActions(CreatePlaceHandler argOnCreate, RenamePlaceHandler argOnRename, RemovePlaceHandler argOnRemove);
 
@@ -113,7 +132,7 @@ namespace chim {
         static void onDomReady(std::uint64_t argGeneration);
 
         // A command from the page (game thread): {"action":"export_voices" | "stop_voices" |
-        // "export_locations" | "stop_locations" | "create_place" (name, radius, shared, tags, description) |
+        // "export_locations" | "stop_locations" | "build_map_tiles" | "stop_map_tiles" | "create_place" (name, radius, shared, tags, description) |
         // "update_place" (location_id, name, tags, description) | "remove_place" (location_id) | "close" | "menu"}.
         // Place commands are checked here for their types; the server checks them again. "menu" is the title: the window
         // closes and the CHIM menu opens. Navigation and close echo the current opening; exports keep
@@ -135,6 +154,8 @@ namespace chim {
         static inline ActionHandler     onStopVoices;
         static inline ActionHandler     onExportLocations;
         static inline ActionHandler     onStopLocations;
+        static inline ActionHandler     onBuildMapTiles;
+        static inline ActionHandler     onStopMapTiles;
         static inline CreatePlaceHandler onCreatePlace;
         static inline RenamePlaceHandler onRenamePlace;
         static inline RemovePlaceHandler onRemovePlace;

@@ -13,6 +13,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "net/ApiClient.h"
+#include "skyrim/WorldLod.h"
 
 #include <cmath>
 #include <format>
@@ -304,6 +305,10 @@ namespace chim {
         }
         if (argWorldspace->parentWorld) {
             worldspace["parent_rid"] = ReferenceResolver::toRid(argWorldspace->parentWorld->GetFormID());
+        }
+        // The area and levels of its terrain LOD, so the server knows which map tiles it can have.
+        if (const auto lod = WorldLod::of(argWorldspace)) {
+            worldspace["lod"] = {{"x0", lod->x0}, {"y0", lod->y0}, {"stride", lod->stride}, {"min_level", lod->minLevel}, {"max_level", lod->maxLevel}};
         }
         return worldspace;
     }

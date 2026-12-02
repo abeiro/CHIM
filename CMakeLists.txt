@@ -154,6 +154,8 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
+		src/features/bgl/BglMapTiles.cpp src/features/bgl/BglMapTiles.h
+		src/skyrim/WorldLod.cpp src/skyrim/WorldLod.h
 		src/features/bgl/BglLocalMap.cpp src/features/bgl/BglLocalMap.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/bgl/BglAssignmentScope.cpp src/features/bgl/BglAssignmentScope.h
