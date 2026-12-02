@@ -1,6 +1,7 @@
 // The one CHIM confirmation dialog, a PrismaUI web view styled like the original CHIM confirmation
 // (Data/PrismaUI/views/CHIM4/confirmation.html). It asks Buy/Cancel for a confirmed purchase,
-// Give Gold/Cancel for a payment the player is asked to make, or Submit/Resist/Cancel for an arrest. It only asks: it reads no inventory, crime or jail state and
+// Give Gold/Cancel for a payment the player is asked to make, Submit/Resist/Cancel for an arrest, or
+// Keep/Delete/Later for an archived save rollback. It only asks: it reads no inventory, crime or jail state and
 // changes nothing. Each caller decides what the answer means and keeps its own fallback for every case
 // this view refuses. See docs/design/prisma-overlays.md.
 
@@ -23,7 +24,7 @@ namespace chim {
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
         // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
-        static constexpr auto PAGE_VERSION = "4";
+        static constexpr auto PAGE_VERSION = "5";
         // Longest answer the page may send and longest question shown, in bytes.
         static constexpr std::size_t MAX_ANSWER_LENGTH = 128;
         static constexpr std::size_t MAX_MESSAGE_BYTES = 1024;
@@ -35,12 +36,20 @@ namespace chim {
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST };
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK };
 
         enum class ArrestAnswer { SUBMIT, RESIST, DISMISS };
         // Receives the one answer of an arrest opening, after the dialog gave its focus back. Called on
         // the game thread with the token and load epoch given to openArrest().
         using ArrestAnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, ArrestAnswer argAnswer);
+
+        // The one answer of a rollback question. DISMISS (Later, Escape, the close control, or a Keep or
+        // Delete that no longer counts) answers nothing; the server then keeps the archive pending.
+        // Not named DELETE: <Windows.h> defines that as a macro.
+        enum class RollbackAnswer { KEEP, DISCARD, DISMISS };
+        // Receives the one answer of a rollback opening, after the dialog gave its focus back. Called on
+        // the game thread with the token and load epoch given to openRollback().
+        using RollbackAnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, RollbackAnswer argAnswer);
 
         // Creates the hidden view. Called once at kDataLoaded.
         static void init();
@@ -66,6 +75,12 @@ namespace chim {
         // with the purchase and payment tokens: a caller's token must not be one another caller may also pass.
         static bool openArrest(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, ArrestAnswerHandler argOnAnswer);
 
+        // Shows argMessage with Later, Delete and Keep, refusing in exactly the cases open() does; false
+        // then means the caller uses the game's message box. Later has the focus. isAnswerable() and
+        // close() take Kind::ROLLBACK. Each caller numbers its own tokens; isAnswerable() and close()
+        // also compare the kind, so a rollback token never matches another caller's opening.
+        static bool openRollback(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, RollbackAnswerHandler argOnAnswer);
+
         // Called after each player update while the question of argToken waits. False when its dialog
         // is gone or was interrupted by a game menu (also one already closed again), a pause, a lost
         // focus, a reloaded page or a load;
@@ -85,6 +100,11 @@ namespace chim {
         // menu, PrismaUI's own focus menu included, do nothing.
         static void onGameMenuChanged(std::string_view argMenuName, bool argOpening);
 
+        // Game thread. True while any game menu of INTERRUPTING_MENUS is open, the same list whose
+        // opening ends the dialog. For callers that open a question on their own and must not ask
+        // over a map, journal, lockpicking, book or any other such menu.
+        static bool isInterruptingMenuOpen();
+
         // True while the dialog is shown and owns the keyboard, for the guards of other inputs.
         static bool isVisible() { return isOpen; }
 
@@ -100,7 +120,8 @@ namespace chim {
         static void onDomReady(std::uint64_t argGeneration);
 
         // An answer from the page: {"opening", "answer"}, where the answer is "buy" | "cancel" for a
-        // purchase, "give" | "cancel" for a payment and "submit" | "resist" | "dismiss" for an arrest. argOriginEpoch is
+        // purchase, "give" | "cancel" for a payment, "submit" | "resist" | "dismiss" for an arrest and
+        // "keep" | "delete" | "dismiss" for a rollback. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it.
         static void onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
@@ -131,6 +152,7 @@ namespace chim {
         static inline std::uint64_t openEpoch = 0;
         static inline AnswerHandler onAnswered = nullptr;
         static inline ArrestAnswerHandler onArrestAnswered = nullptr;
+        static inline RollbackAnswerHandler onRollbackAnswered = nullptr;
         // menuInterruptions when the dialog opened, game thread only. A higher count now means a game
         // menu opened over this dialog.
         static inline std::uint64_t openInterruptions = 0;
