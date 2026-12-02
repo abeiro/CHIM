@@ -2303,7 +2303,7 @@ body {
     clip: rect(0, 0, 0, 0);
 }
 
-/* A chip: the dropdown's trigger, rounded, with its label inside. */
+/* A chip: the dropdown's trigger, rounded (icon only, see the icon chips below). */
 #focus-chatbox-shell .chat-chips .chatbox-tile-trigger {
     width: auto;
     min-height: 26px;
@@ -2316,10 +2316,6 @@ body {
     color: var(--chim-text-dim, #75746f);
     font-size: 0.78em;
 }
-
-#chat-speech-toggle::before { content: 'Voice'; }
-#chat-mode-toggle::before { content: 'Mode'; }
-#chat-mood-toggle::before { content: 'Mood'; }
 
 /* Badges are plain text in the theme's colours; a chip set away from its default is lit instead. */
 #focus-chatbox-shell .mode-badge,
@@ -2773,4 +2769,138 @@ body {
     background-image:
         linear-gradient(45deg, transparent 50%, var(--chim-frame-bright, #d4d7db) 50%),
         linear-gradient(135deg, var(--chim-frame-bright, #d4d7db) 50%, transparent 50%);
+}
+
+/* Icon chips and the icon toolbar. Every icon is an inline SVG drawn with currentColor, so it takes the theme's text
+   colours. A chip shows only the icon of the choice in use; its tooltip and screen-reader text carry the name, and
+   its list shows each choice's icon and name. A chip set away from its default is lit (.is-set above). */
+.chat-icon {
+    display: block;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+}
+
+.chat-chip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    min-height: 18px;
+}
+
+.chat-chip-icon:empty::before {
+    content: '\2026';
+}
+
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger {
+    justify-content: center;
+    width: 30px;
+    min-height: 26px;
+    padding: 0;
+    border-radius: 13px;
+    color: var(--chim-text-strong, #f6f2e9);
+}
+
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger:hover:not(:disabled),
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger[aria-expanded="true"],
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger.is-set {
+    color: var(--chim-text-strong, #f6f2e9);
+}
+
+/* Bright white icons, a little bolder than the tile icons, so they read at a glance over the game. */
+#focus-chatbox-shell .chat-chips .chat-chip-icon .chat-icon,
+#focus-chatbox-shell .chat-toolbar .chat-icon-btn .chat-icon {
+    color: #ffffff;
+    stroke-width: 1.9;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger.is-set .chat-icon {
+    stroke-width: 2.1;
+}
+
+/* Keyboard focus stays visible on the icon-only controls. Plain :focus, as for the other controls, so an engine
+   without :focus-visible still draws it. */
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger:focus,
+#focus-chatbox-shell .chat-toolbar .chat-icon-btn:focus {
+    outline: 2px solid var(--chim-focus, #fff);
+    outline-offset: 1px;
+}
+
+/* The chips' lists are wide enough for an icon and a name on one line. */
+.chat-a2 .chat-chips .chatbox-tile-options {
+    width: 270px;
+}
+
+.chat-a2 .chat-chips .chatbox-tile-options.chat-mood-options {
+    right: auto;
+    left: 0;
+    width: 400px;
+}
+
+/* The Custom mood box opens from the narrow Mood chip's left edge too. */
+.chat-a2 .chat-chips .chat-mood-custom {
+    right: auto;
+    left: 0;
+}
+
+#focus-chatbox-shell .chat-chips .chatbox-option-tile {
+    white-space: nowrap;
+}
+
+/* Tiles show their icon before the name. */
+#focus-chatbox-shell .chatbox-option-tile > .chat-icon {
+    color: #ffffff;
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    margin: -2px 7px 0 0;
+    vertical-align: middle;
+}
+
+/* Rechat in the Advanced drawer keeps its name, with the icon of the mode in use before it. */
+#chat-rechat-toggle .chat-chip-icon {
+    margin-right: 6px;
+}
+
+#chat-rechat-toggle .chat-chip-icon .chat-icon {
+    width: 16px;
+    height: 16px;
+}
+
+#chat-rechat-toggle .mode-badge {
+    margin-right: auto;
+}
+
+/* Toolbar: Continue Speaking, Soulgaze and More as icon buttons, no taller than the text buttons were. */
+#focus-chatbox-shell .chat-toolbar .chat-icon-btn {
+    color: #ffffff;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    padding: 3px 6px;
+}
+
+/* The icon triggers are narrow, so the Soulgaze menu opens from the trigger's left edge to stay inside the window. */
+.chat-toolbar .chatbox-tile-options.soulgaze-options {
+    right: auto;
+    left: 0;
+    width: 250px;
+}
+
+/* Soulgaze's stored/missing dot sits on the eye's corner. */
+#focus-chatbox-shell .chat-toolbar .focus-btn-soulgaze .soulgaze-status-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-width: 1.5px;
+}
+
+.chat-shortcut-hint kbd {
+    cursor: help;
 }
