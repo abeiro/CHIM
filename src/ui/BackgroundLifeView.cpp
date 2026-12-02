@@ -9,6 +9,7 @@
 #include "features/bgl/BglRoster.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
+#include "skyrim/WorldLod.h"
 #include "ui/BrowserView.h"
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
@@ -50,7 +51,8 @@ namespace chim {
 
         // Where an NPC is on a map, as the page draws it.
         struct Placement {
-            // "skyrim": x and y are Tamriel coordinates; "other": another worldspace; "none": unknown.
+            // The map root the position is drawn on, as BglPlaces::rootKey names it ("0000003C" for Skyrim),
+            // "other" for a worldspace whose map is not known, or "none" when the position is unknown.
             std::string map = "none";
             std::string worldspace;
             double      x = 0.0;
@@ -83,9 +85,9 @@ namespace chim {
             if (!world || !std::isfinite(position.x) || !std::isfinite(position.y)) {
                 return false;
             }
-            // Only Tamriel and the worldspaces that share its coordinates are drawn on the map;
-            // Blackreach, Sovngarde and the like sit below Tamriel but have coordinates of their own.
-            argOut.map = BglPlaces::onSkyrimMap(world) ? "skyrim" : "other";
+            // Drawn on the map of its root: Tamriel for the walled cities, Solstheim for itself, and so on.
+            const auto root = BglPlaces::mapRoot(world);
+            argOut.map = root != 0 ? BglPlaces::rootKey(root) : "other";
             argOut.worldspace = worldName(*world);
             argOut.x = position.x;
             argOut.y = position.y;
@@ -399,6 +401,7 @@ namespace chim {
         sendState("loading");
         // The places are walked on the first opening of the process; later openings reuse them.
         sendPlaces();
+        readMaps();
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {
             close();
@@ -475,7 +478,16 @@ namespace chim {
                         const auto map = npc.value("map", nlohmann::json());
                         if (placement.source == "none" && map.is_object() && map.contains("x") && map["x"].is_number() &&
                             map.contains("y") && map["y"].is_number()) {
-                            placement.map = flagOf(map, "skyrim") ? "skyrim" : "other";
+                            // The server names the map; this opening's registry knows its worldspace.
+                            const auto mapId = map.value("map_id", nlohmann::json());
+                            const auto known = mapId.is_string() ? mapRoots.find(mapId.get<std::string>()) : mapRoots.end();
+                            if (known != mapRoots.end()) {
+                                placement.map = known->second;
+                            } else if (flagOf(map, "skyrim")) {
+                                placement.map = BglPlaces::rootKey(BglTerrain::TAMRIEL);
+                            } else {
+                                placement.map = "other";
+                            }
                             placement.x = map["x"].get<double>();
                             placement.y = map["y"].get<double>();
                             placement.interior = placement.interior || flagOf(map, "interior");
@@ -610,9 +622,19 @@ namespace chim {
                 argOut = static_cast<int>(value);
                 return true;
             };
+            // The map's worldspace, as the page got it from chim4BglSetMaps; Tamriel when it names none.
+            RE::FormID world = BglTerrain::TAMRIEL;
+            if (const auto found = command.find("world"); found != command.end()) {
+                const auto text = found->is_string() ? found->get<std::string>() : std::string();
+                const auto parsed = text.size() == 8 ? ReferenceResolver::parseRid(text) : std::nullopt;
+                if (!parsed) {
+                    return;
+                }
+                world = *parsed;
+            }
             int level = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
             if (number("level", level) && number("x0", x0) && number("y0", y0) && number("x1", x1) && number("y1", y1)) {
-                BglTerrain::request(level, x0, y0, x1, y1);
+                BglTerrain::request(world, level, x0, y0, x1, y1);
             }
         } else if (action == "refresh") {
             const auto next = readToken("request");
@@ -819,6 +841,93 @@ namespace chim {
         }
     }
 
+    void BackgroundLifeView::readMaps() {
+        // Each opening reads the registry again, so a map added on the server shows on the next opening.
+        mapRoots.clear();
+        const auto originOpening = opening;
+        const auto originPage = generation;
+        const bool queued = ApiClient::get().get(MAPS_PATH, [originOpening, originPage](const ApiResponse& argResponse) {
+            const auto response = argResponse;
+            ViewSupport::onGameThread([response, originOpening, originPage]() {
+                if (!isOpen || opening != originOpening || generation != originPage || latestGeneration.load() != originPage) {
+                    return;
+                }
+                // A map is offered when its worldspace is in this load order; Tamriel always is.
+                auto  list = nlohmann::json::array();
+                auto* data = RE::TESDataHandler::GetSingleton();
+                const auto& maps = response.body.is_object() ? response.body.value("maps", nlohmann::json()) : nlohmann::json();
+                if (response.status == 200 && maps.is_array() && data) {
+                    for (const auto& entry : maps) {
+                        if (list.size() >= MAX_MAPS || !entry.is_object()) {
+                            continue;
+                        }
+                        const auto id = entry.value("id", nlohmann::json());
+                        const auto name = entry.value("name", nlohmann::json());
+                        const auto worldspace = entry.value("worldspace", nlohmann::json());
+                        if (!id.is_string() || id.get<std::string>().size() > 64 || !name.is_string() || !worldspace.is_object() ||
+                            !worldspace.value("plugin", nlohmann::json()).is_string() || !worldspace.value("baseid", nlohmann::json()).is_string()) {
+                            continue;
+                        }
+                        const auto local = ReferenceResolver::parseRid(worldspace["baseid"].get<std::string>());
+                        auto* world = local ? data->LookupForm<RE::TESWorldSpace>(*local, worldspace["plugin"].get<std::string>()) : nullptr;
+                        const auto root = world ? BglPlaces::mapRoot(world) : RE::FormID{0};
+                        if (root == 0) {
+                            continue;
+                        }
+                        const auto key = BglPlaces::rootKey(root);
+                        mapRoots[id.get<std::string>()] = key;
+                        // The terrain grid's origin: the root's LOD settings, else cell 0 (Tamriel's tiles fit both).
+                        const auto lod = WorldLod::of(RE::TESForm::LookupByID<RE::TESWorldSpace>(root));
+                        // Built field by field: nested brace lists make nlohmann's constructors very slow to compile.
+                        nlohmann::json grid = nlohmann::json::object();
+                        grid["x0"] = lod ? lod->x0 : 0;
+                        grid["y0"] = lod ? lod->y0 : 0;
+                        nlohmann::json item = nlohmann::json::object();
+                        item["id"] = id;
+                        item["name"] = Text::limit(name.get<std::string>(), MAX_NAME);
+                        item["world"] = key;
+                        item["cells"] = entry.value("cells", nlohmann::json());
+                        item["levels"] = entry.value("levels", nlohmann::json());
+                        item["grid"] = std::move(grid);
+                        item["regions"] = entry.value("regions", std::string("none"));
+                        list.push_back(std::move(item));
+                    }
+                }
+                if (list.empty()) {
+                    // An older server, or none: Skyrim only, as before.
+                    const auto key = BglPlaces::rootKey(BglTerrain::TAMRIEL);
+                    mapRoots["skyrim"] = key;
+                    nlohmann::json cells = nlohmann::json::object();
+                    cells["x0"] = BglTerrain::MIN_CELL;
+                    cells["y0"] = BglTerrain::MIN_CELL;
+                    cells["x1"] = BglTerrain::MAX_CELL - 1;
+                    cells["y1"] = BglTerrain::MAX_CELL - 1;
+                    nlohmann::json item = nlohmann::json::object();
+                    item["id"] = "skyrim";
+                    item["name"] = "Skyrim";
+                    item["world"] = key;
+                    item["cells"] = std::move(cells);
+                    item["levels"] = nlohmann::json::array({32, 16, 8, 4});
+                    item["regions"] = "holds";
+                    list.push_back(std::move(item));
+                }
+                sendMaps(list.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+            });
+        }, LoadEpoch::current());
+        if (!queued) {
+            // No server: Skyrim only.
+            sendMaps("[{\"id\":\"skyrim\",\"name\":\"Skyrim\",\"world\":\"" + BglPlaces::rootKey(BglTerrain::TAMRIEL) +
+                     "\",\"cells\":{\"x0\":-96,\"y0\":-96,\"x1\":95,\"y1\":95},\"levels\":[32,16,8,4],\"regions\":\"holds\"}]");
+        }
+    }
+
+    void BackgroundLifeView::sendMaps(const std::string& argMaps) {
+        if (prisma && view && compatible && generation == latestGeneration.load()) {
+            const auto message = "{\"opening\":\"" + std::to_string(opening) + "\",\"maps\":" + argMaps + "}";
+            api(prisma)->InteropCall(view, "chim4BglSetMaps", message.c_str());
+        }
+    }
+
     void BackgroundLifeView::sendTerrain(const std::vector<BglTerrain::Tile>& argTiles) {
         // Tiles are facts of the game's textures, not of an opening; only an open page is sent them.
         if (!prisma || !view || !compatible || !isOpen || generation != latestGeneration.load()) {
@@ -838,8 +947,8 @@ namespace chim {
                     tiles.push_back({tile.level, tile.x, tile.y, tile.src});
                 }
             }
-            const auto message = nlohmann::json{{"opening", std::to_string(opening)}, {"tiles", std::move(tiles)}, {"missing", std::move(missing)},
-                {"retry", std::move(retry)}}.dump();
+            const auto message = nlohmann::json{{"opening", std::to_string(opening)}, {"world", BglPlaces::rootKey(argTiles[start].world)},
+                {"tiles", std::move(tiles)}, {"missing", std::move(missing)}, {"retry", std::move(retry)}}.dump();
             api(prisma)->InteropCall(view, "chim4BglSetTerrain", message.c_str());
         }
     }
