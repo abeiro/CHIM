@@ -524,9 +524,21 @@
     background: var(--chim-soulgaze-fill);
 }
 
-#focus-chatbox-shell .focus-btn-soulgaze:hover:enabled {
+#focus-chatbox-shell .focus-btn-soulgaze:hover:enabled,
+#focus-chatbox-shell .focus-btn-soulgaze[aria-expanded="true"] {
     border-color: var(--chim-soulgaze-border-hover);
     background: var(--chim-soulgaze-fill-hover);
+}
+
+/* The Vanilla Dialogue switch reads green when on and red when off; its ON/OFF chip says the same in words. */
+#focus-chatbox-shell .focus-btn-capture.is-on {
+    border-color: var(--chim-good-border);
+    background: var(--chim-good-fill);
+}
+
+#focus-chatbox-shell .focus-btn-capture.is-off {
+    border-color: var(--chim-stop-border);
+    background: var(--chim-stop-fill);
 }
 
 /* The close control shows the kit's framed square; its border stays, transparent, so its size holds. */

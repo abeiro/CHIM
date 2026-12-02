@@ -4,12 +4,12 @@
     While the game has the keyboard only the Recent Context viewer shows, at the bottom left. Opening
     the chat shows the focused window, one modal dialog holding the Targets rail, the chat panel and,
     under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer (Mode,
-    LLM Model, Position, Continue Speaking, Vanilla Dialogue and Delete Events) are left out rather than shown
+    LLM Model, Position, Continue Speaking and Delete Events) are left out rather than shown
     disabled. Red is kept for Halt AI Actions, the one risky action, which asks for a second press. The private
     narrator editor is a CHIM 4 addition,
     opened from the Current Target tile. The window's title is a button that opens the CHIM menu, also
-    a CHIM 4 addition, and so is the group conversation list in the Targets rail. Of the original Soulgaze menu only Describe Scene is offered, by the Soulgaze button
-    itself; Clear Text clears only the message being typed. Behaviour is in chat.js; the element IDs are part of its wiring.
+    a CHIM 4 addition, and so is the group conversation list in the Targets rail. The original Soulgaze menu and its
+    stored-description dot, and the per-save Vanilla Dialogue switch, are back (page version 30); Clear Text clears only the message being typed. Behaviour is in chat.js; the element IDs are part of its wiring.
 -->
 <html lang="en">
 <head>
@@ -304,14 +304,38 @@
                                 <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
                                 <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
                                 <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>
-                                <!-- The original Soulgaze button without its menu arrow. CHIM 4 offers only its Describe Scene, so the
-                                     button does that directly; chat.js enables it only when Soulgaze is offered for this opening. -->
-                                <button id="chat-soulgaze" class="focus-btn focus-btn-soulgaze" type="button" disabled aria-describedby="chat-soulgaze-note" title="Soulgaze is unavailable here."><span>Soulgaze</span></button>
-                                <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
+                                <!-- The original Soulgaze menu: Capture Visual Description, Update Targeted NPC Portrait and Describe
+                                     Scene. The dot is filled when the current location has a stored visual description, a hollow ring
+                                     when it has none, and dim while the server has not said. chat.js enables each action only when
+                                     the plugin offers it for this opening. -->
+                                <div id="chat-soulgaze-selector" class="focus-chatbox-soulgaze">
+                                    <button id="chat-soulgaze-toggle" class="focus-btn focus-btn-soulgaze" type="button" aria-expanded="false" aria-controls="chat-soulgaze-options" aria-describedby="chat-soulgaze-note" disabled title="Soulgaze is unavailable here.">
+                                        <span>Soulgaze</span>
+                                        <span id="chat-soulgaze-status-dot" class="soulgaze-status-dot is-unknown" aria-hidden="true"></span>
+                                        <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                    </button>
+                                    <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
+                                    <span id="chat-soulgaze-status-text" class="sr-only" aria-live="polite">The server has not said whether this location has a stored visual description.</span>
+                                    <div id="chat-soulgaze-options" class="chatbox-tile-options soulgaze-options hidden" role="group" aria-label="Soulgaze actions">
+                                        <button id="chat-soulgaze-capture" class="chatbox-option-tile" type="button" data-soulgaze-action="capture" disabled title="Store a visual description of the current location.">Capture Visual Description</button>
+                                        <button id="chat-soulgaze-portrait" class="chatbox-option-tile" type="button" data-soulgaze-action="portrait" disabled title="Refresh the portrait of the NPC you are looking at.">Update Targeted NPC Portrait</button>
+                                        <button id="chat-soulgaze-describe" class="chatbox-option-tile" type="button" data-soulgaze-action="describe" disabled title="Describe what you are looking at right now.">Describe Scene</button>
+                                    </div>
+                                </div>
                                 <span class="focus-chatbox-actions-divider" aria-hidden="true"></span>
                                 <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
                             </div>
                             <div class="focus-chatbox-actions-row focus-chatbox-actions-row-secondary">
+                                <!-- The original per-save Vanilla Dialogue switch. It stays disabled until the plugin reports the
+                                     value it uses, so the row never shows a guess. -->
+                                <div class="focus-chatbox-capture-controls">
+                                    <button id="chat-vanilla-dialogue" class="focus-btn focus-btn-capture is-pending" type="button" aria-pressed="mixed" disabled title="Vanilla Dialogue. Waiting for the current setting." aria-label="Vanilla Dialogue. Waiting for the current setting.">
+                                        <span>Vanilla Dialogue</span>
+                                        <span id="chat-vanilla-dialogue-state" class="capture-background-chat-state">&#8230;</span>
+                                    </button>
+                                    <span class="chatbox-mode-help" tabindex="0" aria-label="Vanilla Dialogue help" aria-describedby="chat-vanilla-dialogue-help">?</span>
+                                    <div id="chat-vanilla-dialogue-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, vanilla dialogue-menu conversations and nearby ambient NPC chatter are added to AI context. When off, neither is captured; normal dialogue and subtitles still work. Each save keeps its own choice.</div>
+                                </div>
                                 <button id="chat-cancel" class="focus-btn focus-btn-compact" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
                                 <button id="chat-clear" class="focus-btn focus-btn-compact" type="button" title="Clear the message you are typing">Clear Text</button>
                                 <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>

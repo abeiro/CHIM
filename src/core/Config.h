@@ -50,6 +50,10 @@ namespace chim {
         // [Context] LocationSettleSeconds: a new player location is reported only after the player has
         // stayed in it this long, so walking along a border does not report it over and over. 0 = at once.
         float locationSettleSeconds = DEFAULT_LOCATION_SETTLE_SECONDS;
+        // [Context] VanillaDialogue: whether vanilla dialogue-menu conversations and nearby ambient NPC chatter are
+        // added to AI context. It is only the starting value: the chat's Vanilla Dialogue switch changes it for the
+        // game being played, and each save keeps its own choice (VanillaDialogue).
+        bool vanillaDialogue = true;
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;

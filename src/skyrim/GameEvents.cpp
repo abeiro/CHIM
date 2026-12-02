@@ -62,6 +62,7 @@
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "features/vision/BackgroundVision.h"
+#include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/voices/VoiceExport.h"
@@ -632,6 +633,7 @@ namespace chim {
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
                 Soulgaze::get().cancel();
+                ManualCapture::get().cancel();
                 BackgroundVision::get().cancel();
                 UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("load");
@@ -896,6 +898,7 @@ namespace chim {
                 }
                 if (argEvent.opening) {
                     Soulgaze::get().onMenuOpened();
+                    ManualCapture::get().onMenuOpened();
                     BackgroundVision::get().onMenuOpened();
                     UseSoulGaze::get().cancel("menu_opened");
                     PushToTalk::get().onMenuOpened(argEvent.menuName);

@@ -8,6 +8,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/books/BookReads.h"
+#include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PlayerLineDelivery.h"
@@ -15,7 +16,9 @@
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/vision/ManualCapture.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/HistoryView.h"
@@ -196,6 +199,9 @@ namespace chim {
         // the CHIM Actions menu does; the Soulgaze button never chooses anyone else.
         std::optional<DialogueTarget> soulgazeListener;
         std::string soulgazeProblem;
+        // Game-thread only. Why Capture Visual Description is not offered in this opening, empty when it is.
+        // It needs no NPC, only Soulgaze itself and a location to describe.
+        std::string captureProblem;
 
         // The bound object entry argId of a manifest, or nullptr when argId is not an object entry.
         const nlohmann::json* boundEntry(const NarratorCheckpoint::Manifest& argManifest, const std::string& argId) {
@@ -995,14 +1001,24 @@ namespace chim {
             soulgazeProblem = "Soulgaze is not offered in VR.";
         } else if (Config::get().soulgazeKey == 0.0f) {
             soulgazeProblem = "Soulgaze is turned off in chim.ini.";
-        } else if (!soulgazeListener) {
+        }
+        // Capture Visual Description is of the place; Update Targeted NPC Portrait is of the same NPC as Describe Scene.
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* place = player ? player->GetCurrentLocation() : nullptr;
+        captureProblem = !soulgazeProblem.empty() ? soulgazeProblem : (place ? std::string() : std::string("This place has no location to describe."));
+        if (soulgazeProblem.empty() && !soulgazeListener) {
             soulgazeProblem = nobody;
         }
         const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
+        const auto readySession = LoadEpoch::sessionOf(currentEpoch);
         nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
-                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()}}},
+                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
+                             {"capture", captureProblem.empty()}, {"captureReason", captureProblem},
+                             {"portrait", offersSoulgaze}, {"portraitReason", soulgazeProblem}}},
+            // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
+            {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Director Mode from CHIM Actions arms Direct for this opening only. Wait Here names the
             // NPC it would go to (empty when nobody would answer). The Rechat mode is shown, not stored.
             {"director", directPending},
@@ -1046,6 +1062,8 @@ namespace chim {
         // The LLM Model is a server setting that may have changed elsewhere, so each opening reads it again.
         showModelMode({});
         readModelMode();
+        // So is whether this place has a stored visual description: a capture may have stored one since.
+        readVisualContext();
         publishGroup(currentEpoch);
         publishNarratorWeb(currentEpoch);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
@@ -1079,6 +1097,7 @@ namespace chim {
         openingObjectReason.clear();
         soulgazeListener.reset();
         soulgazeProblem.clear();
+        captureProblem.clear();
         shownWebOperation.clear();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
@@ -1130,7 +1149,10 @@ namespace chim {
             close();
             MasterMenuView::openFromWindow();
         } else if (action == "soulgaze") {
-            onSoulgaze(token, argOriginEpoch);
+            onSoulgaze(readText("kind"), token, argOriginEpoch);
+        } else if (action == "vanillaDialogue") {
+            const auto enabled = command.find("enabled");
+            onVanillaDialogue(enabled != command.end() ? *enabled : nlohmann::json());
         } else if (action == "cancel") {
             if (token != argOriginEpoch) {
                 spdlog::info("chat_command_refused action=cancel reason=other_game");
@@ -1296,18 +1318,32 @@ namespace chim {
         }
     }
 
-    void ChatView::onSoulgaze(std::uint64_t argToken, std::uint64_t argOriginEpoch) {
-        // Admitted only for the NPC this opening noted, in the game the page was given and still
-        // played, while the chat holds the keyboard and no game menu is open. A refusal keeps the
-        // chat open and says why, so the draft and the window stay as they were.
-        const bool offered = soulgazeListener && soulgazeProblem.empty();
-        if (!offered) {
-            spdlog::info("chat_soulgaze_refused reason=not_offered");
-            setStatus(soulgazeProblem.empty() ? std::string("Soulgaze is unavailable here.") : soulgazeProblem);
+    void ChatView::onSoulgaze(const std::string& argKind, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+        // Admitted only for what this opening offered: the NPC it noted for Describe Scene and the portrait,
+        // or the place for a capture, in the game the page was given and still played, while the chat holds
+        // the keyboard and no game menu is open. A refusal keeps the chat open and says why, so the draft
+        // and the window stay as they were. No kind is Describe Scene, as a version 29 page sent it.
+        std::optional<ManualCapture::Subject> capture;
+        if (argKind == "capture") {
+            capture = ManualCapture::Subject::Place;
+        } else if (argKind == "portrait") {
+            capture = ManualCapture::Subject::Portrait;
+        } else if (!argKind.empty() && argKind != "describe") {
+            spdlog::warn("chat_command_ignored action=soulgaze reason=unknown_kind");
             return;
         }
-        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch || argOriginEpoch != soulgazeListener->session.localEpoch ||
-            !LoadEpoch::matches(soulgazeListener->session)) {
+        const bool isPlace = capture == ManualCapture::Subject::Place;
+        const bool offered = isPlace ? captureProblem.empty() : (soulgazeListener && soulgazeProblem.empty());
+        if (!offered) {
+            const auto& problem = isPlace ? captureProblem : soulgazeProblem;
+            spdlog::info("chat_soulgaze_refused kind={} reason=not_offered", argKind.empty() ? "describe" : argKind);
+            setStatus(problem.empty() ? std::string("Soulgaze is unavailable here.") : problem);
+            return;
+        }
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        const bool sameGame = isPlace ? session && LoadEpoch::matches(*session) :
+            argOriginEpoch == soulgazeListener->session.localEpoch && LoadEpoch::matches(soulgazeListener->session);
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch || !session || !sameGame) {
             spdlog::info("chat_soulgaze_refused reason=other_game");
             setStatus("The game changed since the chat opened. Reopen the chat to use Soulgaze.");
             return;
@@ -1322,9 +1358,67 @@ namespace chim {
         // game to run again and checks the pinned actor once more before anything is captured. It
         // carries this opening and page load, so a later opening or page load ends it. The passive
         // Recent Context viewer stays on screen, as it does for the Soulgaze key.
-        const auto listener = *soulgazeListener;
+        // A capture of the place needs no NPC, so it may go on without one.
+        const auto listener = soulgazeListener;
         close();
-        SettingsView::handOffSoulgaze(listener, openingSequence, domGeneration);
+        SettingsView::handOffSoulgaze(isPlace ? *session : listener->session, listener ? &*listener : nullptr, openingSequence, domGeneration, capture);
+    }
+
+    void ChatView::onVanillaDialogue(const nlohmann::json& argEnabled) {
+        // Changed only while a game is being played, and only to a boolean. The page is told the value in
+        // use either way, so its button never stays waiting.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (session && argEnabled.is_boolean()) {
+            VanillaDialogue::setEnabled(argEnabled.get<bool>());
+        } else {
+            spdlog::info("chat_vanilla_dialogue_refused reason={}", session ? "malformed" : "no_game");
+        }
+        callPage(SET_VANILLA_DIALOGUE_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                                    {"enabled", session ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()}}
+                                                    .dump());
+    }
+
+    void ChatView::readVisualContext() {
+        // Asked once per opening. The answer counts only for this opening of this page load; without a game,
+        // a location or an answer the page keeps the dim "not said" dot rather than guessing.
+        const auto page = domGeneration;
+        const auto opening = openingSequence;
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* place = player ? player->GetCurrentLocation() : nullptr;
+        if (!session || !place) {
+            showVisualContext("unknown", {});
+            return;
+        }
+        const auto name = Text::limit(Text::from(place->GetFullName()), MAX_LABEL_LENGTH);
+        const auto path = "/api/v1/vision/status?playthrough_id=" + session->playthroughId + "&location_rid=" + ReferenceResolver::toRid(place->GetFormID());
+        const bool queued = ApiClient::get().get(path, [page, opening, name](const ApiResponse& argResponse) {
+            ViewSupport::onGameThread([page, opening, name, status = argResponse.status, body = argResponse.body]() {
+                if (page != domGeneration || opening != openingSequence || !isOpen) {
+                    return;
+                }
+                const auto location = body.is_object() && body.value("type", std::string()) == "vision.status" ? body.value("location", nlohmann::json()) : nlohmann::json();
+                const auto stored = location.is_object() ? location.value("stored", nlohmann::json()) : nlohmann::json();
+                if (status != 200 || !stored.is_boolean()) {
+                    // A server without the route, a place it does not know, or a refusal: not said.
+                    spdlog::info("chat_visual_context_unknown status={}", status);
+                    showVisualContext("unknown", name);
+                    return;
+                }
+                const auto known = location.value("name", std::string());
+                showVisualContext(stored.get<bool>() ? "stored" : "missing", known.empty() ? name : Text::limit(known, MAX_LABEL_LENGTH));
+            });
+        }, session->localEpoch);
+        if (!queued) {
+            showVisualContext("unknown", name);
+        }
+    }
+
+    void ChatView::showVisualContext(const char* argState, const std::string& argLocation) {
+        // "stored", "missing" or "unknown", with the place's name for the tooltip.
+        callPage(SET_VISUAL_CONTEXT_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                                  {"state", argState}, {"location", argLocation}}
+                                                  .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,

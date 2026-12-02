@@ -1536,16 +1536,195 @@ body {
     line-height: 1;
 }
 
-/* The original Soulgaze sizing. Soulgaze is the one-action CHIM 4 button, without the original's menu arrow;
-   its padding adds back the arrow and its gap (8px + 7px) so the button keeps the original size. */
+/* The original Soulgaze menu, as in AIAgent chatbox.css: an orange trigger with the stored-description dot and
+   the dropdown arrow, positioning the menu that opens upward from the bottom action rows. */
+.focus-chatbox-soulgaze {
+    position: relative;
+    display: flex;
+    pointer-events: auto;
+}
+
 .focus-btn-soulgaze {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    padding-left: 21.5px;
-    padding-right: 21.5px;
+    gap: 7px;
     border-color: rgba(242, 124, 17, 0.55);
     background: rgba(242, 124, 17, 0.24);
+}
+
+.focus-btn-soulgaze:hover:enabled,
+.focus-btn-soulgaze[aria-expanded="true"] {
+    background: rgba(242, 124, 17, 0.38);
+    border-color: rgba(242, 124, 17, 0.75);
+}
+
+.focus-btn-soulgaze[aria-expanded="true"] .chatbox-tile-trigger-arrow {
+    transform: rotate(180deg);
+}
+
+/* Saved/missing is carried by shape as well as hue: a filled dot means the current location has a stored
+   description, a hollow ring means it does not. CHIM 4 adds a dim ring while the server has not said. The
+   trigger title and a live text spell the same state out in words. */
+.soulgaze-status-dot {
+    flex: 0 0 auto;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: transparent;
+}
+
+.soulgaze-status-dot.is-missing {
+    border-color: rgba(242, 124, 17, 0.95);
+}
+
+.soulgaze-status-dot.is-stored {
+    border-color: rgba(46, 204, 113, 0.95);
+    background: #37d67a;
+    box-shadow: 0 0 5px rgba(46, 204, 113, 0.6);
+}
+
+.soulgaze-status-dot.is-unknown {
+    border-color: rgba(167, 167, 176, 0.55);
+}
+
+/* The action rows sit at the bottom of the panel, so this menu opens upward and is anchored to the trigger's
+   right edge to stay inside the shell. */
+.chatbox-tile-options.soulgaze-options {
+    top: auto;
+    bottom: calc(100% + 6px);
+    left: auto;
+    right: 0;
+    width: max(232px, 100%);
+    max-width: calc(100vw - 32px);
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* The original compact per-save Vanilla Dialogue switch. It leads the second action row and positions a help
+   bubble that opens upward. */
+.focus-chatbox-capture-controls {
+    position: relative;
+    display: flex;
+    flex: 0 0 auto;
+    gap: 6px;
+    align-items: center;
+}
+
+.focus-btn-capture {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+/* ON/OFF is spelled out rather than carried by hue alone, so the state still reads for colour-blind players. */
+.capture-background-chat-state {
+    min-width: 26px;
+    padding: 1px 5px;
+    border: 1px solid rgba(242, 124, 17, 0.32);
+    border-radius: 3px;
+    background: rgba(16, 14, 20, 0.55);
+    color: #d8d5dd;
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    line-height: 1.35;
+    text-align: center;
+}
+
+.focus-btn-capture.is-on {
+    border-color: rgba(46, 204, 113, 0.75);
+    background: rgba(46, 204, 113, 0.28);
+    color: #e7f9ef;
+}
+
+.focus-btn-capture.is-on:hover:enabled {
+    border-color: rgba(46, 204, 113, 0.95);
+    background: rgba(46, 204, 113, 0.42);
+}
+
+.focus-btn-capture.is-on .capture-background-chat-state {
+    border-color: rgba(46, 204, 113, 0.75);
+    color: #9be8bd;
+}
+
+.focus-btn-capture.is-off {
+    border-color: rgba(231, 76, 60, 0.75);
+    background: rgba(231, 76, 60, 0.26);
+    color: #fceceb;
+}
+
+.focus-btn-capture.is-off:hover:enabled {
+    border-color: rgba(231, 76, 60, 0.95);
+    background: rgba(231, 76, 60, 0.4);
+}
+
+.focus-btn-capture.is-off .capture-background-chat-state {
+    border-color: rgba(231, 76, 60, 0.75);
+    color: #f6b3ac;
+}
+
+/* Waiting on the plugin: no guessed ON/OFF, and the button is not clickable. */
+.focus-btn-capture.is-pending,
+.focus-btn-capture[disabled] {
+    opacity: 0.55;
+    cursor: wait;
+}
+
+.chatbox-mode-help {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border: 1px solid rgba(242, 124, 17, 0.52);
+    border-radius: 50%;
+    color: #d8a06e;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: help;
+}
+
+.chatbox-mode-help:hover,
+.chatbox-mode-help:focus {
+    border-color: rgb(242, 124, 17);
+    color: #ffd7b0;
+    outline: none;
+}
+
+.chatbox-mode-shortcuts {
+    position: absolute;
+    z-index: 160;
+    padding: 10px 12px;
+    border: 1px solid rgba(242, 124, 17, 0.62);
+    border-radius: 6px;
+    background: rgba(16, 14, 20, 0.99);
+    color: #dedbe2;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.35;
+    text-transform: none;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease, visibility 0.14s ease;
+}
+
+.chatbox-mode-help:hover + .chatbox-mode-shortcuts,
+.chatbox-mode-help:focus + .chatbox-mode-shortcuts {
+    visibility: visible;
+    opacity: 1;
+}
+
+/* The help follows the Soulgaze menu and opens upward, clamped so a narrow window cannot push it off screen. */
+.chatbox-mode-shortcuts.capture-background-chat-help {
+    bottom: calc(100% + 6px);
+    left: 0;
+    width: 270px;
+    max-width: calc(100vw - 32px);
 }
 
 /* CHIM 4 addition: controls that cannot act now, such as narrator actions without a narrator. */

@@ -36,6 +36,8 @@ namespace chim {
         static constexpr auto SET_RECHAT_MODE_FUNCTION = "chim4ChatSetRechatMode";
         static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chim4ChatSetLineDelivery";
         static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
+        static constexpr auto SET_VISUAL_CONTEXT_FUNCTION = "chim4ChatSetVisualContext";
+        static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chim4ChatSetVanillaDialogue";
         // The server setting behind the LLM Model control, the same one the CHIM Actions settings menu edits.
         static constexpr auto MODEL_KEY = "llm.conversation_mode";
         static constexpr std::array<std::string_view, 5> MODEL_MODES{"standard", "fast", "powerful", "experimental", "rotate"};
@@ -69,7 +71,9 @@ namespace chim {
         // Version 29 brings back the original chatbox's dropdowns: Speech mode (whisper, normal, shout) and Mood
         // of the player's next line, LLM Model and Rechat Mode, plus the window position and the % and !!
         // one-line speech shortcuts.
-        static constexpr auto PAGE_VERSION = "29";
+        // Version 30 brings back the original Soulgaze menu (Capture Visual Description, Update Targeted NPC
+        // Portrait, Describe Scene) with its stored-description dot, and the per-save Vanilla Dialogue switch.
+        static constexpr auto PAGE_VERSION = "30";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -189,6 +193,14 @@ namespace chim {
         static void readModelMode();
         static void onModelCommand(const std::string& argMode);
         static void showModelMode(const std::string& argProblem);
+        // The Soulgaze dot (game thread). readVisualContext asks the server whether the player's location has
+        // a stored visual description for this opening; showVisualContext tells the page "stored", "missing"
+        // or "unknown" with the place's name.
+        static void readVisualContext();
+        static void showVisualContext(const char* argState, const std::string& argLocation);
+        // The Vanilla Dialogue switch (game thread): uses argEnabled when it is a boolean and a game is
+        // being played, then tells the page the value in use (null without a game).
+        static void onVanillaDialogue(const nlohmann::json& argEnabled);
 
         // The page was loaded or reloaded (game thread): forgets the previous page, closes the window if
         // it was open and checks the new page's version. argGeneration is the page load PrismaUI reported;
@@ -203,7 +215,9 @@ namespace chim {
         // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu),
         // {"action":"group","rid","selected","token","opening","connection","cell"} (add or remove a group
         // conversation member; connection and cell are those of the list it was chosen in) or
-        // {"action":"soulgaze","token","opening"} (Describe Scene), {"action":"sceneNote"|"sceneNoteQuery",...}
+        // {"action":"soulgaze","kind","token","opening"} (Describe Scene, or with kind "capture" or "portrait" the
+        // Capture Visual Description and Update Targeted NPC Portrait actions), {"action":"vanillaDialogue",
+        // "enabled","opening"} (the per-save Vanilla Dialogue switch), {"action":"sceneNote"|"sceneNoteQuery",...}
         // (a public Director scene note, see onSceneNote), or a narrator web command:
         // {"action":"narratorPair","code","token","opening"}, {"action":"narratorUnpair","token","opening"},
         // {"action":"narratorWebRefresh","token","opening"} and {"action":"narratorWebConfirm"|"narratorWebDecline",
@@ -213,11 +227,12 @@ namespace chim {
         // send or cancel also needs that epoch and the page's token to be the game still being played.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
-        // Handles Describe Scene of a current opening: when this opening offered Soulgaze, the token and
-        // argOriginEpoch are the game still played and the chat holds the keyboard, closes the chat and
-        // hands the NPC noted at opening to the CHIM Actions Soulgaze handoff. Otherwise the chat stays
-        // open and its status line says why.
-        static void onSoulgaze(std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // Handles a Soulgaze action of a current opening: argKind "" or "describe" (Describe Scene), "capture"
+        // (Capture Visual Description) or "portrait" (Update Targeted NPC Portrait). When this opening offered
+        // it, the token and argOriginEpoch are the game still played and the chat holds the keyboard, closes
+        // the chat and hands the NPC noted at opening (none needed for a capture) to the CHIM Actions Soulgaze
+        // handoff. Otherwise the chat stays open and its status line says why.
+        static void onSoulgaze(const std::string& argKind, std::uint64_t argToken, std::uint64_t argOriginEpoch);
 
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.
