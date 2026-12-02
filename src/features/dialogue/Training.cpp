@@ -510,41 +510,24 @@ namespace chim {
     }
 
     bool Training::begin(RE::Actor* argNpc, const std::string& argToken) {
-        // Qualified thread. One token, one acceptance. The helper's next call is Game.ShowTrainingMenu only
-        // when this returns true. The class is read again here. Distance and the inventory stamp are not.
-        // An unqualified call does not read the actor. It settles this exact unissued token and releases the menu slot.
+        // One token, one acceptance. The helper's next call is Game.ShowTrainingMenu only when this returns true.
+        // Chain, connection and load are checked on any thread. The trainer and the open menus are read again
+        // only on the game thread. Distance and the inventory stamp are not checks here.
         if (argToken.empty()) {
             return false;
         }
-        if (!ActorCondition::onMainThread()) {
-            Ended ended;
-            {
-                std::lock_guard lock(mutex);
-                if (!watch || watch->token != argToken || watch->issued) {
-                    return false;
-                }
-                const bool loaded = LoadEpoch::matches(watch->session);
-                const auto generation = ServerHandshake::get().trainingGeneration();
-                const bool scene = loaded && generation && *generation == watch->connection &&
-                    DirectorSceneActions::holds(watch->chainId, watch->connection, watch->actorId, watch->characterId, watch->session);
-                const bool bound = loaded && generation && *generation == watch->connection &&
-                    (scene || (activeChain == watch->chainId && activeConnection && *activeConnection == watch->connection && capturedOffer &&
-                        capturedOffer->chainId == watch->chainId && capturedOffer->connection == watch->connection &&
-                        capturedOffer->actorId == watch->actorId && capturedOffer->characterId == watch->characterId &&
-                        capturedOffer->session == watch->session));
-                const char* reason = bound ? "not_game_thread" : "superseded";
-                if (!loaded) {
-                    reason = "load";
-                }
-                takeLocked(ended, reason);
-            }
-            finish(std::move(ended));
-            return false;
+        // Papyrus registration does not keep this native on the game thread (see EquipGear::begin). request() read
+        // the trainer and the open menus on the game thread just before it queued the helper, so off that thread
+        // only the state checks and the trainer's FormID are compared. The witness still proves the open menu.
+        const bool onMain = ActorCondition::onMainThread();
+        bool sameActor = argNpc != nullptr;
+        bool blockedMenu = false;
+        if (onMain) {
+            const auto* state = argNpc ? argNpc->AsActorState() : nullptr;
+            sameActor = argNpc && state && argNpc->GetHandle().native_handle() != 0 &&
+                state->GetLifeState() == RE::ACTOR_LIFE_STATE::kAlive && trains(*argNpc);
+            blockedMenu = screenBusy();
         }
-        const auto* state = argNpc ? argNpc->AsActorState() : nullptr;
-        const bool sameActor = argNpc && state && argNpc->GetHandle().native_handle() != 0 &&
-            state->GetLifeState() == RE::ACTOR_LIFE_STATE::kAlive && trains(*argNpc);
-        const bool blockedMenu = screenBusy();
         Ended ended;
         bool accepted = false;
         {
@@ -563,7 +546,7 @@ namespace chim {
                         capturedOffer->actorId == watch->actorId && capturedOffer->characterId == watch->characterId &&
                         capturedOffer->session == watch->session));
                 const bool actorMatches = sameActor && argNpc->GetFormID() == watch->actorId &&
-                    argNpc->GetHandle().native_handle() == watch->nativeHandle;
+                    (!onMain || argNpc->GetHandle().native_handle() == watch->nativeHandle);
                 if (!bound) {
                     takeLocked(ended, LoadEpoch::matches(watch->session) ? "superseded" : "load");
                 } else if (!actorMatches) {
@@ -574,6 +557,9 @@ namespace chim {
                     watch->issued = true;
                     watch->until = Clock::now() + OBSERVATION_WINDOW;
                     accepted = true;
+                    if (!onMain) {
+                        spdlog::info("training_begin_off_game_thread message_id={} checked_by=request", watch->messageId);
+                    }
                 }
             }
         }

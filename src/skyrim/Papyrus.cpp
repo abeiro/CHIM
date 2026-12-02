@@ -489,7 +489,7 @@ namespace chim {
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
         argVm->RegisterFunction("beginTraining", SCRIPT_NAME, beginTraining, false);
-        // Room callbacks stay on the game thread. The notes only queue proof for the player update.
+        // Room callbacks may run on a VM thread. The notes only queue proof for the player update.
         argVm->RegisterFunction("beginRentRoomGrant", SCRIPT_NAME, beginRentRoomGrant, false);
         argVm->RegisterFunction("noteRentRoomGrant", SCRIPT_NAME, noteRentRoomGrant, false);
         argVm->RegisterFunction("beginRentRoomRollback", SCRIPT_NAME, beginRentRoomRollback, false);
@@ -683,7 +683,7 @@ namespace chim {
     }
 
     bool Papyrus::beginTraining(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken) {
-        // Registered on the game thread so the claim is the last check before Game.ShowTrainingMenu.
+        // Any thread. The claim is the last check before Game.ShowTrainingMenu.
         return Training::get().begin(argNpc, argToken);
     }
 
@@ -704,7 +704,7 @@ namespace chim {
 
     bool Papyrus::beginResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
         std::string argToken) {
-        // Registered on the game thread so the claim is the last check before SetPlayerEnemy.
+        // Any thread. The claim is the last check before SetPlayerEnemy.
         return ArrestPlayer::get().beginResist(argGuard, argPlayer, argFaction, argToken);
     }
 
@@ -744,7 +744,7 @@ namespace chim {
 
     bool Papyrus::beginCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
         std::string argToken) {
-        // Registered on the game thread so the claim is the last check before Spell.Cast.
+        // Any thread. The claim is the last check before Spell.Cast.
         return CastSpellExecute::get().begin(argCaster, argSpell, argTarget, argToken);
     }
 
@@ -890,16 +890,6 @@ namespace chim {
 
     bool Papyrus::beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId) {
         // Check the feature's request and the shared slot immediately before the engine call.
-        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
-            if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
-                notifyGiveGold(nullptr, actor, token, "not_game_thread");
-            } else if (actionId.empty()) {
-                notifyComeCloser(nullptr, actor, token, "not_game_thread");
-            } else {
-                DialogueActions::get().notifyInspectFailed(actor, actionId, token, "not_game_thread");
-            }
-            return false;
-        }
         if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
             // Give item uses the gold helper, so that helper's action id also names an item walk.
             const bool current = GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
