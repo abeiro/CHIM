@@ -14,6 +14,7 @@
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/context/SmartWait.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
@@ -895,6 +896,11 @@ namespace chim {
                 // The local map is drawn while the map menu is open; Background Life may save it for the town.
                 if (argEvent.menuName == RE::MapMenu::MENU_NAME) {
                     BglLocalMap::onMapMenu(argEvent.opening);
+                }
+                // A Smart Wait scene belongs to the Wait menu it opened; SmartWait's state lives on the game thread.
+                if (argEvent.menuName == RE::SleepWaitMenu::MENU_NAME) {
+                    const bool opening = argEvent.opening;
+                    GameTask::add(SKSE::GetTaskInterface(), [opening]() { SmartWait::onSleepWaitMenu(opening); });
                 }
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     RoomRental::get().onVanillaDialogueOpened();

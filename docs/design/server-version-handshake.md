@@ -381,6 +381,14 @@ in the event's prepare step; a different generation, or a session that no longer
 only `diary_nearby`. The skip, its identity, party and audience stay. The list contract and its
 gates are in [Context events](context-events-plan.md#time-skips-timeskip).
 
+`smart_wait` is read by the same rule. `ServerHandshake::smartWaitGeneration()` returns the connection
+number only while it is exactly JSON `true`. The chat offers Smart Wait only then (and only with a selected
+private narrator). A finished, identified wait then carries root `smart_wait` `{"text"}`, the player's
+description, and `NarratorDialogue::requestSmartWait` sends `narrator/checkpoint` `generate` with `smart_wait`
+`{"request_id"}` (the skip's request ID, also the operation ID). The event's prepare step removes only
+`smart_wait` when the generation or session changed, because an older server refuses the field with 400 and
+would lose the skip itself.
+
 The compatible log line also shows `actor_power_observation=true|false`, `nearby_actor_factions=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,
 `check_inventory=true|false`, `check_inventory_detail=true|false`, `end_conversation=true|false`, `sheathe_weapon=true|false`,

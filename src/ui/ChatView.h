@@ -194,6 +194,10 @@ namespace chim {
         // Continue Speaking from the page (game thread), for the game of argOriginEpoch: the NPC a typed line would
         // reach keeps talking without a new player line. The chat stays open, as after Send, and says why when not sent.
         static void onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // Smart Wait from the page (game thread): keeps the scene for the next wait, closes the chat and opens the
+        // Wait menu. Answered like a sent line; a refusal keeps the chat open, the text and says why.
+        static void onSmartWait(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+            std::uint64_t argOriginEpoch);
         // The Rechat Mode control (game thread): uses argMode when valid and tells the page what is in use.
         static void onRechatCommand(const std::string& argMode);
         // The Speech and Mood controls (game thread): uses each value that is valid and tells the page what is in use.

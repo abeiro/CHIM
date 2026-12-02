@@ -106,6 +106,8 @@ namespace chim {
             bool        autoChat = false;
             // server.capabilities.npc_hypnosis: POST npc/hypnosis rewrites the addressed NPC's personality and goals.
             bool        npcHypnosis = false;
+            // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
+            bool        smartWait = false;
             bool        directorScene = false;
             bool        directorSceneSleep = false;
             bool        inlineNarrationParts = false;
@@ -254,6 +256,9 @@ namespace chim {
 
         // True only while the current connection explicitly answers POST npc/hypnosis (the chat's Hypnosis and its Undo).
         bool npcHypnosis() const;
+
+        // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
+        std::optional<std::uint64_t> smartWaitGeneration() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;

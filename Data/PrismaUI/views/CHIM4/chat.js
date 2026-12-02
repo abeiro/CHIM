@@ -15,6 +15,7 @@
  * The target's "hypnosis" {"offered", "reason", "listener", "undo", "busy"} says whether Hypnosis is offered (and why
  * not) and whether Undo is; window.chim4ChatSetHypnosis(json) sends the same with "page", "opening" and "message"
  * (a status line, "" for none) whenever it changes.
+ *   {"action": "smartWait", "text", "token", "page", "request", "opening"}  Smart Wait (page version 32, below)
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14); from page
  *     version 30 it may carry "kind": "describe", "capture" or "portrait" (see below)
  * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
@@ -158,6 +159,12 @@
  * stays disabled until a boolean is reported; a press sends {"action": "vanillaDialogue", "enabled", "opening"} with
  * the value wanted, and the button waits, disabled, for window.chim4ChatSetVanillaDialogue(json) {"page", "opening",
  * "enabled"} with the value in use.
+ * Smart Wait (page version 32): the Mode dropdown's Smart Wait arms the next Enter only. chim4ChatSetTarget carries
+ * "smartWait" {"offered", "reason"}; a press while it is not offered shows the reason. The line is sent as
+ * {"action": "smartWait", "text", "token", "page", "request", "opening"} (one line, at most 500 bytes) and settled by
+ * chim4ChatSendResult like a typed line, so a refusal keeps the text. Once sent the mode returns to Standard. On
+ * "accepted" the plugin closes the chat and opens the game's Wait menu; the scene goes with that wait's time.skip,
+ * and once the wait has finished the selected private narrator tells only the player what happened.
  * Streamlined layout (page version 31): no new command. The focused Recent Context moves into #chat-log-slot inside
  * the window instead of under it. The Scene drawer (targets, group, Profile menu, Add BGL, Wait Here) and the Advanced
  * drawer (LLM Model, Rechat Mode, Vanilla Dialogue, private narrator, position, Delete Events, Halt AI Actions) open
@@ -247,7 +254,7 @@
     var modeSelector = tileSelector('mode', 'chatmode');
     var continueButton = document.getElementById('chat-continue');
     // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
-    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat', auto_chat: 'autochat', hypnosis: 'hypnosis'};
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat', auto_chat: 'autochat', hypnosis: 'hypnosis', smart_wait: 'director'};
     // Hypnosis: whether the plugin offers it for this opening's NPC ({offered, reason, listener, undo, busy}), whether it
     // is chosen, and the text a first Enter armed; a second Enter on that same text sends it, then Standard is back.
     var hypnosisState = {offered: false, reason: '', listener: '', undo: false, busy: false};
@@ -257,6 +264,10 @@
     var hypnosisUndoButton = document.getElementById('chat-hypnosis-undo');
     // True while Inject & Chat is chosen: Enter posts the line as a scene note, then the NPC reacts. Kept for this page.
     var injectChat = false;
+    // Smart Wait (page version 32): the next Enter sends a scene description for the Wait menu, once.
+    var smartWait = false;
+    var smartWaitOffer = {offered: false, reason: ''};
+    var SMART_WAIT_MAX_BYTES = 500;
     // The scene note request Inject & Chat posted; once that note is posted the NPC is asked to go on.
     var injectNoteRequest = '';
     // True while Cheat Mode is chosen: each line to the NPCs carries "compliance": "obey". Kept for this page.
@@ -570,7 +581,9 @@
 
     // The empty message box says who is listening and what Enter does.
     function updatePlaceholder() {
-        if (nobodyListening) {
+        if (smartWait) {
+            input.placeholder = 'Describe what happens while you wait. Enter opens the Wait menu.';
+        } else if (nobodyListening) {
             input.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
         } else if (directArmed) {
             input.placeholder = 'Give the NPCs a Director instruction. Enter sends it; Send sends a normal line.';
@@ -598,7 +611,9 @@
     // The Mode badge follows what is in use: the private narrator as the target, an armed Direct, or Inject & Chat.
     function showMode() {
         var mode = 'standard';
-        if (draftTarget !== 'npc') {
+        if (smartWait) {
+            mode = 'smart_wait';
+        } else if (draftTarget !== 'npc') {
             mode = 'narrator';
         } else if (directArmed) {
             mode = 'director';
@@ -625,6 +640,15 @@
     // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat and
     // Cheat Mode stay chosen until another mode is. The badge changes only once the choice is in use.
     function chooseMode(mode) {
+        if (mode === 'smart_wait') {
+            chooseSmartWait();
+            return;
+        }
+        if (smartWait) {
+            smartWait = false;
+            updatePlaceholder();
+            showMode();
+        }
         if (mode === 'event_inject') {
             if (sceneNoteButton.disabled) {
                 showStatus('Choose Talk to NPCs to post a scene note.');
@@ -736,6 +760,52 @@
         hypnosisUndoButton.hidden = !hypnosisState.undo;
         hypnosisUndoButton.disabled = hypnosisState.busy;
         hypnosisUndoButton.title = hypnosisState.undo ? 'Put back ' + hypnosisState.listener + "'s personality, speech style and goals from before the Hypnosis" : '';
+    }
+
+    // Smart Wait: the next Enter sends what happens during the wait; the plugin opens the Wait menu and afterwards the
+    // private narrator tells the player what happened. It needs no NPC to answer; the plugin offers it only when the
+    // server takes it and a private narrator is chosen.
+    function chooseSmartWait() {
+        if (!smartWaitOffer.offered) {
+            showStatus(smartWaitOffer.reason || 'Smart Wait is not available right now.');
+            return;
+        }
+        if (directArmed) {
+            setDirectArmed(false);
+        }
+        injectChat = false;
+        smartWait = true;
+        updatePlaceholder();
+        showMode();
+        showStatus('Smart Wait: describe what happens while you wait. Enter opens the Wait menu; the mode then returns to Standard.');
+    }
+
+    // Sends the Smart Wait scene like a line, so the box keeps the text until the plugin accepts it. The mode returns to
+    // Standard once it is sent; a refusal keeps the text and the plugin says why.
+    function submitSmartWait(text) {
+        if (pending) {
+            showStatus('Still waiting for the game to take your last line.');
+            return;
+        }
+        if (text === '') {
+            showStatus('Describe what happens while you wait, then press Enter.');
+            return;
+        }
+        if (new Blob([text]).size > SMART_WAIT_MAX_BYTES) {
+            showStatus('The Smart Wait scene is too long: keep it under ' + SMART_WAIT_MAX_BYTES + ' bytes.');
+            return;
+        }
+        var sent = {kind: 'smartWait', request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
+        pending = sent;
+        var result = sendCommand({action: 'smartWait', text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
+        if (pending === sent && result !== 'sent') {
+            pending = null;
+            showStatus('Smart Wait did not reach the game. Your scene was kept.');
+            return;
+        }
+        smartWait = false;
+        updatePlaceholder();
+        showMode();
     }
 
     // Continue Speaking: the NPC a typed line would reach keeps talking. The plugin says why when it cannot.
@@ -2350,6 +2420,11 @@
         // The game's own target, shown in the Current Target tile and the read-only Targets rail. It also
         // decides whether Send and Direct have anyone to answer.
         showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '');
+        // Smart Wait lasts until it is used or the window closes; the plugin says whether this opening offers it.
+        smartWait = false;
+        smartWaitOffer = data.smartWait && typeof data.smartWait === 'object'
+            ? {offered: data.smartWait.offered === true, reason: typeof data.smartWait.reason === 'string' ? data.smartWait.reason : ''}
+            : {offered: false, reason: 'This CHIM version does not offer Smart Wait.'};
         // Director Mode lasts for this opening only and needs the NPCs as the target.
         setDirectArmed(data.director === true && !directButton.disabled);
         var waitName = typeof data.waitListener === 'string' ? data.waitListener : '';
@@ -2488,6 +2563,12 @@
             if (unedited) {
                 input.value = '';
             }
+        } else if (sent.kind === 'smartWait') {
+            // Armed again, so the kept scene is never sent to the NPCs as a line. The plugin's reason follows.
+            smartWait = smartWaitOffer.offered && draftToken === sent.token;
+            updatePlaceholder();
+            showMode();
+            showStatus(unedited ? 'Your Smart Wait scene was kept. Press Enter to try again.' : 'Your last Smart Wait scene was not sent.');
         } else if (sent.kind === 'direct' && (data.outcome === 'not_ready' || data.outcome === 'not_sent' || data.outcome === 'not_received')) {
             showStatus(unedited ? 'Your instruction was kept. Press Direct to try again.' : 'Your last instruction was not sent.');
         } else if (data.outcome === 'not_ready') {
@@ -2596,6 +2677,10 @@
     // that answer stands, even when the call then throws.
     function submitLine(kind) {
         var text = input.value.replace(/[\r\n]+/g, ' ').trim();
+        if (smartWait && (kind === 'send' || kind === 'direct')) {
+            submitSmartWait(text);
+            return;
+        }
         if (!pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
             var shortcut = readShortcut(text);
             if (shortcut && routeShortcut(shortcut)) {

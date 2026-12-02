@@ -9,6 +9,7 @@
 #include "core/Text.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/SmartWait.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -872,6 +873,38 @@ namespace chim {
         }
     }
 
+    void ChatView::onSmartWait(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+        std::uint64_t argOriginEpoch) {
+        // Like a typed line, it belongs to the game the opening was made in. It needs the chat in front with no game
+        // menu open, so the Wait menu never opens over another one.
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch || !session) {
+            spdlog::info("chat_command_refused action=smartWait reason=other_game");
+            reportOutcome(argPage, argRequest, "other_game");
+            setStatus("The game changed. Open the chat again to use Smart Wait.");
+            return;
+        }
+        if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
+            spdlog::info("chat_command_refused action=smartWait reason=not_focused");
+            reportOutcome(argPage, argRequest, "not_sent");
+            setStatus("Smart Wait needs the chat in front with no other menu open.");
+            return;
+        }
+        std::string problem;
+        if (!SmartWait::begin(*session, argText, problem)) {
+            spdlog::info("chat_command_refused action=smartWait reason=refused");
+            reportOutcome(argPage, argRequest, "not_sent");
+            setStatus(problem);
+            return;
+        }
+        // The page clears the box on "accepted"; the chat then gives the keyboard and the pause back, and the Wait
+        // menu opens once the game runs again. A push-to-talk take would answer into the wait, so it ends first.
+        reportOutcome(argPage, argRequest, "accepted");
+        PushToTalk::get().cancel("smart_wait");
+        close();
+        RE::DebugNotification("CHIM: Smart Wait. Choose how long to wait.", nullptr, false);
+    }
+
     void ChatView::onRechatCommand(const std::string& argMode) {
         // The page shows the mode in use only after this answer, so a refused value never looks chosen.
         if (!DialogueResults::setRechatMode(argMode)) {
@@ -1099,6 +1132,9 @@ namespace chim {
             {"playerCompliance", ServerHandshake::get().playerCompliance()},
             // Whether the server writes Auto Chat lines; the page offers the mode and ** only then.
             {"autoChat", ServerHandshake::get().autoChat()}};
+        // Smart Wait is offered only by a server that takes the scene, and only where the game would let the player wait.
+        const auto smartWaitProblem = readySession ? SmartWait::problem() : std::string("Load a game before using Smart Wait.");
+        target["smartWait"] = {{"offered", smartWaitProblem.empty()}, {"reason", smartWaitProblem}};
         bool narratorAddressed = false;
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
@@ -1248,6 +1284,15 @@ namespace chim {
             onOrderCommand(action, token, argOriginEpoch);
         } else if (action == "continue") {
             onContinue(token, argOriginEpoch);
+        } else if (action == "smartWait") {
+            // Settled like a typed line: a request is a positive decimal number, unique within one page.
+            const auto page = readText("page");
+            const auto request = LoadEpoch::parseToken(readText("request"));
+            if (page.empty() || page.size() > MAX_PAGE_ID_LENGTH || request == 0) {
+                spdlog::warn("chat_command_ignored action=smartWait reason=bad_request");
+                return;
+            }
+            onSmartWait(page, request, readText("text"), token, argOriginEpoch);
         } else if (action == "rechatMode") {
             onRechatCommand(readText("mode"));
         } else if (action == "lineDelivery") {

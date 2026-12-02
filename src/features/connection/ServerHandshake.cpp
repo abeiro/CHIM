@@ -132,6 +132,9 @@ namespace chim {
             // Hypnosis is offered only by a server that answers npc/hypnosis; an older one answers 404.
             const auto hypnosis = capabilities->find("npc_hypnosis");
             result.npcHypnosis = hypnosis != capabilities->end() && hypnosis->is_boolean() && hypnosis->get<bool>();
+            // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
+            const auto smartWait = capabilities->find("smart_wait");
+            result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -574,6 +577,15 @@ namespace chim {
     bool ServerHandshake::npcHypnosis() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.npcHypnosis;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::smartWaitGeneration() const {
+        // Same connection rule as Continue Speaking: only a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.smartWait) {
+            return std::nullopt;
+        }
+        return generation;
     }
 
     std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {
