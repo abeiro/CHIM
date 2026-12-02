@@ -17,6 +17,59 @@ namespace chim {
             const auto found = std::find(argList.begin(), argList.end(), argValue);
             return found == argList.end() ? -1 : static_cast<int>(found - argList.begin());
         }
+
+        // Reads one UTF-8 character of argText at argAt, moving argAt past it. Returns false for a malformed,
+        // overlong or surrogate sequence, so only text the server would also accept as UTF-8 is kept.
+        bool readCodePoint(std::string_view argText, std::size_t& argAt, char32_t& argCode) {
+            const auto first = static_cast<unsigned char>(argText[argAt]);
+            std::size_t length = 0;
+            char32_t minimum = 0;
+            if (first < 0x80) {
+                argCode = first;
+                ++argAt;
+                return true;
+            }
+            if ((first & 0xE0) == 0xC0) {
+                length = 2;
+                minimum = 0x80;
+                argCode = first & 0x1F;
+            } else if ((first & 0xF0) == 0xE0) {
+                length = 3;
+                minimum = 0x800;
+                argCode = first & 0x0F;
+            } else if ((first & 0xF8) == 0xF0) {
+                length = 4;
+                minimum = 0x10000;
+                argCode = first & 0x07;
+            } else {
+                return false;
+            }
+            if (argAt + length > argText.size()) {
+                return false;
+            }
+            for (std::size_t index = 1; index < length; ++index) {
+                const auto next = static_cast<unsigned char>(argText[argAt + index]);
+                if ((next & 0xC0) != 0x80) {
+                    return false;
+                }
+                argCode = (argCode << 6) | (next & 0x3F);
+            }
+            if (argCode < minimum || argCode > 0x10FFFF || (argCode >= 0xD800 && argCode <= 0xDFFF)) {
+                return false;
+            }
+            argAt += length;
+            return true;
+        }
+
+        // True for a character that would end or break the line: a control character or a line or paragraph separator.
+        bool breaksLine(char32_t argCode) {
+            return argCode < 0x20 || (argCode >= 0x7F && argCode <= 0x9F) || argCode == 0x2028 || argCode == 0x2029;
+        }
+
+        // True for the ASCII whitespace the chat's text box may hold, which becomes one space.
+        bool isSpace(char argChar) {
+            return argChar == ' ' || argChar == '\t' || argChar == '\n' || argChar == '\r' || argChar == '\v' || argChar == '\f';
+        }
     }
 
     std::string_view PlayerLineDelivery::speechMode() {
@@ -31,12 +84,63 @@ namespace chim {
     std::string_view PlayerLineDelivery::mood() {
         // The chat's choice wins; before the player chose, [Dialogue] PlayerMood is used.
         const auto choice = moodChoice.load();
+        if (choice == CUSTOM_CHOICE) {
+            return CUSTOM_MOOD;
+        }
         if (choice >= 0 && choice < static_cast<int>(MOODS.size())) {
             return MOODS[static_cast<std::size_t>(choice)];
         }
         // chim.ini's value is only lowercased when it is read, so an unlisted one counts as neutral here.
         const auto configured = indexOf(MOODS, Config::get().playerMood);
         return MOODS[configured < 0 ? 0 : static_cast<std::size_t>(configured)];
+    }
+
+    std::string PlayerLineDelivery::customMood() {
+        // A copy, taken with the choice, so it is never the text of a mood the player has just replaced.
+        std::lock_guard lock(customMutex);
+        return moodChoice.load() == CUSTOM_CHOICE ? customText : std::string();
+    }
+
+    std::optional<std::string> PlayerLineDelivery::normalizeCustomMood(std::string_view argText) {
+        // Runs of whitespace become one space and the ends are trimmed, as the original chatbox did; then the
+        // text must be valid UTF-8, one line, and 1 to CUSTOM_MOOD_MAX_CHARACTERS characters, as the server checks.
+        std::string text;
+        text.reserve(argText.size());
+        bool space = false;
+        for (const auto character : argText) {
+            if (isSpace(character)) {
+                space = !text.empty();
+                continue;
+            }
+            if (space) {
+                text.push_back(' ');
+                space = false;
+            }
+            text.push_back(character);
+        }
+        std::size_t characters = 0;
+        for (std::size_t at = 0; at < text.size();) {
+            char32_t code = 0;
+            if (!readCodePoint(text, at, code) || breaksLine(code) || ++characters > CUSTOM_MOOD_MAX_CHARACTERS) {
+                return std::nullopt;
+            }
+        }
+        if (characters == 0) {
+            return std::nullopt;
+        }
+        return text;
+    }
+
+    bool PlayerLineDelivery::setCustomMood(std::string_view argText) {
+        // Only text the server would accept is kept, so a typed mood never makes the next line fail.
+        auto text = normalizeCustomMood(argText);
+        if (!text) {
+            return false;
+        }
+        std::lock_guard lock(customMutex);
+        customText = std::move(*text);
+        moodChoice = CUSTOM_CHOICE;
+        return true;
     }
 
     bool PlayerLineDelivery::setSpeechMode(std::string_view argMode) {
@@ -55,7 +159,9 @@ namespace chim {
         if (index < 0) {
             return false;
         }
+        std::lock_guard lock(customMutex);
         moodChoice = index;
+        customText.clear();
         return true;
     }
 
@@ -67,16 +173,32 @@ namespace chim {
         // The speech mode is taken and reset in one step, so one whisper never reaches two lines.
         const auto speech = speechChoice.exchange(0);
         const bool used = speech > 0 && speech < static_cast<int>(SPEECH_MODES.size());
-        const auto current = mood();
+        std::string current;
+        std::string custom;
+        {
+            // The mood and its typed text are read together, so a change in the chat cannot pair one with the other.
+            std::lock_guard lock(customMutex);
+            current = std::string(mood());
+            if (current == CUSTOM_MOOD) {
+                custom = customText;
+            }
+        }
         auto& dialogue = argBody["dialogue"];
         if (used) {
             dialogue[SPEECH_MODE_FIELD] = std::string(SPEECH_MODES[static_cast<std::size_t>(speech)]);
         }
-        if (current != MOODS[0]) {
-            dialogue[MOOD_FIELD] = std::string(current);
+        // The server refuses a request with both mood fields, so a typed mood is sent alone.
+        if (current == CUSTOM_MOOD) {
+            if (!custom.empty()) {
+                dialogue[CUSTOM_MOOD_FIELD] = custom;
+            }
+        } else if (current != MOODS[0]) {
+            dialogue[MOOD_FIELD] = current;
         }
         if (used || current != MOODS[0]) {
-            spdlog::info("player_line_delivery speech_mode={} player_mood={}", used ? SPEECH_MODES[static_cast<std::size_t>(speech)] : SPEECH_MODES[0], current);
+            // The typed text is the player's own words and stays out of the log; only its length is written.
+            spdlog::info("player_line_delivery speech_mode={} player_mood={} custom_mood_bytes={}",
+                used ? SPEECH_MODES[static_cast<std::size_t>(speech)] : SPEECH_MODES[0], current, custom.size());
         }
         return used;
     }

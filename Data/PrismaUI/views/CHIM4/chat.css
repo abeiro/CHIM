@@ -1428,6 +1428,105 @@ body {
     border: 1px solid rgba(249, 115, 22, 0.4);
 }
 
+/* The Custom mood's text box opens under Mood, in the dropdown's place, styled like its list. */
+.chat-mood-custom {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 120;
+    width: max(300px, 100%);
+    display: grid;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid rgba(242, 124, 17, 0.62);
+    border-radius: 6px;
+    background: rgba(16, 14, 20, 0.99);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+    pointer-events: auto;
+}
+
+.chat-mood-custom.hidden {
+    display: none;
+}
+
+.chat-mood-custom-label {
+    color: #dedbe2;
+    font-size: 0.78em;
+    font-weight: 600;
+}
+
+.chat-mood-custom-input {
+    width: 100%;
+    min-width: 0;
+    padding: 5px 8px;
+    border: 1px solid rgba(120, 120, 132, 0.5);
+    border-radius: 4px;
+    background: #25242a;
+    color: #fff3e6;
+    font: inherit;
+    font-size: 0.85em;
+}
+
+.chat-mood-custom-input:focus {
+    outline: none;
+    border-color: rgb(242, 124, 17);
+    box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.2);
+}
+
+.chat-mood-custom-input[aria-invalid="true"] {
+    border-color: #ef4444;
+}
+
+.chat-mood-custom-error {
+    color: #fca5a5;
+    font-size: 0.75em;
+}
+
+.chat-mood-custom-error[hidden] {
+    display: none;
+}
+
+.chat-mood-custom-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.chat-mood-custom-button {
+    min-height: 26px;
+    padding: 3px 10px;
+    border: 1px solid rgba(120, 120, 132, 0.5);
+    border-radius: 4px;
+    background: #25242a;
+    color: #dedbe2;
+    font-size: 0.78em;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-mood-custom-button.is-primary {
+    border-color: rgb(242, 124, 17);
+    background: rgba(242, 124, 17, 0.2);
+    color: #ffd7b0;
+}
+
+.chat-mood-custom-button:hover,
+.chat-mood-custom-button:focus-visible {
+    outline: none;
+    border-color: rgb(242, 124, 17);
+    color: #fff3e6;
+}
+
+/* A typed mood can be long, so its badge is cut with an ellipsis; the full text is the badge's title. */
+#chat-mood-current.custom {
+    max-width: 180px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-transform: none;
+    vertical-align: middle;
+}
+
 /* A mood other than Neutral, in the original badge style. */
 .mode-badge.mood {
     background: rgba(236, 72, 153, 0.18);

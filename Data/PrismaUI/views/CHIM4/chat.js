@@ -128,6 +128,12 @@
  * top, centre or bottom; the choice is kept in this page's storage, never sent. The plugin also sends it unasked when a line used a whisper or shout, since Speech then returns to Normal;
  * Mood stays until the player changes it. Push-to-talk lines use the same choice. Neither is sent to the server for a
  * Soulgaze scene, an observation, a book summary, Rechat or the narrator.
+ * Close, Custom mood, Group and Random (page version 30): "speechMode" and "speech" may also be "close", the original's
+ * close-range talk the nearby group hears, and a line typed as "%%text" sends "speech": "close". "playerMood" and
+ * "mood" may be "custom", a mood the player typed, whose text is "playerMoodCustom" in chim4ChatSetTarget and
+ * "customMood" in chim4ChatSetLineDelivery ("" for any other mood). The Custom tile opens a text box; Use sends
+ * {"action": "lineDelivery", "mood": "custom", "customMood", "opening"} with the text as one line of 1 to
+ * CUSTOM_MOOD_MAX characters. "rechatMode" and the Rechat control's "mode" may also be "group" or "random".
  */
 (function () {
     'use strict';
@@ -140,7 +146,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 29;
+    window.chim4ChatVersion = 30;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -189,8 +195,8 @@
     // The target name last shown, for the message box's placeholder.
     var targetLabel = '';
     // The Rechat modes the plugin accepts, in the order the control shows them, with their labels.
-    var RECHAT_MODES = ['off', 'tight', 'conversational'];
-    var RECHAT_LABELS = {off: 'Off', tight: 'Tight', conversational: 'Conversational'};
+    var RECHAT_MODES = ['off', 'tight', 'conversational', 'group', 'random'];
+    var RECHAT_LABELS = {off: 'Off', tight: 'Tight', conversational: 'Conversational', group: 'Group', random: 'Random'};
     // True for an opening Director Mode made: Enter sends a Director instruction instead of a line.
     var directArmed = false;
     // The mode the plugin last said is in use; '' before it said.
@@ -201,12 +207,20 @@
     // True from an LLM Model choice until the plugin answers, so only that answer writes the status line.
     var modelAsked = false;
     // The speech modes and moods the plugin accepts, with their labels. The server compares them exactly.
-    var SPEECH_LABELS = {whisper: 'Whisper', normal: 'Standard', shout: 'Shout'};
+    var SPEECH_LABELS = {whisper: 'Whisper', close: 'Close', normal: 'Standard', shout: 'Shout'};
     var MOODS = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'surprised', 'disgusted', 'calm', 'amused', 'proud',
         'grateful', 'hopeful', 'worried', 'ashamed', 'affectionate', 'curious'];
-    // The speech mode and mood the plugin last said are in use; '' before it said.
+    // The mood the plugin reports while a typed mood is in use, and the most characters that mood may have.
+    var CUSTOM_MOOD = 'custom';
+    var CUSTOM_MOOD_MAX = 80;
+    // The speech mode and mood the plugin last said are in use; '' before it said. customMood is the typed
+    // mood's text while playerMood is CUSTOM_MOOD, '' otherwise.
     var speechMode = '';
     var playerMood = '';
+    var customMood = '';
+    var moodCustomForm = document.getElementById('chat-mood-custom');
+    var moodCustomInput = document.getElementById('chat-mood-custom-text');
+    var moodCustomError = document.getElementById('chat-mood-custom-error');
     // True from a press of Speech or Mood until the plugin answers, so only that answer writes the status line.
     var deliveryAsked = false;
     // Game token the text in the box was typed for; kept as a string, never as a number.
@@ -1336,6 +1350,8 @@
         }
         var opening = selector.list.classList.contains('hidden');
         closeAllTileMenus(opening ? selector : null);
+        // A dropdown takes the place of the Custom mood's text box, which keeps the mood in use.
+        moodCustomForm.classList.add('hidden');
         if (!opening) {
             closeTileMenu(selector, false);
             return;
@@ -1440,14 +1456,61 @@
     }
 
     // Shows the speech mode and mood the plugin reported; a value it does not know leaves that control as it was.
-    function showLineDelivery(speech, mood) {
+    // A typed mood shows its own text in the badge (as text, never markup); without its text it is not shown.
+    function showLineDelivery(speech, mood, custom) {
         if (Object.prototype.hasOwnProperty.call(SPEECH_LABELS, speech)) {
             speechMode = speech;
             showTileChoice(speechSelector, speech, speech === 'normal' ? 'standard' : speech);
         }
-        if (MOODS.indexOf(mood) >= 0) {
+        if (mood === CUSTOM_MOOD && typeof custom === 'string' && custom !== '') {
             playerMood = mood;
+            customMood = custom;
+            showTileChoice(moodSelector, mood, 'mood custom');
+            moodSelector.badge.textContent = custom;
+            moodSelector.badge.title = custom;
+        } else if (MOODS.indexOf(mood) >= 0) {
+            playerMood = mood;
+            customMood = '';
             showTileChoice(moodSelector, mood, mood === 'neutral' ? 'off' : 'mood');
+            moodSelector.badge.removeAttribute('title');
+        }
+    }
+
+    // The typed mood as the plugin will keep it: runs of whitespace become one space and the ends are trimmed.
+    function normalizeCustomMood(text) {
+        return String(text || '').replace(/\s+/g, ' ').trim();
+    }
+
+    // Opens the Custom mood's text box with the typed mood in use, or closes it; with returnFocus the Mood
+    // trigger takes the keyboard again.
+    function setMoodCustomOpen(open, returnFocus) {
+        moodCustomForm.classList.toggle('hidden', !open);
+        moodCustomInput.setAttribute('aria-invalid', 'false');
+        moodCustomError.hidden = true;
+        if (open) {
+            closeAllTileMenus(null);
+            moodCustomInput.value = customMood;
+            moodCustomInput.focus();
+            moodCustomInput.select();
+        } else if (returnFocus) {
+            moodSelector.toggle.focus();
+        }
+    }
+
+    // Use: asks the plugin for the typed mood. An empty or too long text is shown as an error and not sent.
+    function applyCustomMood() {
+        var text = normalizeCustomMood(moodCustomInput.value);
+        // Characters are counted as the plugin counts them, so a pair of UTF-16 halves is one character.
+        if (text === '' || text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '_').length > CUSTOM_MOOD_MAX) {
+            moodCustomInput.setAttribute('aria-invalid', 'true');
+            moodCustomError.hidden = false;
+            moodCustomInput.focus();
+            return;
+        }
+        setMoodCustomOpen(false, true);
+        if (playerMood !== '' && (playerMood !== CUSTOM_MOOD || text !== customMood)) {
+            deliveryAsked = true;
+            sendCommand({action: 'lineDelivery', mood: CUSTOM_MOOD, customMood: text, opening: opening});
         }
     }
 
@@ -1654,7 +1717,9 @@
         waitButton.disabled = waitName === '';
         waitButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to wait here';
         showRechatMode(data.rechatMode);
-        showLineDelivery(data.speechMode, data.playerMood);
+        // A new opening starts with the Custom mood's text box closed; the mood in use is shown as reported.
+        moodCustomForm.classList.add('hidden');
+        showLineDelivery(data.speechMode, data.playerMood, data.playerMoodCustom);
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
         sceneNoteButton.disabled = draftTarget !== 'npc';
         if (sceneNoteButton.disabled) {
@@ -1785,11 +1850,15 @@
         if (note && note[1].trim() !== '') {
             return {kind: 'sceneNote', text: note[1].trim()};
         }
-        // The original's one-line speech shortcuts: !! shouts and % whispers this line only. %% (the original's
-        // Close) has no CHIM 4 server support, so it stays plain text like any other symbol.
+        // The original's one-line speech shortcuts: !! shouts, %% talks close (the nearby group hears) and %
+        // whispers this line only. %% is read first, so it never becomes a whisper of "%text".
         var loud = /^!!\s*(\S[\s\S]*)$/.exec(text);
         if (loud) {
             return {kind: 'speech', speech: 'shout', text: loud[1].trim()};
+        }
+        var close = /^%%\s*(\S[\s\S]*)$/.exec(text);
+        if (close) {
+            return {kind: 'speech', speech: 'close', text: close[1].trim()};
         }
         var quiet = /^%(?!%)\s*(\S[\s\S]*)$/.exec(text);
         if (quiet) {
@@ -2093,6 +2162,10 @@
                 closeTileMenu(openSelector, true);
                 return;
             }
+            if (!moodCustomForm.classList.contains('hidden')) {
+                setMoodCustomOpen(false, true);
+                return;
+            }
             if (!narratorPanel.hidden) {
                 setNarratorPanelOpen(false, true);
                 return;
@@ -2154,6 +2227,9 @@
                 closeTileMenu(selector, false);
             }
         });
+        if (!moodCustomForm.classList.contains('hidden') && !moodSelector.list.parentNode.contains(event.target)) {
+            setMoodCustomOpen(false, false);
+        }
     });
 
     // The Soulgaze button sends Describe Scene; Clear Text empties the typed message.
@@ -2221,19 +2297,46 @@
     });
     applyPosition(loadPosition());
     bindTileSelector(moodSelector, function (mood) {
+        // Custom asks for the text first; it is sent only from the text box.
+        if (mood === CUSTOM_MOOD) {
+            if (playerMood !== '') {
+                setMoodCustomOpen(true, false);
+            }
+            return;
+        }
         if (playerMood !== '' && mood !== playerMood && MOODS.indexOf(mood) >= 0) {
             deliveryAsked = true;
             sendCommand({action: 'lineDelivery', mood: mood, opening: opening});
         }
     });
 
-    // The plugin's speech mode and mood, after a press or after a line used a whisper or shout.
+    moodCustomForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        applyCustomMood();
+    });
+    document.getElementById('chat-mood-custom-cancel').addEventListener('click', function () {
+        setMoodCustomOpen(false, true);
+    });
+    // Enter in the box uses the mood and never reaches the message box's own keys.
+    moodCustomInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.keyCode === 13) {
+            event.preventDefault();
+            event.stopPropagation();
+            applyCustomMood();
+        }
+    });
+    moodCustomInput.addEventListener('input', function () {
+        moodCustomInput.setAttribute('aria-invalid', 'false');
+        moodCustomError.hidden = true;
+    });
+
+    // The plugin's speech mode and mood, after a press or after a line used a whisper, close talk or shout.
     window.chim4ChatSetLineDelivery = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
         }
-        showLineDelivery(data.speech, data.mood);
+        showLineDelivery(data.speech, data.mood, data.customMood);
         if (!deliveryAsked) {
             return;
         }

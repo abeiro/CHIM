@@ -70,7 +70,7 @@ namespace chim {
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
 
-        // [Dialogue] RechatMode: off, tight or conversational.
+        // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";
         // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
         float rechatMaxTurns = 2.0f;

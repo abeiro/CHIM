@@ -54,8 +54,8 @@
 namespace chim {
     namespace {
         // The Rechat modes the chat may choose, in the order its control steps through them; the same
-        // values [Dialogue] RechatMode accepts and the server's dialogue.request takes.
-        constexpr std::array<std::string_view, 3> RECHAT_MODES = {"off", "tight", "conversational"};
+        // values [Dialogue] RechatMode accepts and the server's dialogue.request takes (off sends none).
+        constexpr std::array<std::string_view, 5> RECHAT_MODES = {"off", "tight", "conversational", "group", "random"};
 
         // Actions anchored to a closing reply each ignore completions from other lines.
         void noteSharedReplyPlayback(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId,
@@ -1400,7 +1400,8 @@ namespace chim {
     }
 
     bool DialogueResults::setRechatMode(const std::string& argMode) {
-        // Only the three values the server accepts; the original's Group and Random modes do not exist here.
+        // Only the values the server accepts. The plugin captures the same audience for each; the server picks
+        // who answers, so Group and Random differ from Conversational only on the server.
         const auto found = std::find(RECHAT_MODES.begin(), RECHAT_MODES.end(), argMode);
         if (found == RECHAT_MODES.end()) {
             return false;

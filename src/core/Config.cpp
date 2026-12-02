@@ -72,7 +72,7 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.locationSettleSeconds);
             } else if (section == "dialogue" && key == "rechatmode") {
                 const auto mode = lower(value);
-                if (mode == "off" || mode == "tight" || mode == "conversational") {
+                if (mode == "off" || mode == "tight" || mode == "conversational" || mode == "group" || mode == "random") {
                     config.rechatMode = mode;
                 }
             } else if (section == "dialogue" && key == "rechatmaxturns") {

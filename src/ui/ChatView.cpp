@@ -851,12 +851,17 @@ namespace chim {
                                                .dump());
     }
 
-    void ChatView::onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood) {
+    void ChatView::onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood, const std::string& argCustomMood) {
         // Like Rechat, the page shows a choice only after this answer, so a refused value never looks chosen.
         if (!argSpeech.empty() && !PlayerLineDelivery::setSpeechMode(argSpeech)) {
             spdlog::warn("chat_command_ignored action=lineDelivery reason=unknown_speech_mode");
         }
-        if (!argMood.empty() && !PlayerLineDelivery::setMood(argMood)) {
+        // A typed mood comes as mood "custom" with its text; one the server would refuse keeps the mood in use.
+        if (argMood == PlayerLineDelivery::CUSTOM_MOOD) {
+            if (!PlayerLineDelivery::setCustomMood(argCustomMood)) {
+                spdlog::warn("chat_command_ignored action=lineDelivery reason=invalid_custom_mood");
+            }
+        } else if (!argMood.empty() && !PlayerLineDelivery::setMood(argMood)) {
             spdlog::warn("chat_command_ignored action=lineDelivery reason=unknown_mood");
         }
         spdlog::info("player_line_delivery_chosen speech_mode={} player_mood={}", PlayerLineDelivery::speechMode(), PlayerLineDelivery::mood());
@@ -949,7 +954,8 @@ namespace chim {
         // Sent even while the window is hidden, so the next opening never shows a whisper already used.
         callPage(SET_LINE_DELIVERY_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
                                                  {"speech", std::string(PlayerLineDelivery::speechMode())},
-                                                 {"mood", std::string(PlayerLineDelivery::mood())}}
+                                                 {"mood", std::string(PlayerLineDelivery::mood())},
+                                                 {"customMood", PlayerLineDelivery::customMood()}}
                                                  .dump());
     }
 
@@ -1009,7 +1015,8 @@ namespace chim {
             {"waitListener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
             {"rechatMode", std::string(DialogueResults::rechatMode())},
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
-            {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())}};
+            {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())},
+            {"playerMoodCustom", PlayerLineDelivery::customMood()}};
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
@@ -1142,7 +1149,7 @@ namespace chim {
         } else if (action == "rechatMode") {
             onRechatCommand(readText("mode"));
         } else if (action == "lineDelivery") {
-            onLineDeliveryCommand(readText("speech"), readText("mood"));
+            onLineDeliveryCommand(readText("speech"), readText("mood"), readText("customMood"));
         } else if (action == "llmMode") {
             onModelCommand(readText("mode"));
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||

@@ -91,8 +91,9 @@
 
                                 <!-- CHIM 4: the original chatbox's dropdowns. A choice asks the plugin; the badge changes only when the
                                      plugin answers with what is in use. Speech mode is for your next typed or spoken line and returns to
-                                     Standard after it (% or !! at the start of a line whispers or shouts that line alone); Mood
-                                     stays until you change it. LLM Model is the server's setting for every conversation. -->
+                                     Standard after it (%, %% or !! at the start of a line whispers, talks close or shouts that line
+                                     alone); Mood, including a Custom mood you type, stays until you change it. LLM Model is the
+                                     server's setting for every conversation. -->
                                 <div class="chatbox-control-block selector-stack">
                                     <div class="chatbox-control-label" id="chat-speech-label">Speech mode</div>
                                     <div class="chatbox-control-value">
@@ -104,6 +105,7 @@
                                             <div id="chat-speech-options" class="chatbox-tile-options hidden" role="listbox" aria-labelledby="chat-speech-label">
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="normal" disabled>Standard</button>
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="whisper" disabled>Whisper</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="close" title="Close-range talk the nearby group can hear" disabled>Close</button>
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="shout" disabled>Shout</button>
                                             </div>
                                         </div>
@@ -134,7 +136,19 @@
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="ashamed" disabled>Ashamed</button>
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="affectionate" disabled>Affectionate</button>
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="curious" disabled>Curious</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="custom" title="Describe your mood in your own words" disabled>Custom&#8230;</button>
                                             </div>
+                                            <!-- The Custom mood's text box: nothing is sent until Use (or Enter); Cancel or Esc keeps the mood in use. -->
+                                            <form id="chat-mood-custom" class="chat-mood-custom hidden" role="group" aria-labelledby="chat-mood-custom-label" novalidate>
+                                                <label id="chat-mood-custom-label" class="chat-mood-custom-label" for="chat-mood-custom-text">Custom mood</label>
+                                                <input id="chat-mood-custom-text" class="chat-mood-custom-input" type="text" maxlength="80" autocomplete="off" spellcheck="true"
+                                                       placeholder="e.g. tired but hopeful" aria-describedby="chat-mood-custom-error">
+                                                <span id="chat-mood-custom-error" class="chat-mood-custom-error" role="alert" hidden>Describe the mood in 1 to 80 characters, or pick another mood.</span>
+                                                <div class="chat-mood-custom-actions">
+                                                    <button id="chat-mood-custom-cancel" class="chat-mood-custom-button" type="button">Cancel</button>
+                                                    <button id="chat-mood-custom-apply" class="chat-mood-custom-button is-primary" type="submit">Use</button>
+                                                </div>
+                                            </form>
                                         </div>
                                     </div>
                                 </div>
@@ -168,6 +182,8 @@
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="off" disabled>Off</button>
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="tight" disabled>Tight</button>
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="conversational" disabled>Conversational</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="group" title="The other NPCs nearby answer first" disabled>Group</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="random" title="The server picks Tight, Conversational or Group for each exchange" disabled>Random</button>
                                             </div>
                                         </div>
                                     </div>
@@ -258,7 +274,7 @@
                                 maxlength="1000"
                                 aria-label="Message"
                                 aria-describedby="chat-director-chip"
-                                title="Shortcuts: @ talks to your narrator, &gt; gives a Director instruction, ((text)) opens a scene note"
+                                title="Shortcuts: @ talks to your narrator, &gt; gives a Director instruction, ((text)) opens a scene note, % whispers, %% talks close, !! shouts"
                                 spellcheck="true"></textarea>
                             <!-- Shown while Direct is armed: Enter then gives a Director instruction. -->
                             <span id="chat-director-chip" class="chat-director-chip" hidden>Director</span>
