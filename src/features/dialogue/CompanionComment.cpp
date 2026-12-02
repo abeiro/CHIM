@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -29,6 +30,8 @@ namespace chim {
         constexpr std::size_t MAX_COMPANIONS = 16;
         constexpr std::size_t MAX_ACTORS_SCANNED = 128;
         constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
+        // How long a game event waits for a quiet moment before it is dropped without a comment.
+        constexpr auto EVENT_HOLD = std::chrono::seconds(90);
         constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
 
         // Only the guarded game-thread update reads and writes these encounter fields.
@@ -71,6 +74,8 @@ namespace chim {
             std::int64_t character = 0;
             // Idle only: the server registration the speaker was chosen under.
             std::string registration;
+            // Event comment only: the game event the line is about, sent as event.
+            std::string event;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
             std::uint64_t input = 0;
@@ -88,6 +93,14 @@ namespace chim {
         // The newest quest reservation, kept after it leaves the slot so a late server choice can still be confirmed.
         std::atomic<std::shared_ptr<Comment>> lastQuest;
         std::atomic_uint64_t inputGeneration{0};
+
+        // The newest game event still waiting for its comment, in the load it happened in; game thread only.
+        struct HeldEvent {
+            std::string event;
+            std::uint64_t epoch = 0;
+            Clock::time_point until{};
+        };
+        std::optional<HeldEvent> heldEvent;
         // The newest idle occurrence handed to requestNpcBored; game thread only. One occurrence is used once.
         std::string lastIdleOccurrence;
 
@@ -214,6 +227,9 @@ namespace chim {
                 {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
                 {"gamets", comment->gamets}, {"gametm", comment->gametm}, {"speaker_rid", comment->rid},
                 {"speaker_character_id", comment->character}};
+            if (!comment->event.empty()) {
+                body["event"] = comment->event;
+            }
             if (!ApiClient::get().post(REQUEST_PATH, std::move(body), [comment](const ApiResponse& response) {
                     if (response.status != 202) {
                         retire(comment, !response.withdrawn && response.status == 0);
@@ -224,6 +240,103 @@ namespace chim {
             }
             return true;
         }
+
+        // Game thread, on a sampled player update: asks for the held event's comment once nothing has priority. The
+        // event keeps waiting while the player fights, speaks or another comment owns the place; it is dropped, and
+        // never sent, once it expires, the load changes, the server does not take event comments or nobody qualifies.
+        // argCaptureBusy is the caller's push-to-talk test, which only DialogueRequests may read.
+        void pollEventComment(RE::PlayerCharacter& argPlayer, std::uint64_t argEpoch, Clock::time_point argNow, bool argCaptureBusy) {
+            if (!heldEvent) {
+                return;
+            }
+            const auto drop = [](const char* argReason) {
+                spdlog::info("event_comment_skipped event={} reason={}", heldEvent->event, argReason);
+                heldEvent.reset();
+            };
+            if (heldEvent->epoch != argEpoch) {
+                return drop("session_changed");
+            }
+            if (argNow >= heldEvent->until) {
+                return drop("expired");
+            }
+            if (!ServerHandshake::get().eventComments()) {
+                return drop("not_supported");
+            }
+            // Same priority rules as a companion comment; a fight still being settled waits for its own comment.
+            if (fighting(argPlayer) || pending.load() || encounter.tracking) {
+                return;
+            }
+            if (argCaptureBusy || SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply() ||
+                ServerSocket::get().clientId().empty()) {
+                return;
+            }
+            const auto session = LoadEpoch::sessionOf(argEpoch);
+            auto* process = RE::ProcessLists::GetSingleton();
+            if (!session) {
+                return drop("session_changed");
+            }
+            if (!process || process->highActorHandles.size() > MAX_ACTORS_SCANNED) {
+                return drop("actor_census");
+            }
+
+            // A follower goes before anyone else, then the nearest idle speaker; equal distances go to the lower form ID.
+            std::optional<DialogueRequests::SpeechCandidate> selected;
+            bool selectedFollower = false;
+            for (const auto& handle : process->highActorHandles) {
+                const auto actor = handle.get();
+                if (!actor || fighting(*actor)) {
+                    continue;
+                }
+                auto candidate = DialogueRequests::idleSpeaker(actor.get(), *session);
+                if (!candidate) {
+                    continue;
+                }
+                const bool follower = actor->IsPlayerTeammate();
+                const bool better = !selected || (follower && !selectedFollower) ||
+                    (follower == selectedFollower && (candidate->distance < selected->distance ||
+                        (candidate->distance == selected->distance && candidate->formId < selected->formId)));
+                if (better) {
+                    selected = std::move(candidate);
+                    selectedFollower = follower;
+                }
+            }
+            if (!selected) {
+                return drop("no_speaker");
+            }
+            const auto event = std::move(heldEvent->event);
+            heldEvent.reset();
+
+            // The speaker is pinned by the idle speaker rules it was chosen under, as for a bored line.
+            const auto comment = std::make_shared<Comment>();
+            comment->idle = true;
+            comment->event = event;
+            comment->session = *session;
+            comment->speaker = selected->handle;
+            comment->rid = ReferenceResolver::toRid(selected->formId);
+            comment->character = selected->characterId;
+            comment->registration = selected->registration;
+            comment->chain = Uuid::random();
+            comment->gamets = SaveState::currentGamets();
+            comment->gametm = ContextEvents::currentGametm();
+            comment->input = inputGeneration.load();
+            comment->connection = ServerSocket::get().connectionEpoch();
+            comment->expires = argNow + START_TIMEOUT;
+            if (dispatch(comment, "dialogue.event_comment")) {
+                spdlog::info("event_comment_selected event={} chain_id={} rid={} character_id={}", event, comment->chain, comment->rid,
+                    comment->character);
+            } else {
+                spdlog::info("event_comment_skipped event={} reason=not_queued", event);
+            }
+        }
+    }
+
+    // Holds only the newest event; the player update asks for its comment when the moment is quiet.
+    void DialogueRequests::noteEventComment(const char* argEvent) {
+        const auto epoch = LoadEpoch::ready();
+        if (!argEvent || !epoch || !ActorCondition::onMainThread()) {
+            return;
+        }
+        heldEvent = HeldEvent{argEvent, epoch, Clock::now() + EVENT_HOLD};
     }
 
     // Called from input and lifecycle edges before ordinary dialogue or capture can begin.
@@ -291,6 +404,14 @@ namespace chim {
             SpeakerManager::get().busyForCompanionComment() || narratorBlocks(*comment))) {
             retire(comment, true);
         }
+        // Game event comments are serviced without push-to-talk, like idle lines; capture still has priority.
+        bool captureBusy = PushToTalk::inputBlocked();
+        if (!captureBusy) {
+            auto& ptt = PushToTalk::get();
+            std::lock_guard lock(ptt.mutex);
+            captureBusy = ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake;
+        }
+        pollEventComment(player, epoch, now, captureBusy);
         if (!argTrackPostCombat) {
             return;
         }

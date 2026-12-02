@@ -11,6 +11,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/SmartWait.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/quests/QuestMilestones.h"
@@ -133,6 +134,30 @@ namespace chim {
         // The old plugin's wording, which NPCs reacted to well.
         if (isTracked(argActor)) {
             sendAction(argActor, "bleedout", nameOf(argActor) + " falls to the ground, almost unconscious.");
+            if (argActor->IsPlayerRef()) {
+                DialogueRequests::noteEventComment("bleedout");
+            }
+        }
+    }
+
+    void ActionEvents::onTrackedStat(const RE::BSFixedString& argStat) {
+        // The engine's statistic names, the same in every game language; the old plugin reacted to the same three.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const std::string_view stat = argStat.empty() ? std::string_view() : std::string_view(argStat.c_str());
+        if (!player) {
+            return;
+        }
+        if (stat == "Level Increases") {
+            // The statistic counts level increases, so the player's own level is read instead.
+            const auto level = player->GetLevel();
+            sendAction(player, "level_up", std::format("The player reaches level {}.", level), {{"level", level}});
+            DialogueRequests::noteEventComment("level_up");
+        } else if (stat == "Shouts Learned") {
+            sendAction(player, "shout_learned", "The player learns a new shout.");
+            DialogueRequests::noteEventComment("shout_learned");
+        } else if (stat == "Words of Power Learned") {
+            sendAction(player, "word_learned", "The player learns a new Word of Power.");
+            DialogueRequests::noteEventComment("word_learned");
         }
     }
 

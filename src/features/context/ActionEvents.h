@@ -1,5 +1,5 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
-// context events: weapons, shouts, deaths, combat, bleedout, going to sleep, spells, furniture,
+// context events: weapons, shouts, deaths, combat, bleedout, level-ups, learned shouts and Words of Power, going to sleep, spells, furniture,
 // mounting and dismounting, levers and pull chains, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
 // by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
@@ -41,8 +41,13 @@ namespace chim {
         // argActor entered (argStarted) or left combat; argTarget is its opponent when known.
         static void onCombat(RE::Actor* argActor, RE::Actor* argTarget, bool argStarted);
 
-        // argActor fell to the ground, nearly unconscious.
+        // argActor fell to the ground, nearly unconscious. The player's bleedout may also get a nearby NPC's comment.
         static void onBleedout(RE::Actor* argActor);
+
+        // The game's tracked statistic argStat went up (TESTrackedStatsEvent). "Level Increases", "Shouts Learned" and
+        // "Words of Power Learned" are sent as the player's level_up (with the new level), shout_learned and word_learned
+        // actions and may get a nearby NPC's comment; every other statistic is ignored.
+        static void onTrackedStat(const RE::BSFixedString& argStat);
 
         // Shortest skip worth reporting, in game hours: a wait closed before any time passed is none.
         static constexpr double MIN_SKIP_HOURS = 1.0 / 60.0;
