@@ -2370,8 +2370,9 @@
     // prefix with nothing after it, stays plain text.
     function readShortcut(text) {
         // The original's Auto Chat: **text is an instruction the server turns into the player's line, this line only.
+        // A line with another ** after it (Markdown bold such as "**Hello** there") stays plain text.
         var auto = /^\*\*\s*(\S[\s\S]*)$/.exec(text);
-        if (auto) {
+        if (auto && auto[1].indexOf('**') < 0) {
             return {kind: 'autoChat', text: auto[1].trim()};
         }
         var note = /^\(\((.*)\)\)$/.exec(text);

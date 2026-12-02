@@ -162,21 +162,14 @@ namespace chim {
         if (!autoChatNext.exchange(false)) {
             return false;
         }
-        if (!argCapable) {
-            spdlog::info("player_line_auto_chat_dropped reason=server_capability");
+        if (!argBody.is_object() || !argBody.contains("dialogue") || !argBody["dialogue"].is_object()) {
+            spdlog::warn("player_line_auto_chat_unattached reason=no_dialogue");
             return false;
         }
-        // The server refuses the field on a line without a listener, or to the player, so it is left out there.
-        const bool shaped = argBody.is_object() && argBody.contains("dialogue") && argBody["dialogue"].is_object() &&
-            argBody.contains("routing") && argBody["routing"].is_object() && argBody["routing"].contains("listener_rid") &&
-            argBody["routing"]["listener_rid"].is_string();
-        const auto listener = shaped ? argBody["routing"]["listener_rid"].get<std::string>() : std::string();
-        if (listener.empty() || listener == "00000014") {
-            spdlog::info("player_line_auto_chat_dropped reason=no_listener");
-            return false;
-        }
+        // Never dropped silently: a server that cannot write the line (no capability any more, no listener) refuses
+        // it with 400 or 409 and DialogueRequests::onRefused tells the player, so a typed instruction is never spoken.
         argBody["dialogue"][AUTO_CHAT_FIELD] = true;
-        spdlog::info("player_line_auto_chat");
+        spdlog::info("player_line_auto_chat server_capable={}", argCapable);
         return true;
     }
 

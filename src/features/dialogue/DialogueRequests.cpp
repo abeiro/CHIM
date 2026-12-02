@@ -2271,19 +2271,25 @@ namespace chim {
         // so the player is told to update both together. Nothing is resent.
         const auto& body = argResponse.body;
         const bool  serverTooOld = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "origin_required";
-        spdlog::warn("dialogue_request_failed status={} server_too_old={} epoch={} session_id={} {}", argResponse.status, serverTooOld, argSession.localEpoch,
-            Log::shown(argSession.sessionId), Log::correlation(body).format());
+        // Auto Chat could not write the player's line; the server recorded and answered nothing.
+        const bool  autoChatUnavailable = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "auto_chat_unavailable";
+        spdlog::warn("dialogue_request_failed status={} server_too_old={} auto_chat_unavailable={} epoch={} session_id={} {}", argResponse.status, serverTooOld,
+            autoChatUnavailable, argSession.localEpoch, Log::shown(argSession.sessionId), Log::correlation(body).format());
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("dialogue_refusal_undelivered epoch={} error=no_task_interface", argSession.localEpoch);
             return;
         }
         try {
-            GameTask::add(tasks, [argListenerName, argSession, serverTooOld]() {
+            GameTask::add(tasks, [argListenerName, argSession, serverTooOld, autoChatUnavailable]() {
                 if (!LoadEpoch::matches(argSession)) {
                     return;
                 }
                 ChatView::setStatus({});
+                if (autoChatUnavailable) {
+                    tellPlayer(AUTO_CHAT_UNAVAILABLE_NOTICE);
+                    return;
+                }
                 tellPlayer(serverTooOld ? std::string(SERVER_MISMATCH_NOTICE) : argListenerName + " did not get your words (server error).");
             });
         } catch (const std::exception& argError) {

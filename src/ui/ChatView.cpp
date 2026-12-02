@@ -1535,8 +1535,17 @@ namespace chim {
                 const bool speechShortcut = !argDirector && argTarget == "npc" && !argSpeech.empty() && PlayerLineDelivery::setSpeechMode(argSpeech);
                 // Auto Chat (the mode or a ** line) marks this one NPC line; a line that is not sent clears the mark.
                 const bool autoChat = argAutoChat && !argDirector && argTarget == "npc" && !NarratorDialogue::isTarget(*session);
-                PlayerLineDelivery::setAutoChat(autoChat);
-                if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
+                // Without the server's capability the line is not sent at all: it stays in the box with a status, so a
+                // typed instruction is never spoken as the player's words.
+                const bool autoChatRefused = autoChat && !ServerHandshake::get().autoChat();
+                PlayerLineDelivery::setAutoChat(autoChat && !autoChatRefused);
+                if (autoChatRefused) {
+                    refusal = "Auto Chat needs a server that writes the player's line. Your line was kept.";
+                    spdlog::info("chat_auto_chat_refused reason=server_capability");
+                    if (speechShortcut) {
+                        PlayerLineDelivery::setSpeechMode(previousSpeech);
+                    }
+                } else if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
                     // An NPC turn is newer than a narrator reading still waiting to start.
                     NarratorDialogue::retireBook("npc_turn");
                     outcome = "accepted";

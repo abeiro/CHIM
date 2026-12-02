@@ -64,9 +64,10 @@ namespace chim {
 
         // Any thread: marks the next ordinary typed line as Auto Chat, or clears the mark (a line that was not sent).
         static void setAutoChat(bool argOn);
-        // Takes the Auto Chat mark and, when it was set, argCapable (the server reported auto_chat) and the line has
-        // a listener other than the player, adds dialogue.auto_chat true. The caller passes only a typed
-        // "standard" line. Without the capability the line goes as typed. Returns true when the field was added.
+        // Takes the Auto Chat mark and, when it was set, adds dialogue.auto_chat true. The caller passes only a typed
+        // "standard" line. The field is added even when the server no longer reports auto_chat (a reconnect after the
+        // chat checked it): that server then refuses the line and the player is told, rather than the instruction
+        // being spoken as typed. Returns true when the field was added.
         static bool attachAutoChat(nlohmann::json& argBody, bool argCapable);
 
     private:
