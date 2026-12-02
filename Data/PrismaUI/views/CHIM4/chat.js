@@ -8,6 +8,7 @@
  *   {"action": "cancel", "token", "opening"}  the Cancel reply button
  *   {"action": "menu", "opening"}      the title: the chat closes and the CHIM menu opens
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14)
+ *   {"action": "continue", "token", "opening"}  Continue Speaking: the NPC keeps talking (page version 30)
  * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
  * whose token is not the game being played, so text typed for a previous game is never sent. opening
  * is the one given by the last chim4ChatSetTarget; a command of an earlier opening is ignored. page is
@@ -200,6 +201,18 @@
     // The delete waiting for its answer: {request, row (the line, for a line delete), timer}, or null.
     var deletePending = null;
     var deleteRequest = 0;
+    var modeSelector = tileSelector('mode', 'chatmode');
+    var TILE_SELECTORS = [speechSelector, modeSelector, moodSelector, modelSelector, rechatSelector];
+    var continueButton = document.getElementById('chat-continue');
+    // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director'};
+    // True while Inject & Chat is chosen: Enter posts the line as a scene note, then the NPC reacts. Kept for this page.
+    var injectChat = false;
+    // The scene note request Inject & Chat posted; once that note is posted the NPC is asked to go on.
+    var injectNoteRequest = '';
+    // Continue Speaking ignores presses closer together than this, so a double click asks only once.
+    var CONTINUE_REPEAT_MS = 1500;
+    var lastContinueAt = 0;
     // The window position buttons, and the key this page keeps the choice under in its own storage.
     var positionButtons = Array.prototype.slice.call(document.querySelectorAll('.focus-chatbox-position-btn'));
     var POSITION_STORAGE_KEY = 'chim4_chat_position';
@@ -465,8 +478,108 @@
         var silent = nobodyListening && !pending;
         sendButton.disabled = silent;
         directButton.disabled = draftTarget !== 'npc' || silent;
+        continueButton.disabled = draftTarget !== 'npc' || nobodyListening;
         if (directButton.disabled && directArmed) {
             setDirectArmed(false);
+        }
+    }
+
+    // The Mode badge follows what is in use: the private narrator as the target, an armed Direct, or Inject & Chat.
+    function showMode() {
+        var mode = 'standard';
+        if (draftTarget !== 'npc') {
+            mode = 'narrator';
+        } else if (directArmed) {
+            mode = 'director';
+        } else if (injectChat) {
+            mode = 'inject_chat';
+        }
+        showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
+    }
+
+    // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat stays
+    // chosen until another mode is. The badge changes only once the choice is in use.
+    function chooseMode(mode) {
+        if (mode === 'event_inject') {
+            if (sceneNoteButton.disabled) {
+                showStatus('Choose Talk to NPCs to post a scene note.');
+            } else {
+                setSceneNoteOpen(true, false);
+            }
+            return;
+        }
+        if (mode === 'narrator') {
+            if (draftTarget === 'npc') {
+                if (narratorTarget.disabled || !narratorState || narratorState.active) {
+                    showStatus('No private narrator is ready. Choose one under Private narrator first.');
+                } else {
+                    narratorCommand('narratorTarget', {target: 'narrator'});
+                }
+            }
+            return;
+        }
+        // Every other mode talks to the NPCs: a private narrator target is left first.
+        if (draftTarget !== 'npc') {
+            narratorCommand('narratorTarget', {target: 'npc'});
+        }
+        injectChat = mode === 'inject_chat';
+        if (mode === 'director') {
+            if (directButton.disabled) {
+                showStatus('Choose Talk to NPCs to use Director Mode.');
+            } else {
+                setDirectArmed(true);
+            }
+        } else if (directArmed) {
+            setDirectArmed(false);
+        }
+        if (injectChat) {
+            showStatus('Inject & Chat: Enter posts your line as a public scene note, then the NPC reacts to it.');
+        }
+        showMode();
+    }
+
+    // Continue Speaking: the NPC a typed line would reach keeps talking. The plugin says why when it cannot.
+    function requestContinue(afterNote) {
+        if (draftTarget !== 'npc') {
+            showStatus('Continue Speaking is for the NPCs. Choose Talk to NPCs first.');
+            return;
+        }
+        if (nobodyListening) {
+            showStatus('Nobody nearby can hear you. Look at an NPC and open the chat again.');
+            return;
+        }
+        var now = Date.now();
+        if (!afterNote && now - lastContinueAt < CONTINUE_REPEAT_MS) {
+            return;
+        }
+        lastContinueAt = now;
+        if (sendCommand({action: 'continue', token: draftToken, opening: opening}) !== 'sent') {
+            showStatus('Continue Speaking did not reach the game.');
+        }
+    }
+
+    // Inject & Chat: the line goes into the scene note box and is posted from there, so it keeps the note's own
+    // checks and receipt. The NPC is asked to go on only once the server confirmed the note.
+    function injectAndChat(text) {
+        if (sceneNoteButton.disabled) {
+            showStatus('Choose Talk to NPCs to post a scene note.');
+            return;
+        }
+        if (notePending) {
+            showStatus('Still waiting for the server to confirm your last scene note.');
+            return;
+        }
+        sceneNoteInput.value = text;
+        noteRevision++;
+        input.value = '';
+        editRevision++;
+        submitSceneNote();
+        injectNoteRequest = notePending ? notePending.request : '';
+        if (notePending) {
+            showStatus('Posting your scene note; the NPC reacts once the server confirms it.');
+        } else {
+            // Not sent: the text stays in the scene note box, shown so it is not lost.
+            setSceneNoteOpen(true, false);
         }
     }
 
@@ -1301,6 +1414,10 @@
         input.classList.toggle('is-director', armed);
         updatePlaceholder();
         if (armed) {
+            injectChat = false;
+        }
+        showMode();
+        if (armed) {
             showStatus('Director Mode: Enter gives the NPCs a Director instruction. Use Send for a normal line.');
         }
     }
@@ -1960,12 +2077,17 @@
     };
 
     // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
-    // ones are kept: ((text)) opens a Scene Note, @text talks to the private narrator and >text gives a
-    // Director instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
+    // ones are kept: ((text)) opens a Scene Note, (text) posts one and lets the NPC react, @text talks to the
+    // private narrator and >text gives a Director instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
     function readShortcut(text) {
         var note = /^\(\((.*)\)\)$/.exec(text);
         if (note && note[1].trim() !== '') {
             return {kind: 'sceneNote', text: note[1].trim()};
+        }
+        // The original's Inject & Chat: (text) is posted as a scene note, then the NPC reacts to it.
+        var inject = /^\((?!\()(.*)\)$/.exec(text);
+        if (inject && inject[1].trim() !== '') {
+            return {kind: 'injectChat', text: inject[1].trim()};
         }
         // The original's one-line speech shortcuts: !! shouts and % whispers this line only. %% (the original's
         // Close) has no CHIM 4 server support, so it stays plain text like any other symbol.
@@ -2006,6 +2128,10 @@
             showNoteStatus('Check the scene note, then press Post (Ctrl+Enter).', '');
             return true;
         }
+        if (shortcut.kind === 'injectChat') {
+            injectAndChat(shortcut.text);
+            return true;
+        }
         if (shortcut.kind === 'narrator') {
             if (draftTarget !== 'npc') {
                 // Already talking to the narrator: the line is sent as it is, without the @.
@@ -2037,6 +2163,11 @@
         if (!pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
             var shortcut = readShortcut(text);
             if (shortcut && routeShortcut(shortcut)) {
+                return;
+            }
+            if (!shortcut && injectChat && kind === 'send' && draftTarget === 'npc' && text !== '') {
+                injectAndChat(text);
+                input.focus();
                 return;
             }
             if (shortcut) {
@@ -2212,6 +2343,16 @@
         setNoteBusy(false);
         var unedited = noteRevision === sent.revision && sceneNoteInput.value === sent.value && draftToken === sent.token;
         var kept = unedited ? ' Your note was kept.' : '';
+        var injected = sent.request === injectNoteRequest;
+        injectNoteRequest = '';
+        if (data.outcome === 'posted' && injected) {
+            if (unedited) {
+                sceneNoteInput.value = '';
+            }
+            showNoteStatus('Scene note posted. Asking the NPC to react...', 'posted');
+            requestContinue(true);
+            return;
+        }
         if (data.outcome === 'posted') {
             if (unedited) {
                 sceneNoteInput.value = '';
@@ -2231,6 +2372,11 @@
             showNoteStatus('The scene note never reached the game and was not posted.' + kept, 'problem');
         } else {
             showNoteStatus((message ? message + ' ' : '') + 'The scene note was not sent.' + kept, 'problem');
+        }
+        // Inject & Chat's text waits in the scene note box. It is shown after the status line said why, so it can be
+        // posted again; the NPC is not asked to go on.
+        if (injected && data.outcome !== 'posted') {
+            setSceneNoteOpen(true, false);
         }
     };
 
@@ -2411,6 +2557,10 @@
         if (rechatMode !== '' && mode !== rechatMode) {
             sendCommand({action: 'rechatMode', mode: mode, opening: opening});
         }
+    });
+    bindTileSelector(modeSelector, chooseMode);
+    continueButton.addEventListener('click', function () {
+        requestContinue(false);
     });
     bindTileSelector(speechSelector, function (speech) {
         if (speechMode !== '' && speech !== speechMode) {

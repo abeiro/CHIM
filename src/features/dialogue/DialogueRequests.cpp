@@ -366,6 +366,30 @@ namespace chim {
         return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
+    bool DialogueRequests::sendContinue(const std::optional<LoadSession>& argSession) {
+        // Chosen like a typed line, in the session the chat was opened for, but nothing is said for the player:
+        // the server writes the turn itself. Earlier automatic lines and Rechat give way to it as to a typed line.
+        invalidateCompanionComment();
+        CombatBark::get().invalidate("continue_speaking");
+        DialogueResults::resetRechat(true);
+        if (!argSession) {
+            tellPlayer(NOT_READY_NOTICE);
+            return false;
+        }
+        // An older server refuses the input mode, so nothing is sent until this connection reported it.
+        if (!ServerHandshake::get().continueSpeakingGeneration()) {
+            tellPlayer("This server cannot continue a conversation. Update the server to use Continue Speaking.");
+            return false;
+        }
+        const char* reason = "nearest";
+        auto*       listener = chooseListener(reason, true);
+        if (!listener) {
+            tellPlayer("Nobody is close enough to keep talking.");
+            return false;
+        }
+        return sendTo(listener, reason, std::string(), CONTINUE_INPUT_MODE, *argSession);
+    }
+
     std::vector<DialogueRequests::DirectorSceneMember> DialogueRequests::explicitGroup(const LoadSession& argSession) {
         // Selection order is the order the scene roster keeps. A member who left is already gone.
         std::vector<DirectorSceneMember> members;
@@ -1018,13 +1042,16 @@ namespace chim {
         // A Soulgaze scene, an action's result and a book summary are observations the NPC comments on,
         // never player speech. A book summary names the book; the server reads its stored text.
         const bool bookSummary = std::string_view(argInputMode) == BOOK_SUMMARY_INPUT_MODE;
-        const bool scene = bookSummary || std::string_view(argInputMode) == "soulgaze" || std::string_view(argInputMode) == DialogueActions::RESULT_INPUT_MODE;
+        // Continue Speaking is a turn without words: like a book summary it carries no observation either.
+        const bool continueTurn = std::string_view(argInputMode) == CONTINUE_INPUT_MODE;
+        const bool scene = bookSummary || continueTurn || std::string_view(argInputMode) == "soulgaze" ||
+            std::string_view(argInputMode) == DialogueActions::RESULT_INPUT_MODE;
         if (scene) {
             body["dialogue"].erase("text");
         }
         if (bookSummary) {
             body[BOOK_SUMMARY_FIELD] = {{"rid", argText}};
-        } else if (scene) {
+        } else if (scene && !continueTurn) {
             body["dialogue"]["observation"] = argText;
         }
         // How the player spoke and their mood go only with an ordinary typed or spoken line, never with an

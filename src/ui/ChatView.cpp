@@ -843,6 +843,27 @@ namespace chim {
         RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
+    void ChatView::onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+        // Like a typed line, it belongs to the game the opening was made in and goes to the NPCs only.
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch) {
+            spdlog::info("chat_command_refused action=continue reason=other_game");
+            setStatus("The game changed. Open the chat again to continue the conversation.");
+            return;
+        }
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        if (session && NarratorDialogue::isTarget(*session)) {
+            setStatus("Continue Speaking is for the NPCs. Choose Talk to NPCs first.");
+            return;
+        }
+        // A push-to-talk take still being transcribed would answer after this turn, so it ends first.
+        PushToTalk::get().cancel("continue_speaking");
+        if (DialogueRequests::sendContinue(session)) {
+            // An NPC turn is newer than a narrator reading still waiting to start, as after a typed line.
+            NarratorDialogue::retireBook("npc_turn");
+            spdlog::info("chat_continue_speaking_queued");
+        }
+    }
+
     void ChatView::onRechatCommand(const std::string& argMode) {
         // The page shows the mode in use only after this answer, so a refused value never looks chosen.
         if (!DialogueResults::setRechatMode(argMode)) {
@@ -1185,6 +1206,8 @@ namespace chim {
             }
         } else if (action == "wait" || action == "halt") {
             onOrderCommand(action, token, argOriginEpoch);
+        } else if (action == "continue") {
+            onContinue(token, argOriginEpoch);
         } else if (action == "rechatMode") {
             onRechatCommand(readText("mode"));
         } else if (action == "lineDelivery") {

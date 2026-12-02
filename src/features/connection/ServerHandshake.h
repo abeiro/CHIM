@@ -92,6 +92,8 @@ namespace chim {
             bool        combatBark = false;
             bool        dialogueTargetEquipment = false;
             bool        directorSceneNotes = false;
+            // server.capabilities.continue_speaking: dialogue/observe accepts input_mode "continue".
+            bool        continueSpeaking = false;
             bool        directorScene = false;
             bool        directorSceneSleep = false;
             bool        inlineNarrationParts = false;
@@ -220,6 +222,9 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts scene note text.
         std::optional<std::uint64_t> directorSceneNotesGeneration() const;
+
+        // Identifies the current connection only if it explicitly accepts a Continue Speaking turn.
+        std::optional<std::uint64_t> continueSpeakingGeneration() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
