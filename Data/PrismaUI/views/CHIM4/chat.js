@@ -152,6 +152,11 @@
  * stays disabled until a boolean is reported; a press sends {"action": "vanillaDialogue", "enabled", "opening"} with
  * the value wanted, and the button waits, disabled, for window.chim4ChatSetVanillaDialogue(json) {"page", "opening",
  * "enabled"} with the value in use.
+ * Streamlined layout (page version 31): no new command. The focused Recent Context moves into #chat-log-slot inside
+ * the window instead of under it. The Scene drawer (targets, group, Profile menu, Add BGL, Wait Here) and the Advanced
+ * drawer (LLM Model, Rechat Mode, Vanilla Dialogue, private narrator, position, Delete Events, Halt AI Actions) open
+ * from the edge tabs, the title bar buttons, Ctrl+[ and Ctrl+]; this page keeps which were open in its own storage,
+ * never sent. More holds Direct, Scene Note, Cancel reply and Clear Text. A chip set away from its default is lit.
  * Close, Custom mood, Group and Random (page version 30): "speechMode" and "speech" may also be "close", the original's
  * close-range talk the nearby group hears, and a line typed as "%%text" sends "speech": "close". "playerMood" and
  * "mood" may be "custom", a mood the player typed, whose text is "playerMoodCustom" in chim4ChatSetTarget and
@@ -288,6 +293,23 @@
     // The focused window; hidden while the game has the keyboard.
     var chat = document.getElementById('focus-chatbox-modal');
     var chatShell = document.getElementById('focus-chatbox-shell');
+    // Page version 31: where the conversation shows while the window is open, the two drawers with their
+    // openers, and the More menu of the action row.
+    var chatLogSlot = document.getElementById('chat-log-slot');
+    var DRAWERS = {
+        scene: {
+            panel: document.getElementById('chat-scene-drawer'),
+            openers: [document.getElementById('chat-scene-toggle'), document.getElementById('chat-scene-edge')],
+            storageKey: 'chim4_chat_drawer_scene'
+        },
+        advanced: {
+            panel: document.getElementById('chat-advanced-drawer'),
+            openers: [document.getElementById('chat-advanced-toggle'), document.getElementById('chat-advanced-edge')],
+            storageKey: 'chim4_chat_drawer_advanced'
+        }
+    };
+    var moreToggle = document.getElementById('chat-more-toggle');
+    var moreMenu = document.getElementById('chat-more-menu');
     // The Recent Context panel and the idle viewer it lives in while the chat is closed.
     var context = document.getElementById('chim-chatbox');
     var contextViewer = document.getElementById('chim-chatbox-viewer');
@@ -857,6 +879,7 @@
             selectedEntry.settings.name : '';
         var active = !!(narratorState && narratorState.active);
         narratorToggleName.textContent = selectedName || 'None selected';
+        refreshFoldSummaries();
         narratorToggleMode.textContent = active ? 'Narrator' : 'NPCs';
         narratorToggleMode.classList.toggle('random', active);
         narratorSlot.textContent = !narratorState ? 'Load a game to use the private narrator' :
@@ -1215,6 +1238,13 @@
     // Opens or closes the CHIM 4 private narrator popover. Closing by keyboard or its close button gives
     // focus back to the Current Target sub-button; an outside click leaves focus where the player clicked.
     function setNarratorPanelOpen(open, returnFocus) {
+        if (open) {
+            setDrawerOpen('advanced', true);
+            var fold = narratorPanel.closest('details');
+            if (fold) {
+                fold.open = true;
+            }
+        }
         narratorPanel.hidden = !open;
         narratorToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         // A pairing code typed but not sent does not outlive the popover.
@@ -1330,7 +1360,7 @@
     // Puts the Recent Context in the focused window or back in the idle viewer. The viewer always shows
     // it whole; the minimised state applies only while focused, as in the original chatbox.
     function setContextPlacement(focused) {
-        var destination = focused ? chatShell : contextViewer;
+        var destination = focused ? chatLogSlot : contextViewer;
         if (context.parentElement !== destination) {
             destination.appendChild(context);
         }
@@ -1548,6 +1578,64 @@
         });
         selector.badge.textContent = label;
         selector.badge.className = 'mode-badge ' + badgeClass;
+        // A chip for the next line is lit while it is set away from its default.
+        var defaults = {speech: 'normal', mood: 'neutral', chatmode: 'standard'};
+        if (Object.prototype.hasOwnProperty.call(defaults, selector.attribute)) {
+            selector.toggle.classList.toggle('is-set', value !== defaults[selector.attribute]);
+        }
+        refreshFoldSummaries();
+    }
+
+    // Opens or closes one drawer, marks its openers and keeps the choice for the next opening. Storage can
+    // be missing or refuse access; the drawer then simply starts closed next time.
+    function setDrawerOpen(name, open) {
+        var drawer = DRAWERS[name];
+        drawer.panel.hidden = !open;
+        drawer.openers.forEach(function (opener) {
+            opener.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        try {
+            window.localStorage.setItem(drawer.storageKey, open ? '1' : '0');
+        } catch (error) {
+            // Only the remembered state is lost.
+        }
+    }
+
+    // Whether a drawer was left open last time; closed when storage has nothing or refuses access.
+    function drawerWasOpen(name) {
+        try {
+            return window.localStorage.getItem(DRAWERS[name].storageKey) === '1';
+        } catch (error) {
+            return false;
+        }
+    }
+
+    // Opens or closes the More menu of the action row; closing by keyboard gives focus back to its button.
+    function setMoreOpen(open, returnFocus) {
+        moreMenu.hidden = !open;
+        moreToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (!open && returnFocus) {
+            moreToggle.focus();
+        }
+    }
+
+    // Writes the one-line summary each folded Advanced section shows: what is set inside it.
+    function refreshFoldSummaries() {
+        var conversation = document.getElementById('chat-fold-conversation');
+        var narrator = document.getElementById('chat-fold-narrator');
+        var windowFold = document.getElementById('chat-fold-window');
+        if (conversation) {
+            conversation.textContent = modelSelector.badge.textContent + ' \u00b7 ' + rechatSelector.badge.textContent;
+        }
+        if (narrator) {
+            narrator.textContent = narratorToggleName.textContent;
+        }
+        if (windowFold) {
+            var active = positionButtons.filter(function (button) {
+                return button.classList.contains('active');
+            })[0];
+            windowFold.textContent = active ? active.title.replace('Move chatbox to ', '').replace('Center chatbox', 'centre') : '';
+        }
     }
 
     // The tile of the choice in use, or the first tile when none is selected yet.
@@ -1663,6 +1751,7 @@
             button.classList.toggle('active', active);
             button.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
+        refreshFoldSummaries();
     }
 
     // The position kept by this page, or centre. Storage can be missing or refuse access; the window then
@@ -2590,6 +2679,10 @@
                 closeTileMenu(openSelector, true);
                 return;
             }
+            if (!moreMenu.hidden) {
+                setMoreOpen(false, true);
+                return;
+            }
             if (!moodCustomForm.classList.contains('hidden')) {
                 setMoodCustomOpen(false, true);
                 return;
@@ -2647,8 +2740,14 @@
     });
     // A click outside the popover and its button closes it, as the original's menus do.
     document.addEventListener('click', function (event) {
-        if (!narratorPanel.hidden && !narratorPanel.contains(event.target) && !narratorToggle.contains(event.target)) {
+        // In the Advanced drawer (page version 31) the narrator editor is a section of the drawer, so an
+        // outside click leaves it open; only its toggle, close button or Esc closes it.
+        if (!narratorPanel.hidden && !narratorPanel.closest('.chat-drawer') && !narratorPanel.contains(event.target) &&
+            !narratorToggle.contains(event.target)) {
             setNarratorPanelOpen(false, false);
+        }
+        if (!moreMenu.hidden && !moreMenu.parentNode.contains(event.target)) {
+            setMoreOpen(false, false);
         }
         TILE_SELECTORS.forEach(function (selector) {
             if (!selector.list.classList.contains('hidden') && !selector.list.parentNode.contains(event.target)) {
@@ -2852,4 +2951,43 @@
         showRechatMode(data.mode);
         showStatus('Rechat Mode: ' + (RECHAT_LABELS[data.mode] || 'unchanged') + '. It applies from your next line.');
     };
+
+    // Page version 31: the drawers open from their edge tabs, title bar buttons, close arrows, Ctrl+[ and Ctrl+],
+    // and start as they were last left. More opens its menu; a choice in it closes the menu.
+    Object.keys(DRAWERS).forEach(function (name) {
+        DRAWERS[name].openers.forEach(function (opener) {
+            opener.addEventListener('click', function () {
+                setDrawerOpen(name, DRAWERS[name].panel.hidden);
+            });
+        });
+        setDrawerOpen(name, drawerWasOpen(name));
+    });
+    Array.prototype.slice.call(document.querySelectorAll('.chat-drawer-close')).forEach(function (button) {
+        button.addEventListener('click', function () {
+            setDrawerOpen(button.dataset.drawer, false);
+            DRAWERS[button.dataset.drawer].openers[0].focus();
+        });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (!event.ctrlKey || event.altKey || event.metaKey) {
+            return;
+        }
+        var name = event.key === '[' || event.keyCode === 219 ? 'scene' : (event.key === ']' || event.keyCode === 221 ? 'advanced' : '');
+        if (name !== '') {
+            event.preventDefault();
+            setDrawerOpen(name, DRAWERS[name].panel.hidden);
+        }
+    });
+    moreToggle.addEventListener('click', function () {
+        setMoreOpen(moreMenu.hidden, false);
+        if (!moreMenu.hidden) {
+            moreMenu.querySelector('button:not(:disabled)').focus();
+        }
+    });
+    moreMenu.addEventListener('click', function (event) {
+        if (event.target.closest('button')) {
+            setMoreOpen(false, false);
+        }
+    });
+    refreshFoldSummaries();
 }());

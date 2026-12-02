@@ -347,9 +347,10 @@
         renderBgl();
     });
 
-    // A click outside the menu and its toggle closes it, as the original's menus do.
+    // A click outside the menu and its toggle closes it, as the original's menus do. Inside the Scene drawer
+    // (page version 31) the menu is a section of the drawer, so it stays open until its toggle or close button.
     document.addEventListener('click', function (event) {
-        if (!panel.hidden && !panel.contains(event.target) && !toggle.contains(event.target)) {
+        if (!panel.hidden && !panel.closest('.chat-drawer') && !panel.contains(event.target) && !toggle.contains(event.target)) {
             setPanelOpen(false, false);
         }
     });
