@@ -62,6 +62,11 @@ namespace chim {
         // the helper could not be queued; queuing it does not mean the courier appeared.
         static bool letterCourierTrip(RE::Actor* argPlayer, RE::TESNPC* argBase, const std::string& argName, float argDistance, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.LetterNoteToCourier(note, title, token): a copy of argNote named
+        // argTitle is given to the vanilla courier (WICourierScript.addRefToContainer), and the helper calls
+        // letterNoteHandedOff or letterNoteFailed. Returns false when the helper could not be queued.
+        static bool letterNoteToCourier(RE::TESObjectBOOK* argNote, const std::string& argTitle, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
         // only when argToken still owns it.
         static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);
@@ -161,6 +166,12 @@ namespace chim {
 
         // CHIM_Functions.letterCourierFailed: the courier could not appear or could not reach the player.
         static void letterCourierFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason);
+
+        // CHIM_Functions.letterNoteHandedOff: the vanilla courier took the letter note of argToken.
+        static void letterNoteHandedOff(RE::StaticFunctionTag*, std::string argToken);
+
+        // CHIM_Functions.letterNoteFailed: the letter note of argToken could not be placed or handed over.
+        static void letterNoteFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason);
 
         // Checks the pending Inspect action before the helper resumes its walk.
         static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);
