@@ -2799,7 +2799,7 @@ body {
     min-height: 26px;
     padding: 0;
     border-radius: 13px;
-    color: var(--chim-text-muted, #a9a7a0);
+    color: var(--chim-text-strong, #f6f2e9);
 }
 
 #focus-chatbox-shell .chat-chips .chatbox-tile-trigger:hover:not(:disabled),
@@ -2808,8 +2808,16 @@ body {
     color: var(--chim-text-strong, #f6f2e9);
 }
 
-#focus-chatbox-shell .chat-chips .chatbox-tile-trigger.is-set .chat-icon {
+/* Bright white icons, a little bolder than the tile icons, so they read at a glance over the game. */
+#focus-chatbox-shell .chat-chips .chat-chip-icon .chat-icon,
+#focus-chatbox-shell .chat-toolbar .chat-icon-btn .chat-icon {
+    color: #ffffff;
     stroke-width: 1.9;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger.is-set .chat-icon {
+    stroke-width: 2.1;
 }
 
 /* Keyboard focus stays visible on the icon-only controls. Plain :focus, as for the other controls, so an engine
@@ -2843,6 +2851,7 @@ body {
 
 /* Tiles show their icon before the name. */
 #focus-chatbox-shell .chatbox-option-tile > .chat-icon {
+    color: #ffffff;
     display: inline-block;
     width: 16px;
     height: 16px;
@@ -2866,6 +2875,7 @@ body {
 
 /* Toolbar: Continue Speaking, Soulgaze and More as icon buttons, no taller than the text buttons were. */
 #focus-chatbox-shell .chat-toolbar .chat-icon-btn {
+    color: #ffffff;
     position: relative;
     display: inline-flex;
     align-items: center;
